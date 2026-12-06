@@ -22,10 +22,17 @@ from cloud_agent.application.runtime_upgrades import (
     RegistryClient,
     default_version,
     is_newer,
+    latest_version,
+    pinned_versions,
     stable_versions,
     upgrade_state,
 )
-from cloud_agent_shared.runtime_catalog import downloadable_runtimes
+from cloud_agent_shared.runtime_catalog import (
+    MUSE,
+    downloadable_runtimes,
+    release_runtimes,
+    runtime_release,
+)
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
     DownloadReport,
@@ -89,12 +96,38 @@ _IMAGE_PACKAGE_BEFORE_MOVE = {"pi": "@mariozechner/pi-coding-agent"}
 def test_every_npm_runtime_but_kilo_can_be_updated():
     """Kilo runs a patched source build that npm does not publish."""
     catalog = downloadable_runtimes()
-    assert sorted(catalog) == ["claude-code", "codex", "opencode", "pi"]
+    npm = {runtime: d for runtime, d in catalog.items() if d.npm_package}
+    assert sorted(npm) == ["claude-code", "codex", "opencode", "pi"]
     # The same packages the image build installs, but for a recorded move.
     dockerfile = (REPO / "deploy/sandbox/Dockerfile.agent-sandbox").read_text()
-    for runtime, definition in catalog.items():
+    for runtime, definition in npm.items():
         package = _IMAGE_PACKAGE_BEFORE_MOVE.get(runtime, definition.npm_package)
         assert f"install-runtimes.sh {runtime} {package} {definition.binary} " in dockerfile
+
+
+def test_a_vendor_release_is_installed_only_from_this_page():
+    """Muse Code is in no image: its pinned releases are all a server can get."""
+    assert sorted(release_runtimes()) == ["muse"]
+    assert set(release_runtimes()) <= set(downloadable_runtimes())
+    dockerfile = (REPO / "deploy/sandbox/Dockerfile.agent-sandbox").read_text()
+    assert "install-runtimes.sh muse" not in dockerfile
+    assert pinned_versions("muse") == ["1.4.25-R9361.1"]
+    assert runtime_release("muse", "1.4.25-R9361.1") is MUSE.releases[0]
+    assert runtime_release("muse", "1.4.24-R1.1") is None
+    # An npm agent pins nothing here: its versions are npm's.
+    assert pinned_versions("codex") == []
+    assert pinned_versions("no-such-runtime") == []
+
+
+async def test_a_vendor_releases_latest_is_its_newest_pin_and_asks_no_registry():
+    def answer(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("a pinned release asks no registry")
+
+    registry = RegistryClient(
+        base_url="https://registry.test", transport=httpx.MockTransport(answer)
+    )
+
+    assert await latest_version(registry, MUSE) == ("1.4.25-R9361.1", None)
 
 
 # ── the version rules, shared with install-runtimes.sh ───────────────────

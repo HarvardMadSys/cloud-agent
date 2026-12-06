@@ -22,7 +22,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes.acp.session import CLIENT_CAPABILITIES, GrokAcpSession
+from cloud_agent_host.runtimes.acp.session import CLIENT_CAPABILITIES, AcpSession
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import (
     ERROR,
@@ -84,7 +84,7 @@ class _AcpProcess:
 
 def _session(
     process: _AcpProcess, tmp_path, *, resume: str | None = None, rules: str = _RULES
-) -> tuple[GrokAcpSession, list[tuple[list[str], dict[str, str]]]]:
+) -> tuple[AcpSession, list[tuple[list[str], dict[str, str]]]]:
     spawned: list[tuple[list[str], dict[str, str]]] = []
 
     def spawn_live(argv, env):
@@ -107,7 +107,7 @@ def _session(
         if resume
         else driver.launch_live(context)
     )
-    assert isinstance(session, GrokAcpSession)
+    assert isinstance(session, AcpSession)
     return session, spawned
 
 

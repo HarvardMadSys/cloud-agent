@@ -63,6 +63,12 @@ _TERMS: dict[str, str] = {
         "Grok sign-ins; check xAI's terms for your deployment. Chats on Grok Build cannot be "
         "forked."
     ),
+    "muse": (
+        "Meta's terms keep Muse Code's sign-in for Muse Code itself and forbid redistributing "
+        "it; a platform hosting it for its users may need Meta's written permission. No image "
+        "carries it: install it from Agent versions first, which downloads Meta's release to "
+        "every server. Chats on Muse Code cannot be forked."
+    ),
 }
 
 

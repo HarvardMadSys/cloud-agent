@@ -199,7 +199,7 @@ class _Backend:
         return {"runtime_versions_available": menus}
 
 
-def _job(version: str | None) -> ClaimedJob:
+def _job(version: str | None, runtime: str = "claude-code") -> ClaimedJob:
     return ClaimedJob(
         model_connection=connection_access("claude-code"),
         job_id="ajob_1",
@@ -209,7 +209,7 @@ def _job(version: str | None) -> ClaimedJob:
         repo="owner/name",
         base_sha=None,
         task_prompt="hi",
-        runtime="claude-code",
+        runtime=runtime,
         model="m",
         worker_token="w",
         runtime_version=version,
@@ -252,6 +252,26 @@ def test_no_selection_reads_no_stamp_at_all() -> None:
 
     assert runtime_version_unavailable(_job(None), backend) is None
     assert backend.asked == []
+
+
+def test_a_vendor_release_nobody_installed_tells_its_owner_who_installs_it() -> None:
+    """No image carries Muse Code: with no version selected there is nothing to run."""
+    backend = _Backend(_MENU)
+
+    reason = runtime_version_unavailable(_job(None, runtime="muse"), backend)
+
+    assert reason == (
+        "Muse Code is not installed on this server. An admin installs it from Settings → "
+        "Agent versions, which downloads Meta's release to every server."
+    )
+    assert backend.asked == []
+
+
+def test_an_installed_vendor_release_is_confirmed_like_any_download() -> None:
+    backend = _Backend(_MENU, {"muse": ["1.4.25-R9361.1"]})
+
+    assert runtime_version_unavailable(_job("1.4.25-R9361.1", runtime="muse"), backend) is None
+    assert backend.asked == ["skip", "fresh"]
 
 
 # ── The wire between them ────────────────────────────────────────────────

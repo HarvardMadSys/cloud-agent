@@ -12,6 +12,13 @@ chat — the same driver, ``docker exec -i`` as the member uid, the version's
 directory first on ``PATH`` — and asked one question. The version passes when
 the turn completes with the model's answer, and nothing it printed was a
 shape the driver had to give up on.
+
+An agent that runs only on its owner's own vendor sign-in (one that speaks no
+connection's protocol) has no model a host could stand in for. Its check
+starts it the same way, with an empty login dir, and opens a session: the
+version passes when the CLI answers its live protocol and refuses the session
+for want of a sign-in. One that opened a session would be signed in to
+something else.
 """
 
 from __future__ import annotations
@@ -32,12 +39,16 @@ from cloud_agent_host.container.sandbox import (
     _PopenProcess,
     runtime_bin_dir,
 )
-from cloud_agent_host.drivers import LaunchContext, TurnInput
+from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
+from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import MESSAGE, RAW
 from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired, login_env
 from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import reports_version
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +227,16 @@ def _prepare(box: _Container, runtime_id: str, version: str) -> str | None:
     return "the probe model did not start"
 
 
-def _context(box: _Container, runtime_id: str, version: str) -> LaunchContext:
+def _context(
+    box: _Container,
+    runtime_id: str,
+    version: str,
+    *,
+    model_base_url: str = f"http://127.0.0.1:{PROBE_MODEL_PORT}",
+    credential: str = "runtime-probe",
+    member_config_dir: str | None = None,
+    base_env: dict[str, str] | None = None,
+) -> LaunchContext:
     path = f"{runtime_bin_dir(runtime_id, version)}:{SANDBOX_PATH}"
 
     def spawn(argv: list[str], env: dict[str, str]) -> _PopenProcess:
@@ -254,14 +274,55 @@ def _context(box: _Container, runtime_id: str, version: str) -> LaunchContext:
 
     return LaunchContext(
         workdir=_WORKDIR,
-        model_base_url=f"http://127.0.0.1:{PROBE_MODEL_PORT}",
-        credential="runtime-probe",
+        model_base_url=model_base_url,
+        credential=credential,
         provides_isolation=True,
+        base_env=dict(base_env or {}),
         state_dir=_STATE_DIR,
         session_state_dir=_STATE_DIR,
         activation_dir=_ACTIVATION_DIR,
         spawn_live=spawn,
+        member_config_dir=member_config_dir,
     )
+
+
+def _sign_in_refused(box: _Container, runtime_id: str, version: str) -> ProbeResult:
+    """Open a session with an empty login dir: a working CLI refuses it for want of a sign-in.
+
+    Started as a member's launch starts it on its owner's subscription: no key,
+    no Base URL, the vendor's own lock to the sign-in, its home and its login
+    dir the member's own (here, empty directories of the probe's).
+    """
+    vendor = SUBSCRIPTION_VENDORS[runtime_id]
+    member = f"{_MEMBER_UID}:{SANDBOX_GID}"
+    home, login = f"{_STATE_DIR}/home", f"{_STATE_DIR}/login"
+    made = box.run("install", "-d", "-m", "0700", home, login, user=member)
+    if made.returncode != 0:
+        return ProbeResult(False, f"could not prepare the probe member: {made.stderr.strip()}")
+    session = get_driver(runtime_id).launch_live(
+        _context(
+            box,
+            runtime_id,
+            version,
+            model_base_url=SubscriptionBaseUrl(vendor.origin),
+            credential="",
+            member_config_dir=home,
+            base_env={**dict(vendor.cli_env), **login_env(vendor, login)},
+        )
+    )
+    try:
+        session.ensure_started(model=vendor.default_models[0], reasoning_effort=None)
+    except SubscriptionSignInRequired:
+        return ProbeResult(True)
+    except DriverError as exc:
+        detail = (session.stderr_text() or "").strip()[-300:]
+        return ProbeResult(
+            False, f"{runtime_id} {version} did not start: {exc}{f' ({detail})' if detail else ''}"
+        )
+    finally:
+        with contextlib.suppress(Exception):
+            session.close()
+    return ProbeResult(False, f"{runtime_id} {version} opened a session with nobody signed in")
 
 
 def _turn(box: _Container, runtime_id: str, version: str) -> ProbeResult:
@@ -322,7 +383,10 @@ def probe_runtime(
     container_runtime: str | None = None,
     bounds: ContainerBounds = DEFAULT_SANDBOX_BOUNDS,
 ) -> ProbeResult:
-    """Run one turn of ``runtime_id`` ``version`` from ``image``; never raises.
+    """Check ``runtime_id`` ``version`` from ``image``; never raises.
+
+    One turn against the probe model, or, for an agent that runs only on its
+    owner's own vendor sign-in, a session it must refuse for want of one.
 
     ``label`` (``key=value``) marks the probe container so a runner restarted
     mid-probe can find and remove what it left behind. ``container_runtime``
@@ -338,9 +402,12 @@ def probe_runtime(
     def run() -> None:
         try:
             problem = _prepare(box, runtime_id, version)
-            outcome.append(
-                ProbeResult(False, problem) if problem else _turn(box, runtime_id, version)
-            )
+            if problem:
+                outcome.append(ProbeResult(False, problem))
+            elif runtime_protocol(runtime_id) is None:
+                outcome.append(_sign_in_refused(box, runtime_id, version))
+            else:
+                outcome.append(_turn(box, runtime_id, version))
         except Exception as exc:  # the probe reports; it does not crash the runner
             logger.warning(
                 "runtime probe failed",

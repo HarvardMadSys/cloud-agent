@@ -352,6 +352,8 @@ const SETTING_GROUPS: SettingGroup[] = [
       'subscription.codex.models',
       'subscription.grok.enabled',
       'subscription.grok.models',
+      'subscription.muse.enabled',
+      'subscription.muse.models',
     ],
   },
 ];

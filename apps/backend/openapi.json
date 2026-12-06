@@ -21360,11 +21360,33 @@
                 "type": "null"
               }
             ],
-            "description": "npm's latest release.",
+            "description": "npm's latest release, or the newest vendor release pinned here.",
             "title": "Latest Version"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who publishes a vendor release.",
+            "title": "Publisher"
           },
           "runtime": {
             "title": "Runtime",
+            "type": "string"
+          },
+          "source": {
+            "default": "npm",
+            "description": "Where its versions come from: npm, or its vendor's own releases, which no image carries and which servers hold only once an admin installs one.",
+            "enum": [
+              "npm",
+              "release"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "update_available": {

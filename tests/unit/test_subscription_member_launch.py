@@ -185,6 +185,7 @@ def _cli_env(vendor) -> dict[str, str]:
         "ANTHROPIC_API_KEY": "sk-never",
         "OPENAI_API_KEY": "sk-never",
         "XAI_API_KEY": "xai-never",
+        "META_API_KEY": "meta-never",
     }
 
 
@@ -267,6 +268,8 @@ def test_a_member_not_signed_in_ends_its_turn_with_the_way_to_sign_in() -> None:
             ["0", "auth.json"],
             ["grok", "login", "--device-auth"],
         ),
+        # Muse Code's whole configuration dir is the login dir: no file to place.
+        ("muse", f"/home/agent-member-3/.muse-members/{_KEY}", ["0"], ["muse", "login"]),
     ],
 )
 def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, login, argv) -> None:

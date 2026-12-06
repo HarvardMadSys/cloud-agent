@@ -27,6 +27,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     claude_member_config_dir,
     grok_member_home,
+    muse_member_home,
 )
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
@@ -168,13 +169,15 @@ def member_vendor_home(runtime_id: str, slot_id: int, thread_id: str) -> str:
     """The private home a member's CLI keeps its state, and so its login, in.
 
     The same directory its launch points the CLI at: Claude Code's per-member
-    config dir and Grok Build's per-chat home under the slot's home, Codex's
-    per-member home in its private collection.
+    config dir, and Grok Build's and Muse Code's per-chat homes, under the
+    slot's home; Codex's per-member home in its private collection.
     """
     if runtime_id == "claude-code":
         return claude_member_config_dir(slot_id, thread_id)
     if runtime_id == "grok":
         return grok_member_home(slot_id, thread_id)
+    if runtime_id == "muse":
+        return muse_member_home(slot_id, thread_id)
     root = PRIVATE_MEMBER_STATE_ROOTS.get(runtime_id)
     if root is None or not thread_id:
         raise DriverError(f"{runtime_id} has no private home to keep its sign-in in")
