@@ -67,6 +67,9 @@ export const taskPageEn = {
   'transcript.hideCalls.other': 'Hide tool calls',
   'transcript.subagentTool': 'Subagent tool',
   'transcript.delegatedBy': 'Delegated by {id}',
+  // The calls in a run that subagents made and that returned normally, on one chip.
+  'transcript.subagentCalls.one': '{calls} tool calls from a subagent',
+  'transcript.subagentCalls.other': '{calls} tool calls from {agents} subagents',
   'transcript.callNumber': '{tool} · Call {number}',
   'transcript.call': 'Tool call',
   'transcript.result': 'Result',

@@ -546,7 +546,7 @@ describe('grouped tool calls', () => {
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(5);
   });
 
-  it('keeps reasoning activities separate at delegation, attempt and message boundaries', () => {
+  it('keeps one activity across subagent calls but separates it at attempt and message boundaries', () => {
     const events: AgentEvent[] = [
       { kind: 'thinking', text: 'Inspect the main task.', attemptNo: 1, sourceEventId: 1 },
       { kind: 'tool_use', tool: 'Read', detail: 'main.ts', attemptNo: 1, sourceEventId: 2 },
@@ -581,12 +581,13 @@ describe('grouped tool calls', () => {
     const renderStructured = vi.fn(renderEvent);
     render(<EventList events={events} jobId={jobId} renderEvent={renderStructured} />);
 
+    // The subagent's calls have no result yet, so each keeps a chip of its own.
     const groups = screen.getAllByRole('list', { name: 'Tool calls' });
     expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([
-      1, 2, 1, 1, 1, 1,
+      4, 1, 1, 1,
     ]);
     const reasoningSections = screen.getAllByLabelText('Agent reasoning');
-    expect(reasoningSections).toHaveLength(5);
+    expect(reasoningSections).toHaveLength(4);
     for (const section of reasoningSections) {
       expect(section.tagName).toBe('DETAILS');
       expect(section).not.toHaveAttribute('open');
@@ -594,8 +595,8 @@ describe('grouped tool calls', () => {
     for (const event of events) {
       if (event.kind === 'thinking') expect(screen.getByText(event.text)).not.toBeVisible();
     }
-    expect(within(groups[1]).getAllByText('Subagent tool')).toHaveLength(2);
-    for (const group of [groups[0], ...groups.slice(2)]) {
+    expect(within(groups[0]).getAllByText('Subagent tool')).toHaveLength(2);
+    for (const group of groups.slice(1)) {
       expect(within(group).queryByText('Subagent tool')).not.toBeInTheDocument();
     }
     expect(renderStructured).toHaveBeenCalledWith(events[9], 9, 'ajob_1:e10');
@@ -603,16 +604,16 @@ describe('grouped tool calls', () => {
     const assistantMessage = screen.getByText('The retry is ready.');
     const userMessage = screen.getByText('Check the examples too.');
     expect(
-      groups[3].compareDocumentPosition(assistantMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
+      groups[1].compareDocumentPosition(assistantMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      assistantMessage.compareDocumentPosition(groups[4]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      assistantMessage.compareDocumentPosition(groups[2]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      groups[4].compareDocumentPosition(userMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
+      groups[2].compareDocumentPosition(userMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      userMessage.compareDocumentPosition(groups[5]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      userMessage.compareDocumentPosition(groups[3]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
   });
@@ -922,43 +923,34 @@ describe('grouped tool calls', () => {
     expect(screen.getByText(/"step": "Review"/)).toBeVisible();
   });
 
-  it('groups child calls only with calls from the same recorded delegation', () => {
+  it('folds the calls subagents made into one chip that keeps each call anchored', () => {
+    const call = (sourceEventId: number, parentToolUseId?: string): AgentEvent => ({
+      kind: 'tool_use',
+      tool: 'Read',
+      detail: `file ${sourceEventId}`,
+      sourceEventId,
+      parentToolUseId,
+      resultState: 'received',
+      output: ['ok'],
+    });
     render(
       <EventList
         jobId={jobId}
         renderEvent={renderEvent}
-        events={[
-          { kind: 'tool_use', tool: 'Bash', detail: 'main', sourceEventId: 1 },
-          {
-            kind: 'tool_use',
-            tool: 'Read',
-            detail: 'child a',
-            sourceEventId: 2,
-            parentToolUseId: 'a',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Bash',
-            detail: 'child a tests',
-            sourceEventId: 3,
-            parentToolUseId: 'a',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Read',
-            detail: 'child b',
-            sourceEventId: 4,
-            parentToolUseId: 'b',
-          },
-        ]}
+        events={[call(1), call(2, 'a'), call(3, 'b'), call(4, 'a')]}
       />,
     );
 
-    const groups = screen.getAllByRole('list', { name: 'Tool calls' });
-    expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([1, 2, 1]);
-    expect(within(groups[0]).queryByText('Subagent tool')).not.toBeInTheDocument();
-    expect(within(groups[1]).getAllByText('Subagent tool')).toHaveLength(2);
-    expect(within(groups[2]).getByText('Subagent tool')).toHaveAttribute('title', 'Delegated by b');
+    const chips = within(screen.getByRole('list', { name: 'Tool calls' })).getAllByRole('listitem');
+    expect(chips).toHaveLength(2);
+    expect(chips[0]).toHaveTextContent('Read: file 1');
+    expect(chips[1]).toHaveTextContent('3 tool calls from 2 subagents');
+    expect(chips[1]).toHaveAttribute('data-block-key', 'ajob_1:e2');
+    for (const id of [3, 4]) {
+      const anchor = chips[1].querySelector(`[data-block-key="ajob_1:e${id}"]`);
+      expect(anchor).toHaveAttribute('aria-hidden', 'true');
+    }
+    expect(screen.queryByText('Subagent tool')).not.toBeInTheDocument();
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(4);
   });
 

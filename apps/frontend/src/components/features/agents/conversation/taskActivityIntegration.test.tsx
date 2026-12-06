@@ -9,7 +9,7 @@ import { RUNNING_JOB } from '@/test/agentJobs';
 import { ActivityWindow } from './ActivityWindow';
 import { buildActivityOverview } from './activityOverview';
 import { toDisplayJob } from '../adapt/jobAdapter';
-import { EventRow } from './ChatMessages';
+import { EventList, EventRow } from './ChatMessages';
 import { eventBlockKey } from './conversationTurnNavigation';
 import { ToolActivityDetails } from './ToolActivityDetails';
 import { ToolStepDetails } from '../trajectory/ToolStepDetails';
@@ -498,6 +498,50 @@ describe('task and delegation activity in the conversation', () => {
     expect(buildTrajectorySteps(events).some((step) => step.detail === 'Child findings')).toBe(
       true,
     );
+  });
+
+  it('keeps a running turn to one row while two subagents’ calls interleave with the lead’s', () => {
+    const review = { parent_tool_use_id: 'review' };
+    const audit = { parent_tool_use_id: 'audit' };
+    const events = [
+      event(1, 'tool_use', { name: 'Agent', id: 'review', input: { description: 'Review' } }),
+      event(2, 'tool_use', { name: 'Agent', id: 'audit', input: { description: 'Audit' } }),
+      event(3, 'tool_result', { tool_use_id: 'review', content: 'Started in background.' }),
+      event(4, 'tool_result', { tool_use_id: 'audit', content: 'Started in background.' }),
+      event(5, 'tool_use', { name: 'Read', id: 'r1', input: { file_path: 'a.ts' }, ...review }),
+      event(6, 'tool_use', { name: 'Grep', id: 'a1', input: { pattern: 'TODO' }, ...audit }),
+      event(7, 'tool_result', { tool_use_id: 'r1', content: 'export {}', ...review }),
+      event(8, 'tool_use', { name: 'Bash', id: 'lead', input: { command: 'git status' } }),
+      event(9, 'tool_result', { tool_use_id: 'a1', content: 'No matches', ...audit }),
+      event(10, 'tool_result', { tool_use_id: 'lead', content: 'clean' }),
+      event(11, 'tool_use', { name: 'Read', id: 'r2', input: { file_path: 'b.ts' }, ...review }),
+      event(12, 'tool_result', { tool_use_id: 'r2', content: 'export {}', ...review }),
+      event(13, 'tool_use', { name: 'Bash', id: 'a2', input: { command: 'npm test' }, ...audit }),
+      event(14, 'message', { text: 'Child findings', ...review }),
+    ];
+    const rows = toDisplayJob(job, { events }).events;
+    render(
+      <EventList
+        events={rows}
+        jobId="job"
+        renderEvent={(row, _index, blockKey) => <EventRow event={row} blockKey={blockKey} />}
+        showActivityDetails={false}
+      />,
+    );
+
+    const calls = within(screen.getByRole('list', { name: 'Tool calls' })).getAllByRole('listitem');
+    expect(calls).toHaveLength(5);
+    expect(calls[2]).toHaveTextContent(/^3 tool calls from 2 subagents$/);
+    expect(calls[2]).toHaveAttribute('data-block-key', 'job:e5');
+    expect(calls[3]).toHaveTextContent('Bash: git status');
+    // The audit's test run has no result yet, so it keeps a chip of its own.
+    expect(calls[4]).toHaveTextContent('Waiting for result');
+    expect(within(calls[4]).getByText('Subagent tool')).toHaveAttribute(
+      'title',
+      'Delegated by audit',
+    );
+    expect(screen.queryByText('Child findings')).not.toBeInTheDocument();
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(rows.length);
   });
 });
 

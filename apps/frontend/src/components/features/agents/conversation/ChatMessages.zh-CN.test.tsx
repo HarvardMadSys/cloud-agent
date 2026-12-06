@@ -8,7 +8,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 
 import type { AgentEvent } from '../types';
-import { EventRow, HistoryTurn } from './ChatMessages';
+import { EventList, EventRow, HistoryTurn } from './ChatMessages';
 import { SubagentLinks } from './SubagentSwitch';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
@@ -155,5 +155,37 @@ describe('a recorded call in Chinese', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '展开工具调用' }));
     expect(screen.getByText('正在等待工具结果…')).toBeInTheDocument();
+  });
+});
+
+describe('subagent calls folded in Chinese', () => {
+  /** A call one subagent made that returned normally. */
+  const call = (id: number, owner: string): AgentEvent => ({
+    kind: 'tool_use',
+    tool: 'Read',
+    detail: `file ${id}`,
+    output: ['ok'],
+    resultState: 'received',
+    sourceEventId: id,
+    parentToolUseId: owner,
+  });
+
+  it.each([
+    { owners: ['a', 'a'], text: '来自子 Agent 的 2 次工具调用' },
+    { owners: ['a', 'b', 'a'], text: '来自 2 个子 Agent 的 3 次工具调用' },
+  ])('counts them as $text', ({ owners, text }) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(
+      <LocaleProvider>
+        <EventList
+          events={owners.map((owner, index) => call(index + 1, owner))}
+          jobId="history"
+          renderEvent={() => null}
+        />
+      </LocaleProvider>,
+    );
+
+    const calls = screen.getByRole('list', { name: '工具调用' });
+    expect(within(calls).getByRole('listitem')).toHaveTextContent(new RegExp(`^${text}$`));
   });
 });

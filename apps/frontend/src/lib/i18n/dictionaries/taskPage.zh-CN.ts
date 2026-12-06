@@ -62,6 +62,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.hideCalls.other': '收起工具调用',
   'transcript.subagentTool': '子 Agent 工具',
   'transcript.delegatedBy': '委派自 {id}',
+  'transcript.subagentCalls.one': '来自子 Agent 的 {calls} 次工具调用',
+  'transcript.subagentCalls.other': '来自 {agents} 个子 Agent 的 {calls} 次工具调用',
   'transcript.callNumber': '{tool} · 第 {number} 次调用',
   'transcript.call': '工具调用',
   'transcript.result': '结果',

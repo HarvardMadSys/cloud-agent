@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  Fragment,
-  memo,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Fragment, memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { Markdown } from '@/components/ui/Markdown';
@@ -30,11 +21,21 @@ import { ToolActivityDetails } from './ToolActivityDetails';
 import { Chevron, ToolIcon } from './activityIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention, toolSummary } from './toolSummary';
+import {
+  ToolCallRun,
+  toolResultLabel,
+  type InspectTranscriptEvent,
+  type ToolActivityItem,
+} from './ToolCallRun';
 import type { TranscriptPresentation } from './transcriptPresentation';
-import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
+import {
+  ProcessDisclosureState,
+  useToolDisclosure,
+  type DisclosureState,
+} from './transcriptDisclosure';
 import { drawsSame } from './drawsSame';
 
-export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
+export type { InspectTranscriptEvent };
 
 // What a first run's milestones mean, said once: on the first turn of the
 // owner's first conversation, and never again. The rest need no gloss.
@@ -100,49 +101,6 @@ function LifecycleRow({
       {row}
       <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">{t(caption)}</p>
     </div>
-  );
-}
-
-type ToolActivityItem = {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  blockKey?: string;
-};
-
-function useToolDisclosure(key: string, presentation?: TranscriptPresentation) {
-  const states = useContext(ProcessDisclosureState);
-  const [expanded, setExpanded] = useState(() => {
-    const saved = states?.get(key);
-    return saved && saved.presentation === presentation
-      ? saved.expanded
-      : presentation === 'detailed';
-  });
-  const previousPresentation = useRef(presentation);
-  useEffect(() => {
-    if (previousPresentation.current === presentation) return;
-    previousPresentation.current = presentation;
-    setExpanded(presentation === 'detailed');
-  }, [presentation]);
-  useEffect(() => {
-    states?.set(key, { expanded, presentation });
-  }, [states, key, expanded, presentation]);
-  return [expanded, setExpanded] as const;
-}
-
-function toolResultLabel(event: ToolActivityItem['event'], t: ReturnType<typeof useT>): string {
-  return t(
-    event.resultState === 'unknown'
-      ? 'transcript.callUnknown'
-      : event.resultState === 'cancelled'
-        ? 'transcript.callInterrupted'
-        : event.outputIsError || event.resultState === 'failed'
-          ? 'transcript.callFailed'
-          : event.resultState === 'not_recorded'
-            ? 'transcript.callNotRecorded'
-            : event.resultState === 'waiting'
-              ? 'transcript.callWaiting'
-              : event.resultState === 'received' || event.output !== undefined
-                ? 'transcript.callReceived'
-                : 'transcript.callNotRecorded',
   );
 }
 
@@ -240,168 +198,12 @@ function RichToolActivityView({
       </section>
     );
   }
-  return (
-    <ToolActivity tools={[{ event, blockKey }]} {...{ presentation, jobId, onInspectEvent }} />
-  );
+  return <ToolCallRun tools={[{ event, blockKey }]} {...{ presentation, jobId, onInspectEvent }} />;
 }
 
 // A row is drawn again only when its own props change: a running turn draws
 // its list for every streamed event, and most of its rows are as they were.
 const RichToolActivity = memo(RichToolActivityView);
-
-function ToolActivityBody({
-  tools,
-  presentation,
-  jobId,
-  onInspectEvent,
-}: {
-  tools: ToolActivityItem[];
-  presentation?: TranscriptPresentation;
-  jobId?: string;
-  onInspectEvent?: InspectTranscriptEvent;
-}) {
-  const t = useT();
-  const detailsId = useId();
-  const [expanded, setExpanded] = useToolDisclosure(
-    `tools:${tools[0]?.blockKey ?? detailsId}`,
-    presentation,
-  );
-  const calls = tools.length === 1 ? 'one' : 'other';
-
-  return (
-    <div className={`my-1 min-w-0 ${tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
-      <div className="flex min-w-0 items-center gap-2 py-1 text-xs text-gray-500 dark:text-gray-400">
-        <ul
-          role="list"
-          aria-label={t('transcript.calls')}
-          tabIndex={0}
-          className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-md focus-visible:outline-crimson"
-        >
-          {tools.map(({ event, blockKey }, index) => {
-            // Compact shows the tool alone; richer views add what it ran on.
-            const label = presentation === 'compact' ? event.tool : toolSummary(event);
-            return (
-              <li
-                key={blockKey ?? index}
-                data-block-key={blockKey}
-                title={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 dark:bg-gray-800"
-              >
-                <ToolIcon tool={event.tool} />
-                {event.parentToolUseId ? (
-                  <span
-                    title={t('transcript.delegatedBy', { id: event.parentToolUseId })}
-                    className="text-[10px] text-gray-600 dark:text-gray-400"
-                  >
-                    {t('transcript.subagentTool')}
-                  </span>
-                ) : null}
-                {onInspectEvent && jobId ? (
-                  <button
-                    type="button"
-                    onClick={() => onInspectEvent(event, jobId)}
-                    aria-label={t('transcript.inspectTool', { summary: toolSummary(event) })}
-                    className="ui-focus-ring max-w-80 truncate rounded text-left font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
-                  >
-                    {label}
-                  </button>
-                ) : (
-                  <span className="max-w-80 truncate font-medium text-gray-700 dark:text-gray-300">
-                    {label}
-                  </span>
-                )}
-                {event.diffStat ? (
-                  <span className="max-w-20 truncate font-mono" title={event.diffStat}>
-                    {event.diffStat}
-                  </span>
-                ) : null}
-                <span
-                  className={
-                    event.outputIsError || event.resultState === 'failed'
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-gray-500 dark:text-gray-400'
-                  }
-                >
-                  {toolResultLabel(event, t)}
-                </span>
-                <SubagentSwitch event={event} jobId={jobId} compact />
-              </li>
-            );
-          })}
-        </ul>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          onClick={() => setExpanded((value) => !value)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
-        >
-          <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
-        </button>
-      </div>
-      <div
-        id={detailsId}
-        hidden={!expanded}
-        className="mt-1 space-y-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
-      >
-        {expanded &&
-          tools.map(({ event, blockKey }, index) => {
-            const call =
-              event.input === undefined
-                ? event.detail
-                : typeof event.input === 'string'
-                  ? event.input
-                  : JSON.stringify(event.input, null, 2);
-            return (
-              <section
-                key={blockKey ?? index}
-                className="space-y-2 border-b border-gray-200 pb-3 last:border-b-0 last:pb-0 dark:border-gray-700"
-              >
-                <p className="flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300">
-                  <ToolIcon tool={event.tool} />
-                  <span>{t('transcript.callNumber', { tool: event.tool, number: index + 1 })}</span>
-                </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.call')}</p>
-                <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-100 px-3 py-2.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-900 dark:text-gray-300">
-                  {call}
-                </pre>
-                <p className="text-xs text-gray-500 dark:text-gray-400">{t('transcript.result')}</p>
-                {event.output !== undefined ? (
-                  <pre
-                    className={`max-h-72 overflow-auto whitespace-pre-wrap rounded-md px-3 py-2.5 font-mono text-xs leading-relaxed ${
-                      event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'
-                    }`}
-                  >
-                    {event.output.join('\n') || t('transcript.noOutputText')}
-                  </pre>
-                ) : (
-                  <p className="text-xs text-muted">
-                    {event.resultState && event.resultState !== 'waiting'
-                      ? toolResultLabel(event, t)
-                      : t('transcript.waitingResult')}
-                  </p>
-                )}
-              </section>
-            );
-          })}
-      </div>
-    </div>
-  );
-}
-
-const ToolActivity = memo(
-  ToolActivityBody,
-  (previous, next) =>
-    previous.presentation === next.presentation &&
-    previous.jobId === next.jobId &&
-    previous.onInspectEvent === next.onInspectEvent &&
-    previous.tools.length === next.tools.length &&
-    previous.tools.every(
-      (tool, index) =>
-        tool.event === next.tools[index].event && tool.blockKey === next.tools[index].blockKey,
-    ),
-);
 
 /** Consecutive reasoning and calls share one activity group. */
 export function EventList({
@@ -462,7 +264,6 @@ export function EventList({
       });
       continue;
     }
-    const parentToolUseId = event.kind === 'tool_use' ? event.parentToolUseId : undefined;
     const foldable = processMayFold(event);
     const tools: ToolActivityItem[] = [];
     const reasoning: {
@@ -473,13 +274,14 @@ export function EventList({
     let nextIndex = index;
     while (nextIndex < events.length) {
       const next = events[nextIndex];
+      // Subagents' calls stay in the run: they interleave with the main
+      // agent's, and splitting at each change of caller made a row per call.
       if (
         !isCompactActivity(next) ||
         next.attemptNo !== event.attemptNo ||
         // Completed activity can fold around a call that still needs attention.
         // Keep the same partitions in every mode so reading anchors stay put.
-        (completed && processMayFold(next) !== foldable) ||
-        (next.kind === 'tool_use' ? next.parentToolUseId : undefined) !== parentToolUseId
+        (completed && processMayFold(next) !== foldable)
       )
         break;
       const nextBlockKey = eventBlockKey(jobId, next, nextIndex);
@@ -513,7 +315,7 @@ export function EventList({
             </div>
           ) : null}
           {tools.length > 0 ? (
-            <ToolActivity key="tools" tools={tools} {...{ presentation, jobId, onInspectEvent }} />
+            <ToolCallRun key="tools" tools={tools} {...{ presentation, jobId, onInspectEvent }} />
           ) : null}
         </Fragment>
       ),

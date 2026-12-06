@@ -185,6 +185,14 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
+In Chat, a subagent's calls stay in the run of calls around them, since they
+arrive interleaved with the main agent's. Two or more that returned normally
+fold into one chip that counts them and the subagents that made them. A call
+that failed, was interrupted or still waits keeps a chip of its own, as does
+one that starts a subagent. **Show tool calls** lists every call in the run,
+folded ones included, and a folded call keeps its reading anchor on the fold's
+chip (`ToolCallRun.tsx`).
+
 ### Turn screenshots and sandbox incidents
 
 After a turn settles, the transcript shows up to six of the latest raster

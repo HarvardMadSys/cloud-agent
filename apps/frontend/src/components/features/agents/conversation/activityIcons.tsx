@@ -1,5 +1,5 @@
 // The icons of the transcript's activity: the chevron that opens a disclosure,
-// and the kind of tool a call used.
+// the kind of tool a call used, and the subagents whose calls a chip counts.
 
 export function Chevron({ className = '' }: { className?: string }) {
   return (
@@ -42,6 +42,25 @@ export function ToolIcon({ tool }: { tool: string }) {
       strokeWidth={2}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d={path} />
+    </svg>
+  );
+}
+
+export function SubagentsIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM3 20a6 6 0 0 1 12 0m1-14.87a3 3 0 0 1 0 5.74M18 14.5a6 6 0 0 1 3 5.5"
+      />
     </svg>
   );
 }

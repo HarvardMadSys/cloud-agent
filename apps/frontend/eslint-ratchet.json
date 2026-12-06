@@ -145,7 +145,8 @@
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
         "src/app/(agents)/admin/settings/AgentVersions.tsx",
-        "src/components/features/agents/composer/PendingMessageQueue.tsx"
+        "src/components/features/agents/composer/PendingMessageQueue.tsx",
+        "src/components/features/agents/conversation/ChatMessages.tsx"
       ],
       "rules": {
         "complexity": ["error", 25]
@@ -172,10 +173,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
-        "src/components/features/agents/conversation/ChatMessages.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -444,7 +442,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1052
+            "max": 854
           }
         ]
       }
