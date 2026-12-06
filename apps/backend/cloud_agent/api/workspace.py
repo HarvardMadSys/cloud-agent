@@ -56,6 +56,7 @@ from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
     _workspace_not_materialized,
 )
+from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
@@ -86,6 +87,7 @@ from cloud_agent.schemas import (
     AgentWorkspaceWriteRequest,
 )
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
+from cloud_agent_shared.subscriptions import subscription_runtime
 from cloud_agent_shared.workspace_browser import WorkspacePathError, normalize_workspace_path
 
 if TYPE_CHECKING:
@@ -234,6 +236,40 @@ async def _terminal_owner_workspace(
         await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)
         job["terminal_resume_pending"] = False
     return job, sandbox_manager
+
+
+def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
+    """The member a sign-in terminal runs its agent CLI's login for, or the refusal.
+
+    Only a chat whose turns run on its agent's own subscription, while this
+    deployment offers that subscription, and only once the chat's agent has a
+    place in its sandbox (its first turn gives it one). The terminal is the
+    owner's: ``_terminal_owner_workspace`` has already read the job as theirs.
+    """
+    runtime = str(job.get("runtime") or "")
+    if (
+        subscription_runtime(job.get("model_connection_id")) != runtime
+        or subscription_offer(runtime) is None
+    ):
+        raise typed_error(
+            409,
+            "subscription_unavailable",
+            "This chat does not run on a subscription this deployment offers.",
+        )
+    sandbox = job.get("thread_sandbox") or {}
+    slot = sandbox.get("resident_slot_id")
+    if slot is None:
+        raise typed_error(
+            409,
+            "workspace_unavailable",
+            "This chat's agent has no place in its sandbox yet. Send a message first.",
+        )
+    return {
+        "runtime_id": runtime,
+        "runtime_version": sandbox.get("runtime_version") or None,
+        "slot_id": int(slot),
+        "thread_id": str(job["thread_id"]),
+    }
 
 
 async def _terminal_control(
@@ -617,7 +653,11 @@ async def create_agent_job_terminal(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> Response:
-    """Open an interactive PTY in the agent's workspace."""
+    """Open an interactive PTY in the agent's workspace.
+
+    With ``sign_in``, the PTY runs the chat's agent CLI's own login as the
+    chat's agent instead of a shell (:func:`_member_sign_in`).
+    """
     job, sandbox_manager = await _terminal_owner_workspace(
         job_id=job_id,
         user=user,
@@ -625,11 +665,12 @@ async def create_agent_job_terminal(
         app_credentials=app_credentials,
         require_ready=True,
     )
+    sign_in = _member_sign_in(job) if body.sign_in else None
     environment = (
         await require_store(store).environments.get_environment_binding(
             user["user_id"], job["environment_binding_id"]
         )
-        if job.get("environment_binding_id")
+        if job.get("environment_binding_id") and sign_in is None
         else None
     )
     if environment is not None and not environment.required:
@@ -655,6 +696,7 @@ async def create_agent_job_terminal(
                             cols=body.cols,
                             profiling=profiling,
                             **({"environment": environment} if environment else {}),
+                            **({"sign_in": sign_in} if sign_in else {}),
                         ),
                     )
                 except SandboxManagerError as exc:

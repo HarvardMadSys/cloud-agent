@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared.model_connections import anthropic_base_url
 from cloud_agent_shared.runtime_catalog import CLAUDE_CODE
+from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 
 from ..base import (
     COMPAT_ORIGIN,
@@ -20,6 +21,7 @@ from ..base import (
     RuntimeCapabilities,
     RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
+    SubscriptionBaseUrl,
     compat_cli_credential,
     compat_effort_env,
     compat_launch,
@@ -141,9 +143,21 @@ class ClaudeCodeRuntime(AgentRuntime):
         ``config_dir`` relocates the CLI's config/session storage inside the
         retained container's writable layer; ``resume_session_id`` continues
         an earlier native session after the resident process was replaced.
+
+        On the owner's own Claude subscription (``SubscriptionBaseUrl``) the
+        CLI runs on the login its owner stored in ``config_dir`` with the CLI's
+        own ``claude auth login``: it is given no key and no URL, and nothing
+        that would outrank that login (``CLAUDE_SUBSCRIPTION.clear_env``).
         """
         del workdir, provides_isolation
-        anthropic_url = self.inference_base_url(model_base_url)
+        subscription = isinstance(model_base_url, SubscriptionBaseUrl)
+        if subscription and not config_dir:
+            # Without its member's own config dir the CLI would look for a
+            # login in a HOME that is not the owner's.
+            raise RuntimeConnectionUnsupportedError(
+                "a turn on a Claude subscription needs its member's own config dir"
+            )
+        anthropic_url = "" if subscription else self.inference_base_url(model_base_url)
         translated = isinstance(model_base_url, MessagesViaChatUrl)
         argv = [
             self.binary,
@@ -249,6 +263,13 @@ class ClaudeCodeRuntime(AgentRuntime):
             # Session files land in the retained container layer instead of a
             # process-private HOME, so docker stop/start can resume them.
             env["CLAUDE_CONFIG_DIR"] = config_dir
+        if subscription:
+            # Every one of these outranks the stored login or moves it to
+            # another host; the CLI's own small-model and subagent defaults
+            # are its plan's to choose.
+            for name in CLAUDE_SUBSCRIPTION.clear_env:
+                env.pop(name, None)
+            return argv, env
         if isinstance(model_base_url, MessagesViaChatUrl):
             # The model is pinned later through ``--model``; the helper locks to it.
             return compat_launch(

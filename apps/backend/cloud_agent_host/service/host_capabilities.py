@@ -32,6 +32,7 @@ from cloud_agent_shared.shared_protocol import (
     mid_turn_input_capability,
     shared_deployment_capability,
 )
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -154,6 +155,9 @@ def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any
         *capabilities,
         ENVIRONMENT_SNAPSHOT_CAPABILITY,
         *HOST_MODEL_CONNECTION_CAPABILITIES,
+        # Runs a member on its owner's own vendor sign-in, checking it before
+        # the CLI starts, and opens that member's sign-in terminal.
+        SUBSCRIPTION_CAPABILITY,
         # Only a host whose sandboxes reach the model relay runs a turn on a
         # relayed connection: one the deployment provides, or an owner's that
         # the control plane keeps the key of.

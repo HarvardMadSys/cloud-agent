@@ -250,6 +250,9 @@ it('requires a draft, a model on a connection, and enabled controls to start rew
   expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} connectionId={null} onApply={onApply} />);
   expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
+  // An agent's own subscription is signed in only inside a chat's sandbox.
+  view.rerender(<PromptRewrite {...initial} connectionId="sub_claude-code" onApply={onApply} />);
+  expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
   view.rerender(<PromptRewrite {...initial} disabled onApply={onApply} />);
   expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toBeDisabled();
   expect(screen.getByRole('checkbox')).toBeDisabled();

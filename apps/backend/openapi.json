@@ -4125,6 +4125,14 @@
           },
           "skill_limits": {
             "$ref": "#/components/schemas/SkillLimits"
+          },
+          "subscription_sources": {
+            "description": "Agents this deployment lets an owner run on their own vendor subscription, signed in inside the chat's sandbox. A model chosen from one is submitted with the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only.",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionModelSource"
+            },
+            "title": "Subscription Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -4965,14 +4973,14 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The owner's own model connection the model runs on. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
+            "description": "Where the model runs: one of the owner's own model connections, one the deployment provides, or the agent's own subscription (`sub_<runtime>`) where the deployment offers it. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
             "title": "Model Connection Id"
           },
           "plugins": {
@@ -6463,7 +6471,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -7556,6 +7564,12 @@
             "minimum": 2.0,
             "title": "Rows",
             "type": "integer"
+          },
+          "sign_in": {
+            "default": false,
+            "description": "Run the chat's agent CLI's own login command as the chat's agent, instead of a shell, for a chat on its owner's own subscription. The login is stored where that agent keeps its state in the sandbox; nothing else receives it.",
+            "title": "Sign In",
+            "type": "boolean"
           }
         },
         "title": "AgentTerminalSessionCreateRequest",
@@ -7856,7 +7870,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -17792,6 +17806,11 @@
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "subscription": {
+            "default": false,
+            "title": "Subscription",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24114,6 +24133,58 @@
           "updated_at"
         ],
         "title": "SshServerView",
+        "type": "object"
+      },
+      "SubscriptionModelSource": {
+        "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\nThe shape of a provided source, so the composer lists it beside them:\n``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with\n(Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that\none agent, at Auto only, so ``model_efforts`` stays empty. Whether the owner\nis signed in is known only inside a chat's sandbox; a turn that is not\nends with ``subscription_sign_in_required``.",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_efforts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ModelEffortOffer"
+              },
+              "type": "object"
+            },
+            "title": "Model Efforts",
+            "type": "object"
+          },
+          "model_runtimes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Model Runtimes",
+            "type": "object"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agent",
+          "models"
+        ],
+        "title": "SubscriptionModelSource",
         "type": "object"
       },
       "SuggestInput": {
@@ -39862,7 +39933,7 @@
         "summary": "List Agent Job Terminals"
       },
       "post": {
-        "description": "Open an interactive PTY in the agent's workspace.",
+        "description": "Open an interactive PTY in the agent's workspace.\n\nWith ``sign_in``, the PTY runs the chat's agent CLI's own login as the\nchat's agent instead of a shell (:func:`_member_sign_in`).",
         "operationId": "create_agent_job_terminal_v1_agent_jobs__job_id__terminals_post",
         "parameters": [
           {

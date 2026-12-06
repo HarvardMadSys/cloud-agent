@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
+from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 
 from ..base import (
     COMPAT_ORIGIN,
@@ -16,7 +17,9 @@ from ..base import (
     AgentRuntime,
     ResponsesViaChatUrl,
     RuntimeCapabilities,
+    RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
+    SubscriptionBaseUrl,
     compat_cli_credential,
     compat_launch,
     openai_base_url,
@@ -191,6 +194,13 @@ class CodexRuntime(AgentRuntime):
         native binary without its npm shim when it can.
         """
         _ = (workdir, provides_isolation, resume_session_id, activation_dir)
+        if isinstance(model_base_url, SubscriptionBaseUrl):
+            return self._subscription_launch(
+                mcp_config=mcp_config,
+                model_base_url=model_base_url,
+                reasoning_effort=reasoning_effort,
+                session_state_dir=session_state_dir,
+            )
         # An owner connection's exact URL, or the Gateway's normalized one. The
         # provider id stays the one ``CodexAppServerSession`` names in its
         # thread RPC; only where it points changes. Both speak Responses,
@@ -235,6 +245,47 @@ class CodexRuntime(AgentRuntime):
                 model=model,
                 reasoning_effort=reasoning_effort,
             )
+        return argv, env
+
+    #: The provider a ChatGPT sign-in runs on: Codex's own, which reads the
+    #: login from ``$CODEX_HOME/auth.json``. The session's thread RPCs name it.
+    SUBSCRIPTION_PROVIDER = "openai"
+
+    def _subscription_launch(
+        self,
+        *,
+        mcp_config: RuntimeMCPConfig,
+        model_base_url: str,
+        reasoning_effort: str | None,
+        session_state_dir: str | None,
+    ) -> tuple[list[str], dict[str, str]]:
+        """The app-server on its owner's own ChatGPT sign-in.
+
+        No provider override, key or URL: the built-in ``openai`` provider
+        uses the login ``codex login --device-auth`` stored in the member's
+        own ``CODEX_HOME``, and reaches OpenAI itself. Every variable that
+        would outrank that login (``CODEX_SUBSCRIPTION.clear_env``) is left
+        unset.
+        """
+        if not session_state_dir:
+            raise RuntimeConnectionUnsupportedError(
+                "a turn on a ChatGPT subscription needs its member's own Codex home"
+            )
+        argv = [
+            *NATIVE_LAUNCHER,
+            self.binary,
+            *self.effort_args(reasoning_effort),
+            *self._mcp_args(mcp_config, model_base_url=model_base_url),
+            "-c",
+            f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',
+            # The login method stays the stored one even if a key is ever set.
+            "-c",
+            'forced_login_method="chatgpt"',
+            "app-server",
+        ]
+        env = {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
+        for name in CODEX_SUBSCRIPTION.clear_env:
+            env.pop(name, None)
         return argv, env
 
     #: What a translated Codex leaves out of its requests: 0.145.0 otherwise

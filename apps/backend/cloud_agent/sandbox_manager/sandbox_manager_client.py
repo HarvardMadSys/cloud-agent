@@ -549,8 +549,13 @@ class SandboxManagerClient:
         environment: Any = None,
         action_id: str | None = None,
         run_id: str | None = None,
+        sign_in: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Open one interactive terminal in a durable workspace."""
+        """Open one interactive terminal in a durable workspace.
+
+        ``sign_in`` names a member whose own agent CLI runs its login there
+        instead of a shell: its runtime and version, slot and thread.
+        """
         if environment is not None and environment.required:
             await self.require_environment_capability()
         else:
@@ -568,6 +573,7 @@ class SandboxManagerClient:
                     else {}
                 ),
                 **({"action_id": action_id, "run_id": run_id} if action_id else {}),
+                **({"sign_in": dict(sign_in)} if sign_in is not None else {}),
             },
             headers=self._profiling_headers(profiling),
         )

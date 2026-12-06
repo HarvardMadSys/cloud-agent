@@ -350,6 +350,7 @@ class MemberExecMixin(GuestRootExec):
         slot_id: int,
         user_uid: int,
         user_gid: int,
+        login_dir: str,
         batch: MemberPreparation | None = None,
     ) -> None:
         """Kill unattached live CLI trees in exactly one private member slot.
@@ -357,19 +358,37 @@ class MemberExecMixin(GuestRootExec):
         Every launch reaps its slot first, which also drops the owner inference
         credentials an earlier launch left for its bash: a launch with them
         writes them again, and one whose owner removed them must not find them.
-        The reap and the removal after it run in one exec, or are queued on
-        ``batch`` with the rest of the member's preparation.
+        It drops the vendor logins of the chats the slot held before too, on
+        any source: ``login_dir`` is the launching chat's own
+        (:func:`cloud_agent_host.subscription_sign_in.member_login_dir`), the
+        only one the slot keeps. A slot freed by a deleted chat may next run
+        another's member, under the same UID, so its plugin installers and CLI
+        must not find that chat's login. The reap and the removals after it run
+        in one exec, or are queued on ``batch`` with the rest of the member's
+        preparation.
         """
         if not 0 <= slot_id < spec.resident_slot_capacity:
             raise ValueError("resident slot is outside this shared sandbox")
         if user_uid != MEMBER_UID_BASE + slot_id:
             raise ValueError("resident slot does not match its member uid")
+        if not re.fullmatch(
+            rf"{re.escape(MEMBER_TMPFS_ROOT)}/{slot_id}/logins/[0-9a-f]{{64}}", login_dir
+        ):
+            raise ValueError("the kept login is not one of this slot's")
         stale = member_preparation.MemberStep(
             (
                 "/bin/sh",
                 "-c",
+                "set -eu; "
                 f"rm -f -- {MEMBER_TMPFS_ROOT}/{slot_id}/resident-*.pid "
-                f"{member_inference_env_path(slot_id)}",
+                f"{member_inference_env_path(slot_id)}; "
+                'logins="${1%/*}"; '
+                'if test -L "$logins"; then rm -f -- "$logins"; fi; '
+                'if test -d "$logins"; then '
+                'find "$logins" -mindepth 1 -maxdepth 1 ! -name "${1##*/}" -exec rm -rf -- {} +; '
+                "fi",
+                "sh",
+                login_dir,
             ),
             timeout_s=20,
             failure=lambda stderr: SandboxError(

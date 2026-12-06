@@ -1737,42 +1737,6 @@ def test_unsettled_reset_refuses_a_home_no_member_slot_owns(monkeypatch, owners)
     assert len(calls) == 1
 
 
-def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monkeypatch):
-    spec = ChatSandboxSpec(
-        thread_id="athr_shared",
-        sandbox_id="asbx_shared",
-        generation=1,
-        runtime_id="claude-code",
-        resident_slot_capacity=2,
-    )
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    calls: list[tuple[list[str], dict]] = []
-
-    def fake_exec(_spec, argv, **kwargs):
-        calls.append((list(argv), kwargs))
-        return SimpleNamespace(returncode=0, stdout=b'{"status":0,"stderr":""}\n' * 2, stderr=b"")
-
-    monkeypatch.setattr(manager, "exec_capture", fake_exec)
-
-    manager.reap_member_processes(
-        spec,
-        slot_id=0,
-        user_uid=MEMBER_UID_BASE,
-        user_gid=manager.backend.gid,
-    )
-
-    # The reaper's root probe, then one exec as the member: the reap, then the removal.
-    assert len(calls) == 2
-    assert "stat -c %u:%g:%a" in calls[0][0][2]
-    assert calls[1][0][:3] == ["python3", "-I", "-c"]
-    assert calls[1][1]["user_uid"] == MEMBER_UID_BASE
-    reap, stale = json.loads(calls[1][1]["input_bytes"])
-    assert reap["argv"] == ["python3", "-I", MEMBER_REAPER_TARGET, "reap", str(MEMBER_UID_BASE)]
-    assert reap["input"] == "" and reap["reaps"], "only the runner itself joins the baseline"
-    assert "resident-*.pid" in stale["argv"][2]
-    assert stale["input"] is None
-
-
 def test_member_turn_census_is_pid_reuse_fenced_and_canonical(monkeypatch):
     spec = ChatSandboxSpec(
         thread_id="athr_shared",

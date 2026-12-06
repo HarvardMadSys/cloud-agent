@@ -9,6 +9,7 @@ import type {
 } from '@/lib/api/agents';
 import { memo, useCallback, useRef, type CSSProperties } from 'react';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
+import { chatSubscription } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -45,6 +46,7 @@ const WORKSPACE_JOB_FIELDS = [
   'sandboxId',
   'workspaceShared',
   'model',
+  'modelConnectionId',
   'reasoningEffort',
   'runtime',
   'conversationState',
@@ -68,6 +70,17 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
   ) as WorkspaceJob;
   previous.current = next;
   return next;
+}
+
+/** The sign-in a chat on its agent's own subscription offers in its Terminal tab. */
+function subscriptionSignIn(
+  config: AgentConfigApi | null,
+  job: WorkspaceJob,
+): { account: string; agent: string; runtime: string } | undefined {
+  const source = chatSubscription(config, job.modelConnectionId, job.runtime);
+  return source && job.runtime
+    ? { account: source.name, agent: source.agent, runtime: job.runtime }
+    : undefined;
 }
 
 /**
@@ -199,6 +212,7 @@ function WorkspacePanelsView({
               workspaceKey={workspaceKey}
               active={open && tab === 'terminal'}
               ready={terminalWorkspaceReady}
+              signIn={subscriptionSignIn(config, job)}
             />
           )
         ) : null}

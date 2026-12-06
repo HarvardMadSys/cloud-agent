@@ -511,14 +511,19 @@ class SandboxManagerClient:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        borrow_only: bool = False,
     ) -> dict[str, Any]:
-        """Open or reuse one member's supervisor-owned live process."""
+        """Open or reuse one member's supervisor-owned live process.
+
+        ``borrow_only`` is a probe's: reuse the live process or refuse.
+        """
         return self._shared_request(
             "POST",
             thread_id,
             "resident",
             payload={
                 "token": token,
+                "borrow_only": borrow_only,
                 "launch": {
                     **asdict(launch),
                     "environment": launch.environment.model_dump(mode="json")
