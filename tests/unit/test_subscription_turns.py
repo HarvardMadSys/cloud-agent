@@ -86,6 +86,8 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
         models_key("grok"),
         enabled_key("muse"),
         models_key("muse"),
+        enabled_key("antigravity"),
+        models_key("antigravity"),
     }
     assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
     assert all(key in settings.SETTINGS_BY_KEY for key in keys)

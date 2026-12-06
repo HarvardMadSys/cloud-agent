@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import io
 import json
 import logging
 import re
 import shlex
 import subprocess
+import tarfile
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -844,12 +846,14 @@ def test_a_vendor_release_is_fetched_at_its_pinned_digest_and_only_asked_its_ver
     fetch, scripts, _clean = docker.ran("create")
     asset = runtime_release("muse", MUSE).asset("amd64")
     assert fetch[fetch.index("-c") + 1] == runtime_downloads._FETCH_RELEASE
-    assert fetch[-5:] == [
+    # Meta's file is the binary itself: no tarball member to take out of it.
+    assert fetch[-6:] == [
         f"/opt/runtimes/muse/{MUSE}",
         asset.url,
         asset.sha256,
         "468724056",
         "muse",
+        "",
     ]
     assert scripts[scripts.index("--network") + 1] == "none"
     assert scripts[scripts.index("-c") + 1] == '"$1/bin/$2" --version'
@@ -857,6 +861,29 @@ def test_a_vendor_release_is_fetched_at_its_pinned_digest_and_only_asked_its_ver
     (checked,) = probe.calls
     assert (checked["runtime_id"], checked["version"]) == ("muse", MUSE)
     assert _reported(downloads, MUSE, "muse")["state"] == "ready"
+
+
+def test_a_tarball_release_names_the_one_member_that_is_the_binary(docker):
+    """Google's file is a tarball: the fetch is told which of its members is ``agy``."""
+    docker.scripts_output = "1.5.25\n"
+    downloads = _downloads()
+    downloads.apply([_target("1.5.25", runtime="antigravity")])
+
+    _run_once(downloads)
+
+    fetch, scripts, _clean = docker.ran("create")
+    asset = runtime_release("antigravity", "1.5.25").asset("amd64")
+    assert fetch[-6:] == [
+        "/opt/runtimes/antigravity/1.5.25",
+        asset.url,
+        asset.sha256,
+        "108905425",
+        "agy",
+        "antigravity",
+    ]
+    assert asset.url.endswith("/releases/download/1.5.25/agy_cli_linux_x64.tar.gz")
+    assert scripts[-2:] == ["/opt/runtimes/antigravity/1.5.25", "agy"]
+    assert _reported(downloads, "1.5.25", "antigravity")["state"] == "ready"
 
 
 def test_the_arm64_image_gets_the_arm64_file(docker):
@@ -869,7 +896,7 @@ def test_the_arm64_image_gets_the_arm64_file(docker):
 
     fetch = docker.ran("create")[0]
     asset = runtime_release("muse", MUSE).asset("arm64")
-    assert fetch[-4:-1] == [asset.url, asset.sha256, "415897832"]
+    assert fetch[-5:-2] == [asset.url, asset.sha256, "415897832"]
     assert asset.url.endswith("file=muse-aarch64-linux")
 
 
@@ -920,7 +947,7 @@ def test_the_release_becomes_the_binary_only_if_its_digest_matches(tmp_path, mat
     digest = hashlib.sha256(b"the release" if matches else b"another file").hexdigest()
     prefix = tmp_path / "opt" / "muse" / MUSE
 
-    arguments = [str(prefix), "https://example.test/muse", digest, "100", "muse"]
+    arguments = [str(prefix), "https://example.test/muse", digest, "100", "muse", ""]
     ran = subprocess.run(
         ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments],
         env={"PATH": f"{fake}:/usr/bin:/bin"},
@@ -938,6 +965,56 @@ def test_the_release_becomes_the_binary_only_if_its_digest_matches(tmp_path, mat
     else:
         assert ran.returncode != 0
         assert not binary.exists()
+
+
+def _tarball(path, members: dict[str, bytes]) -> str:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("members", "kept"),
+    [
+        ({"antigravity": b"the binary", "README": b"not kept"}, b"the binary"),
+        ({"bin/antigravity": b"elsewhere"}, None),
+    ],
+)
+def test_a_tarball_gives_the_binary_its_named_member_and_nothing_else(tmp_path, members, kept):
+    """Only the member the catalog names, streamed to a name the script chooses."""
+    tarball = tmp_path / "release.tar.gz"
+    digest = _tarball(tarball, members)
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "curl").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\n'
+        f'cp "{tarball}" "$out"\n'
+    )
+    (fake / "curl").chmod(0o755)
+    prefix = tmp_path / "opt" / "antigravity" / "1.5.25"
+
+    arguments = [str(prefix), "https://example.test/agy.tar.gz", digest, "100000", "agy"]
+    ran = subprocess.run(
+        ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments, "antigravity"],
+        env={"PATH": f"{fake}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    binary = prefix / "bin" / "agy"
+    if kept is None:
+        assert ran.returncode != 0
+        assert not binary.exists()
+        return
+    assert ran.returncode == 0, ran.stderr
+    assert binary.read_bytes() == kept
+    assert binary.stat().st_mode & 0o777 == 0o755
+    assert sorted(path.name for path in prefix.rglob("*")) == ["agy", "bin"]
 
 
 # ── removing what nothing needs ───────────────────────────────────────────

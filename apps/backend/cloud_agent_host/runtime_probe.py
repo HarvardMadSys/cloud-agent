@@ -236,6 +236,7 @@ def _context(
     credential: str = "runtime-probe",
     member_config_dir: str | None = None,
     base_env: dict[str, str] | None = None,
+    member_login_dir: str | None = None,
 ) -> LaunchContext:
     path = f"{runtime_bin_dir(runtime_id, version)}:{SANDBOX_PATH}"
 
@@ -283,6 +284,7 @@ def _context(
         activation_dir=_ACTIVATION_DIR,
         spawn_live=spawn,
         member_config_dir=member_config_dir,
+        member_login_dir=member_login_dir,
     )
 
 
@@ -308,6 +310,7 @@ def _sign_in_refused(box: _Container, runtime_id: str, version: str) -> ProbeRes
             credential="",
             member_config_dir=home,
             base_env={**dict(vendor.cli_env), **login_env(vendor, login)},
+            member_login_dir=login,
         )
     )
     try:

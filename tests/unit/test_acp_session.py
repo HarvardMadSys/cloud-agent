@@ -241,6 +241,24 @@ def test_a_later_process_resumes_its_session_on_the_turns_model(tmp_path) -> Non
     assert session.runtime.session_id == "sess-prev"
 
 
+def test_grok_build_started_on_its_model_is_not_moved_by_the_models_it_lists(
+    tmp_path,
+) -> None:
+    """Only an agent whose argv cannot name the model selects it from ``models``."""
+    process = _AcpProcess(
+        _initialized(loadSession=True, sessionCapabilities={"resume": {}}),
+        _answer("session-new-2", {"sessionId": "sess-1", "models": {"currentModelId": "grok"}}),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, spawned = _session(process, tmp_path)
+
+    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    ((argv, _env),) = spawned
+    assert argv[argv.index("--model") + 1] == _MODEL
+    assert [m["method"] for m in process.sent] == ["initialize", "session/new", "session/prompt"]
+
+
 def test_a_session_picked_up_by_load_drops_the_history_it_replays(tmp_path) -> None:
     process = _AcpProcess(
         _initialized(loadSession=True),

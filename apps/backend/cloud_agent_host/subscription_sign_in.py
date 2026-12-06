@@ -1,12 +1,13 @@
 """A member on its owner's own vendor sign-in: where the login is kept, and the check.
 
 The owner signs in with the agent's own CLI (``claude auth login``, ``codex
-login --device-auth``, ``grok login --device-auth``) in a terminal that runs as
-the chat's member, with the same private home the member's CLI keeps its state
-in, so the CLI finds the login where it looks for it. The login itself is kept
-on the member's own tmpfs (:func:`member_login_dir`), never in that home: the
-home is on the sandbox's disk, which checkpoints, archives and deletion backups
-copy out of the sandbox. Every check and every sign-in first puts the login's
+login --device-auth``, ``grok login --device-auth``, ``muse login``, ``agy acp
+--login``) in a terminal that runs as the chat's member, with the same private
+home the member's CLI keeps its state in, so the CLI finds the login where it
+looks for it. The login itself is kept on the member's own tmpfs
+(:func:`member_login_dir`), never in that home: the home is on the sandbox's
+disk, which checkpoints, archives and deletion backups copy out of the
+sandbox. Every check and every sign-in first puts the login's
 place in order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own
 command.
 
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
+    antigravity_member_home,
     claude_member_config_dir,
     grok_member_home,
     muse_member_home,
@@ -51,13 +53,17 @@ _PASSED_ON = ("HOME", "PATH", "LANG", "LC_ALL", "TERM")
 
 # Run as the member before the CLI's own status or login command, with the
 # member's login dir, its provider home, whether the login files are links
-# (1) or must be absent from the home (0), the login file names, ``--``, and
-# the command. A home that is not there yet belongs to a member that has never
-# started here, so there is nothing to sign in to. The login dir's siblings are
-# the logins of chats this slot held before; only this chat's is kept. A login
-# file in the home is on the sandbox's disk: it is replaced by a link into the
-# login dir, or removed where the CLI keeps its login in the dir itself, and so
-# are the leftovers of a write the CLI did not finish.
+# (1) or must be absent from the home (0), the login file names, ``--``, the
+# session dirs, ``--``, and the command. A home that is not there yet belongs
+# to a member that has never started here, so there is nothing to sign in to.
+# The login dir's siblings are the logins of chats this slot held before; only
+# this chat's is kept (removing one never follows its links into a home). A
+# login file in the home is on the sandbox's disk: it is replaced by a link
+# into the login dir, or removed where the CLI keeps its login in the dir
+# itself, and so are the leftovers of a write the CLI did not finish. Each
+# session dir, a path in the login dir, is made a link to the same path in the
+# home, created if it is not there: the sessions the CLI keeps in it are on
+# the sandbox's disk, as every other agent's are.
 _LOGIN_PLACE = (
     'set -eu; login="$1"; home="$2"; link="$3"; shift 3; umask 077; '
     'if test ! -d "$home" || test -L "$home"; then '
@@ -72,6 +78,11 @@ _LOGIN_PLACE = (
     'rm -f -- "$file"; ln -s -- "$login/$name" "$file"; fi; '
     'else rm -f -- "$file"; fi; '
     'find "$home" -mindepth 1 -maxdepth 1 -name "$name.tmp.*" -exec rm -f -- {} +; '
+    "done; shift; "
+    'while test "$1" != "--"; do '
+    'dir="$1"; shift; mkdir -p -- "$home/$dir" "$login/${dir%/*}"; '
+    'if test "$(readlink -- "$login/$dir" || true)" != "$home/$dir"; then '
+    'rm -rf -- "$login/$dir"; ln -s -- "$home/$dir" "$login/$dir"; fi; '
     "done; "
     'shift; exec "$@"'
 )
@@ -145,6 +156,8 @@ def login_place_argv(
         link,
         *vendor.credential_files,
         "--",
+        *vendor.session_dirs,
+        "--",
         *argv,
     ]
 
@@ -169,8 +182,9 @@ def member_vendor_home(runtime_id: str, slot_id: int, thread_id: str) -> str:
     """The private home a member's CLI keeps its state, and so its login, in.
 
     The same directory its launch points the CLI at: Claude Code's per-member
-    config dir, and Grok Build's and Muse Code's per-chat homes, under the
-    slot's home; Codex's per-member home in its private collection.
+    config dir, and Grok Build's, Muse Code's and Antigravity's per-chat
+    homes, under the slot's home; Codex's per-member home in its private
+    collection.
     """
     if runtime_id == "claude-code":
         return claude_member_config_dir(slot_id, thread_id)
@@ -178,6 +192,8 @@ def member_vendor_home(runtime_id: str, slot_id: int, thread_id: str) -> str:
         return grok_member_home(slot_id, thread_id)
     if runtime_id == "muse":
         return muse_member_home(slot_id, thread_id)
+    if runtime_id == "antigravity":
+        return antigravity_member_home(slot_id, thread_id)
     root = PRIVATE_MEMBER_STATE_ROOTS.get(runtime_id)
     if root is None or not thread_id:
         raise DriverError(f"{runtime_id} has no private home to keep its sign-in in")
@@ -231,9 +247,15 @@ def require_signed_in(
     return {**kept, **login_env(vendor, login_dir)}
 
 
-def sign_in_argv(runtime_id: str, binary: str) -> list[str]:
-    """The CLI's own login command, exactly as its vendor documents it."""
-    return [binary, *required_vendor(runtime_id).login]
+def sign_in_argv(runtime_id: str, binary: str, login_dir: str) -> list[str]:
+    """The CLI's own login command, exactly as its vendor documents it.
+
+    With its flag naming the member's login dir, for a CLI that keeps part of
+    its state, the login included, where a flag says (``login_dir_flag``).
+    """
+    vendor = required_vendor(runtime_id)
+    flag = [vendor.login_dir_flag, login_dir] if vendor.login_dir_flag else []
+    return [binary, *vendor.login, *flag]
 
 
 def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSpec:
@@ -266,7 +288,9 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
             vendor,
             home=home,
             login_dir=login_dir,
-            argv=sign_in_argv(sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary),
+            argv=sign_in_argv(
+                sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary, login_dir
+            ),
         ),
         workdir=CHAT_WORKDIR,
         env=env,

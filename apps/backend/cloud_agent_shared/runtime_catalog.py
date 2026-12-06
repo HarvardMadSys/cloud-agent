@@ -13,15 +13,19 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class ReleaseAsset:
-    """One architecture's file of a vendor release: the executable itself.
+    """One architecture's file of a vendor release: the executable, or a tarball holding it.
 
     ``size`` bounds the download, and ``sha256`` is the digest the vendor
-    published for it; a host keeps nothing that does not match.
+    published for it; a host keeps nothing that does not match. ``member`` is
+    empty when the file is the executable itself, and otherwise names the
+    executable inside the file, a gzip-compressed tarball: the only member a
+    host takes out of it, once the tarball's digest matches.
     """
 
     url: str
     sha256: str
     size: int
+    member: str = ""
 
 
 @dataclass(frozen=True)
@@ -57,8 +61,9 @@ class RuntimeDefinition:
     version of it before then. ``publisher`` names who publishes them.
 
     ``fork`` is whether a chat on this runtime can be forked at a turn. Every
-    runtime could until Grok Build and Muse Code, whose live protocol (ACP)
-    has no fork: their chats offer no Fork, and the control plane refuses one.
+    runtime could until Grok Build, Muse Code and Antigravity, whose live
+    protocol (ACP) has no fork: their chats offer no Fork, and the control
+    plane refuses one.
     """
 
     name: str
@@ -152,7 +157,46 @@ MUSE = RuntimeDefinition(
     ),
 )
 
-RUNTIME_CATALOG = (CLAUDE_CODE, CODEX, PI, OPENCODE, KILO, GROK, MUSE)
+
+def _antigravity_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
+    return ReleaseAsset(
+        url=(
+            f"https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.25/{file}"
+        ),
+        sha256=sha256,
+        size=size,
+        member="antigravity",
+    )
+
+
+#: Antigravity, Google's coding agent (``agy``), over its Agent Client Protocol
+#: mode. It runs on its owner's own Google sign-in only, as Muse Code does on
+#: Meta's. Its repository grants no license to redistribute it, so no image
+#: carries it either: a host downloads Google's own release, a tarball holding
+#: the one executable, at the digests GitHub lists for its assets.
+ANTIGRAVITY = RuntimeDefinition(
+    name="antigravity",
+    binary="agy",
+    fork=False,
+    publisher="Google",
+    releases=(
+        RuntimeRelease(
+            version="1.5.25",
+            amd64=_antigravity_asset(
+                "agy_cli_linux_x64.tar.gz",
+                "1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210",
+                108905425,
+            ),
+            arm64=_antigravity_asset(
+                "agy_cli_linux_arm64.tar.gz",
+                "b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115",
+                99467579,
+            ),
+        ),
+    ),
+)
+
+RUNTIME_CATALOG = (CLAUDE_CODE, CODEX, PI, OPENCODE, KILO, GROK, MUSE, ANTIGRAVITY)
 
 
 def registered_runtimes() -> list[str]:

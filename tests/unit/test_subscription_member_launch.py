@@ -95,7 +95,7 @@ def test_the_login_is_kept_on_the_members_own_tmpfs_one_directory_per_chat() -> 
 
 
 def _place(
-    tmp_path, link: str, files: list[str], *argv: str, home=None
+    tmp_path, link: str, files: list[str], *argv: str, home=None, dirs: tuple[str, ...] = ()
 ) -> subprocess.CompletedProcess[str]:
     home = tmp_path / "home" if home is None else home
     return subprocess.run(
@@ -108,6 +108,8 @@ def _place(
             str(home),
             link,
             *files,
+            "--",
+            *dirs,
             "--",
             *(argv or ("true",)),
         ],
@@ -153,6 +155,41 @@ def test_a_cli_that_keeps_its_login_in_the_dir_leaves_none_in_the_home(tmp_path,
     assert _place(tmp_path, "0", [".credentials.json"]).returncode == 0
 
     assert sorted(path.name for path in home.iterdir()) == ["settings.json"]
+
+
+def test_sessions_kept_beside_the_login_are_links_into_the_home(tmp_path, home) -> None:
+    logins = tmp_path / "run" / "logins"
+    dirs = ("antigravity-cli/conversations", "antigravity-cli/brain")
+    # Another chat this slot held: its login dir links to its own home.
+    other_home = tmp_path / "other-home"
+    (other_home / "antigravity-cli" / "conversations").mkdir(parents=True)
+    (other_home / "antigravity-cli" / "conversations" / "c1.pb").write_text("kept")
+    (logins / "deleted-chat" / "antigravity-cli").mkdir(parents=True)
+    os.symlink(
+        other_home / "antigravity-cli" / "conversations",
+        logins / "deleted-chat" / "antigravity-cli" / "conversations",
+    )
+
+    assert _place(tmp_path, "0", [], dirs=dirs).returncode == 0
+
+    login = logins / "chat"
+    for name in dirs:
+        assert os.readlink(login / name) == str(home / name)
+        assert (home / name).is_dir()
+        assert (home / name).stat().st_mode & 0o777 == 0o700
+    # What the CLI writes there is in the home, on the sandbox's disk.
+    (login / dirs[0] / "c2.pb").write_text("a session")
+    assert (home / dirs[0] / "c2.pb").read_text() == "a session"
+    # Removing the earlier chat's login never followed its link into a home.
+    assert sorted(path.name for path in logins.iterdir()) == ["chat"]
+    assert (other_home / "antigravity-cli" / "conversations" / "c1.pb").read_text() == "kept"
+    # A link in place is left as it is; anything else there becomes the link.
+    first = os.lstat(login / dirs[0]).st_ino
+    os.unlink(login / dirs[1])
+    (login / dirs[1]).mkdir()
+    assert _place(tmp_path, "0", [], dirs=dirs).returncode == 0
+    assert os.lstat(login / dirs[0]).st_ino == first
+    assert os.readlink(login / dirs[1]) == str(home / dirs[1])
 
 
 def test_nothing_runs_for_a_member_that_never_started_here(tmp_path) -> None:
@@ -253,23 +290,36 @@ def test_a_member_not_signed_in_ends_its_turn_with_the_way_to_sign_in() -> None:
         (
             "claude-code",
             f"/home/agent-member-3/.claude-members/{_KEY}",
-            ["0", ".credentials.json"],
+            ["0", ".credentials.json", "--"],
             ["claude", "auth", "login", "--claudeai"],
         ),
         (
             "codex",
             f"/agent-state/codex-homes/{_KEY}",
-            ["1", "auth.json"],
+            ["1", "auth.json", "--"],
             ["codex", "login", "--device-auth"],
         ),
         (
             "grok",
             f"/home/agent-member-3/.grok-members/{_KEY}",
-            ["0", "auth.json"],
+            ["0", "auth.json", "--"],
             ["grok", "login", "--device-auth"],
         ),
         # Muse Code's whole configuration dir is the login dir: no file to place.
-        ("muse", f"/home/agent-member-3/.muse-members/{_KEY}", ["0"], ["muse", "login"]),
+        ("muse", f"/home/agent-member-3/.muse-members/{_KEY}", ["0", "--"], ["muse", "login"]),
+        # Antigravity's state dir is the login dir, but for its sessions.
+        (
+            "antigravity",
+            f"/home/agent-member-3/.antigravity-members/{_KEY}",
+            [
+                "0",
+                "--",
+                "antigravity-cli/conversations",
+                "antigravity-cli/brain",
+                "antigravity-cli/implicit",
+            ],
+            ["agy", "acp", "--login", "--gemini-dir", f"/run/agent-members/3/logins/{_KEY}"],
+        ),
     ],
 )
 def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, login, argv) -> None:

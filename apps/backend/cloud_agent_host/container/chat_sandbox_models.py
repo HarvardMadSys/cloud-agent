@@ -111,6 +111,19 @@ def muse_member_home(slot_id: int, thread_id: str) -> str:
     return f"/home/agent-member-{slot_id}/.muse-members/{member_key}"
 
 
+def antigravity_member_home(slot_id: int, thread_id: str) -> str:
+    """Return Antigravity's cache home (``XDG_CACHE_HOME``) under this member's private home.
+
+    What Antigravity and the commands it runs cache, on the sandbox's disk;
+    never its sessions, settings or login, which it keeps in the member's
+    login dir on tmpfs (``cloud_agent_host.subscription_sign_in``).
+    """
+    if slot_id < 0 or not thread_id:
+        raise ValueError("resident slot and member identity are required")
+    member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
+    return f"/home/agent-member-{slot_id}/.antigravity-members/{member_key}"
+
+
 class ChatSandboxStatus(StrEnum):
     """Docker states relevant to the restartable lifecycle."""
 

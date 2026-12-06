@@ -3093,17 +3093,17 @@ task can reach the provider through the relay too.
 
 An administrator can let owners run an agent on their own subscription with
 that agent's vendor, instead of on a model connection: Claude Code on a Claude
-plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, and Muse Code on a
-Meta account. Grok Build and Muse Code run on nothing else. Each agent is
-switched on by itself under **Admin → Settings → Models → Agents on their own
-subscriptions**, off by default, with the model ids owners may choose (Claude
-Code's own aliases `opus`, `sonnet` and `haiku`, four Codex models,
-`grok-4.6` and `grok-4.5`, and `muse-spark-1.3` and `muse-spark-1.2`, until
-the administrator lists others). Turning one off stops new turns on it; a
-running turn finishes
-([design](../agents/specs/2026-12-05-subscription-sign-in.md)). No image
-carries Muse Code: an administrator installs it first
-([Installing Muse Code](#installing-muse-code)).
+plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
+account, and Antigravity on a Google account. Grok Build, Muse Code and
+Antigravity run on nothing else. Each agent is switched on by itself under
+**Admin → Settings → Models → Agents on their own subscriptions**, off by
+default, with the model ids owners may choose (Claude Code's own aliases
+`opus`, `sonnet` and `haiku`, four Codex models, `grok-4.6` and `grok-4.5`,
+`muse-spark-1.3` and `muse-spark-1.2`, and `gemini-4-hydrogen-high`, until the
+administrator lists others). Turning one off stops new turns on it; a running
+turn finishes ([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+No image carries Muse Code or Antigravity: an administrator installs each first
+([Installing Muse Code and Antigravity](#installing-muse-code-and-antigravity)).
 
 **Read the vendor's terms before you turn one on.** Whether a hosted service
 may offer this is the vendor's decision, not this setting's. As read on
@@ -3142,13 +3142,25 @@ may offer this is the vendor's decision, not this setting's. As read on
   Muse Code's own installer, when Meta refuses a download, says Muse is
   available to Meta employees: check that your owners' Meta accounts can
   sign in to it.
+- Google's [Antigravity terms](https://antigravity.google/terms), as read on
+  2026-12-06, permit running the unmodified Antigravity through its supported
+  interfaces, such as wrapping it with a third-party interface or running its
+  CLI headless, as this service does. They forbid using its credentials (such
+  as OAuth tokens) directly in software outside the Antigravity runtime, and
+  sharing, pooling or reselling one user's entitlements across several users,
+  and say a violation may suspend the account's Antigravity access. From
+  February 2026, Google suspended the Antigravity access of accounts whose
+  sign-in a third-party tool used directly, and lifted those suspensions in
+  March. Google's [terms of service](https://policies.google.com/terms) forbid
+  distributing its software, so no image carries Antigravity.
 
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
 **How an owner signs in.** The composer lists the offered models as
 *model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
-plan* or *model · your Meta plan*, at Auto reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
+plan*, *model · your Meta plan* or *model · your Google plan*, at Auto
+reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
 one the owner's plan does not include fails in the turn with the vendor's
 answer. Prompt rewriting is not offered on a subscription.
 
@@ -3156,17 +3168,18 @@ answer. Prompt rewriting is not offered on a subscription.
    CLI starts, the host runs the CLI's own status command (`claude auth
    status`, `codex login status`) as the chat's member and reads only its exit
    status. Without a login the turn fails, with a message that says how to
-   sign in (`subscription_sign_in_required`). Grok Build and Muse Code have no
-   status command: each one's own session refuses to open without a login
-   (`Authentication required`, `log in to Muse before opening a session`), and
-   the turn fails the same way.
+   sign in (`subscription_sign_in_required`). Grok Build, Muse Code and
+   Antigravity have no status command: each one's own session refuses to open
+   without a login (`Authentication required`, or Muse Code's `log in to Muse
+   before opening a session`), and the turn fails the same way.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
-   **Sign in to ChatGPT**, **Sign in to Grok** or **Sign in to Meta**. A
-   terminal opens that runs the CLI's own login command (`claude auth login
-   --claudeai`, `codex login --device-auth`, `grok login --device-auth`, `muse
-   login`) as the chat's member, with the member's own home: no shell, no
-   environment and no credential of the platform's. Claude Code prints a link
-   and asks for the code claude.ai shows; Codex, Grok Build and Muse Code
+   **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
+   in to Google**. A terminal opens that runs the CLI's own login command
+   (`claude auth login --claudeai`, `codex login --device-auth`, `grok login
+   --device-auth`, `muse login`, `agy acp --login`) as the chat's member, with
+   the member's own home: no shell, no environment and no credential of the
+   platform's. Claude Code prints a link and asks for the code claude.ai shows,
+   and Antigravity for the code Google shows; Codex, Grok Build and Muse Code
    print a link and a one-time code.
 3. The owner sends their message again. The turn starts the CLI with no key,
    Base URL, relay, meter or translator, and without any variable that would
@@ -3187,10 +3200,16 @@ link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
 Muse Code keeps all of its configuration, its login included, under
 `XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
-(`XDG_DATA_HOME`) per chat under the member's home.
+(`XDG_DATA_HOME`) per chat under the member's home. Antigravity keeps its Google
+token beside its settings and its index of conversations, in the directory its
+own `--gemini-dir` names, which is that directory itself, as `XDG_CONFIG_HOME`
+is for its secret store. Its conversations are links from there to a directory
+per chat under the member's home (`XDG_DATA_HOME`), so they outlive the sandbox
+and its token does not.
 Before every status check and every sign-in, a step run as the
 member creates the directory, removes the logins of chats its slot held
-before, and removes any login file found in the member's home on the disk.
+before, removes any login file found in the member's home on the disk, and
+links Antigravity's conversations into that home.
 Every launch in a slot, on a subscription or not, also removes those earlier
 logins first, before any plugin installer or CLI runs as the member: a slot a
 deleted chat held may next run another chat, under the same UID. Account
@@ -3215,50 +3234,67 @@ start ends a sign-in still in progress.
 keeps its login where it is pointed: Claude Code in the directory
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
 rather than renaming a new file over the link, Grok Build in the file
-`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`, and
-Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`. A
-version that does none of this would put the login on the sandbox's disk, or
+`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
+Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
+Antigravity in the directory `--gemini-dir` names, with its conversations
+nowhere but its `antigravity-cli/conversations`, `brain` and `implicit` there.
+A version that does none of this would put the login on the sandbox's disk, or
 run on something other than the owner's sign-in, which this feature does not
 allow. Grok Build is not updated from Admin: the image pins one release by the
 SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
 and a new release needs its digests recorded there, with the image's default
 and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
-offers only the Muse Code releases this deployment pins, each by the SHA-256
-and size of each architecture's binary (`MUSE` in
-`apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a reviewed
-change there.
+offers only the Muse Code and Antigravity releases this deployment pins, each
+by the SHA-256 and size of each architecture's file (`MUSE` and `ANTIGRAVITY`
+in `apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a
+reviewed change there.
 
-**What Grok Build and Muse Code do not do yet.** They speak the Agent Client
-Protocol, which has no fork: a chat on either offers no Fork, no fork from an
-earlier turn and no side chat, and the control plane refuses a Fork asked for
-anyway. They take no MCP servers, plugins or reasoning setting, and a message
-sent during a turn waits for the turn to end. The platform's instructions
-reach Grok Build when the chat's session is created, and Muse Code ahead of
-the session's first message, and stay with that session. Neither starts
-trusting the workspace folder, so neither reads the repository's own `.grok`
-or Muse settings, rules, skills or MCP servers, or its `AGENTS.md`, at
-startup: trusted, a repository's settings could send its requests, and the
-owner's login, elsewhere. The agent still reads `AGENTS.md` like any other
-file when the task calls for it. Muse Code's own sandbox is off: the chat's
-sandbox is what isolates it, as it does every agent.
+**What Grok Build, Muse Code and Antigravity do not do yet.** They speak the
+Agent Client Protocol, which has no fork: a chat on any of them offers no Fork,
+no fork from an earlier turn and no side chat, and the control plane refuses a
+Fork asked for anyway. They take no MCP servers, plugins or reasoning setting,
+and a message sent during a turn waits for the turn to end. The platform's
+instructions reach Grok Build when the chat's session is created, Muse Code
+ahead of the session's first message, and stay with that session; Antigravity
+adds them to its system prompt each time its process opens the chat's session.
+Neither Grok Build nor Muse Code starts trusting the workspace folder, so
+neither reads the repository's own `.grok` or Muse settings, rules, skills or
+MCP servers, or its `AGENTS.md`, at startup: trusted, a repository's settings
+could send its requests, and the owner's login, elsewhere. The agent still
+reads `AGENTS.md` like any other file when the task calls for it. Antigravity
+is given no flag that trusts the workspace either. Signed out, it opened none
+of a repository's `.agents` settings, its `AGENTS.md` or its `GEMINI.md` before
+refusing to open a session, only its version control markers and a
+`codeium.yaml`; what it reads once signed in has not been checked. Muse Code's
+own sandbox is off: the chat's sandbox is what isolates it, as it does every
+agent.
 
-### Installing Muse Code
+After the sandbox stops, Antigravity's conversations are still in the member's
+home, but its index of them, kept with its token on the tmpfs, is not. Whether
+it resumes a chat's conversation then has not been checked with a signed-in
+account: if it refuses, the turn fails with Antigravity's answer, and the chat
+cannot continue.
 
-No image carries Muse Code, because Meta's terms do not let one. Under **Admin
-→ Settings → Agent versions**, its row offers **Install** with the release
-this deployment pins. Every online server then downloads Meta's file for its
-architecture over HTTPS, keeps it only if its SHA-256 matches the pin, runs
-only its `--version` with no network, and checks that it refuses to open a
-session with nobody signed in. New chats run it once every online server
-holds it; until a version is installed, a turn on Muse Code fails with a
-message that names this page. **Not installed**, that row's default, stops new
-chats from running it again; a chat that already ran a version keeps it.
+### Installing Muse Code and Antigravity
 
-Each chat gets its own copy of the binary, about 470 MB on amd64 and 420 MB on
-arm64, in its sandbox's disk. Every checkpoint and deletion backup of a chat on
-Muse Code carries that copy into the deployment's object storage, so budget for
-it before you turn Muse Code on. Lifecycle archives do not: they keep only the
-chat's workspace and agent state.
+No image carries Muse Code or Antigravity, because neither Meta's terms nor
+Google's let one. Under **Admin → Settings → Agent versions**, each one's row
+offers **Install** with the release this deployment pins. Every online server
+then downloads the vendor's file for its architecture over HTTPS (Meta's
+binary, or Google's tarball, of which it keeps only the `antigravity` binary,
+as `agy`), keeps it only if its SHA-256 matches the pin, runs only its
+`--version` with no network, and checks that it refuses to open a session with
+nobody signed in. New chats run it once every online server holds it; until a
+version is installed, a turn on that agent fails with a message that names this
+page. **Not installed**, each row's default, stops new chats from running it
+again; a chat that already ran a version keeps it.
+
+Each chat gets its own copy of the binary in its sandbox's disk: about 470 MB
+on amd64 and 420 MB on arm64 for Muse Code, and 320 MB and 300 MB for
+Antigravity. Every checkpoint and deletion backup of a chat on either carries
+that copy into the deployment's object storage, so budget for it before you
+turn one on. Lifecycle archives do not: they keep only the chat's workspace and
+agent state.
 
 ## Provided models
 

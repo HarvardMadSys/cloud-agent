@@ -563,6 +563,7 @@ _LIVE_SESSION_TYPES = {
     "kilo": HttpAgentLiveSession,
     "grok": AcpSession,
     "muse": AcpSession,
+    "antigravity": AcpSession,
 }
 
 

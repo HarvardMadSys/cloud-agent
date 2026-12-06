@@ -57,7 +57,7 @@ def _steerable_runtime_capabilities() -> list[str] | None:
 
     None when any registered runtime cannot run as a shared-live resident.
     A runtime forks at a turn, except one the catalog says has no fork (Grok
-    Build, Muse Code), which must declare none.
+    Build, Muse Code, Antigravity), which must declare none.
     """
     steerable: list[str] = []
     for runtime_id in registered_runtimes():
