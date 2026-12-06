@@ -20,6 +20,14 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
+When a run's sandbox starts, the sidebar folds away so the run has the page's
+width. It folds once for each attempt, between the attempt's `started`
+lifecycle phase and the agent's first output, so opening a run that is already
+under way leaves it alone, and so does a start while focus is inside the
+sidebar. Reopening it lasts until the next start. The fold does not change the
+remembered collapse preference, which only the toggle and its shortcut set
+(`sidebarFold.ts`).
+
 ### Creating a repository
 
 **Create repository**, in the repository pickers, creates a repository with a
@@ -187,13 +195,36 @@ subagent's thread.
 
 In the Chat column, a run of tool calls is a list of chips that wraps onto as
 many rows as it needs, so no chip sits past the column's edge; in a narrow
-column, **Show tool calls** moves below the chips. A run of nine or more
-calls shows its first four chips and its latest three, which keep in view the
-subagents the run started and the call it is waiting on, and folds the chips
-between into one that counts them. That chip opens them in place, and
-**Show fewer** folds them again; the **Detailed** view starts with them open.
-A folded call keeps its reading anchor, laid over the chip that counts it
-(`ToolChipList.tsx`).
+column, **Show tool calls** moves below the chips. A run of three or more
+calls shows its latest two chips, which say what it did last or is waiting on,
+and every call, however far back, that starts a subagent or did not finish
+cleanly: an error, a cancellation, a call still waiting, or one with no
+recorded result. The chips between fold into chips that count them, so a kept
+call splits a fold and every chip stays where its call is in the run. A
+counting chip opens them in place, and **Show fewer** folds them again; the
+**Detailed** view starts with them open. A folded call keeps its reading
+anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
+own calls fold the same way, in its conversation and in its box.
+
+### The subagent pane
+
+From 1024px wide, a turn with subagents opens the **Subagents** pane beside
+Chat, with one box for each subagent of the shown turn and attempt; the
+header's toggle counts them. A box shows the subagent's title, status,
+duration, type and model, the instructions it was given, and its own
+transcript: reasoning, messages and calls. Each box scrolls on its own and
+follows its newest record while the reader is at its end. While the pane
+shows, Chat leaves the subagents' own calls to it, keeping the calls that
+started them, and the **Tasks and subagents** window shows only the task list.
+A box's arrow opens the subagent's conversation in Chat, and the box shows
+**Current** while it is open.
+
+The workspace and the inspector take the right-hand region while they are
+open, and opening the pane closes them. Closing the pane lasts while the
+conversation stays open; the next conversation, or a reload, opens it again.
+Its width is resizable and kept in the browser (`agents.subagents.width`). On a
+narrower screen the **Tasks and subagents** window lists the subagents instead
+(`SubagentPane.tsx`, `JobSubagentPane.tsx`).
 
 ### Turn screenshots and sandbox incidents
 

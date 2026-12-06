@@ -7,7 +7,8 @@ import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failureText } from '@/lib/utils/errors';
 import { GoalIcon } from '../composer/ComposerPlusMenu';
-import { AssistantMessage, ForkIcon, MessageActionButton, UserMessage } from './ChatMessages';
+import { AssistantMessage, MessageActionButton, UserMessage } from './ChatMessages';
+import { ForkIcon } from './messageIcons';
 import type { AgentThreadMessage, GoalTurn } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 

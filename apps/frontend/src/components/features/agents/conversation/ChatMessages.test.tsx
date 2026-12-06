@@ -226,7 +226,9 @@ describe('grouped tool calls', () => {
     expect(reasoning.tagName).toBe('DETAILS');
     expect(reasoning).not.toHaveAttribute('open');
     const calls = screen.getByRole('list', { name: 'Tool calls' });
-    const chips = within(calls).getAllByRole('listitem');
+    // The run folds all but its latest two calls; opened, it shows every one.
+    fireEvent.click(within(calls).getByRole('button', { name: '+3 more' }));
+    const chips = within(calls).getAllByRole('listitem').slice(0, -1);
     expect(chips.map((chip) => within(chip).getByText(/^(Bash|Read|Glob):/).textContent)).toEqual([
       'Bash: pwd',
       'Read: README.md',
@@ -237,13 +239,9 @@ describe('grouped tool calls', () => {
     for (const chip of chips) {
       expect(within(chip).getByText('Result received')).toBeVisible();
     }
-    expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual([
-      'ajob_1:e2',
-      'ajob_1:e3',
-      'ajob_1:e5',
-      'ajob_1:e7',
-      'ajob_1:e8',
-    ]);
+    expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual(
+      [2, 3, 5, 7, 8].map((id) => `ajob_1:e${id}`),
+    );
     for (const event of events) {
       expect(
         document.querySelectorAll(`[data-block-key="ajob_1:e${event.sourceEventId}"]`),

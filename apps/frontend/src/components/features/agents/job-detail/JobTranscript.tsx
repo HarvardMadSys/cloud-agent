@@ -1,7 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { memo, useCallback, useRef, type ComponentProps, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import {
   EventList,
@@ -124,6 +124,7 @@ export function JobTranscript({
   recordedOutputs,
   onReview,
   onWatchPr,
+  inPane,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -146,6 +147,8 @@ export function JobTranscript({
   recordedOutputs: Map<string, RecordedTurnOutputs | null>;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** The shown turn's rows the subagent pane shows instead, while it is open. */
+  inPane?: (event: AgentEvent) => boolean;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -172,7 +175,10 @@ export function JobTranscript({
     [],
   );
   const threadMessages = currentTurn.messages;
-  const visibleEvents = currentTurn.events;
+  const visibleEvents = useMemo(
+    () => (inPane ? currentTurn.events.filter((event) => !inPane(event)) : currentTurn.events),
+    [currentTurn.events, inPane],
+  );
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
   const runNote = ownerRunNote(job);
   const isSuccessful = job.state === 'done' || job.state === 'needs_review';

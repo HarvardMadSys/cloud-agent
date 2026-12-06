@@ -46,6 +46,7 @@ const completed = {
   state: 'done',
   currentAttemptId: 3,
   turnNo: 1,
+  events: [] as AgentJob['events'],
 } as AgentJob;
 function ReadStatus() {
   const { isUnread } = useConversationReadState('reader');

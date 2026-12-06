@@ -90,6 +90,18 @@ function isLaunch(event: ToolUseEvent): boolean {
   return ['agent', 'task', 'spawn_agent'].includes(toolKey(event));
 }
 
+/**
+ * Whether a call starts a subagent: the runtime's own delegation, not an MCP
+ * tool that shares its name. A run of calls keeps it in view however long the
+ * run grows, since it is where a subagent's work begins.
+ */
+export function startsSubagent(event: ToolUseEvent): boolean {
+  return (
+    isLaunch(event) &&
+    parseToolActivity(event.tool, event.input, event.mcpServer)?.kind === 'delegation'
+  );
+}
+
 function replyOf(event: ToolUseEvent): DelegationReply | undefined {
   return recordedDelegationReply({
     tool: event.tool,

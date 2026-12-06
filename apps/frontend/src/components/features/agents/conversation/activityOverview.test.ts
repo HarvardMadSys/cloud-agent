@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildActivityOverview, hasActivityOverview } from './activityOverview';
+import { buildActivityOverview, hasActivityOverview, startsSubagent } from './activityOverview';
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import type { AgentEvent } from '../types';
 
@@ -657,5 +657,23 @@ describe('overview visibility', () => {
 
     expect(overview.subagents).toHaveLength(1);
     expect(hasActivityOverview(overview)).toBe(true);
+  });
+});
+
+describe('startsSubagent', () => {
+  it('is true only for the runtime calls that start a subagent', () => {
+    for (const name of ['Agent', 'Task', 'spawn_agent', 'collab.spawn_agent']) {
+      expect(startsSubagent(tool(name, { description: 'Review', prompt: 'Review' }))).toBe(true);
+    }
+    for (const name of ['wait', 'send_input', 'list_agents', 'close_agent', 'Read', 'Bash']) {
+      expect(startsSubagent(tool(name, { ids: ['thread_1'] }))).toBe(false);
+    }
+  });
+
+  it('is false for an MCP tool named like a delegation tool', () => {
+    expect(startsSubagent(tool('mcp__tracker__task', { description: 'File it' }))).toBe(false);
+    expect(startsSubagent(tool('task', { description: 'File it' }, { mcpServer: 'tracker' }))).toBe(
+      false,
+    );
   });
 });

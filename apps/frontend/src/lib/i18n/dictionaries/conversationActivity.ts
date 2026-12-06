@@ -115,6 +115,15 @@ export const conversationActivityEn = {
   'subagent.switch': 'Switch to subagent',
   'subagent.empty': 'No activity has been recorded for this subagent.',
 
+  // The pane beside Chat that holds the shown turn's subagents, one box each.
+  'subagentPane.region': 'Subagents',
+  'subagentPane.title': 'Subagents',
+  'subagentPane.list': 'Subagents of this turn',
+  'subagentPane.show': 'Show subagents ({count})',
+  'subagentPane.hide': 'Hide subagents ({count})',
+  'subagentPane.close': 'Close subagents',
+  'subagentPane.resize': 'Resize subagents',
+
   // A status a runtime recorded for a task or a delegated agent; one it does
   // not name here is shown as recorded.
   'toolActivity.status.pending': 'Pending',

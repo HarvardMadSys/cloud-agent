@@ -11,7 +11,7 @@ import { formatDuration } from './TurnFooter';
 import type { AgentEvent } from '../types';
 
 /** The recorded state of a delegated agent; never inferred from its transcript. */
-function subagentStatus(agent: OverviewSubagent): string | undefined {
+export function subagentStatus(agent: OverviewSubagent): string | undefined {
   const state = agent.activity.states.at(-1)?.status;
   if (state) return state;
   const reply = agent.reply;
@@ -19,6 +19,20 @@ function subagentStatus(agent: OverviewSubagent): string | undefined {
   if (reply?.state === 'waiting') return 'running';
   if (reply?.state === 'failed' || reply?.state === 'cancelled') return reply.state;
   return undefined;
+}
+
+/**
+ * What a delegated agent returned to the main agent: its delegation's reply,
+ * or else, as Codex reports a finished agent's answer or its error, the
+ * message of its last state that has one.
+ */
+export function subagentReturn(agent: OverviewSubagent): DelegationReply | undefined {
+  const stateAnswer = agent.activity.states.findLast((state) => state.message);
+  if (agent.reply || !stateAnswer) return agent.reply;
+  return {
+    state: stateAnswer.status === 'errored' ? 'failed' : 'received',
+    text: stateAnswer.message,
+  };
 }
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
@@ -80,15 +94,7 @@ export function SubagentConversation({
   const duration = formatDuration(agent.sourceEvent.durationMs);
   const meta = [activity.agentType, activity.model].filter((value): value is string => !!value);
   const answered = events.some((event) => event.kind === 'message');
-  // Codex reports a finished agent's answer, or its error, as its state's message.
-  const stateAnswer = activity.states.findLast((state) => state.message);
-  let returned: DelegationReply | undefined = reply;
-  if (!returned && stateAnswer) {
-    returned = {
-      state: stateAnswer.status === 'errored' ? 'failed' : 'received',
-      text: stateAnswer.message,
-    };
-  }
+  const returned = subagentReturn(agent);
 
   return (
     <section aria-label={t('subagent.region', { title })} className="flex-1">

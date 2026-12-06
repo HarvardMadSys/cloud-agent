@@ -107,6 +107,14 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'subagent.switch': '切换到子 Agent',
   'subagent.empty': '此子 Agent 还没有记录任何活动。',
 
+  'subagentPane.region': '子 Agent',
+  'subagentPane.title': '子 Agent',
+  'subagentPane.list': '本轮的子 Agent',
+  'subagentPane.show': '显示子 Agent（{count}）',
+  'subagentPane.hide': '隐藏子 Agent（{count}）',
+  'subagentPane.close': '关闭子 Agent',
+  'subagentPane.resize': '调整子 Agent 宽度',
+
   'toolActivity.status.pending': '待处理',
   'toolActivity.status.inProgress': '进行中',
   'toolActivity.status.completed': '已完成',
