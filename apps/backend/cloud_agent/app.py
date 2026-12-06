@@ -77,9 +77,9 @@ def install_admin_no_store(
     FastAPI builds a fresh response for a raised refusal and for its own
     validation errors. These handlers wrap the defaults instead of replacing
     them (the validation answer keeps the default's shape, with what it repeats
-    made encodable), and are registered here rather than as middleware:
-    middleware would also sit in front of the event streams, which are
-    long-lived by design.
+    made encodable and an input JSON cannot write left out), and are registered
+    here rather than as middleware: middleware would also sit in front of the
+    event streams, which are long-lived by design.
     """
     normalized = tuple(prefix.rstrip("/") for prefix in prefixes)
 
@@ -98,10 +98,29 @@ def install_admin_no_store(
                     {"detail": _input_free(exc.errors())}, status_code=422
                 )
             else:
-                # FastAPI's own answer, which repeats each refused input.
-                response = encodable_json_response(
-                    {"detail": jsonable_encoder(exc.errors())}, status_code=422
-                )
+                try:
+                    # FastAPI's own answer, which repeats each refused input.
+                    response = encodable_json_response(
+                        {"detail": jsonable_encoder(exc.errors())}, status_code=422
+                    )
+                except (RecursionError, ValueError) as unwritable:
+                    # Some inputs cannot be repeated: one nested deeper than
+                    # Python's recursion limit, and a number JSON has no
+                    # spelling for (NaN, Infinity), which Starlette reads but
+                    # refuses to write. Where each error is and why is still
+                    # answered, without the input. The warning names neither
+                    # the input nor where it was: a location holds body keys.
+                    logger.warning(
+                        "validation_answer_without_input",
+                        extra={
+                            "event": "validation_answer_without_input",
+                            "path": request.url.path,
+                            "error": type(unwritable).__name__,
+                        },
+                    )
+                    response = encodable_json_response(
+                        {"detail": _input_free(exc.errors())}, status_code=422
+                    )
         else:
             response = await http_exception_handler(request, exc)  # type: ignore[arg-type]
         if any(
