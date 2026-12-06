@@ -288,9 +288,9 @@ _Link = tuple[str | int, Any] | None
 _SHOWN_KEY = 64
 _SHOWN_STEPS = 8
 
-#: What makes a key ambiguous to show bare: the separators a location uses, and
-#: the quotes that mark a key shown with them.
-_SEPARATORS = re.compile(r"[.\[\]'\"]")
+#: What makes a key ambiguous to show bare: the separators a location uses, the
+#: quotes that mark a key shown with them, and the ellipsis that marks a cut.
+_SEPARATORS = re.compile(r"[.\[\]'\"\u2026]")
 
 
 def _refuse_unstorable(payload: Mapping[str, Any]) -> None:
@@ -346,18 +346,20 @@ def _location(at: _Link) -> str:
 
 
 def _shown_key(key: str) -> str:
-    """One key as a refusal shows it: storable, cut short, and quoted when bare is unclear.
+    """One key as a refusal shows it: storable, quoted when bare is unclear, and cut short.
 
-    A key that is empty, holds a character that does not print (a line break, an
-    escape sequence), or holds a separator is quoted and escaped as Python
-    quotes it, so a refusal can neither hide a step nor invent one.
+    A key that is empty or only spaces, holds a character that does not print (a
+    line break, an escape sequence), or holds a separator is quoted and escaped
+    as Python quotes it, so a refusal can neither hide a step nor invent one.
+    The cut comes last, so it bounds what is shown: one character can take ten
+    to escape.
     """
     text = storable_text(key)
-    if len(text) > _SHOWN_KEY:
-        text = text[:_SHOWN_KEY] + "\u2026"
-    if text and text.isprintable() and not _SEPARATORS.search(text):
-        return text
-    return repr(text)
+    bare = bool(text.strip()) and text.isprintable() and not _SEPARATORS.search(text)
+    shown = text if bare else repr(text)
+    if len(shown) > _SHOWN_KEY:
+        shown = shown[:_SHOWN_KEY] + "\u2026"
+    return shown
 
 
 def _find_servers(
@@ -454,8 +456,12 @@ def _draft(
             launch = LaunchSpec(command=command, args=args, env=env)
         except ValueError as exc:
             # The spec refuses what no process can be started with, such as an
-            # environment variable named "" or "A=B".
-            raise ImportError_(str(exc)) from exc
+            # environment variable named "" or "A=B". Its reason repeats the
+            # name whole, so the name is shown as a refusal shows a key.
+            refused = next((key for key in env if not key or "=" in key), None)
+            if refused is None:
+                raise ImportError_(str(exc)) from exc
+            raise ImportError_(f"invalid environment variable name: {_shown_key(refused)}") from exc
         runner = command.rsplit("/", 1)[-1].lower()
         ecosystem = _PACKAGE_RUNNERS.get(runner)
         return ImportDraft(

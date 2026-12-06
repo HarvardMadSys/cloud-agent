@@ -115,9 +115,22 @@ TOML_NUL_REFUSAL = "mcp_servers.wiki.env.MODE holds a NUL character, which canno
 #: Deeper than Python's own recursion limit, as a pasted document may be.
 _DEEP = 2_000
 
+#: A key of characters that do not print, which Python escapes in ten characters
+#: each, and how a refusal shows it: escaped, then cut short.
+_ESCAPED_KEY = "\U000e0001" * 100
+_ESCAPED_SHOWN = "'" + "\\U000e0001" * 6 + "\\U0\u2026"
+
+
+def _nested(key: str, depth: int, value: Any) -> dict[str, Any]:
+    for _ in range(depth):
+        value = {key: value}
+    return dict(value)
+
+
 #: Pastes whose refusal names an unusual place, and the place it names: a long
-#: key cut short, a deep location shown by its ends, a key quoted because bare
-#: it would hide or invent a step, and a key or label a TOML paste escapes.
+#: key cut short, however long its escapes, a deep location shown by its ends, a
+#: key quoted because bare it would hide or invent a step, and a key or label a
+#: TOML paste escapes.
 PLACES = [
     pytest.param(
         json.dumps({"mcpServers": {"docs": _URL}, "k" * 50_000: {"x": "\x00"}}),
@@ -141,6 +154,21 @@ PLACES = [
         + ' = "a\\u0000b"\n[mcp_servers.wiki]\ncommand = "npx"\n',
         "k0.k1.k2.k3.k4.k5.k6.k7\u2026.k122.k123.k124.k125.k126.k127.k128.k129",
         id="deep-toml-dotted-key",
+    ),
+    pytest.param(
+        json.dumps({"mcpServers": {"docs": _URL}, **_nested(_ESCAPED_KEY, 20, {"x": "\x00"})}),
+        ".".join([_ESCAPED_SHOWN] * 8) + "\u2026" + f".{_ESCAPED_SHOWN}" * 7 + ".x",
+        id="keys-that-escape-long",
+    ),
+    pytest.param(
+        json.dumps({"mcpServers": {"docs\u2026": {"url": "https://docs.example.com/\x00"}}}),
+        "mcpServers.'docs\u2026'.url",
+        id="key-with-an-ellipsis",
+    ),
+    pytest.param(
+        json.dumps({"mcpServers": {"   ": {"url": "https://docs.example.com/\x00"}}}),
+        "mcpServers.'   '.url",
+        id="key-of-spaces",
     ),
     pytest.param(
         json.dumps({"mcpServers": {"a\n\x1b[31mred": {"url": "https://docs.example.com/\x00"}}}),
