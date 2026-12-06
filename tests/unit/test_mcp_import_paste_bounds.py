@@ -6,7 +6,8 @@ it seconds and about a gigabyte. A paste is now at most 65,536 characters, and
 a line of a TOML paste at most 64 dots, which bounds every key, since a key
 never spans lines. A configuration a person has fits both: every server they
 use fits in a few kilobytes, and a server's lines hold a few dots. A list of
-many addresses on one line does not fit, and its refusal says to split it.
+many addresses on one line does not fit, and its refusal says to split it, or
+to paste that server as JSON, which is read without the bound.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ _TOML_WIKI = '[mcp_servers.wiki]\ncommand = "wiki"\nargs = ' + json.dumps(_HOSTS
 #: The refusal of a TOML line of more dots, which names the line.
 _CROWDED = (
     "line {line} holds more than 64 dots, more than the import reads in one line of TOML; "
-    "split it across lines, for example one list item per line"
+    "split it across lines, for example one list item per line, or paste that server as JSON, "
+    "which this limit does not apply to"
 )
 
 
@@ -106,6 +108,49 @@ def test_a_crowded_line_is_named_after_why_the_paste_is_not_json() -> None:
     assert response.status_code == 400
     assert _message(response) == (
         _CROWDED.format(line=5) + " (json: Expecting value: line 1 column 2 (char 1))"
+    )
+
+
+def test_a_crowded_string_is_refused_with_a_way_round_it() -> None:
+    """A value in one long string has no list items; the same server pasted as JSON is read."""
+    no_proxy = ",".join([*_HOSTS, "h32.example.com"])
+    text = _TOML_SERVERS + (
+        f'[mcp_servers.wiki]\ncommand = "wiki"\nenv = {{ NO_PROXY = "{no_proxy}" }}\n'
+    )
+    as_json = json.dumps(
+        {"mcpServers": {"wiki": {"command": "wiki", "env": {"NO_PROXY": no_proxy}}}}
+    )
+
+    refused = _post(_client(FakeStore()), {"text": text, "format_hint": "toml"})
+    read = _post(_client(FakeStore()), {"text": as_json})
+
+    assert refused.status_code == 400
+    assert _message(refused) == (
+        "line 5 holds more than 64 dots, more than the import reads in one line of TOML; "
+        "split it across lines, for example one list item per line, or paste that server as "
+        "JSON, which this limit does not apply to"
+    )
+    assert read.status_code == 200
+    assert [draft["label"] for draft in read.json()["drafts"]] == ["wiki"]
+
+
+@pytest.mark.parametrize(
+    ("before", "line"), [("", 1), (" \n\t", 2)], ids=["at-the-start", "after-whitespace"]
+)
+def test_a_broken_json_paste_leads_with_what_json_says(before: str, line: int) -> None:
+    """A paste that opens with "{" is JSON, so JSON's error comes before the line's."""
+    hosts = [f"h{index}.example.com" for index in range(1_000)]
+    servers = {"mcpServers": {"wiki": {"command": "wiki", "args": hosts}}}
+    text = before + json.dumps(servers)[:-1] + ",}"
+    with pytest.raises(json.JSONDecodeError) as broken:
+        json.loads(text)
+
+    response = _post(_client(FakeStore()), {"text": text})
+
+    assert response.status_code == 400
+    assert _message(response) == (
+        f"that is neither a JSON nor a TOML MCP configuration (json: {broken.value}; "
+        f"toml: {_CROWDED.format(line=line)})"
     )
 
 

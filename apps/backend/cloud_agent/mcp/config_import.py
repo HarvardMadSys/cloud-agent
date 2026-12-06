@@ -37,6 +37,7 @@ from typing import Any, Literal
 from cloud_agent.mcp.models import (
     AuthKind,
     HeaderAuth,
+    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
@@ -86,7 +87,8 @@ _MAX_PASTE = 65_536
 #: tomllib the square of its parts, and a key never spans lines, so this bounds
 #: every key without a second parser. A server's lines hold a few dots (an
 #: address, a version). A list of many addresses on one line is over it, and
-#: its refusal says to split the line.
+#: its refusal says to split the line, or to paste that server as JSON, which
+#: is read without this bound.
 _TOML_LINE_DOTS = 64
 
 
@@ -217,6 +219,12 @@ def _read(text: str, *, kind: str) -> ImportResult:
         try:
             payload = json.loads(text) if candidate == "json" else _toml(text)
         except _CrowdedLine as exc:
+            if errors and text.lstrip().startswith("{"):
+                # No TOML document opens with "{" ("[" opens a table), so this is
+                # broken JSON: JSON's error leads, and the line follows it as any
+                # reason TOML gives does.
+                errors.append(f"{candidate}: {exc}")
+                continue
             # Not "neither JSON nor TOML": the paste may well be TOML, and that
             # line is what to change. What JSON said, when it was tried, follows.
             tried = "".join(f" ({error})" for error in errors)
@@ -241,7 +249,7 @@ def _toml(text: str) -> Any:
             raise _CrowdedLine(
                 f"line {number} holds more than {_TOML_LINE_DOTS} dots, more than the import "
                 "reads in one line of TOML; split it across lines, for example one list item "
-                "per line"
+                "per line, or paste that server as JSON, which this limit does not apply to"
             )
     return tomllib.loads(text)
 
@@ -454,14 +462,16 @@ def _draft(
             )
         try:
             launch = LaunchSpec(command=command, args=args, env=env)
+        except InvalidEnvironmentName as exc:
+            # An environment variable named "" or "A=B" starts no process. The
+            # spec's reason repeats the name whole, so the name is shown as a
+            # refusal shows a key.
+            raise ImportError_(
+                f"invalid environment variable name: {_shown_key(exc.name)}"
+            ) from exc
         except ValueError as exc:
-            # The spec refuses what no process can be started with, such as an
-            # environment variable named "" or "A=B". Its reason repeats the
-            # name whole, so the name is shown as a refusal shows a key.
-            refused = next((key for key in env if not key or "=" in key), None)
-            if refused is None:
-                raise ImportError_(str(exc)) from exc
-            raise ImportError_(f"invalid environment variable name: {_shown_key(refused)}") from exc
+            # The rest of what no process can be started with.
+            raise ImportError_(str(exc)) from exc
         runner = command.rsplit("/", 1)[-1].lower()
         ecosystem = _PACKAGE_RUNNERS.get(runner)
         return ImportDraft(

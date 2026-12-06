@@ -95,8 +95,17 @@ def test_a_program_takes_keys_as_environment_values_not_a_sign_in() -> None:
     assert not store.connections
 
 
-@pytest.mark.parametrize("name", ["A=B", ""], ids=["equals", "empty"])
-def test_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
+#: Environment names no process can take, each as its refusal shows it: in
+#: JSON's spelling, and cut short, as any refused value is.
+_BAD_NAMES = [
+    pytest.param("A=B", '"A=B"', id="equals"),
+    pytest.param("", '""', id="empty"),
+    pytest.param("A=" + "x" * 4_998, '"A=' + "x" * 62 + "\u2026", id="long"),
+]
+
+
+@pytest.mark.parametrize(("name", "shown"), _BAD_NAMES)
+def test_an_environment_name_no_process_can_take_is_refused(name: str, shown: str) -> None:
     """``LaunchSpec`` refuses it with a ValueError, which was answered as a 500."""
     launch = {**_PLAYWRIGHT["launch"], "env": {name: "x"}}
     store = FakeStore()
@@ -104,39 +113,82 @@ def test_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
         response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
 
     assert response.status_code == 400, response.text
-    assert _message(response) == f"invalid environment variable name: {name!r}"
+    assert _message(response) == f"invalid environment variable name: {shown}"
     assert not store.connections
 
 
 #: Launch fields of a shape no launch spec takes, each with its refusal: the
-#: value shown short, an object or a list by its kind alone.
+#: value shown short and in JSON's spelling, an object or a list by its kind alone.
 _SHAPES = [
     pytest.param({"args": 5}, "args must be a list of strings, not 5", id="args-a-number"),
     pytest.param(
         {"args": "x" * 10_000},
-        "args must be a list of strings, not '" + "x" * 63 + "\u2026",
+        'args must be a list of strings, not "' + "x" * 64 + "\u2026",
         id="args-a-long-string",
+    ),
+    pytest.param(
+        {"args": "\u6d4b\u8bd5"},
+        'args must be a list of strings, not "\u6d4b\u8bd5"',
+        id="args-a-string-beyond-ascii",
+    ),
+    pytest.param(
+        {"args": "a\x7fb\u2028c"},
+        'args must be a list of strings, not "a\\u007fb\\u2028c"',
+        id="args-a-string-holding-characters-that-do-not-print",
+    ),
+    pytest.param(
+        {"args": "\x7f" * 100},
+        'args must be a list of strings, not "' + "\\u007f" * 64 + "\u2026",
+        id="args-a-long-string-cut-before-it-is-escaped",
     ),
     pytest.param(
         {"args": ["-y", "@playwright/mcp@0.0.83", {"a": 1}]},
         "args[2] must be a string, not an object",
         id="an-argument-an-object",
     ),
+    pytest.param({"args": [None]}, "args[0] must be a string, not null", id="an-argument-null"),
+    pytest.param(
+        {"args": ["-y", True]}, "args[1] must be a string, not true", id="an-argument-true"
+    ),
+    pytest.param(
+        {"args": ["-y", 1.5]}, "args[1] must be a string, not 1.5", id="an-argument-a-number"
+    ),
     pytest.param({"env": ["x"]}, "env must map names to strings, not a list", id="env-a-list"),
     pytest.param({"env": 5}, "env must map names to strings, not 5", id="env-a-number"),
     pytest.param(
         {"env": {"MODE": {"x": 1}}},
-        "env 'MODE' must be a string, not an object",
+        'env "MODE" must be a string, not an object',
         id="an-env-value-an-object",
     ),
     pytest.param(
-        {"env": {"PORT": 8080}}, "env 'PORT' must be a string, not 8080", id="an-env-value-a-number"
+        {"env": {"PORT": 8080}}, 'env "PORT" must be a string, not 8080', id="an-env-value-a-number"
+    ),
+    pytest.param(
+        {"env": {"CL\u00c9": 5}},
+        'env "CL\u00c9" must be a string, not 5',
+        id="an-env-name-beyond-ascii",
     ),
     pytest.param(
         {"command": ["npx"]}, "the command must be a string, not a list", id="command-a-list"
     ),
     pytest.param({"cwd": 5}, "cwd must be a string, not 5", id="cwd-a-number"),
 ]
+
+
+def test_a_refused_string_shows_a_lone_surrogate_as_its_escape() -> None:
+    """UTF-8 cannot carry one, so it is escaped like any character that does not print."""
+    launch = {**_PLAYWRIGHT["launch"], "args": "a\ud800b"}
+    store = FakeStore()
+    with _client(store) as client:
+        response = client.post(
+            "/v1/agent/mcp/connections",
+            content=json.dumps({**_PLAYWRIGHT, "launch": launch}),
+            headers={"content-type": "application/json"},
+        )
+
+    assert response.status_code == 400, response.text
+    assert _message(response) == 'args must be a list of strings, not "a\\ud800b"'
+    assert not store.connections
 
 
 @pytest.mark.parametrize(("fields", "refusal"), _SHAPES)
@@ -169,8 +221,10 @@ def _program(store: FakeStore, launch: dict[str, Any] | None = None, **overrides
     )
 
 
-@pytest.mark.parametrize("name", ["A=B", ""], ids=["equals", "empty"])
-def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
+@pytest.mark.parametrize(("name", "shown"), _BAD_NAMES)
+def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(
+    name: str, shown: str
+) -> None:
     store = FakeStore()
     connection_id = _program(store)
     stored = dict(store.connections[connection_id]["launch_spec"])
@@ -182,7 +236,7 @@ def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(name: str
         )
 
     assert response.status_code == 400, response.text
-    assert _message(response) == f"invalid environment variable name: {name!r}"
+    assert _message(response) == f"invalid environment variable name: {shown}"
     assert store.connections[connection_id]["launch_spec"] == stored
     assert store.connections[connection_id]["config_revision"] == 1
 

@@ -264,6 +264,19 @@ class Mount:
     read_only: bool = True
 
 
+class InvalidEnvironmentName(ValueError):
+    """An environment variable name no process can be started with: empty, or holding ``=``.
+
+    The message repeats the name whole. ``name`` carries it, so a caller can
+    show it short, as its other refusals show a value.
+    """
+
+    def __init__(self, name: str) -> None:
+        """Record the refused name alongside the message."""
+        super().__init__(f"invalid environment variable name: {name!r}")
+        self.name = name
+
+
 @dataclass(frozen=True)
 class LaunchSpec:
     """How to start a stdio server, as data rather than as a shell string.
@@ -297,7 +310,7 @@ class LaunchSpec:
             raise ValueError("a stdio launch spec cannot carry an empty argument")
         for name in self.env:
             if not name or "=" in name:
-                raise ValueError(f"invalid environment variable name: {name!r}")
+                raise InvalidEnvironmentName(name)
 
     def argv(self) -> tuple[str, ...]:
         """The full argument vector, command first."""
@@ -605,6 +618,7 @@ __all__ = [
     "ConnectionStatus",
     "ExecutionLocation",
     "HeaderAuth",
+    "InvalidEnvironmentName",
     "Invocation",
     "InvocationStatus",
     "LaunchSpec",

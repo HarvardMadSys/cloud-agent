@@ -16,7 +16,12 @@ import httpx
 import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
-from cloud_agent.mcp.models import ExecutionLocation, LaunchSpec, Transport
+from cloud_agent.mcp.models import (
+    ExecutionLocation,
+    InvalidEnvironmentName,
+    LaunchSpec,
+    Transport,
+)
 
 
 class TestNetPolicy:
@@ -469,6 +474,20 @@ class TestConfigImport:
         )
         assert result.drafts[0].launch is not None
         assert result.drafts[0].launch.command == "rm"
+
+
+class TestLaunchSpec:
+    """What a launch spec refuses to hold."""
+
+    @pytest.mark.parametrize("name", ["", "A=B"], ids=["empty", "equals"])
+    def test_an_environment_name_no_process_takes_is_refused_with_the_name(self, name: str) -> None:
+        """The refusal carries the name, so each caller shows it its own way."""
+        with pytest.raises(InvalidEnvironmentName) as refused:
+            LaunchSpec(command="npx", env={"GOOD": "x", name: "y"})
+
+        assert isinstance(refused.value, ValueError)
+        assert refused.value.name == name
+        assert str(refused.value) == f"invalid environment variable name: {name!r}"
 
 
 class TestLaunchPlan:
