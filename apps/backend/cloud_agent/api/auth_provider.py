@@ -102,16 +102,6 @@ def _set_flow_cookie(response: Response, value: str) -> None:
     )
 
 
-def _expire_flow_cookie(response: Response) -> None:
-    response.delete_cookie(
-        _flow_cookie_name(),
-        path="/",
-        httponly=True,
-        samesite="lax",
-        secure=session_cookie_is_secure(),
-    )
-
-
 def _states(request: Request) -> SourceControlRepository:
     return require_store(app_storage(request)).source_control
 
@@ -123,7 +113,9 @@ async def start_provider_sign_in(
     """Start signing in with the provider in this browser; nothing is made until it returns.
 
     Every sign-in this browser starts shares its cookie, so two tabs can each
-    finish their own.
+    finish their own. Finishing one leaves the cookie to the others, and it
+    lapses ten minutes after the last start: it binds only this browser's
+    own states, so keeping it grants nothing.
     """
     provider, callback = provider_flow.ready_provider()
     require_terms(body.accepted_tos)
@@ -226,7 +218,6 @@ async def finish_provider_sign_in(
         )
         return ProviderFinishResponse(outcome="linked")
     outcome, signed_in = await _sign_in(request, response, flows, provider, subject)
-    _expire_flow_cookie(response)
     session = await signed_in_response(request, response, owners, signed_in)
     return ProviderFinishResponse(outcome=outcome, session=session)
 

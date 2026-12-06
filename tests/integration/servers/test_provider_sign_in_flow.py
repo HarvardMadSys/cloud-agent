@@ -215,7 +215,6 @@ async def test_a_first_sign_in_creates_a_linked_account_that_waits_for_approval(
         assert body["outcome"] == "created"
         assert body["session"]["identity"]["provider_linked"] is True
         assert body["session"]["agent_access"]["allowed"] is False
-        assert http.cookies.get(_FLOW_COOKIE) is None
 
         account = await http.get("/v1/auth/account")
         assert account.status_code == 200
@@ -304,10 +303,39 @@ async def test_closed_sign_up_refuses_a_new_account_but_lets_a_linked_one_in(env
         assert returning.json()["outcome"] == "signed_in"
 
 
+async def test_sign_up_through_the_provider_needs_no_mail_only_open_sign_up(env, provider):
+    """No mail transport is set here, so email sign-up cannot run, yet Continue signs up."""
+    async with _browser(env) as http:
+        options = (await http.get("/v1/auth/options")).json()
+        assert options["signup_enabled"] is False
+        assert options["phone_signup_enabled"] is False
+        assert options["provider_signup_enabled"] is True
+    _configure(**{"accounts.signup_enabled": False})
+    async with _browser(env) as http:
+        assert (await http.get("/v1/auth/options")).json()["provider_signup_enabled"] is False
+
+
+async def test_two_sign_ins_started_in_one_browser_each_finish(env, provider):
+    """Two tabs share the browser's cookie: finishing one leaves it to the other."""
+    async with _browser(env) as http:
+        first = provider.authorize(await _start(http), "gateway-user-11")
+        second = provider.authorize(await _start(http), "gateway-user-11")
+        created = await _finish(http, *first)
+        assert created.status_code == 200, created.text
+        assert created.json()["outcome"] == "created"
+        assert http.cookies.get(_FLOW_COOKIE) is not None
+        again = await _finish(http, *second)
+        assert again.status_code == 200, again.text
+        assert again.json()["outcome"] == "signed_in"
+        assert again.json()["session"]["id"] == created.json()["session"]["id"]
+
+
 async def test_without_a_provider_nothing_is_offered_and_every_route_refuses(env, provider):
     _configure(**{"sign_in_provider.jwks_url": ""})
     async with _browser(env) as http:
-        assert (await http.get("/v1/auth/options")).json().get("sign_in_provider") is None
+        options = (await http.get("/v1/auth/options")).json()
+        assert options.get("sign_in_provider") is None
+        assert options["provider_signup_enabled"] is False
         started = await http.post("/v1/auth/provider/start", json={"accepted_tos": True})
         assert started.status_code == 404
         assert started.json()["detail"]["error"]["type"] == "sign_in_provider_unavailable"

@@ -14,6 +14,8 @@ export const providerSignInEn = {
   'providerSignIn.existingHint':
     'Have an account here already? Sign in below and link {name} from your Account page instead, so you do not get a second account.',
   'providerSignIn.startFailed': 'Could not start signing in with {name}. Try again.',
+  // The sign-up page where only the provider can make the account.
+  'providerSignIn.signupDescription': 'Create your account by continuing with {name}.',
 
   'providerSignIn.finishing': 'Finishing signing in…',
   'providerSignIn.finishingLink': 'Linking your account…',

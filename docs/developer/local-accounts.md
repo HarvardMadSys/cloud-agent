@@ -204,7 +204,8 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   otherwise the approval policy applies as to any verified account, and under
   `manual` the person applies from the waiting-list page. While public sign-up
   is off (`accounts.signup_enabled`) no account is created. Whether a mail
-  transport is set does not matter: nothing is mailed.
+  transport is set does not matter: nothing is mailed, so where email sign-up
+  is closed for want of one the sign-up page still offers **Continue**.
 - **After that**, the linked account signs in, from any browser, with the
   refusals a password sign-in gives (suspended, deleted).
 - **An account that already exists** links in **Account settings**: its owner

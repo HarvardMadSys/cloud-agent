@@ -92,6 +92,12 @@ export interface AuthOptions {
    * the name the deployment gave it; null or absent when there is none.
    */
   sign_in_provider?: SignInProvider | null;
+  /**
+   * Whether continuing with that provider can create an account: one is
+   * offered and sign-up is open. It mails nothing, so it can be true while
+   * email sign-up is closed for want of mail.
+   */
+  provider_signup_enabled?: boolean;
 }
 
 /** The deployment's sign-in provider, as the sign-in pages name it. */

@@ -55,7 +55,11 @@ const PLAIN: AuthOptions = {
   max_accounts_per_browser: 5,
   sign_in_provider: null,
 };
-const WITH_PROVIDER: AuthOptions = { ...PLAIN, sign_in_provider: { name: 'Example Inference' } };
+const WITH_PROVIDER: AuthOptions = {
+  ...PLAIN,
+  sign_in_provider: { name: 'Example Inference' },
+  provider_signup_enabled: true,
+};
 const IDENTITY: AccountIdentity = {
   locale: null,
   email: 'me@example.edu',
@@ -156,6 +160,42 @@ describe('the sign-up page', () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue(PLAIN);
     render(<SignupPage />);
     expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
+  });
+
+  it('offers the provider alone where email and phone sign-up cannot run', async () => {
+    // Verification on and no mail: email sign-up is closed, continuing mails nothing.
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...WITH_PROVIDER,
+      signup_enabled: false,
+      email_delivery: false,
+    });
+    vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
+    render(<SignupPage />);
+    fireEvent.click(await screen.findByRole('button', CONTINUE));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize'),
+    );
+    expect(
+      screen.getByText('Create your account by continuing with Example Inference.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    expect(screen.queryByText('or')).toBeNull();
+    expect(screen.queryByText(/does not currently offer/)).toBeNull();
+  });
+
+  it('is closed when continuing could not make an account either', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      ...WITH_PROVIDER,
+      signup_enabled: false,
+      provider_signup_enabled: false,
+    });
+    render(<SignupPage />);
+    expect(
+      await screen.findByText(
+        'This deployment does not currently offer local account registration.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Continue with/ })).toBeNull();
   });
 });

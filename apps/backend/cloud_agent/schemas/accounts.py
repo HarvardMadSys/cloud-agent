@@ -79,6 +79,9 @@ class AuthOptionsResponse(BaseModel):
     #: The identity provider people may sign in with (``/v1/auth/provider``),
     #: when one is configured; ``None`` otherwise.
     sign_in_provider: SignInProviderOffer | None = None
+    #: Sign-up through that provider: one is offered and sign-up is open. It
+    #: mails nothing, so unlike email sign-up it needs no mail transport.
+    provider_signup_enabled: bool = False
 
 
 class LoginRequest(_Request):

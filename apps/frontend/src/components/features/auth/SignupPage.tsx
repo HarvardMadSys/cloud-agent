@@ -12,6 +12,7 @@ import {
   signupAccount,
   signupPhone,
   type AuthOptions,
+  type SignInProvider,
   type SignupDetails,
 } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -79,6 +80,39 @@ function SignupClosed() {
     <AuthFormFrame title={t('account.unavailable')}>
       <p className="text-sm text-muted">{t('account.registrationClosed')}</p>
       <BackToLogin />
+    </AuthFormFrame>
+  );
+}
+
+function HaveAccount() {
+  const t = useT();
+  return (
+    <p className="border-t border-border pt-5 text-center text-sm text-muted">
+      {t('signup.haveAccount')}{' '}
+      <Link
+        className="ui-focus-ring rounded-sm font-medium text-accent hover:underline"
+        href="/login"
+      >
+        {t('account.login')}
+      </Link>
+    </p>
+  );
+}
+
+/**
+ * Sign-up where only the provider can make the account: email and phone
+ * sign-up cannot run here (no mail to verify an address, no SMS), but
+ * continuing mails nothing.
+ */
+function ProviderOnlySignup({ provider }: { provider: SignInProvider }) {
+  const t = useT();
+  return (
+    <AuthFormFrame
+      title={t('account.signup')}
+      description={t('providerSignIn.signupDescription', { name: provider.name })}
+    >
+      <ProviderSignInChoice provider={provider} alone />
+      <HaveAccount />
     </AuthFormFrame>
   );
 }
@@ -416,7 +450,10 @@ export function SignupPage() {
         <p role="status">{t('common.loading')}</p>
       </AuthFormFrame>
     );
-  if (!options.signup_enabled && !options.phone_signup_enabled) return <SignupClosed />;
+  // The provider is offered here only where continuing can make an account.
+  const provider = options.provider_signup_enabled ? options.sign_in_provider : null;
+  if (!options.signup_enabled && !options.phone_signup_enabled)
+    return provider ? <ProviderOnlySignup provider={provider} /> : <SignupClosed />;
   const chosen = chooseMethod(method, options.signup_enabled, options.phone_signup_enabled);
   const titleKey =
     done === 'email' && options.require_email_verification
@@ -440,7 +477,7 @@ export function SignupPage() {
         />
       ) : (
         <>
-          <ProviderSignInChoice provider={options.sign_in_provider} />
+          <ProviderSignInChoice provider={provider} />
           <ActiveSignupForm
             options={options}
             chosen={chosen}
@@ -452,15 +489,7 @@ export function SignupPage() {
           />
         </>
       )}
-      <p className="border-t border-border pt-5 text-center text-sm text-muted">
-        {t('signup.haveAccount')}{' '}
-        <Link
-          className="ui-focus-ring rounded-sm font-medium text-accent hover:underline"
-          href="/login"
-        >
-          {t('account.login')}
-        </Link>
-      </p>
+      <HaveAccount />
     </AuthFormFrame>
   );
 }

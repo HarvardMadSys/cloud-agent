@@ -219,6 +219,7 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         for item in text_setting("accounts.sms_allowed_prefixes").split(",")
         if item.strip()
     ]
+    offer = _provider_offer()
     return AuthOptionsResponse(
         signup_enabled=signup_enabled(request),
         phone_signup_enabled=phone_on and signup_flag_enabled(),
@@ -235,7 +236,8 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         **_terms(),
         setup_required=await _setup_pending(request),
         max_accounts_per_browser=MAX_ACCOUNTS_PER_BROWSER,
-        sign_in_provider=_provider_offer(),
+        sign_in_provider=offer,
+        provider_signup_enabled=offer is not None and signup_flag_enabled(),
     )
 
 

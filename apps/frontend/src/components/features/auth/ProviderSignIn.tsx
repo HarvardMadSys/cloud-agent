@@ -40,29 +40,41 @@ function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
  * The button, the Terms it accepts, and a rule saying "or" above the form;
  * nothing when the deployment names no provider. `returnTo` is where an
  * account with Agent use lands once signed in. `existingHint` tells someone
- * with an account here to link it instead.
+ * with an account here to link it instead. `alone` leaves out the rule where
+ * no form follows.
  */
 export function ProviderSignInChoice({
   provider,
   returnTo = '/',
   existingHint = false,
+  alone = false,
 }: {
   provider: SignInProvider | null | undefined;
   returnTo?: string;
   existingHint?: boolean;
+  alone?: boolean;
 }) {
   if (!provider) return null;
-  return <ProviderChoice provider={provider} returnTo={returnTo} existingHint={existingHint} />;
+  return (
+    <ProviderChoice
+      provider={provider}
+      returnTo={returnTo}
+      existingHint={existingHint}
+      alone={alone}
+    />
+  );
 }
 
 function ProviderChoice({
   provider,
   returnTo,
   existingHint,
+  alone,
 }: {
   provider: SignInProvider;
   returnTo: string;
   existingHint: boolean;
+  alone: boolean;
 }) {
   const t = useT();
   const { name } = provider;
@@ -90,11 +102,13 @@ function ProviderChoice({
       {existingHint && (
         <p className="text-xs leading-5 text-muted">{t('providerSignIn.existingHint', { name })}</p>
       )}
-      <div className="flex items-center gap-3 text-xs text-muted">
-        <span aria-hidden="true" className="h-px flex-1 bg-border" />
-        <span>{t('providerSignIn.or')}</span>
-        <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      </div>
+      {!alone && (
+        <div className="flex items-center gap-3 text-xs text-muted">
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+          <span>{t('providerSignIn.or')}</span>
+          <span aria-hidden="true" className="h-px flex-1 bg-border" />
+        </div>
+      )}
     </div>
   );
 }

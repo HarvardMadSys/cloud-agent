@@ -9250,6 +9250,11 @@
             "title": "Phone Signup Enabled",
             "type": "boolean"
           },
+          "provider_signup_enabled": {
+            "default": false,
+            "title": "Provider Signup Enabled",
+            "type": "boolean"
+          },
           "require_email_verification": {
             "default": true,
             "title": "Require Email Verification",
@@ -51113,7 +51118,7 @@
     },
     "/v1/auth/provider/start": {
       "post": {
-        "description": "Start signing in with the provider in this browser; nothing is made until it returns.\n\nEvery sign-in this browser starts shares its cookie, so two tabs can each\nfinish their own.",
+        "description": "Start signing in with the provider in this browser; nothing is made until it returns.\n\nEvery sign-in this browser starts shares its cookie, so two tabs can each\nfinish their own. Finishing one leaves the cookie to the others, and it\nlapses ten minutes after the last start: it binds only this browser's\nown states, so keeping it grants nothing.",
         "operationId": "start_provider_sign_in_v1_auth_provider_start_post",
         "requestBody": {
           "content": {
