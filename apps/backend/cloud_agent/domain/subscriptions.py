@@ -10,6 +10,11 @@ the one who has read them (see "Bring your own subscription" in
 The models are the administrator's list, never verified: nobody but the
 owner's own CLI can reach the vendor with their sign-in. A model the vendor
 does not offer that owner fails on the vendor's answer, in the turn.
+
+A turn on a subscription runs at Auto, the level the CLI chooses, unless its
+agent sets a level apart from the model id and its vendor documents levels
+for that model (``SubscriptionVendor.model_efforts``): then also at any of
+those its CLI can set.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.model_connections import ModelConnectionInvalid, clean_models
 from cloud_agent.domain.model_sign_in import split_models
 from cloud_agent.setting_definition import Setting
+from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts
 from cloud_agent_shared.subscriptions import (
     SUBSCRIPTION_VENDORS,
     SubscriptionVendor,
@@ -163,6 +169,22 @@ def configured_subscription(values: Mapping[str, object], runtime: str) -> Subsc
     )
 
 
+def subscription_efforts(runtime: str, model: str) -> tuple[str, ...]:
+    """The levels a turn on ``runtime``'s subscription may run ``model`` at, weakest first.
+
+    Those its vendor documents for the model that the agent's CLI can set, in
+    the agent's own order. None, so Auto only, for a model the vendor names no
+    level for, and for an agent that sets none.
+    """
+    vendor = SUBSCRIPTION_VENDORS.get(runtime)
+    if vendor is None:
+        return ()
+    documented = set(vendor.efforts(model))
+    return tuple(
+        level for level in runtime_reasoning_efforts().get(runtime, ()) if level in documented
+    )
+
+
 __all__ = [
     "CATEGORY",
     "SUBSCRIPTION_SETTINGS",
@@ -170,4 +192,5 @@ __all__ = [
     "configured_subscription",
     "enabled_key",
     "models_key",
+    "subscription_efforts",
 ]

@@ -173,9 +173,13 @@ def _antigravity_asset(file: str, sha256: str, size: int) -> ReleaseAsset:
 #: mode. It runs on its owner's own Google sign-in only, as Muse Code does on
 #: Meta's. Its repository grants no license to redistribute it, so no image
 #: carries it either: a host downloads Google's own release, a tarball holding
-#: the one executable, at the digests GitHub lists for its assets.
+#: the one executable, at the digests GitHub lists for its assets. Its ACP
+#: session takes a thinking level apart from the model, in an option of its own:
+#: Low, Medium, High and Extra (``xhigh``, as its CLI names it) for the Gemini
+#: models it offers (Google's model docs and ACP guide, 2026-12-06).
 ANTIGRAVITY = RuntimeDefinition(
     name="antigravity",
+    reasoning_efforts=("low", "medium", "high", "xhigh"),
     binary="agy",
     fork=False,
     publisher="Google",

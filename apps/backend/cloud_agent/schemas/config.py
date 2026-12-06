@@ -35,7 +35,9 @@ class ModelEffortOffer(BaseModel):
     #: ``conflicting_declarations`` or ``agent_cannot_express``.
     reason: str = ""
     #: Which declaration it came from: ``anthropic_models_api``,
-    #: ``models_listing_reasoning`` or ``models_listing_effort``; empty when none.
+    #: ``models_listing_reasoning``, ``models_listing_effort`` or, on an owner's
+    #: own subscription, ``subscription_vendor`` (the agent's vendor documents
+    #: the levels); empty when none.
     source: str = ""
 
 
@@ -79,9 +81,11 @@ class SubscriptionModelSource(BaseModel):
     The shape of a provided source, so the composer lists it beside them:
     ``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with
     (Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that
-    one agent, at Auto only, so ``model_efforts`` stays empty. Whether the owner
-    is signed in is known only inside a chat's sandbox; a turn that is not
-    ends with ``subscription_sign_in_required``.
+    one agent. ``model_efforts`` holds only a model whose agent sets a level
+    apart from the model id and whose vendor documents its levels (Antigravity);
+    every other model runs at Auto only. Whether the owner is signed in is
+    known only inside a chat's sandbox; a turn that is not ends with
+    ``subscription_sign_in_required``.
     """
 
     id: str
