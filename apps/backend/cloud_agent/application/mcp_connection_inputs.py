@@ -18,6 +18,7 @@ answered with; the API maps them onto HTTP (``cloud_agent.api.errors``).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -31,6 +32,7 @@ from cloud_agent.mcp.models import (
     AuthKind,
     ExecutionLocation,
     HeaderAuth,
+    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
@@ -140,9 +142,14 @@ def validate_target(
     try:
         spec = LaunchSpec(command=command, args=args, env=env, cwd=cwd)
         build_launch_plan(spec, connection_id="draft", location=location)
-    except (LaunchPlanError, ValueError) as exc:
-        # LaunchSpec refuses an environment name no process can take (empty,
-        # or holding "=") with a plain ValueError, not a LaunchPlanError.
+    except InvalidEnvironmentName as exc:
+        # An environment name no process can take (empty, or holding "="). Its
+        # reason repeats the name whole, so the name is shown as the other
+        # refused launch fields here are: short.
+        raise _invalid(f"invalid environment variable name: {_shown(exc.name)}") from exc
+    except ValueError as exc:
+        # LaunchSpec refuses a blank command with a plain ValueError, not a
+        # LaunchPlanError.
         raise _invalid(str(exc)) from exc
     rendered: dict[str, Any] = {
         "command": spec.command,
@@ -159,12 +166,23 @@ _SHOWN_VALUE = 64
 
 
 def _shown(value: Any) -> str:
-    """A refused launch value as its refusal shows it: short, and never walked into."""
+    """A refused launch value as its refusal shows it: in JSON's spelling, short, never walked into.
+
+    The body is JSON, so ``null`` and ``true`` read as written, not as Python
+    names them. A character that does not print is shown as its JSON escape and
+    any other as it is, so a value in any language stays readable. A string is
+    cut before it is escaped, so an escape is never cut in two.
+    """
     if isinstance(value, Mapping):
         return "an object"
     if isinstance(value, list):
         return "a list"
-    text = repr(value)
+    if isinstance(value, str):
+        text = json.dumps(value[:_SHOWN_VALUE], ensure_ascii=False)
+        text = "".join(char if char.isprintable() else json.dumps(char)[1:-1] for char in text)
+        # The closing quote goes with the cut: the string goes on.
+        return text if len(value) <= _SHOWN_VALUE else text[:-1] + "\u2026"
+    text = json.dumps(value)
     return text if len(text) <= _SHOWN_VALUE else text[:_SHOWN_VALUE] + "\u2026"
 
 
