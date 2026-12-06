@@ -108,6 +108,52 @@ def test_an_environment_name_no_process_can_take_is_refused(name: str) -> None:
     assert not store.connections
 
 
+#: Launch fields of a shape no launch spec takes, each with its refusal: the
+#: value shown short, an object or a list by its kind alone.
+_SHAPES = [
+    pytest.param({"args": 5}, "args must be a list of strings, not 5", id="args-a-number"),
+    pytest.param(
+        {"args": "x" * 10_000},
+        "args must be a list of strings, not '" + "x" * 63 + "\u2026",
+        id="args-a-long-string",
+    ),
+    pytest.param(
+        {"args": ["-y", "@playwright/mcp@0.0.83", {"a": 1}]},
+        "args[2] must be a string, not an object",
+        id="an-argument-an-object",
+    ),
+    pytest.param({"env": ["x"]}, "env must map names to strings, not a list", id="env-a-list"),
+    pytest.param({"env": 5}, "env must map names to strings, not 5", id="env-a-number"),
+    pytest.param(
+        {"env": {"MODE": {"x": 1}}},
+        "env 'MODE' must be a string, not an object",
+        id="an-env-value-an-object",
+    ),
+    pytest.param(
+        {"env": {"PORT": 8080}}, "env 'PORT' must be a string, not 8080", id="an-env-value-a-number"
+    ),
+    pytest.param(
+        {"command": ["npx"]}, "the command must be a string, not a list", id="command-a-list"
+    ),
+    pytest.param({"cwd": 5}, "cwd must be a string, not 5", id="cwd-a-number"),
+]
+
+
+@pytest.mark.parametrize(("fields", "refusal"), _SHAPES)
+def test_a_launch_of_a_shape_no_launch_spec_takes_is_refused(
+    fields: dict[str, Any], refusal: str
+) -> None:
+    """It answered 500, or was stored as Python writes the value out."""
+    launch = {**_PLAYWRIGHT["launch"], **fields}
+    store = FakeStore()
+    with _client(store) as client:
+        response = client.post("/v1/agent/mcp/connections", json={**_PLAYWRIGHT, "launch": launch})
+
+    assert response.status_code == 400, response.text
+    assert _message(response) == refusal
+    assert not store.connections
+
+
 def _program(store: FakeStore, launch: dict[str, Any] | None = None, **overrides: Any) -> int:
     return _seed(
         store,
@@ -137,6 +183,26 @@ def test_an_edit_to_an_environment_name_no_process_can_take_is_refused(name: str
 
     assert response.status_code == 400, response.text
     assert _message(response) == f"invalid environment variable name: {name!r}"
+    assert store.connections[connection_id]["launch_spec"] == stored
+    assert store.connections[connection_id]["config_revision"] == 1
+
+
+@pytest.mark.parametrize(("fields", "refusal"), _SHAPES)
+def test_an_edit_to_a_launch_of_a_shape_no_launch_spec_takes_is_refused(
+    fields: dict[str, Any], refusal: str
+) -> None:
+    store = FakeStore()
+    connection_id = _program(store)
+    stored = dict(store.connections[connection_id]["launch_spec"])
+    launch = {**_PLAYWRIGHT["launch"], **fields}
+    with _client(store) as client:
+        response = client.patch(
+            f"/v1/agent/mcp/connections/{connection_id}",
+            json={"expected_config_revision": 1, "launch": launch},
+        )
+
+    assert response.status_code == 400, response.text
+    assert _message(response) == refusal
     assert store.connections[connection_id]["launch_spec"] == stored
     assert store.connections[connection_id]["config_revision"] == 1
 
