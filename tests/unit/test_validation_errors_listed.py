@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from tests.support.owners import use_session_secret
 
 from cloud_agent.api._owner_auth import authenticate_agent_owner
+from cloud_agent.api._parameters import MAX_PERSON_BODY_ENTRIES
 from cloud_agent.api._sensitive_routes import (
     CUT,
     MAX_LISTED_ERRORS,
@@ -171,7 +172,9 @@ def test_errors_nested_in_a_body_are_listed_in_the_order_validation_found_them(
 
 def test_a_refused_value_is_not_repeated_however_large(client: TestClient) -> None:
     """Each entry for a body missing its fields says where and why, not what the body held."""
-    body = {"unknown": dict.fromkeys(_unknown(10_000), 0)}
+    # As many keys as a person's body may hold in all, counting the one that
+    # holds the rest: one more is refused whole, before validation.
+    body = {"unknown": dict.fromkeys(_unknown(MAX_PERSON_BODY_ENTRIES - 1), 0)}
 
     response = client.post("/v1/agent/skills", content=json.dumps(body).encode(), headers=JSON)
 
@@ -180,6 +183,20 @@ def test_a_refused_value_is_not_repeated_however_large(client: TestClient) -> No
         {"loc": ["body", field], "msg": "Field required", "type": "missing"}
         for field in ("name", "description", "instructions")
     ] + [_extra("unknown")]
+
+
+@pytest.mark.parametrize("route", sorted(ROUTES))
+def test_a_body_past_the_entry_bound_is_refused_whole(client: TestClient, route: str) -> None:
+    """Each kind of route answers one entry for the whole body, and none per key."""
+    response = _refused(client, route, MAX_PERSON_BODY_ENTRIES)
+
+    assert response.json()["detail"] == [
+        {
+            "loc": ["body"],
+            "msg": f"Body should hold at most {MAX_PERSON_BODY_ENTRIES:,} keys and list items in all",
+            "type": "too_long",
+        }
+    ]
 
 
 def test_a_long_key_is_cut_in_every_location_that_names_it(client: TestClient) -> None:
