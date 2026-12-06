@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from bisect import bisect_left
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 from cloud_agent_shared.storable_text import MAX_WALK_DEPTH
 
 if TYPE_CHECKING:
@@ -78,6 +80,59 @@ def merged_secrets(*sets: Mapping[str, str]) -> dict[str, str]:
     return merged
 
 
+#: How an encoder that keeps JSON safe to embed in HTML also escapes these.
+_HTML_SAFE = str.maketrans({char: f"\\u{ord(char):04x}" for char in "<>&\u2028\u2029"})
+
+
+def _escaped(text: str) -> set[str]:
+    """``text`` as each kind of JSON encoder writes it in a string."""
+    unicode = json.dumps(text, ensure_ascii=False)[1:-1]
+    return {unicode, json.dumps(text)[1:-1], unicode.translate(_HTML_SAFE)}
+
+
+def _json_spellings(pattern: str) -> set[str]:
+    """How JSON writes ``pattern`` in a string, where that differs from ``pattern``.
+
+    A JSON string escapes a quote, a backslash and a control character. Some
+    encoders also escape every non-ASCII character, and some ``<``, ``>``,
+    ``&``, U+2028 and U+2029 to keep the text safe in HTML. Each spelling is
+    kept, and each spelling as JSON writes it again, for JSON text that is
+    itself held in a JSON string. Every escape begins with a backslash, so
+    every spelling holds one.
+    """
+    once = _escaped(pattern)
+    twice = {spelling for form in once for spelling in _escaped(form)}
+    return (once | twice) - {pattern}
+
+
+#: A run of characters every spelling keeps as they are: printable ASCII but
+#: the quote, the backslash, ``<``, ``>`` and ``&``.
+_UNESCAPED_RUN = re.compile(r"[ !#-%'-;=?-\[\]-~]+")
+#: The shortest such run looked for in place of a pattern and its spellings.
+_RUN_CHARS = 4
+#: How many times a run is found before its forms are looked for in all the text.
+_RUN_FINDS = 8
+#: How many needles are compared with each other at most: comparing more would
+#: cost more than it saves.
+_COMPARED_NEEDLES = 256
+
+
+def _minimal(needles: set[str]) -> tuple[str, ...]:
+    """``needles``, longest first, without those holding another of them if few.
+
+    Text that holds none of these holds none of ``needles``.
+    """
+    unique = sorted(needles, key=lambda needle: (-len(needle), needle))
+    if len(unique) > _COMPARED_NEEDLES:
+        return tuple(unique)
+    # Only a shorter needle can be held in another.
+    return tuple(
+        needle
+        for index, needle in enumerate(unique)
+        if not any(other in needle for other in unique[index + 1 :])
+    )
+
+
 def _starts_longer(items: tuple[str, ...], rest: str) -> bool:
     """Whether one of the sorted ``items`` is longer than ``rest`` and starts with it."""
     # The items starting with ``rest`` sort together from where ``rest`` would.
@@ -101,9 +156,46 @@ class _Matcher:
     """
 
     def __init__(self, mapping: frozenset[tuple[str, str]]) -> None:
+        # Each pattern is also masked as JSON writes it, by its own marker; a
+        # spelling that is another pattern keeps that pattern's marker.
+        spelled = dict(mapping)
+        # Text holding no needle holds no pattern and no spelling. Text with
+        # no backslash holds no spelling, so its needles are the patterns. In
+        # other text, a pattern JSON writes as it is is looked for itself. Any
+        # other pattern is looked for by the longest run of it that every
+        # spelling keeps, and around each place that run is found, by the
+        # pattern and its spellings themselves; with no such run of
+        # ``_RUN_CHARS``, they are each looked for.
+        raw = {pattern for pattern, _ in mapping}
+        unspelled: set[str] = set()
+        each: set[str] = set()
+        runs: dict[str, set[str]] = {}
+        for pattern, marker in sorted(mapping):
+            own = set() if _UNESCAPED_RUN.fullmatch(pattern) else _json_spellings(pattern)
+            if not own:
+                unspelled.add(pattern)
+                continue
+            for spelling in sorted(own):
+                spelled.setdefault(spelling, marker)
+            run = max(_UNESCAPED_RUN.findall(pattern), key=len, default="")
+            if len(run) >= _RUN_CHARS:
+                runs.setdefault(run, set()).update((pattern, *own))
+            else:
+                each.update((pattern, *own))
+        self._spelled = bool(runs or each)
+        self._patterns = _minimal(raw)
+        self._exact = _minimal(unspelled | each)
+        # A run holding one of those needles is found only where that needle
+        # is, and that needle is looked for first.
+        compared = len(runs) * len(self._exact) <= _COMPARED_NEEDLES**2
+        self._runs = tuple(
+            (run, tuple(sorted(runs[run], key=lambda form: (-len(form), form))))
+            for run in sorted(runs, key=lambda run: (-len(run), run))
+            if not (compared and any(needle in run for needle in self._exact))
+        )
         # Ties in length are ordered only so a set always builds the same way:
         # two different strings of one length never start at one position.
-        patterns = sorted(mapping, key=lambda item: (-len(item[0]), item[0]))
+        patterns = sorted(spelled.items(), key=lambda item: (-len(item[0]), item[0]))
         markers = sorted({marker for _, marker in mapping}, key=lambda m: (-len(m), m))
         values = [pattern for pattern, _ in patterns]
         alternatives = [*markers, *values]
@@ -111,28 +203,50 @@ class _Matcher:
         # A value that is also a marker matches as the marker, which stays.
         self._replacements = dict(patterns) | {marker: marker for marker in markers}
         self._markers = frozenset(markers)
-        self._values = tuple(values)
         self._longest = max(map(len, alternatives))
         self._sorted_markers = tuple(sorted(markers))
         self._sorted_values = tuple(sorted(values))
         short: dict[str, int] = {}
         probes: set[str] = set()
+        spelling_probes: set[str] = set()
         for kind, items in ((_MARKER, markers), (_PATTERN, values)):
             for item in items:
                 for size in range(1, min(_PROBE_CHARS, len(item))):
                     short[item[:size]] = short.get(item[:size], 0) | kind
                 if len(item) > _PROBE_CHARS:
-                    probes.add(item[:_PROBE_CHARS])
+                    target = spelling_probes if kind == _PATTERN and item not in raw else probes
+                    target.add(item[:_PROBE_CHARS])
         self._short = short
         self._probes = tuple(sorted(probes))
+        self._spelling_probes = tuple(sorted(spelling_probes - probes))
 
     def mask(self, text: str) -> str:
         """Mask complete text."""
         # With no pattern present the scan copied every character and marker,
-        # so such text comes back unchanged.
-        if not any(value in text for value in self._values):
+        # so such text comes back unchanged. Every spelling holds a backslash.
+        if self._spelled and "\\" in text:
+            for needle in self._exact:
+                if needle in text:
+                    return self._regex.sub(self._replacement, text)
+            for run, forms in self._runs:
+                at, finds = text.find(run), 0
+                while at >= 0:
+                    for form in forms:
+                        # A form holding the run found here lies in this window.
+                        if text.find(form, max(0, at - len(form) + len(run)), at + len(form)) >= 0:
+                            return self._regex.sub(self._replacement, text)
+                    finds += 1
+                    if finds == _RUN_FINDS:
+                        for form in forms:
+                            if form in text:
+                                return self._regex.sub(self._replacement, text)
+                        break
+                    at = text.find(run, at + 1)
             return text
-        return self._regex.sub(self._replacement, text)
+        for pattern in self._patterns:
+            if pattern in text:
+                return self._regex.sub(self._replacement, text)
+        return text
 
     def _replacement(self, match: re.Match[str]) -> str:
         return self._replacements[match.group()]
@@ -148,6 +262,36 @@ class _Matcher:
         held = self._held(pending)
         if not held:
             return self.mask(pending), len(pending)
+        return self._masked_until(pending, held)
+
+    def mask_cut(self, text: str) -> str:
+        """Mask text that may have been cut short where it ends.
+
+        The scan is a stream's that stops only where the rest of the text
+        begins a longer pattern and is at least ``MIN_SECRET_CHARS`` long. That
+        rest may be the start of a value whose end was cut off: it becomes its
+        own marker if it is a whole value, else the marker of the first value
+        in order that it begins. Text the scan never stops in is masked as
+        complete text.
+        """
+        held = [
+            (at, kind)
+            for at, kind in self._held(text)
+            if kind & _PATTERN and len(text) - at >= MIN_SECRET_CHARS
+        ]
+        if not held:
+            return self.mask(text)
+        masked, at = self._masked_until(text, held)
+        if at == len(text):
+            return masked
+        rest = text[at:]
+        marker = self._replacements.get(rest)
+        if marker is None:
+            marker = self._replacements[self._sorted_values[bisect_left(self._sorted_values, rest)]]
+        return masked + marker
+
+    def _masked_until(self, pending: str, held: list[tuple[int, int]]) -> tuple[str, int]:
+        """Mask ``pending`` up to the first ``held`` position the scan reaches, and return both."""
         pieces: list[str] = []
         pos = index = 0
         while True:
@@ -181,8 +325,12 @@ class _Matcher:
         end = len(pending)
         # A rest as long as the longest marker or pattern starts nothing longer.
         low = max(0, end - self._longest + 1)
+        probes = self._probes
+        if self._spelling_probes and pending.find("\\", low) >= 0:
+            # A probe only a spelling has holds the spelling's first backslash.
+            probes += self._spelling_probes
         held: list[tuple[int, int]] = []
-        for probe in self._probes:
+        for probe in probes:
             at = pending.find(probe, low)
             while at >= 0:
                 kind = self._kind(pending[at:])
@@ -282,9 +430,17 @@ class SecretRedactor:
         self._matcher = _matcher(frozenset(patterns.items())) if patterns else None
 
     def text(self, text: str) -> str:
-        """Mask complete text without rescanning replacement markers."""
+        """Mask complete text without rescanning replacement markers.
+
+        Text that ends with the truncation notice may have been cut where the
+        notice begins, so the start of a value just before the notice is
+        masked too, once it is ``MIN_SECRET_CHARS`` or more characters long.
+        """
         if self._matcher is None:
             return text
+        if text.endswith(TRUNCATION_NOTICE):
+            cut = len(text) - len(TRUNCATION_NOTICE)
+            return self._matcher.mask_cut(text[:cut]) + self._matcher.mask(text[cut:])
         return self._matcher.mask(text)
 
     def feed(self, chunk: str, *, final: bool = False) -> str:
