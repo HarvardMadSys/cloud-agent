@@ -225,9 +225,10 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   again, and retries. Until it has an email or phone, the account is known by
   its id, in Admin and where deleting it asks for its identifier.
 
-Configure it under **Admin → Settings → Sign-in provider**: the name the button
-shows, the authorization page URL, the token URL, the keys URL, the issuer, and
-the client id (`cloud-agent` by default). Each URL must be HTTPS, without a
+Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
+the button shows, the authorization page URL, the token URL, the keys URL, the
+issuer, and the client id (`cloud-agent` by default), and whether to **Approve
+new accounts**. Each URL must be HTTPS, without a
 query or fragment. Register `<web app URL>/sign-in/provider` with the provider
 as an allowed redirect, exactly. The web app URL must be set too. With any of
 these empty or unusable nothing is offered, and the routes answer 404
