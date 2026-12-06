@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
   listModelConnections,
+  type KeptModelOffer,
   type ModelConnection,
   type ModelConnectionList,
 } from '@/lib/api/modelConnections';
@@ -13,9 +14,51 @@ import { ModelSignInCard } from './ModelSignInButton';
 import { ConnectionOps, type Operate, type Settlement } from './connectionOps';
 import { ChevronIcon } from './icons';
 import { MODEL_CONNECTIONS_ANCHOR, MODEL_CONNECTIONS_REQUESTED } from './navigation';
+import { useKeptModels } from './useKeptModels';
 import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 
 const BODY_ID = 'settings-connections-body';
+
+/**
+ * What `connection` is offered, as the list now stands: a model any of the
+ * owner's connections lists is not offered again, so one just added or saved
+ * goes at once, before the offers are read again.
+ */
+function offerFor(
+  offers: KeptModelOffer[],
+  list: ModelConnectionList,
+  connection: ModelConnection,
+): KeptModelOffer | undefined {
+  const offer = offers.find((item) => item.connection_id === connection.id);
+  if (!offer) return undefined;
+  const listed = new Set(list.connections.flatMap((item) => item.models));
+  const models = offer.models.filter((model) => !listed.has(model));
+  if (models.length === 0) return undefined;
+  return { ...offer, models, room: list.max_models - connection.models.length };
+}
+
+/**
+ * Whether one of the owner's connections could take a model the provider
+ * keeps for this service. Read from the connections themselves, so a save
+ * that makes one eligible (created, moved to the provider, enabled) counts at
+ * once: its answer says whether it is relayed.
+ */
+function anyOfferable(list: ModelConnectionList | null) {
+  return Boolean(
+    list?.connections.some(
+      (connection) => connection.enabled && connection.has_api_key && connection.relayed === true,
+    ),
+  );
+}
+
+/**
+ * What each card is offered from the models the provider keeps for this
+ * service: asked only while a connection could take one and can be edited.
+ */
+function useCardOffers(list: ModelConnectionList | null, available: boolean) {
+  const offers = useKeptModels(available && anyOfferable(list));
+  return (connection: ModelConnection) => (list ? offerFor(offers, list, connection) : undefined);
+}
 
 /**
  * Whether the section's body shows, and whether it has been drawn at all. A
@@ -129,6 +172,7 @@ function Connections() {
   }
 
   const available = Boolean(data?.configured && data.enabled);
+  const offerOf = useCardOffers(data, available);
   return (
     <>
       <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted">
@@ -184,6 +228,7 @@ function Connections() {
             available={available && !editing}
             operate={operate}
             refreshed={refreshed[connection.id]}
+            offer={offerOf(connection)}
             onEdit={() => setEditing(connection)}
             onChange={(changed) => saved(changed)}
             onRefreshed={(note) => noteRefreshed(connection.id, note)}

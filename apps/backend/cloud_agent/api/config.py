@@ -18,6 +18,7 @@ from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
 )
+from cloud_agent.application.kept_models import readable_connections
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.model_connections import model_connections_enabled
 from cloud_agent.application.model_sign_in import sign_in_offer
@@ -228,6 +229,9 @@ async def get_agent_config(
         model_sign_in=(
             ModelSignInOffer(name=offer.name, base_url=offer.base_url) if offer else None
         ),
+        # Whether to ask what the sign-in provider keeps for this deployment:
+        # only an owner with a connection it could be added to is ever asked.
+        kept_models=bool(readable_connections(model_connections)),
         # The owner's own enabled connections, and beside them what the
         # deployment provides to this owner: the only models there are.
         model_connections=options,

@@ -3061,7 +3061,24 @@ Before you set it:
    `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
    `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
 3. Add the model ids to the **Models** setting, so new sign-ins list them. An
-   owner who already has the connection adds them on **Settings → Models**.
+   owner who already has the connection is offered them, as described below.
+
+While the secret is set, **Settings → Models** and the composer offer each
+owner the models the provider keeps for this deployment. These are the models
+the provider lists for a connection's saved key with the secret and not
+without it, except those one of the owner's connections already lists. Each
+appears on the connection that can add it, with an **Add** button. Adding one
+verifies that model with the connection's saved key, as saving the connection
+does. It uses one of the owner's hourly checks, and the provider may bill the
+few requests. Nothing is added, and no model runs, until the owner clicks.
+
+Reading the offer runs no model, spends no check and writes nothing. It lists
+the provider's models twice with the saved key, with and without the secret,
+for at most four of the owner's enabled connections on that host. Each
+connection's answer is kept for 15 minutes in each control-plane process, so a
+model the provider starts keeping is offered within about that time. **Not
+now** hides the composer's offer in that browser. **Settings → Models** still
+shows it.
 
 Setting or clearing the secret starts a new agent process on each
 connection's next task; a task already running keeps the way it started.

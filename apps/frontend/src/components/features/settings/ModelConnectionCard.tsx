@@ -3,18 +3,21 @@
 import { useState } from 'react';
 import { useT } from '@/components/providers';
 import {
+  addConnectionModel,
   deleteModelConnection,
   KEY_REFUSED,
   LISTING_UNAVAILABLE,
   LISTING_UNUSABLE,
   refreshModelConnectionEfforts,
   updateModelConnection,
+  type KeptModelOffer,
   type ModelConnection,
   type RefreshedConnection,
 } from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
 
 import { ModelStatusList } from './ModelStatusList';
+import { OfferedModels } from './OfferedModels';
 import type { Operate } from './connectionOps';
 
 const buttonClass = 'ui-button ui-button-secondary min-h-11';
@@ -74,11 +77,28 @@ function refreshMessage(before: ModelConnection, after: RefreshedConnection): Re
   return same ? 'connections.refreshEffortsSame' : 'connections.refreshEffortsChanged';
 }
 
+/** A card's offered models: only on a connection that is enabled and can be edited now. */
+function CardOffer({
+  offer,
+  shown,
+  add,
+  disabled,
+}: {
+  offer?: KeptModelOffer;
+  shown: boolean;
+  add: (model: string) => Promise<ModelConnection | undefined>;
+  disabled: boolean;
+}) {
+  if (!offer || !shown) return null;
+  return <OfferedModels offer={offer} add={add} disabled={disabled} />;
+}
+
 export function ModelConnectionCard({
   connection,
   available,
   operate,
   refreshed,
+  offer,
   onEdit,
   onChange,
   onRefreshed,
@@ -89,6 +109,8 @@ export function ModelConnectionCard({
   operate: Operate;
   /** Kept by the page, which draws a new card for each version of the connection. */
   refreshed?: Refreshed | null;
+  /** Models the provider keeps for this service that this connection could add. */
+  offer?: KeptModelOffer;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
   onRefreshed: (refreshed: Refreshed | null) => void;
@@ -143,6 +165,13 @@ export function ModelConnectionCard({
       updateModelConnection(connection.id, changes),
     );
     if (changed) onChange(changed);
+  }
+
+  /** Add one offered model, verified with the saved key; the card is drawn anew for the answer. */
+  async function addOffered(model: string) {
+    const changed = await operate(connection.id, () => addConnectionModel(connection.id, model));
+    if (changed) onChange(changed);
+    return changed;
   }
 
   async function confirmAction() {
@@ -206,6 +235,12 @@ export function ModelConnectionCard({
         </div>
       </div>
       <ModelStatusList statuses={connection.model_status} />
+      <CardOffer
+        offer={offer}
+        shown={available && connection.enabled}
+        add={addOffered}
+        disabled={busy}
+      />
       {confirm ? (
         <div
           role="group"

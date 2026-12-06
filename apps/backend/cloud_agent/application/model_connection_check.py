@@ -261,7 +261,9 @@ async def guard_base_url(
     check_addresses(endpoint.host, ipv4, EgressPolicy())
 
 
-def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
+def _client(
+    transport: httpx.AsyncBaseTransport | None, *, secret: bool = True
+) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=transport or pinned_transport(),
         follow_redirects=False,
@@ -271,7 +273,9 @@ def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
         # A request to the sign-in provider carries the deployment's secret,
         # as a turn's does through the model relay: a model the provider keeps
         # for this deployment must verify and list here as it will run there.
-        event_hooks={"request": [add_secret]},
+        # Only the second listing of the kept-model read goes without it
+        # (``application.kept_models``), to see what the key reaches alone.
+        event_hooks={"request": [add_secret] if secret else []},
     )
 
 
@@ -781,12 +785,20 @@ async def verify_models(
 
 
 async def bounded_get(
-    *, client_transport: httpx.AsyncBaseTransport | None, url: str, headers: dict[str, str]
+    *,
+    client_transport: httpx.AsyncBaseTransport | None,
+    url: str,
+    headers: dict[str, str],
+    secret: bool = True,
 ) -> bytes:
-    """One authenticated GET, read only up to the model-list bound."""
+    """One authenticated GET, read only up to the model-list bound.
+
+    ``secret=False`` leaves out the sign-in provider's secret, which every
+    other request to its origin carries.
+    """
     chunks: list[bytes] = []
     total = 0
-    async with _client(client_transport) as client:
+    async with _client(client_transport, secret=secret) as client:
         try:
             async with client.stream("GET", url, headers=headers) as response:
                 category = _status_category(response.status_code)
@@ -835,11 +847,14 @@ async def discover_listing(
     api_key: str,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    secret: bool = True,
 ) -> list[ListedModel]:
     """What the provider lists for this key, in its order, each with its listed pricing.
 
     At most two requests, the second only when the first API's listing is
-    missing; the same bounds as verification. Raises ``CheckStop``.
+    missing; the same bounds as verification. ``secret=False`` asks without
+    the sign-in provider's secret (``application.kept_models``). Raises
+    ``CheckStop``.
     """
     attempts = _models_requests(base_url, api_key)
     async with asyncio.timeout(_CONNECT_TIMEOUT_S + _READ_TIMEOUT_S):
@@ -847,7 +862,9 @@ async def discover_listing(
         for position, (url, headers) in enumerate(attempts):
             try:
                 return _listed_entries(
-                    await bounded_get(client_transport=transport, url=url, headers=headers)
+                    await bounded_get(
+                        client_transport=transport, url=url, headers=headers, secret=secret
+                    )
                 )
             except CheckStop as stop:
                 if position + 1 == len(attempts) or stop.category not in _TRY_NEXT_LISTING:
