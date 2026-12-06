@@ -59,6 +59,7 @@ from cloud_agent.application.accounts import (
     normalize_login_name,
     require_strong_password,
 )
+from cloud_agent.application.sign_in_provider import offered_provider
 from cloud_agent.deployment.site_content import site_content
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
@@ -72,6 +73,7 @@ from cloud_agent.schemas.accounts import (
     ResetPasswordRequest,
     ResetPasswordResponse,
     SetupAdminRequest,
+    SignInProviderOffer,
     SignupRequest,
     TokenRequest,
 )
@@ -92,7 +94,7 @@ DAY = 24 * HOUR
 _LOCAL_WRITE = [Depends(require_json)]
 
 #: Why a sign-in failed, as the event log records it.
-_FAILURE_REASONS: dict[type[Exception], str] = {
+FAILURE_REASONS: dict[type[Exception], str] = {
     AccountDeleted: "account_deleted",
     AccountSuspended: "account_inactive",
     EmailNotVerified: "email_unverified",
@@ -233,7 +235,13 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         **_terms(),
         setup_required=await _setup_pending(request),
         max_accounts_per_browser=MAX_ACCOUNTS_PER_BROWSER,
+        sign_in_provider=_provider_offer(),
     )
+
+
+def _provider_offer() -> SignInProviderOffer | None:
+    provider = offered_provider()
+    return SignInProviderOffer(name=provider.name) if provider is not None else None
 
 
 def require_terms(accepted_tos: bool) -> None:
@@ -356,13 +364,13 @@ async def sign_in(
             request, method="password", identifier=key, account_id=exc.account_id, failure=failure
         )
         raise
-    except tuple(_FAILURE_REASONS) as exc:
+    except tuple(FAILURE_REASONS) as exc:
         await record_sign_in(
             request,
             method="password",
             identifier=key,
             account_id=getattr(exc, "account_id", None),
-            failure=_FAILURE_REASONS[type(exc)],
+            failure=FAILURE_REASONS[type(exc)],
         )
         raise
     await record_sign_in(
@@ -499,6 +507,7 @@ async def create_setup_admin(
 
 __all__ = [
     "DAY",
+    "FAILURE_REASONS",
     "FIFTEEN_MIN",
     "HOUR",
     "enforce_login_limits",

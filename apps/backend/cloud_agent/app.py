@@ -269,6 +269,7 @@ def create_app() -> FastAPI:
         auth_account,
         auth_browser,
         auth_phone,
+        auth_provider,
         compute_registration,
         context,
         environments,
@@ -393,13 +394,15 @@ def create_app() -> FastAPI:
     # others rather than inside ``routes.py`` because sign-out authenticates
     # nothing on entry.
     app.include_router(session.router)
-    # The account system: sign-in, phone codes, the browser's accounts, the
-    # owner's own account, the waiting list and their administration.
+    # The account system: sign-in, phone codes, the identity provider, the
+    # browser's accounts, the owner's own account, the waiting list and their
+    # administration.
     for local_router in (
         auth.router,
         auth_account.router,
         auth_browser.router,
         auth_phone.router,
+        auth_provider.router,
         waitlist.router,
         admin_accounts.router,
         admin_account_mail.router,

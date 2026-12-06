@@ -164,6 +164,13 @@ move out of HybridInference and are retired.
    deployment may send that provider with its requests
    (`application/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+   Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
+   which a Gateway's identity service may be, is allowed while it meets the
+   three conditions in its
+   [design](docs/agents/specs/2026-12-06-provider-sign-in.md#agentsmd--5): it
+   only proves who is signing in, it links an account only through that
+   sign-in, and it is optional, configured by URL through a contract any
+   service can implement. A change that breaks one of them changes this rule.
 
 ## 6. Key concepts
 

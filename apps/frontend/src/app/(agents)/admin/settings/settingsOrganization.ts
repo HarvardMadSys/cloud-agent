@@ -7,6 +7,7 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
+  ['Sign-in provider', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],
@@ -121,6 +122,19 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Captcha',
     keys: ['accounts.turnstile_site_key', 'accounts.turnstile_secret_key'],
+  },
+  // Sign-in provider (its own registry category, on the Accounts tab)
+  {
+    title: 'Sign-in provider',
+    keys: [
+      'sign_in_provider.name',
+      'sign_in_provider.authorize_url',
+      'sign_in_provider.token_url',
+      'sign_in_provider.jwks_url',
+      'sign_in_provider.issuer',
+      'sign_in_provider.client_id',
+      'sign_in_provider.approve_new_accounts',
+    ],
   },
   {
     title: 'Sign-in and sign-up limits',

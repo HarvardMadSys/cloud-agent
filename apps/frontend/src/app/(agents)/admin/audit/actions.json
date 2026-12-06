@@ -105,6 +105,16 @@
     "kind": "self_service"
   },
   {
+    "action": "agent.local_account.link_provider",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.unlink_provider",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
     "action": "agent.local_account.reclaim",
     "category": "accounts",
     "kind": "self_service"

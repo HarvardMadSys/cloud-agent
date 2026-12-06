@@ -26,6 +26,11 @@ export interface AccountIdentity {
   has_password: boolean;
   identity_verified: boolean;
   user_name: string | null;
+  /**
+   * Whether an account at the deployment's sign-in provider is linked to this
+   * one. Absent from a server that offers no provider sign-in.
+   */
+  provider_linked?: boolean;
   label: string;
 }
 export interface AccountEntry {
@@ -82,6 +87,27 @@ export interface AuthOptions {
   terms_by_locale?: Record<string, string>;
   setup_required: boolean;
   max_accounts_per_browser: number;
+  /**
+   * The identity provider people can continue with instead of a password, by
+   * the name the deployment gave it; null or absent when there is none.
+   */
+  sign_in_provider?: SignInProvider | null;
+}
+
+/** The deployment's sign-in provider, as the sign-in pages name it. */
+export interface SignInProvider {
+  name: string;
+}
+
+/** What finishing a trip to the sign-in provider did. */
+export type ProviderSignInOutcome = 'signed_in' | 'created' | 'linked';
+export interface ProviderSignInResult {
+  outcome: ProviderSignInOutcome;
+  /**
+   * The session it opened, as a sign-in returns it. Absent for `linked`,
+   * which keeps the session it had.
+   */
+  session?: SessionUserApi | null;
 }
 export type PhonePurpose =
   | 'signup'
@@ -89,7 +115,8 @@ export type PhonePurpose =
   | 'bind'
   | 'delete_account'
   | 'bind_email'
-  | 'set_password';
+  | 'set_password'
+  | 'link_provider';
 export interface BrowserAccount {
   id: string;
   label: string;
@@ -163,6 +190,25 @@ export const createSetupAdmin = (details: {
 export const switchAccount = (accountId: string) =>
   authPost<SessionUserApi>('switch', { account_id: accountId });
 export const signOutEverywhereHere = () => authPost<{ ok: boolean }>('logout-all', {});
+
+/**
+ * Where to send the browser to sign in with the deployment's identity
+ * provider. Pressing the button is the agreement to the Terms the button
+ * names. The server binds the trip to this browser with an HttpOnly cookie.
+ */
+export async function startProviderSignIn(): Promise<string> {
+  const started = await authPost<{ authorization_url: string }>('provider/start', {
+    accepted_tos: true,
+  });
+  return started.authorization_url;
+}
+
+/**
+ * Hand the provider's one-time code and the state back. The server signs in,
+ * creates or links the account the provider vouched for. Works once per state.
+ */
+export const finishProviderSignIn = (code: string, state: string) =>
+  authPost<ProviderSignInResult>('provider/finish', { code, state });
 
 export async function getAuthOptions(signal?: AbortSignal): Promise<AuthOptions> {
   return jsonOrThrow<AuthOptions>(

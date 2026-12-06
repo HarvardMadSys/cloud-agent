@@ -5,8 +5,8 @@ at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
 2026 Harvard SEAS), as it actually behaves:
 
 - A code is bound to a purpose (``signup``, ``login``, ``bind``, and the owner
-  confirmations ``delete_account``, ``bind_email``, ``set_password``), to the
-  number and to the account it concerns. It is reserved before the message is
+  confirmations ``delete_account``, ``bind_email``, ``set_password``,
+  ``link_provider``), to the number and to the account it concerns. It is reserved before the message is
   sent and usable only once the provider accepted it.
 - Asking for a code never says whether the number has an account: a code is
   sent only where it can be used (a login code to a registered number, a
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from cloud_agent.application.accounts import LocalAccountFlows
 
 #: Purposes that confirm a signed-in owner; their codes go only to its own number.
-OWNER_PURPOSES = frozenset({"delete_account", "bind_email", "set_password"})
+OWNER_PURPOSES = frozenset({"delete_account", "bind_email", "set_password", "link_provider"})
 #: Purposes that need a signed-in account.
 ACCOUNT_PURPOSES = OWNER_PURPOSES | {"bind"}
 

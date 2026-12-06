@@ -118,6 +118,9 @@ class AccountRecord:
     #: The email was proven by a link sent to it, or set by the operator, not
     #: merely accepted because email verification is off.
     email_proven: bool = False
+    #: ``<issuer> <subject>`` of the identity provider account it is linked to,
+    #: if any (``domain.sign_in_provider``).
+    provider_key: str | None = None
 
     @property
     def label(self) -> str:

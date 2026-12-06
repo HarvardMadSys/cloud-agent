@@ -54,6 +54,8 @@ class SessionOwner:
 
     session_id: str
     account: AccountRecord
+    #: When the session was opened: how recently its owner proved who they are.
+    session_started_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class BrowserAccount:
     account: AccountRecord
     session_id: str
     session_live: bool
+    session_started_at: datetime | None = None
 
 
 @dataclass
@@ -273,6 +276,16 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Create an approved, imported account; ``False`` if any of its identifiers is taken."""
         ...
 
+    async def create_provider_account(
+        self, *, account_id: str, subject: str, identity_key: str
+    ) -> bool:
+        """Create an account proven by the identity provider; ``False`` if it is linked."""
+        ...
+
+    async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
+        """The account linked to an identity provider account, deleted or not, or ``None``."""
+        ...
+
     async def password_login(self, email_normalized: str) -> PasswordLogin | None:
         """Return the account signed in with this email, or ``None``."""
         ...
@@ -367,6 +380,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Bind a proven phone number to an active account that has none."""
         ...
 
+    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+        """Link a proven identity provider account to an active account that has none."""
+        ...
+
+    async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the provider link while another way to sign in remains; end other sessions."""
+        ...
+
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""
         ...
@@ -380,6 +401,7 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ttl_s: float,
         password_hash: str | None = None,
         phone: str | None = None,
+        provider_key: str | None = None,
     ) -> AccountRecord | None:
         """Open a session if the account may still sign in with the proof it gave."""
         ...

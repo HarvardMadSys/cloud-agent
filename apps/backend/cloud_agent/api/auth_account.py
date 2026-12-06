@@ -66,14 +66,15 @@ router = APIRouter(
 )
 
 
-async def _owner(request: Request) -> SessionOwner:
+async def require_owner(request: Request) -> SessionOwner:
+    """The signed-in owner the request acts as; 401 without one."""
     owner = await local_session_owner(request, request.headers.get("authorization"))
     if owner is None:
         raise HTTPException(status_code=401, detail="Missing authentication token.")
     return owner
 
 
-async def _count_proof(request: Request, owner: SessionOwner) -> None:
+async def count_owner_proof(request: Request, owner: SessionOwner) -> None:
     """Count the proof the request gives against the limits signing in uses."""
     account = owner.account
     if account.has_password:
@@ -85,7 +86,7 @@ async def _count_proof(request: Request, owner: SessionOwner) -> None:
 @router.get("", response_model=AccountIdentity)
 async def read_account(request: Request) -> AccountIdentity:
     """How the signed-in account signs in."""
-    return account_identity((await _owner(request)).account)
+    return account_identity((await require_owner(request)).account)
 
 
 @router.put("/locale", response_model=LocaleResponse, dependencies=[Depends(require_json)])
@@ -97,7 +98,7 @@ async def save_locale(body: LocaleRequest, request: Request) -> LocaleResponse:
     now, and one older than the account's stored choice is not written; the
     answer is the language the account keeps, which the page then shows.
     """
-    owner = await _owner(request)
+    owner = await require_owner(request)
     now = datetime.now(UTC)
     # LocaleRequest's type holds ``chosen_at`` in UTC already.
     chosen = now if body.chosen_at is None else min(body.chosen_at, now)
@@ -112,8 +113,8 @@ async def change_password(
     body: ChangePasswordRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
     """Change the password, or set a first one; every other session is signed out."""
-    owner = await _owner(request)
-    await _count_proof(request, owner)
+    owner = await require_owner(request)
+    await count_owner_proof(request, owner)
     flows = phone_flows(request, background)
     first = await account_security.change_password(
         flows.account_flows,
@@ -123,6 +124,7 @@ async def change_password(
         old_password=body.old_password,
         phone_code=body.phone_code,
         new_password=body.new_password,
+        session_started_at=owner.session_started_at,
     )
     await local_accounts(request).record_account_audit(
         action="agent.local_account.password_set"
@@ -146,12 +148,12 @@ async def bind_email(
     verification setting: an address nobody proved is never recorded as
     verified. The current address stays until then, and is told.
     """
-    owner = await _owner(request)
+    owner = await require_owner(request)
     if owner.account.status != "active":
         raise typed_error(403, "account_inactive", "This account is not active.")
     if not mail_available(request):
         raise typed_error(503, "email_unavailable", "Email verification is currently unavailable.")
-    await _count_proof(request, owner)
+    await count_owner_proof(request, owner)
     flows = phone_flows(request, background)
     result = await account_security.request_email_bind(
         flows.account_flows,
@@ -160,6 +162,7 @@ async def bind_email(
         email=body.email,
         password=body.password,
         phone_code=body.phone_code,
+        session_started_at=owner.session_started_at,
     )
     if not result.already_bound:
         await local_accounts(request).record_account_audit(
@@ -175,7 +178,7 @@ async def bind_email(
 @router.post("/phone", response_model=AccountIdentity, dependencies=[Depends(require_json)])
 async def bind_phone(body: PhoneVerifyRequest, request: Request) -> AccountIdentity:
     """Bind a phone number to an account that has none, with a ``bind`` code."""
-    owner = await _owner(request)
+    owner = await require_owner(request)
     flows = phone_flows(request)
     flows.require_enabled()
     phone = normalize_phone(body.phone)
@@ -193,6 +196,44 @@ async def bind_phone(body: PhoneVerifyRequest, request: Request) -> AccountIdent
     return account_identity(updated)
 
 
+@router.delete("/provider", response_model=AccountIdentity)
+async def unlink_provider(request: Request) -> AccountIdentity:
+    """Unlink the identity provider while another way to sign in remains.
+
+    Every other session of the account ends, as when the password changes:
+    a session the provider opened cannot be told from the others, and an
+    owner unlinks when that provider account may no longer be theirs alone.
+    """
+    owner = await require_owner(request)
+    accounts = local_accounts(request)
+    result = await accounts.unlink_provider(
+        account_id=owner.account.id, keep_session_id=owner.session_id
+    )
+    if result == "not_linked":
+        raise typed_error(
+            404, "provider_not_linked", "This account is not linked to another service."
+        )
+    if result == "last_method":
+        raise typed_error(
+            409,
+            "last_sign_in_method",
+            "Add a phone number, or an email address and a password, first: without them "
+            "this account could not sign in.",
+        )
+    if result != "unlinked":
+        raise typed_error(403, "account_inactive", "This account is not active.")
+    await accounts.record_account_audit(
+        action="agent.local_account.unlink_provider",
+        actor_id=f"self:{owner.account.id}",
+        admin_ip=get_client_ip(request),
+        account_id=owner.account.id,
+        details={},
+    )
+    updated = await accounts.get_account(owner.account.id)
+    assert updated is not None
+    return account_identity(updated)
+
+
 @router.post("/delete", response_model=OkResponse, dependencies=[Depends(require_json)])
 async def delete_account(
     body: DeleteAccountRequest,
@@ -206,8 +247,8 @@ async def delete_account(
     nowhere, it is taken off every browser, its links stop working and its
     work stops, while its data is kept and an administrator can resume it.
     """
-    owner = await _owner(request)
-    await _count_proof(request, owner)
+    owner = await require_owner(request)
+    await count_owner_proof(request, owner)
     flows = phone_flows(request, background)
     deleted = await account_security.delete_own_account(
         flows.account_flows,
@@ -217,6 +258,7 @@ async def delete_account(
         password=body.password,
         phone_code=body.phone_code,
         admin_ip=get_client_ip(request),
+        session_started_at=owner.session_started_at,
     )
     background.add_task(
         _terminate,
@@ -246,4 +288,4 @@ async def _terminate(storage: Any, account_id: str, generation: int) -> None:
         )
 
 
-__all__ = ["router"]
+__all__ = ["count_owner_proof", "require_owner", "router"]

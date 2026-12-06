@@ -440,6 +440,7 @@ def account_identity(record: AccountRecord) -> AccountIdentity:
         identity_verified=record.identity_verified,
         user_name=record.user_name,
         label=record.label,
+        provider_linked=record.provider_key is not None,
     )
 
 

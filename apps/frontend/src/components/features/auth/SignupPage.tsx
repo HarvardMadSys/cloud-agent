@@ -19,6 +19,7 @@ import { AccountField, AccountNotice, AccountSteps, BackToLogin } from './Accoun
 import { AuthFormFrame } from './AuthFormFrame';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PhoneCodeFields } from './PhoneCodeFields';
+import { ProviderSignInChoice } from './ProviderSignIn';
 import { TermsConsent, useTermsConsent } from './TermsConsent';
 import { shownTerms } from './termsContent';
 import { TurnstileWidget } from './TurnstileWidget';
@@ -438,15 +439,18 @@ export function SignupPage() {
           phoneRequiresApproval={phoneRequiresApproval}
         />
       ) : (
-        <ActiveSignupForm
-          options={options}
-          chosen={chosen}
-          onMethod={setMethod}
-          onDone={(completedMethod, requiresApproval = false) => {
-            setPhoneRequiresApproval(requiresApproval);
-            setDone(completedMethod);
-          }}
-        />
+        <>
+          <ProviderSignInChoice provider={options.sign_in_provider} />
+          <ActiveSignupForm
+            options={options}
+            chosen={chosen}
+            onMethod={setMethod}
+            onDone={(completedMethod, requiresApproval = false) => {
+              setPhoneRequiresApproval(requiresApproval);
+              setDone(completedMethod);
+            }}
+          />
+        </>
       )}
       <p className="border-t border-border pt-5 text-center text-sm text-muted">
         {t('signup.haveAccount')}{' '}
