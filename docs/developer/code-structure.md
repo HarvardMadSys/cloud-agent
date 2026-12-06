@@ -65,7 +65,8 @@ listener, the GitHub relay and the model relay) and installs the shared
 response and exception policies. On the API and MCP listeners,
 `api/_parameters.py` refuses with a 422, before any route runs, what Postgres
 cannot store: NUL or an integer beyond `bigint` in a path or query parameter,
-and NUL or a lone surrogate in a JSON body an owner or administrator sends.
+and NUL or a lone surrogate in a JSON body a person sends: an owner, an
+administrator, or anyone on an account route such as sign-up or sign-in.
 Host and sandbox reports replace those characters instead.
 `bootstrap/lifespan.py` builds the resources and starts and stops background
 work; route modules own no startup or shutdown.
