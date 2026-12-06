@@ -56,6 +56,8 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.callFailed': '调用失败',
   'transcript.callDetails': '调用详情',
   'transcript.calls': '工具调用',
+  'transcript.moreCalls': '还有 {count} 个',
+  'transcript.fewerCalls': '收起',
   'transcript.showCalls.one': '展开工具调用',
   'transcript.showCalls.other': '展开工具调用',
   'transcript.hideCalls.one': '收起工具调用',

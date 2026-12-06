@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 03:08+0000\n"
+"POT-Creation-Date: 2026-12-06 05:09+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -443,10 +443,27 @@ msgstr ""
 "通过运行时的归属记录把子步骤链接到委派它的步骤：Claude Code 记录委派调用，Codex 记录子 agent 的线程。"
 
 #: ../developer/web-app.md:188
+msgid ""
+"In the Chat column, a run of tool calls is a list of chips that wraps "
+"onto as many rows as it needs, so no chip sits past the column's edge; in"
+" a narrow column, **Show tool calls** moves below the chips. A run of "
+"nine or more calls shows its first four chips and its latest three, which"
+" keep in view the subagents the run started and the call it is waiting "
+"on, and folds the chips between into one that counts them. That chip "
+"opens them in place, and **Show fewer** folds them again; the "
+"**Detailed** view starts with them open. A folded call keeps its reading "
+"anchor, laid over the chip that counts it (`ToolChipList.tsx`)."
+msgstr ""
+"在 Chat 栏中，一串连续的工具调用显示为一组标签，按需换行，所以没有标签会超出栏的边缘；栏较窄时，**Show tool calls** "
+"会移到标签下方。一串调用有九个或更多时，只显示前四个和最近三个标签，中间的标签折叠成一个显示数量的标签。这样，这串调用启动的子 agent "
+"和它正在等待的调用都留在视野里。点击这个标签会在原处展开它们，点击 **Show fewer** 再把它们折叠起来；**Detailed** "
+"视图一开始就是展开的。被折叠的调用仍然保留阅读锚点，叠放在显示数量的那个标签上（`ToolChipList.tsx`）。"
+
+#: ../developer/web-app.md:198
 msgid "Turn screenshots and sandbox incidents"
 msgstr "轮次截图和沙箱事件"
 
-#: ../developer/web-app.md:190
+#: ../developer/web-app.md:200
 msgid ""
 "After a turn settles, the transcript shows up to six of the latest raster"
 " images written under the workspace artifacts directory between "
@@ -461,7 +478,7 @@ msgstr ""
 "`lifecycle` "
 "事件（`out_of_memory`、`container_exited`、`mcp_server_failed`）显示为一行提示，不包含限制值或退出码。"
 
-#: ../developer/web-app.md:198
+#: ../developer/web-app.md:208
 msgid ""
 "Sources: "
 "[`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)"
@@ -472,11 +489,11 @@ msgstr ""
 " 和 "
 "[`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts)。"
 
-#: ../developer/web-app.md:201
+#: ../developer/web-app.md:211
 msgid "Workspace pane keyboard"
 msgstr "工作区面板的键盘操作"
 
-#: ../developer/web-app.md:203
+#: ../developer/web-app.md:213
 msgid ""
 "In the workspace, Git, file and terminal tab strips, Left/Right, Home and"
 " End select a view. A narrow Git pane picks the changed file from a "
@@ -487,11 +504,11 @@ msgstr ""
 "在工作区、Git、文件和终端的标签栏中，左右方向键、Home 和 End 用于切换视图。窄的 Git 面板用下拉选择器选择已更改的文件，让 "
 "diff 保持全宽。在窄面板中打开文件会把焦点移到预览，**Back** 或 Escape 返回列表并定位到该文件。"
 
-#: ../developer/web-app.md:208
+#: ../developer/web-app.md:218
 msgid "Checking it in a browser"
 msgstr "在浏览器里检查"
 
-#: ../developer/web-app.md:210
+#: ../developer/web-app.md:220
 msgid ""
 "Unit and DOM tests (`useConversationScroll.dom.test.tsx`) cover the "
 "navigation data, focus and an injected box model. Reflow, the sticky "
@@ -501,59 +518,59 @@ msgstr ""
 "单元测试和 DOM "
 "测试（`useConversationScroll.dom.test.tsx`）覆盖导航数据、焦点和注入的盒模型。重排、吸附的输入框、尺寸变化的时机和真实像素位置，则需要浏览器和一个有多轮的对话："
 
-#: ../developer/web-app.md:215
+#: ../developer/web-app.md:225
 msgid ""
 "Click a middle mark: its question lands about 24px below the top and the "
 "mark becomes current."
 msgstr "点击中间的一个标记：它的问题落在顶部下方约 24px 处，该标记变为当前标记。"
 
-#: ../developer/web-app.md:217
+#: ../developer/web-app.md:227
 msgid "Scroll well into a long turn: its mark stays current."
 msgstr "在一个很长的轮次中向下滚动足够远：它的标记仍是当前标记。"
 
-#: ../developer/web-app.md:218
+#: ../developer/web-app.md:228
 msgid ""
 "Scroll up while output streams: the text holds its position within a few "
 "pixels and **Back to bottom** appears."
 msgstr "在输出流式到达时向上滚动：文字的位置偏差在几个像素以内，并出现 **Back to bottom**。"
 
-#: ../developer/web-app.md:220
+#: ../developer/web-app.md:230
 msgid "Use **Back to bottom** or scroll to the end: following resumes."
 msgstr "使用 **Back to bottom** 或滚动到末尾：恢复跟随。"
 
-#: ../developer/web-app.md:221
+#: ../developer/web-app.md:231
 msgid ""
 "Try columns on both sides of 720px, reading areas on both sides of 200px,"
 " and touch input."
 msgstr "分别试试宽于和窄于 720px 的栏、高于和低于 200px 的阅读区，以及触摸输入。"
 
-#: ../developer/web-app.md:223
+#: ../developer/web-app.md:233
 msgid ""
 "Expand a tool row, resize the composer, and toggle the workspace while "
 "reading history: the text stays in place."
 msgstr "阅读历史时展开工具行、调整输入框大小、开关工作区：文字保持不动。"
 
-#: ../developer/web-app.md:225
+#: ../developer/web-app.md:235
 msgid ""
 "With about 100 turns loaded, check mark spacing, rail scrolling and "
 "keyboard access."
 msgstr "加载约 100 轮后，检查标记间距、导轨滚动和键盘访问。"
 
-#: ../developer/web-app.md:227
+#: ../developer/web-app.md:237
 msgid "Fork a conversation: the copied turns have marks and previews."
 msgstr "Fork 一个对话：复制过来的轮次有标记和预览。"
 
-#: ../developer/web-app.md:228
+#: ../developer/web-app.md:238
 msgid "Switch to Trajectory and back: no rail there, and Chat keeps its position."
 msgstr "切到 Trajectory 再切回来：那里没有导航条，Chat 保持原来的位置。"
 
-#: ../developer/web-app.md:229
+#: ../developer/web-app.md:239
 msgid ""
 "Repeat the keyboard checks in both languages and themes, and with reduced"
 " motion."
 msgstr "在两种语言、两种主题以及减少动态效果的设置下重复键盘检查。"
 
-#: ../developer/web-app.md:232
+#: ../developer/web-app.md:242
 msgid ""
 "Sources: "
 "[`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),"
@@ -572,11 +589,11 @@ msgstr ""
 " 和 "
 "[`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts)。"
 
-#: ../developer/web-app.md:238
+#: ../developer/web-app.md:248
 msgid "Models and the composer picker"
 msgstr "模型页面和输入框选择器"
 
-#: ../developer/web-app.md:240
+#: ../developer/web-app.md:250
 msgid ""
 "**Settings → Models** (`/settings/models`) manages the models an owner's "
 "tasks run on. Deployment-provided models come first, by name; the owner's"
@@ -593,7 +610,7 @@ msgstr ""
 " `#settings-connections` "
 "的链接打开时会展开。在输入框中，部署提供的模型在前、所有者已启用的连接在后，组成一个平铺列表。所有者自己的连接会覆盖同名的部署提供模型。后续消息保持其上一轮的模型和连接组合；不可用时标记为不可用，而不会换成另一个同名模型的来源。"
 
-#: ../developer/web-app.md:249
+#: ../developer/web-app.md:259
 #, python-brace-format
 msgid ""
 "When the sign-in provider keeps models for this deployment "
@@ -615,7 +632,7 @@ msgstr ""
 "`/v1/agent/config` 的 `kept_models` 为 true 时才请求。**Add** 把 `{model}` 发给 `POST "
 "/v1/agent/model-connections/{id}/models`，它用保存的 key 验证该模型，再像编辑连接一样把它加进去。"
 
-#: ../developer/web-app.md:260
+#: ../developer/web-app.md:270
 msgid ""
 "Sources: "
 "[`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),"
@@ -634,11 +651,11 @@ msgstr ""
 " 和 "
 "[`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx)。"
 
-#: ../developer/web-app.md:267
+#: ../developer/web-app.md:277
 msgid "Prompt rewrite"
 msgstr "改写提示词"
 
-#: ../developer/web-app.md:269
+#: ../developer/web-app.md:279
 msgid ""
 "**Rewrite prompt** in the composer sends the draft to the model the "
 "composer has selected and replaces the draft with a fuller prompt for the"
@@ -651,7 +668,7 @@ msgstr ""
 "输入框里的**改写提示词**把草稿发给输入框当前选中的模型，再用一份更完整的提示词替换草稿，由所有者检查后再发送。勾选**先询问几个澄清问题**时，模型先返回两到四个问题，改写会用上这些回答。整个过程不会向"
 " agent 发送任何内容：不创建任务，也不创建消息，草稿不存储，也不写入日志。在对话里，这个控件收在输入框的选项按钮后面。"
 
-#: ../developer/web-app.md:276
+#: ../developer/web-app.md:286
 msgid ""
 "The control plane makes the call, on the selected model's connection and "
 "no other, with the rules a connection verification follows: the model "
@@ -667,7 +684,7 @@ msgstr ""
 "要经过检查，不跟随重定向，失败时只回答失败的类别。所有者的密钥（或部署提供的连接的密钥）只为这一次调用在控制平面里解密。在所有者自己的连接上改写，由所有者的提供方计费。在部署提供的模型上改写，用量计入所有者对该模型的用量。每位所有者每小时最多发起"
 " 30 次改写，同一时间只能运行一次，按控制平面进程分别计数。"
 
-#: ../developer/web-app.md:286
+#: ../developer/web-app.md:296
 #, python-brace-format
 msgid ""
 "`POST /v1/agent/prompts/rewrite` takes `{prompt, model, "
@@ -679,7 +696,7 @@ msgstr ""
 " clarify, answers}`，返回 `{kind: \"questions\", questions}` 或 `{kind: "
 "\"prompt\", prompt}`。草稿最长 32,000 个字符，回答最多四条。"
 
-#: ../developer/web-app.md:291
+#: ../developer/web-app.md:301
 msgid ""
 "Refusals: `model_not_available` (409: the model is not listed, verified "
 "or enabled on that connection), `rewrite_in_progress` (409), "
@@ -694,7 +711,7 @@ msgstr ""
 " 和 `rewrite_unavailable`（503），以及 "
 "`invalid_rewrite_request`（422，会指出是哪些字段）。任何响应都不会回显草稿。"
 
-#: ../developer/web-app.md:299
+#: ../developer/web-app.md:309
 msgid ""
 "Sources: "
 "[`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),"
@@ -707,11 +724,11 @@ msgstr ""
 " 和 "
 "[`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py)。"
 
-#: ../developer/web-app.md:303
+#: ../developer/web-app.md:313
 msgid "Tool approvals"
 msgstr "工具审批"
 
-#: ../developer/web-app.md:305
+#: ../developer/web-app.md:315
 msgid ""
 "The **Approvals** inbox lists pending MCP calls across the owner's "
 "conversations. **Approve** releases that one held request under its "
@@ -724,7 +741,7 @@ msgstr ""
 "栅栏下放行这一个被挂起的请求，**Deny** "
 "拒绝它；两者都不会改变对话的权限规则。过期的调用会离开队列；与过期或另一个标签页竞争失败的决定不能让它复活。"
 
-#: ../developer/web-app.md:311
+#: ../developer/web-app.md:321
 msgid ""
 "**Always allow**, in a conversation's tools panel, records the approval "
 "and the permission in one server-side transaction. The rule is saved once"
@@ -737,7 +754,7 @@ msgstr ""
 "对话工具面板中的 **Always allow** "
 "会在一个服务端事务中同时记录这次批准和以后的权限。等该连接上没有调用在等待批准或分发时，规则才会保存，而且只覆盖该对话中的这一项能力。保存前，服务器会再次检查所有者、连接和策略的版本以及能力指纹，任何一项有变化就丢弃这次请求，因此已撤销的权限绝不会被恢复。"
 
-#: ../developer/web-app.md:319
+#: ../developer/web-app.md:329
 msgid ""
 "A held call waits up to ten minutes. Claude Code's per-server request and"
 " idle timeouts match its 26-minute tool timeout, so its network timers "
@@ -751,7 +768,7 @@ msgstr ""
 " Approvals 中仍显示为待处理的调用。接受 SSE 的客户端在等待期间收到保活消息，最后收到唯一的 JSON-RPC "
 "结果。断开连接会取消等待并使批准过期，过期的批准永远不会被分发。分发之后出错时，结果可能未知。"
 
-#: ../developer/web-app.md:326
+#: ../developer/web-app.md:336
 msgid ""
 "`GET /v1/agent/mcp/invocations?pending_only=true` reads the owner's "
 "pending inbox; `job_id` or `thread_id` narrows it, and a history read "
@@ -765,11 +782,11 @@ msgstr ""
 "true 时，把 `next_before_id` 作为 `before_id` 翻页。读取从不改变调用记录，也不授予权限。中继一侧见 [MCP "
 "servers](operations.md#authorization-and-routing)。"
 
-#: ../developer/web-app.md:333
+#: ../developer/web-app.md:343
 msgid "Memory, avatars and home suggestions"
 msgstr "记忆、头像和首页建议"
 
-#: ../developer/web-app.md:335
+#: ../developer/web-app.md:345
 msgid ""
 "Memory holds the lasting rules agents follow for an owner. Avatars and "
 "home suggestions are worked out from recent requests on each read; they "
@@ -778,11 +795,11 @@ msgstr ""
 "记忆保存 agent 为某个所有者长期遵守的规则。头像和首页建议在每次读取时根据最近的请求推算；它们不保存、不提供给 "
 "agent，也不受记忆设置影响。"
 
-#: ../developer/web-app.md:339
+#: ../developer/web-app.md:349
 msgid "Memory"
 msgstr "记忆"
 
-#: ../developer/web-app.md:341
+#: ../developer/web-app.md:351
 msgid ""
 "A memory is one English sentence in one of two scopes: user memory "
 "applies to every project, and project memory to one repository, where it "
@@ -797,7 +814,7 @@ msgstr ""
 "`memory_delete`，默认保存到任务所在的仓库，除非被告知这条规则适用于所有项目。更新或删除会把旧记忆归档。每次写入都会检查任务的 "
 "attempt 是否仍是正在运行的那个。"
 
-#: ../developer/web-app.md:348
+#: ../developer/web-app.md:358
 msgid ""
 "When a task starts, the control plane adds the repository's and the "
 "user's active memories ahead of the request, up to 12,000 characters, "
@@ -893,7 +910,7 @@ msgstr ""
 msgid "The repositories the owner worked in or keeps memories for"
 msgstr "所有者工作过或保存有记忆的仓库"
 
-#: ../developer/web-app.md:367
+#: ../developer/web-app.md:377
 msgid ""
 "Refusals: `memory_changed` (409, stale version), `memory_scope_full` "
 "(409), `memory_invalid` (422: credentials, over 240 characters, or "
@@ -903,11 +920,11 @@ msgstr ""
 "拒绝原因：`memory_changed`（409，版本已过时）、`memory_scope_full`（409）、`memory_invalid`（422：含凭据、超过"
 " 240 个字符，或只适用于当前任务）和 `memory_not_found`（404）。任何响应都不会回显记忆文本。"
 
-#: ../developer/web-app.md:371
+#: ../developer/web-app.md:381
 msgid "Avatars and home suggestions"
 msgstr "头像和首页建议"
 
-#: ../developer/web-app.md:373
+#: ../developer/web-app.md:383
 #, python-brace-format
 msgid ""
 "Without a profile photo, an account is shown as one of seven generated "
@@ -927,7 +944,7 @@ msgstr ""
 " /v1/agent/insights` 返回 `{focus_areas, suggestions, avatar}`。所有图形都在本地以 "
 "SVG 绘制；不嵌入任何标识或请求文本，也不使用图片服务或模型。"
 
-#: ../developer/web-app.md:384
+#: ../developer/web-app.md:394
 msgid ""
 "An owner uploads or removes the photo, with their names, under **My "
 "Settings → Profile** (`PATCH /v1/agent/profile`). Refusals: "
@@ -941,11 +958,11 @@ msgstr ""
 "MB 以内的 PNG、JPEG 或 WebP 图片）。其他字段被拒绝时，比如姓名里含有控制字符，返回的 422 "
 "不带类型。无论哪种拒绝，都不会保存任何内容。"
 
-#: ../developer/web-app.md:390
+#: ../developer/web-app.md:400
 msgid "Workspace files"
 msgstr "工作区文件"
 
-#: ../developer/web-app.md:392
+#: ../developer/web-app.md:402
 msgid ""
 "The **Files** pane shows the retained sandbox's repository, read-only. "
 "Paths stay inside the repository: absolute paths, parent traversal and "
@@ -963,11 +980,11 @@ msgstr ""
 " 和元数据文件，超过服务器上限的工作区会被拒绝（[Temporary workspaces](operations.md#temporary-"
 "workspaces)）。"
 
-#: ../developer/web-app.md:402
+#: ../developer/web-app.md:412
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:404
+#: ../developer/web-app.md:414
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -976,7 +993,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:406
+#: ../developer/web-app.md:416
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -988,7 +1005,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:411
+#: ../developer/web-app.md:421
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -998,7 +1015,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:415
+#: ../developer/web-app.md:425
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -1008,7 +1025,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:419
+#: ../developer/web-app.md:429
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "

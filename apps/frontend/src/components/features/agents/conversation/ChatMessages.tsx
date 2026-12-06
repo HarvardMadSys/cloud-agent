@@ -27,6 +27,7 @@ import type { AgentEvent } from '../types';
 import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
 import { SubagentSwitch } from './SubagentSwitch';
 import { ToolActivityDetails } from './ToolActivityDetails';
+import { ToolChipList } from './ToolChipList';
 import { Chevron, ToolIcon } from './activityIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
 import { toolNeedsAttention, toolSummary } from './toolSummary';
@@ -262,22 +263,21 @@ function ToolActivityBody({
 }) {
   const t = useT();
   const detailsId = useId();
-  const [expanded, setExpanded] = useToolDisclosure(
-    `tools:${tools[0]?.blockKey ?? detailsId}`,
-    presentation,
-  );
+  const run = tools[0]?.blockKey ?? detailsId;
+  const [expanded, setExpanded] = useToolDisclosure(`tools:${run}`, presentation);
+  const [allChips, setAllChips] = useToolDisclosure(`chips:${run}`, presentation);
   const calls = tools.length === 1 ? 'one' : 'other';
 
   return (
     <div className={`my-1 min-w-0 ${tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
-      <div className="flex min-w-0 items-center gap-2 py-1 text-xs text-gray-500 dark:text-gray-400">
-        <ul
-          role="list"
-          aria-label={t('transcript.calls')}
-          tabIndex={0}
-          className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-md focus-visible:outline-crimson"
-        >
-          {tools.map(({ event, blockKey }, index) => {
+      {/* The chips wrap; a column too narrow for them and the toggle puts the toggle below. */}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1.5 py-1 text-xs text-gray-500 dark:text-gray-400">
+        <ToolChipList
+          items={tools}
+          expanded={allChips}
+          onExpandedChange={setAllChips}
+          anchorsOf={({ blockKey }) => [blockKey]}
+          renderChip={({ event, blockKey }, index) => {
             // Compact shows the tool alone; richer views add what it ran on.
             const label = presentation === 'compact' ? event.tool : toolSummary(event);
             return (
@@ -285,13 +285,13 @@ function ToolActivityBody({
                 key={blockKey ?? index}
                 data-block-key={blockKey}
                 title={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 dark:bg-gray-800"
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 dark:bg-gray-800"
               >
                 <ToolIcon tool={event.tool} />
                 {event.parentToolUseId ? (
                   <span
                     title={t('transcript.delegatedBy', { id: event.parentToolUseId })}
-                    className="text-[10px] text-gray-600 dark:text-gray-400"
+                    className="shrink-0 text-[10px] text-gray-600 dark:text-gray-400"
                   >
                     {t('transcript.subagentTool')}
                   </span>
@@ -301,40 +301,40 @@ function ToolActivityBody({
                     type="button"
                     onClick={() => onInspectEvent(event, jobId)}
                     aria-label={t('transcript.inspectTool', { summary: toolSummary(event) })}
-                    className="ui-focus-ring max-w-80 truncate rounded text-left font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
+                    className="ui-focus-ring min-w-0 max-w-80 truncate rounded text-left font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
                   >
                     {label}
                   </button>
                 ) : (
-                  <span className="max-w-80 truncate font-medium text-gray-700 dark:text-gray-300">
+                  <span className="min-w-0 max-w-80 truncate font-medium text-gray-700 dark:text-gray-300">
                     {label}
                   </span>
                 )}
                 {event.diffStat ? (
-                  <span className="max-w-20 truncate font-mono" title={event.diffStat}>
+                  <span className="max-w-20 shrink-0 truncate font-mono" title={event.diffStat}>
                     {event.diffStat}
                   </span>
                 ) : null}
                 <span
-                  className={
+                  className={`shrink-0 ${
                     event.outputIsError || event.resultState === 'failed'
                       ? 'text-rose-600 dark:text-rose-400'
                       : 'text-gray-500 dark:text-gray-400'
-                  }
+                  }`}
                 >
                   {toolResultLabel(event, t)}
                 </span>
                 <SubagentSwitch event={event} jobId={jobId} compact />
               </li>
             );
-          })}
-        </ul>
+          }}
+        />
         <button
           type="button"
           aria-expanded={expanded}
           aria-controls={detailsId}
           onClick={() => setExpanded((value) => !value)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
+          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
         >
           <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
           {t(expanded ? `transcript.hideCalls.${calls}` : `transcript.showCalls.${calls}`)}
