@@ -190,7 +190,9 @@ by line number only.
 
 A deployment can name one sign-in provider: another service whose people get
 an account here with one click instead of registering again. The sign-in and
-sign-up pages then show **Continue with *Provider***. The browser goes to the
+sign-up pages then offer **Continue with *Provider*** as a muted line under
+their own form, which stays the main way in; where email and phone sign-up are
+both closed, it is the sign-up page's only button. The browser goes to the
 provider's authorization page, where the person signs in there and continues.
 The provider sends the browser back to `<web app URL>/sign-in/provider` with a
 one-time code, which the control plane exchanges for a signed token naming the

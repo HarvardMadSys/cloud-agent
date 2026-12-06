@@ -10,7 +10,6 @@ export const providerSignInEn = {
   'providerSignIn.termsBefore': 'By continuing with {name}, you agree to the',
   'providerSignIn.termsLink': 'Terms of Service',
   'providerSignIn.termsAfter': '.',
-  'providerSignIn.or': 'or',
   'providerSignIn.existingHint':
     'Have an account here already? Sign in below and link {name} from your Account page instead, so you do not get a second account.',
   'providerSignIn.startFailed': 'Could not start signing in with {name}. Try again.',

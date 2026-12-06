@@ -251,7 +251,6 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
           </Link>
         </AccountNotice>
       )}
-      <LoginProviderChoice options={options} />
       {phone && (
         <div role="tablist" aria-label={t('login.method')} className="auth-method-tabs">
           {(['password', 'phone'] as const).map((value) => (
@@ -288,6 +287,8 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
           </Link>
         </p>
       )}
+      {/* Under the form and its links: an alternative, not the way in. */}
+      <LoginProviderChoice options={options} />
     </AuthFormFrame>
   );
 }
