@@ -66,7 +66,7 @@ from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATHS
 from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.runtimes.live import get_driver, member_launch
-from cloud_agent_host.subscription_sign_in import require_signed_in
+from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
 from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.subscriptions import subscription_vendor
 
@@ -471,6 +471,7 @@ class ResidentTransportFactory:
                 slot_id=launch.slot_id,
                 user_uid=uid,
                 user_gid=self._manager.backend.gid,
+                login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                 batch=preparation,
             )
         steps.prepare_member(self._manager, spec, launch, preparation)
@@ -684,6 +685,7 @@ class ResidentTransportFactory:
                         slot_id=launch.slot_id,
                         user_uid=uid,
                         user_gid=self._manager.backend.gid,
+                        login_dir=member_login_dir(launch.slot_id, launch.thread_id),
                         batch=preparation,
                     )
                 preparation.run()

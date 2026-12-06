@@ -3138,8 +3138,11 @@ with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
 link there. Before every status check and every sign-in, a step run as the
 member creates the directory, removes the logins of chats its slot held
 before, and removes any login file found in the member's home on the disk.
-Account details the CLI keeps beside its settings (such as the account's
-email) stay in that home.
+Every launch in a slot, on a subscription or not, also removes those earlier
+logins first, before any plugin installer or CLI runs as the member: a slot a
+deleted chat held may next run another chat, under the same UID. Account
+details the CLI keeps beside its settings (such as the account's email) stay
+in that home.
 
 So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
 default after 30 idle minutes) or moves to another host, the next turn asks the
