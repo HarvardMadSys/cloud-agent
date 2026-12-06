@@ -3089,14 +3089,14 @@ The model requests of these tasks pass through the control plane, so allow
 for that traffic. What an owner runs in their own sandbox during a running
 task can reach the provider through the relay too.
 
-## Subscription sign-in
+## Bring your own subscription
 
 An administrator can let owners run an agent on their own subscription with
 that agent's vendor, instead of on a model connection: Claude Code on a Claude
 plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
 account, and Antigravity on a Google account. Grok Build, Muse Code and
 Antigravity run on nothing else. Each agent is switched on by itself under
-**Admin → Settings → Models → Agents on their own subscriptions**, off by
+**Admin → Settings → Models → Bring your own subscription**, off by
 default, with the model ids owners may choose (Claude Code's own aliases
 `opus`, `sonnet` and `haiku`, four Codex models, `grok-4.6` and `grok-4.5`,
 `muse-spark-1.3` and `muse-spark-1.2`, and `gemini-4-hydrogen-high`, until the

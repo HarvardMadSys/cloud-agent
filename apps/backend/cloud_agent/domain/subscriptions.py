@@ -1,10 +1,10 @@
-"""Subscription sign-in as a deployment offers it: one switch and one model list per agent.
+"""Bring your own subscription, as a deployment offers it: one switch and one model list per agent.
 
 Pure rules, no I/O. An agent whose CLI can sign in to its vendor
 (``cloud_agent_shared.subscriptions``) may run on its owner's own subscription
 there, once an administrator turns that on for the agent. Off by default: each
 vendor's terms decide whether a hosted service may, and the administrator is
-the one who has read them (see "Subscription sign-in" in
+the one who has read them (see "Bring your own subscription" in
 ``docs/developer/operations.md``).
 
 The models are the administrator's list, never verified: nobody but the
@@ -29,7 +29,7 @@ from cloud_agent_shared.subscriptions import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-CATEGORY = "Subscription sign-in"
+CATEGORY = "Bring your own subscription"
 
 
 def _key(runtime: str) -> str:
@@ -104,8 +104,8 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, Setting]:
                 "memory, never on its disk, so it lasts while the sandbox runs and the owner "
                 "signs in again after it stops; this service never reads, stores or forwards it. "
                 f"{_TERMS.get(vendor.runtime, '')} Read the operations guide's "
-                "Subscription sign-in section before turning this on. Turning it off stops "
-                "new turns on it; a running turn finishes."
+                '"Bring your own subscription" section before turning this on. Turning it '
+                "off stops new turns on it; a running turn finishes."
             ),
         ),
         Setting(
