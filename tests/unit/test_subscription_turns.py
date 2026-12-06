@@ -68,7 +68,7 @@ def _job(**changes: Any) -> dict[str, Any]:
         "user_id": "owner",
         "thread_id": "athr_1",
         "runtime": "codex",
-        "model": "gpt-5.5",
+        "model": "gpt-6.2-sol",
         "reasoning_effort": None,
         "model_connection_id": CODEX,
         **changes,
@@ -127,7 +127,7 @@ def test_a_model_list_no_model_id_could_be_is_refused() -> None:
 def test_what_a_subscription_cannot_run_reads_as_that(offer, source, changes, reason) -> None:
     if reason != "subscription_unavailable":
         offer({enabled_key("codex"): True})
-    turn = {"runtime": "codex", "model": "gpt-5.5", "reasoning_effort": None, **changes}
+    turn = {"runtime": "codex", "model": "gpt-6.2-sol", "reasoning_effort": None, **changes}
     with pytest.raises(ModelConnectionUnusable) as refused:
         require_subscription(source, **turn)
     assert refused.value.reason == reason
@@ -137,7 +137,7 @@ def test_what_a_subscription_cannot_run_reads_as_that(offer, source, changes, re
     ("runtime", "model", "protocol"),
     [
         ("claude-code", "opus", "anthropic_messages"),
-        ("codex", "gpt-5.5", "responses"),
+        ("codex", "gpt-6.2-sol", "responses"),
         ("grok", "grok-4.6", "chat_completions"),
     ],
 )

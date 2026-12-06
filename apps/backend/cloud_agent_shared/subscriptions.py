@@ -126,8 +126,11 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
     ),
-    # The CLI's own aliases, which follow the newest model of each family.
-    default_models=("opus", "sonnet", "haiku"),
+    # The CLI's own aliases, which follow the newest model of each family:
+    # Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 on Claude Code 2.1.321 or
+    # later. The image's 2.1.220 resolves them to Opus 5, Fable 5, Sonnet 5 and
+    # Haiku 4.5 (Anthropic's model configuration docs, 2026-12-06).
+    default_models=("opus", "fable", "sonnet", "haiku"),
     protocol="anthropic_messages",
 )
 CODEX_SUBSCRIPTION = SubscriptionVendor(
@@ -145,8 +148,13 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     # member's tmpfs keeps the login there.
     login_dir_env=None,
     clear_env=("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"),
-    # The models 0.145.0 lists in its picker.
-    default_models=("gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"),
+    # OpenAI's newest Codex models for a ChatGPT sign-in, in Codex 0.174.0's
+    # picker order (2026-12-06). None runs on the image's 0.145.0 (GPT-6.2's
+    # catalog entry names 0.166.0 as its minimum), so Agent versions installs
+    # a newer Codex first; nor does a ChatGPT sign-in still run 0.145.0's own
+    # (GPT-5.5 retired on 2026-10-14; GPT-5.6 Sol and Terra left the picker
+    # on 2026-12-02).
+    default_models=("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
     protocol="responses",
 )
 GROK_SUBSCRIPTION = SubscriptionVendor(
@@ -187,8 +195,10 @@ GROK_SUBSCRIPTION = SubscriptionVendor(
     # Grok Build's own lock: it refuses an API key, whatever its config says,
     # so only a grok.com sign-in runs it; and the image pins its release.
     cli_env=(("GROK_DISABLE_API_KEY_AUTH", "1"), ("GROK_DISABLE_AUTOUPDATER", "1")),
-    # The models 1.0.92 lists over ACP.
-    default_models=("grok-4.6", "grok-4.5"),
+    # Grok Build's own models on a Grok plan, newest first (xAI's docs,
+    # 2026-12-06): Grok 4.7 has been its default since 1.0.40. The CLI lists
+    # the models the account's plan offers, from xAI's server.
+    default_models=("grok-4.7", "grok-4.6", "grok-4.5"),
     protocol="chat_completions",
 )
 MUSE_SUBSCRIPTION = SubscriptionVendor(
@@ -235,8 +245,10 @@ MUSE_SUBSCRIPTION = SubscriptionVendor(
         "TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE",
         "TBH_EVAL_APPEND_DEVELOPER_PROMPT_FILE",
     ),
-    # The models 1.4.25 names.
-    default_models=("muse-spark-1.3", "muse-spark-1.2"),
+    # Meta's newest Muse Code models (2026-12-06): Wonder on every plan,
+    # Wonder Full on the Power and Maximum plans, Spark 1.3, and the small
+    # Ember. The CLI takes any id and runs what the account's catalog serves.
+    default_models=("muse-wonder-1.0", "muse-wonder-full-1.0", "muse-spark-1.3", "muse-ember-1.0"),
     # Bookkeeping only: Meta's API is closest to chat completions.
     protocol="chat_completions",
 )
@@ -334,8 +346,17 @@ ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(
     ),
     # The release is pinned here: Antigravity must not replace itself.
     cli_env=(("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),),
-    # A model 1.5.25 names that a Google plan runs; an administrator lists others.
-    default_models=("gemini-4-hydrogen-high",),
+    # Antigravity's newest models, each at High, as its CLI names them
+    # (Google's model docs, 2026-12-06): Gemini 4 Neon and Carbon on Google AI
+    # Pro and Ultra, Hydrogen on every plan, and Claude Opus 5.5 and Sonnet 5.5
+    # on Pro (not a trial) and Ultra. The CLI lists those the account offers.
+    default_models=(
+        "gemini-4-neon-high",
+        "gemini-4-carbon-high",
+        "gemini-4-hydrogen-high",
+        "claude-opus-5-5-high",
+        "claude-sonnet-5-5-high",
+    ),
     # Bookkeeping only: Google's API is closest to chat completions.
     protocol="chat_completions",
 )

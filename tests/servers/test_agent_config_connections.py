@@ -99,4 +99,8 @@ async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatc
     assert "grok" in body["runtimes"]
     (source,) = body["subscription_sources"]
     assert source["id"] == "sub_grok" and source["name"] == "Grok"
-    assert source["model_runtimes"] == {"grok-4.6": ["grok"], "grok-4.5": ["grok"]}
+    assert source["model_runtimes"] == {
+        "grok-4.7": ["grok"],
+        "grok-4.6": ["grok"],
+        "grok-4.5": ["grok"],
+    }

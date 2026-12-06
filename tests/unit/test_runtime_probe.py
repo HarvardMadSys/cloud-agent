@@ -801,7 +801,7 @@ def test_a_release_on_its_owners_sign_in_passes_by_refusing_a_session(monkeypatc
     assert context.member_config_dir == home
     assert context.member_login_dir == login
     assert context.base_env["XDG_CONFIG_HOME"] == login
-    assert session.started_with == {"model": "muse-spark-1.3", "reasoning_effort": None}
+    assert session.started_with == {"model": "muse-wonder-1.0", "reasoning_effort": None}
     assert session.closed
 
 
