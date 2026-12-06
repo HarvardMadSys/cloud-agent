@@ -79,6 +79,8 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
         "model-connections-v1",
         # It also installs and runs the model protocol compatibility helper.
         "model-protocol-translation-v1",
+        # And launches a member on its owner's own vendor sign-in.
+        "subscription-sign-in-v1",
     ]
 
 

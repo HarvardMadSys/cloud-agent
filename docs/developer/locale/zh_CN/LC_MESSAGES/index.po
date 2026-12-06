@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 23:15+0000\n"
+"POT-Creation-Date: 2026-12-06 00:48+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -15,19 +15,19 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.19.0\n"
 
-#: ../developer/index.md:50
+#: ../developer/index.md:51
 msgid "Getting started"
 msgstr "快速上手"
 
-#: ../developer/index.md:61
+#: ../developer/index.md:62
 msgid "Concepts"
 msgstr "概念"
 
-#: ../developer/index.md:71
+#: ../developer/index.md:72
 msgid "Operations"
 msgstr "运维"
 
-#: ../developer/index.md:84
+#: ../developer/index.md:85
 msgid "Troubleshooting and recovery"
 msgstr "故障排查与恢复"
 
@@ -39,20 +39,17 @@ msgstr ""
 msgid ""
 "Cloud Agent runs coding agents against a user's repository inside "
 "retained sandbox containers. Users work from a web interface, while "
-"enrolled hosts run Claude Code, Codex, pi, OpenCode, or Kilo. The control"
-" plane coordinates jobs and sessions, and relays the agents' own pushes "
-"and pull requests to GitHub. Accounts are its own: people sign up, apply "
-"through a waiting list and are approved by an administrator. Every task "
-"runs on a model connection: one its owner adds with their own provider "
-"key, or one the deployment provides through its control-plane model "
-"relay."
-msgstr ""
-"Cloud Agent 让编码 agent 在保留的沙箱容器里处理用户的仓库。用户在 Web 界面里工作，已注册的主机运行 Claude "
-"Code、Codex、pi、OpenCode 或 Kilo。控制平面协调任务和会话，并把 agent 自己的推送和 pull request "
-"中继到 "
-"GitHub。账号由它自己管理：用户注册后通过等候名单申请，再由管理员批准。每个任务都运行在一个模型连接上：要么是所有者用自己的服务商密钥添加的连接，要么是部署通过控制平面模型中继提供的连接。"
+"enrolled hosts run Claude Code, Codex, pi, OpenCode, Kilo, or Grok Build."
+" The control plane coordinates jobs and sessions, and relays the agents' "
+"own pushes and pull requests to GitHub. Accounts are its own: people sign"
+" up, apply through a waiting list and are approved by an administrator. A"
+" task runs on a model connection, one its owner adds with their own "
+"provider key or one the deployment provides through its control-plane "
+"model relay, or, where the deployment allows it, on its owner's own "
+"subscription with the agent's vendor."
+msgstr "Cloud Agent 让编码 agent 在保留的沙箱容器里处理用户的仓库。用户在 Web 界面里工作，已注册的主机运行 Claude Code、Codex、pi、OpenCode、Kilo 或 Grok Build。控制平面协调任务和会话，并把 agent 自己的推送和 pull request 中继到 GitHub。账号由它自己管理：用户注册后通过等候名单申请，再由管理员批准。任务运行在模型连接上（所有者用自己的服务商密钥添加的连接，或部署通过控制平面模型中继提供的连接）；在部署允许时，也可以运行在所有者自己在 agent 厂商处的订阅上。"
 
-#: ../developer/index.md:12
+#: ../developer/index.md:13
 msgid ""
 "This site documents the software: running it locally, operating a "
 "deployment, how it works, and contributing. The source is at "
@@ -65,7 +62,7 @@ msgstr ""
 "许可证；bug 和问题请提交到它的 [issue tracker](https://github.com/HarvardMadSys/cloud-"
 "agent/issues)。"
 
-#: ../developer/index.md:18
+#: ../developer/index.md:19
 msgid "Where to start"
 msgstr "从哪里开始"
 
@@ -235,11 +232,11 @@ msgstr "备份部署、从备份中恢复，或者恢复到之前的版本"
 msgid "[Backup and recovery](disaster-recovery.md)"
 msgstr "[备份与恢复](disaster-recovery.md)"
 
-#: ../developer/index.md:42
+#: ../developer/index.md:43
 msgid "Scope of this site"
 msgstr "本站涵盖的内容"
 
-#: ../developer/index.md:44
+#: ../developer/index.md:45
 msgid ""
 "These pages document the software, not any one installation of it. How "
 "end users work with a particular deployment, which agents and models it "

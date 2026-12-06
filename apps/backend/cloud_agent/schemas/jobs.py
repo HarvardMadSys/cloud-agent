@@ -35,7 +35,7 @@ from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent_shared.model_connections import CONNECTION_ID_PATTERN
+from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 
 # Where a job's `base_ref` lives once it is persisted. The column stores the
@@ -66,9 +66,11 @@ MAX_JOB_METADATA_KEYS = 64
 MAX_JOB_METADATA_BYTES = 16 * 1024
 
 
-#: An owner model connection id; see ``cloud_agent_shared.model_connections``.
-#: An owner's own connection (``mconn_``) or one the deployment provides (``oconn_``).
-MODEL_CONNECTION_ID_PATTERN = CONNECTION_ID_PATTERN
+#: What a turn runs on; see ``cloud_agent_shared.model_connections``. An
+#: owner's own connection (``mconn_``), one the deployment provides
+#: (``oconn_``), or its agent's subscription (``sub_<runtime>``,
+#: ``cloud_agent_shared.subscriptions``).
+MODEL_CONNECTION_ID_PATTERN = MODEL_SOURCE_ID_PATTERN
 _UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
@@ -108,9 +110,11 @@ class AgentJobCreate(BaseModel):
         None,
         pattern=MODEL_CONNECTION_ID_PATTERN,
         description=(
-            "The owner's own model connection the model runs on. A task without one "
-            "is refused with `model_connection_required`. Together with `model` this "
-            "names the source unambiguously: the same id may exist on several connections."
+            "Where the model runs: one of the owner's own model connections, one the "
+            "deployment provides, or the agent's own subscription (`sub_<runtime>`) "
+            "where the deployment offers it. A task without one is refused with "
+            "`model_connection_required`. Together with `model` this names the source "
+            "unambiguously: the same id may exist on several connections."
         ),
     )
     reasoning_effort: str | None = Field(

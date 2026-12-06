@@ -8,7 +8,8 @@ from its caller if something checks them against each other.
 
 So this calls `prepare_live` on every id in the registry with the exact keyword
 set its session passes: `JsonResidentSession._prepare_live` for the four JSON
-protocols, and `ClaudeCodeLiveSession` for Claude Code. It is a compile-time
+protocols, `ClaudeCodeLiveSession` for Claude Code, and `GrokAcpSession`, which
+adds the member's own home, for Grok Build. It is a compile-time
 check written as a test, which is what Python leaves you when the sessions
 reach a runtime through a table rather than a type.
 
@@ -28,6 +29,7 @@ from cloud_agent_host.runtimes import (
     get_runtime,
     registered_runtimes,
 )
+from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 
 #: Exactly what `JsonResidentSession._prepare_live` passes. Keep in step with
 #: that call by hand — see the module docstring for why this is not imported.
@@ -57,7 +59,20 @@ _CLAUDE_SESSION_KWARGS: dict[str, Any] = {
 }
 
 
+#: Exactly what `GrokAcpSession._prepare_live` passes, on the only source
+#: Grok Build runs on: its owner's own sign-in, with no credential.
+_GROK_SESSION_KWARGS: dict[str, Any] = {
+    **_SESSION_KWARGS,
+    "model": "grok-4.6",
+    "model_base_url": SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
+    "credential": "",
+    "config_dir": "/home/agent-member-0/.grok-members/home",
+}
+
+
 def _session_call(name: str) -> dict[str, Any]:
+    if name == "grok":
+        return _GROK_SESSION_KWARGS
     return _CLAUDE_SESSION_KWARGS if name == "claude-code" else _SESSION_KWARGS
 
 

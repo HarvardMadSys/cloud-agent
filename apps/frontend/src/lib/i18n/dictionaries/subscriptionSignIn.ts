@@ -1,0 +1,17 @@
+// An agent on its owner's own vendor subscription: how its models read in the
+// pickers, and the sign-in that runs the agent's own login in the chat's
+// sandbox (the Terminal tab of the chat's workspace).
+
+export const subscriptionSignInEn = {
+  'subscription.choice': '{model} · your {account} plan',
+  'subscription.choiceUnknown': '{model} · your own subscription',
+  'subscription.signIn': 'Sign in to {account}',
+  'subscription.signInHint':
+    'This chat runs {agent} on your own {account} plan. Sign in with {agent}’s own login, which runs here as this chat’s agent. The sign-in stays in this chat’s sandbox, and this service never receives it. It lasts while the sandbox runs: after the sandbox stops, sign in here again.',
+  'subscription.signInClaude':
+    'Open the link it prints, sign in to Claude, and paste the code Claude shows into the terminal.',
+  'subscription.signInCodex':
+    'Open the link it prints and enter the code it shows. If ChatGPT refuses, first allow device code sign-in in ChatGPT’s security settings.',
+  'subscription.signInGrok':
+    'Open the link it prints, sign in to Grok, and enter the code it shows.',
+} as const;

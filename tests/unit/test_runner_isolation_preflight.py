@@ -86,6 +86,7 @@ def _host(
                 "PI_VERSION",
                 "OPENCODE_VERSION",
                 "KILO_VERSION",
+                "GROK_VERSION",
             }
         },
         "PATH": f"{fake_bin}:{os.environ['PATH']}",

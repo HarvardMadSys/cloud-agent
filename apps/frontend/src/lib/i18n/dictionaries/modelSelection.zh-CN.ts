@@ -5,12 +5,14 @@ import { modelConnectionsZhCN } from './modelConnections.zh-CN';
 import { modelSignInZhCN } from './modelSignIn.zh-CN';
 import { modelSourcesZhCN } from './modelSources.zh-CN';
 import { providedModelsZhCN } from './providedModels.zh-CN';
+import { subscriptionSignInZhCN } from './subscriptionSignIn.zh-CN';
 
 export const modelSelectionZhCN = {
   ...modelConnectionsZhCN,
   ...modelSignInZhCN,
   ...modelSourcesZhCN,
   ...providedModelsZhCN,
+  ...subscriptionSignInZhCN,
   'composer.chooseModel': '先选择模型',
   'composer.chooseModelPlaceholder': '选择模型',
   'picker.search': '搜索…',

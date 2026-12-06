@@ -22,7 +22,12 @@ class RuntimeDefinition:
     updates this agent from the Settings page, and the executable that package
     puts in ``bin/``. An empty package means the runtime cannot be updated that
     way: Kilo runs a build carrying a reviewed isolation patch, which the
-    package on npm does not have.
+    package on npm does not have, and Grok Build is a release binary the
+    image pins by digest rather than a package.
+
+    ``fork`` is whether a chat on this runtime can be forked at a turn. Every
+    runtime could until Grok Build, whose live protocol (ACP) has no fork: its
+    chats offer no Fork, and the control plane refuses one.
     """
 
     name: str
@@ -30,6 +35,7 @@ class RuntimeDefinition:
     reasoning_efforts: tuple[str, ...] = ()
     npm_package: str = ""
     binary: str = ""
+    fork: bool = True
 
 
 CLAUDE_CODE = RuntimeDefinition(
@@ -70,7 +76,12 @@ KILO = RuntimeDefinition(
     reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh", "max"),
 )
 
-RUNTIME_CATALOG = (CLAUDE_CODE, CODEX, PI, OPENCODE, KILO)
+#: Grok Build, xAI's coding agent, over its Agent Client Protocol mode. It runs
+#: on its owner's own Grok sign-in only (``cloud_agent_shared.subscriptions``):
+#: no model connection, no MCP relay and no reasoning control yet.
+GROK = RuntimeDefinition(name="grok", binary="grok", fork=False)
+
+RUNTIME_CATALOG = (CLAUDE_CODE, CODEX, PI, OPENCODE, KILO, GROK)
 
 
 def registered_runtimes() -> list[str]:
@@ -81,6 +92,11 @@ def registered_runtimes() -> list[str]:
 def runtimes_supporting_mcp() -> list[str]:
     """Return runtime IDs with an isolated platform-mediated MCP path."""
     return sorted(definition.name for definition in RUNTIME_CATALOG if definition.mcp)
+
+
+def runtime_forks(runtime: str) -> bool:
+    """Whether a chat on ``runtime`` can be forked; an unknown runtime cannot."""
+    return any(definition.name == runtime and definition.fork for definition in RUNTIME_CATALOG)
 
 
 def downloadable_runtimes() -> dict[str, RuntimeDefinition]:

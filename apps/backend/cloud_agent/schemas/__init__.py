@@ -177,6 +177,7 @@ from cloud_agent.schemas.config import (
     ModelEffortOffer,
     ModelSignInOffer,
     ProvidedModelSource,
+    SubscriptionModelSource,
 )
 from cloud_agent.schemas.conversations import (
     AgentConversation,
@@ -713,6 +714,7 @@ __all__ = [
     "SourceControlIntegrationsResponse",
     "SourceControlProviderResponse",
     "SourceControlRepository",
+    "SubscriptionModelSource",
     "SwitchAccountRequest",
     "TeamAuditEventListResponse",
     "TeamAuditEventResponse",

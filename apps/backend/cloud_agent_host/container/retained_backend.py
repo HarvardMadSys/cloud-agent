@@ -168,8 +168,9 @@ class RetainedChatBackend(SandboxBackend):
             workdir=spec.workdir,
             rows=rows,
             cols=cols,
-            argv=spec.argv if len(spec.argv) > 1 else None,
+            argv=spec.argv if len(spec.argv) > 1 or spec.member_slot is not None else None,
             user_uid=int(spec.env["AGENT_ACTION_UID"]) if "AGENT_ACTION_UID" in spec.env else None,
+            member_slot=spec.member_slot,
         )
 
     def preflight(self) -> None:

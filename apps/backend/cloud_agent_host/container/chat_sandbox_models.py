@@ -85,6 +85,19 @@ def claude_member_config_dir(slot_id: int, thread_id: str) -> str:
     return f"/home/agent-member-{slot_id}/.claude-members/{member_key}"
 
 
+def grok_member_home(slot_id: int, thread_id: str) -> str:
+    """Return Grok Build's home (``GROK_HOME``) under this member's private home.
+
+    Its sessions and settings, which a later process of the same chat resumes
+    from; never its login, which the member keeps on tmpfs
+    (``cloud_agent_host.subscription_sign_in``).
+    """
+    if slot_id < 0 or not thread_id:
+        raise ValueError("resident slot and member identity are required")
+    member_key = hashlib.sha256(thread_id.encode("utf-8")).hexdigest()
+    return f"/home/agent-member-{slot_id}/.grok-members/{member_key}"
+
+
 class ChatSandboxStatus(StrEnum):
     """Docker states relevant to the restartable lifecycle."""
 

@@ -105,6 +105,7 @@ from cloud_agent.tokens import (
     parse_worker_token,
 )
 from cloud_agent.workers.work_signal import WorkSignal  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -869,9 +870,11 @@ async def worker_establish_shared_sandbox_residency(
         host=str(host["host"]),
         fence={"job_id": job_id, **claims},
     )
-    if not credential:
+    if not credential and not is_subscription_source(row.get("model_connection_id")):
         # Resident processes cannot safely outlive an attempt-scoped token, so
-        # renewable residency is all-or-nothing at admission.
+        # renewable residency is all-or-nothing at admission. A turn on its
+        # owner's own subscription has none to hand over: its CLI holds the
+        # owner's sign-in.
         await job_store.residency.release_residency(
             thread_id=thread_id,
             generation=int(row["generation"]),

@@ -50,7 +50,7 @@
     "deploy/release/manifest.schema.json": 2,
     "deploy/release/release_manifest.py": 2,
     "deploy/release/smoke.py": 2,
-    "deploy/sandbox/Dockerfile.agent-sandbox": 45,
+    "deploy/sandbox/Dockerfile.agent-sandbox": 47,
     "deploy/sandbox/guest-observer.c": 4,
     "deploy/sandbox/guest-observer.h": 4,
     "deploy/sandbox/http-agent-live-bridge": 5,

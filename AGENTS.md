@@ -5,10 +5,10 @@ agent. Read it first.
 
 ## 1. What this is
 
-Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo) in
-sandboxed containers against a user's repository. When the owner asks, the
-agent pushes a branch and opens a pull request itself, as that owner, through
-the platform's GitHub relay.
+Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo, Grok
+Build) in sandboxed containers against a user's repository. When the owner
+asks, the agent pushes a branch and opens a pull request itself, as that owner,
+through the platform's GitHub relay.
 
 It began inside the HybridInference LLM gateway
 (`HarvardMadSys/hybridInference`) and is now a separate service with its own
@@ -266,7 +266,9 @@ design change, not a configuration.
   On a provided model the sandbox holds only a placeholder
   ([Provided models](#provided-models)). So does it on an owner's connection
   to the sign-in provider while the deployment holds a secret for that
-  provider ([Owner model connections](#owner-model-connections)).
+  provider ([Owner model connections](#owner-model-connections)). On an
+  agent's own subscription the member's CLI holds its owner's vendor login
+  instead ([Subscription sign-in](#subscription-sign-in)).
 
 ### GitHub
 
@@ -375,7 +377,8 @@ entered, or a saved key only at the exact Base URL it was saved with.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,
-Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Codex and Claude
+Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Grok Build runs
+on no connection, only on its owner's own sign-in. Codex and Claude
 Code may also use a model verified only for Chat Completions, through a
 member-private translator: a loopback service forked as the same member UID,
 bound to that one upstream, key and model, and dying with the CLI. It answers
@@ -470,6 +473,41 @@ sixteen) to every admitted owner alike, with no setup on their part
   owner's connection, on the administrator's explicit action, and write nothing
   unless at least one model has an agent that can use it. Every change is in
   the admin audit trail, without the key.
+
+### Subscription sign-in
+
+An administrator may let owners run an agent on their own vendor subscription
+(Claude Code on a Claude plan, Codex on a ChatGPT plan, Grok Build on a Grok
+plan) instead of a model connection. Each agent is off by default, and the vendor's terms decide whether
+a deployment may turn it on
+([operations](docs/developer/operations.md#subscription-sign-in)).
+
+- The owner signs in with the agent's own, unmodified CLI and its own login
+  command, run as the chat's member in a terminal the platform only relays.
+  Cloud Agent never reads, stores, copies or forwards the login, never takes a
+  token pasted into a form, and never calls a vendor with it. A subscription
+  turn starts the CLI with no key, Base URL, relay, meter or translator, and
+  without any variable that would outrank the login.
+- The login is kept on the member's own tmpfs, never on the sandbox's disk, so
+  no checkpoint, archive, deletion backup or Fork copy carries it out of the
+  sandbox. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;
+  Codex's `auth.json` is a link there, which holds only because Codex writes
+  that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`.
+  A pinned CLI that moves its login, or renames a new file over the link,
+  breaks this boundary: check both on every upgrade.
+- Before the CLI starts, the host runs the CLI's own status command as the
+  member and reads only its exit status. Grok Build has none: its session
+  refuses to open without a login.
+- Grok Build runs on nothing else, from a release the image pins by the SHA-256
+  of each architecture's binary, with `GROK_DISABLE_API_KEY_AUTH=1` so it
+  refuses any key. It never trusts the workspace folder, so a repository's own
+  Grok settings cannot redirect its requests or its login. Its protocol (ACP)
+  has no fork: its chats offer none, and the control plane refuses one.
+- The deployment never pays for subscription use and never shares one owner's
+  login with another; a slot keeps only its current chat's login.
+- Accepted: anything that runs as the member during a turn can read the
+  owner's login and send it out, as with an owner's own key; a login is lost
+  when the sandbox stops, and the owner signs in again.
 
 ### Isolation and the Docker socket
 

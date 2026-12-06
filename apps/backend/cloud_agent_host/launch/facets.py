@@ -54,9 +54,12 @@ def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:
             relayed=launch.inference_relayed,
             # A translated plan's helper measures every request already; a
             # direct one is metered unless its CLI treats the provider's host
-            # as its vendor's own.
+            # as its vendor's own. A CLI on its owner's own sign-in reaches
+            # its vendor with nothing in between.
             metered=not launch.inference_client_protocol
+            and not launch.inference_subscription
             and meters_direct_plan(launch.runtime_id, launch.inference_base_url),
+            subscription=launch.inference_subscription,
         ),
         McpRelayFacet(
             server_ids=launch.mcp_server_ids,

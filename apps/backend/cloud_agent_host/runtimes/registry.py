@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .acp.adapter import GrokRuntime
 from .base import AgentRuntime  # noqa: TC001 — Public factory annotation introspection.
 from .claude.adapter import ClaudeCodeRuntime
 from .codex.adapter import CodexRuntime
@@ -15,6 +16,7 @@ _REGISTRY: dict[str, type[AgentRuntime]] = {
     PiRuntime.name: PiRuntime,
     OpencodeRuntime.name: OpencodeRuntime,
     KiloRuntime.name: KiloRuntime,
+    GrokRuntime.name: GrokRuntime,
 }
 
 
@@ -28,7 +30,7 @@ def registered_runtimes() -> list[str]:
 
 
 def get_runtime(name: str) -> AgentRuntime:
-    """Return one of the five live-session runtime adapters.
+    """Return one of the six live-session runtime adapters.
 
     Unknown ids fail closed. A command template cannot opt a one-shot process
     into the retained topology because it cannot attest native resume, live

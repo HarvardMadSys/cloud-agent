@@ -5,6 +5,9 @@
 #
 #   install-runtimes.sh <runtime-id> <npm-package> <binary> <versions-csv>
 #
+# Grok Build is not on npm: its second argument is the base URL of xAI's
+# release binaries instead.
+#
 # Build-time only, and deleted from the image afterwards: an agent that can
 # install another CLI version into its own sandbox is an agent that can escape
 # the version stamp.
@@ -15,8 +18,9 @@
 #   /opt/runtimes/<runtime-id>/<version>/bin/<binary>
 #
 # so the runner selects one by prepending a directory to the sandbox's PATH and
-# nothing else has to change. All five CLIs resolve their binary through PATH —
-# `binary = "claude"` in runtimes/claude/adapter.py, and the pi/opencode/kilo wrappers end in
+# nothing else has to change. All six CLIs resolve their binary through PATH —
+# `binary = "claude"` in runtimes/claude/adapter.py, `grok` at the head of
+# runtimes/acp/adapter.py's argv, and the pi/opencode/kilo wrappers end in
 # `os.execvp("pi", ...)` — so the adapters and the wrappers stay untouched by
 # version selection. That is the whole reason for this layout.
 #
@@ -33,7 +37,7 @@
 set -euo pipefail
 
 runtime_id="${1:?runtime id}"
-package="${2:?npm package}"
+package="${2:?npm package, or the Grok Build release URL}"
 binary="${3:?binary name}"
 versions="${4:?comma-separated versions}"
 
@@ -80,6 +84,34 @@ for version in "${wanted[@]}"; do
         mkdir -p "${prefix}"
         cp -a /opt/kilo/. "${prefix}/"
         ln -sf kilo "${prefix}/bin/kilocode"
+    elif [ "${runtime_id}" = grok ]; then
+        # One static executable per architecture. xAI's own installer checks no
+        # digest, so each release is pinned here by the SHA-256 of the artifact
+        # x.ai served on 2026-12-06; a version without digests of its own is
+        # refused rather than installed unchecked. The mirror xAI's installer
+        # falls back to serves the same files, and the digest decides either way.
+        case "${version}/$(dpkg --print-architecture)" in
+            1.0.92/amd64)
+                arch=x86_64
+                sum=add4d201dbf2c0bd6077a36feb55a76939de30bae48dbb06f16b2307d38ceacb
+                ;;
+            1.0.92/arm64)
+                arch=aarch64
+                sum=8c74f1dc6cdc1befff6b9faada06bec4cf6759d04f2a60cdc28ece5ff696b44f
+                ;;
+            *)
+                echo "ERROR: no Grok Build ${version} release digest for $(dpkg --print-architecture)." >&2
+                echo "Record the SHA-256 of each architecture's release here before pinning it." >&2
+                exit 1
+                ;;
+        esac
+        mkdir -p "${prefix}/bin"
+        artifact="grok-${version}-linux-${arch}"
+        curl -fsSLo "${prefix}/bin/grok" "${package}/${artifact}" \
+            || curl -fsSLo "${prefix}/bin/grok" \
+                "https://storage.googleapis.com/grok-build-public-artifacts/cli/${artifact}"
+        echo "${sum}  ${prefix}/bin/grok" | sha256sum -c -
+        chmod 0755 "${prefix}/bin/grok"
     else
         npm install -g --prefix "${prefix}" "${package}@${version}"
     fi

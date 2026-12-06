@@ -125,6 +125,19 @@ class MessagesViaChatUrl(TranslatedBaseUrl):
     client_protocol = ANTHROPIC_MESSAGES
 
 
+class SubscriptionBaseUrl(ExactBaseUrl):
+    """A turn on its owner's own vendor sign-in: the URL names the vendor, and is never set.
+
+    The CLI reaches its vendor with the login it holds in the member's own
+    home (``cloud_agent_shared.subscriptions``). An adapter given one starts
+    its CLI with no key and no Base URL, and clears every variable that would
+    outrank that login; an adapter whose CLI has no vendor sign-in refuses it.
+    Never metered or relayed: nothing stands between the CLI and its vendor.
+    """
+
+    __slots__ = ()
+
+
 class RuntimeConnectionUnsupportedError(RuntimeError):
     """Raised when a runtime is asked to run on an owner connection it cannot speak to."""
 
@@ -149,13 +162,21 @@ def meters_direct_plan(runtime_id: str, base_url: str) -> bool:
 
 
 def connection_base_url(
-    base_url: str, protocol: str, client_protocol: str = "", *, metered: bool = False
+    base_url: str,
+    protocol: str,
+    client_protocol: str = "",
+    *,
+    metered: bool = False,
+    subscription: bool = False,
 ) -> ExactBaseUrl:
     """The launch-context form of an owner connection's URL, typed by its plan.
 
     ``metered`` puts a direct plan's CLI behind its member's request meter; a
-    translated plan's helper measures its requests anyway.
+    translated plan's helper measures its requests anyway. ``subscription``
+    is a turn on the owner's own vendor sign-in, which is neither.
     """
+    if subscription:
+        return SubscriptionBaseUrl(base_url)
     if client_protocol and client_protocol != protocol:
         translated = {RESPONSES: ResponsesViaChatUrl, ANTHROPIC_MESSAGES: MessagesViaChatUrl}
         return translated[client_protocol](base_url)

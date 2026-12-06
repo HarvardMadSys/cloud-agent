@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 00:24+0000\n"
+"POT-Creation-Date: 2026-12-06 03:19+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/operations.md:1
 msgid "Operations runbook"
@@ -6695,10 +6695,248 @@ msgstr ""
 "进程；已经在运行的任务保持启动时的方式。这些任务的模型请求会经过控制面，请为这部分流量留出余量。所有者在任务运行期间在自己沙箱里运行的程序，同样可以经由中继访问提供方。"
 
 #: ../developer/operations.md:3089
+msgid "Subscription sign-in"
+msgstr "订阅登录"
+
+#: ../developer/operations.md:3091
+msgid ""
+"An administrator can let owners run an agent on their own subscription "
+"with that agent's vendor, instead of on a model connection: Claude Code "
+"on a Claude plan, Codex on a ChatGPT plan, and Grok Build on a Grok plan."
+" Grok Build runs on nothing else. Each agent is switched on by itself "
+"under **Admin → Settings → Models → Agents on their own subscriptions**, "
+"off by default, with the model ids owners may choose (Claude Code's own "
+"aliases `opus`, `sonnet` and `haiku`, four Codex models, and `grok-4.6` "
+"and `grok-4.5`, until the administrator lists others). Turning one off "
+"stops new turns on it; a running turn finishes "
+"([design](../agents/specs/2026-12-05-subscription-sign-in.md))."
+msgstr ""
+"管理员可以让所有者不经模型连接，而是用自己在 agent 厂商处的订阅运行该 agent：Claude Code 用 Claude "
+"套餐，Codex 用 ChatGPT 套餐，Grok Build 用 Grok 套餐。Grok Build 只能这样运行。每个 agent 在 "
+"**Admin → Settings → Models → Agents on their own subscriptions** "
+"中单独开启，默认关闭，并设置所有者可选的模型 ID（管理员另行列出之前，默认是 Claude Code 自带的别名 `opus`、`sonnet`"
+" 和 `haiku`，四个 Codex 模型，以及 `grok-4.6` 和 "
+"`grok-4.5`）。关闭后，新的轮次不能再用它，正在运行的轮次会照常完成（[设计](../agents/specs/2026-12-05"
+"-subscription-sign-in.md)）。"
+
+#: ../developer/operations.md:3101
+msgid ""
+"**Read the vendor's terms before you turn one on.** Whether a hosted "
+"service may offer this is the vendor's decision, not this setting's. As "
+"read on 2026-12-05:"
+msgstr "**开启前请先阅读厂商的条款。** 托管服务能否提供这项功能，由厂商决定，而不是由这个设置决定。以下内容截至 2026-12-05："
+
+#: ../developer/operations.md:3105
+msgid ""
+"Anthropic's [legal and compliance page for Claude "
+"Code](https://code.claude.com/docs/en/legal-and-compliance) allows an end"
+" user to sign in to the unmodified Claude Code binary with their own "
+"Claude subscription, including where a platform hosts Claude Code. It "
+"forbids a third party to route requests through Free, Pro, Max or Ultra "
+"plan credentials on its users' behalf, or to collect, store or "
+"intermediate Claude.ai credentials or session tokens. Running Claude Code"
+" in hosted sandboxes or other agent infrastructure requires accepting "
+"Anthropic's Commercial Terms, and the host may not remove, disable or "
+"restrict Claude Code's sign-in methods. Ask Anthropic sales if any of "
+"this is unclear for your deployment."
+msgstr ""
+"Anthropic 的 [Claude Code 法律与合规页面](https://code.claude.com/docs/en/legal-"
+"and-compliance) 允许最终用户用自己的 Claude 订阅登录未经修改的 Claude Code 程序，平台托管 Claude "
+"Code 时也一样。它禁止第三方代表其用户通过 Free、Pro、Max 或 Ultra 套餐的凭据转发请求，也禁止收集、存储或中转 "
+"Claude.ai 的凭据或会话令牌。在托管沙箱或其他 agent 基础设施中运行 Claude Code，需要接受 Anthropic "
+"的商业条款（Commercial Terms），托管方也不得移除、禁用或限制 Claude Code "
+"的登录方式。如果不确定这些规定对你的部署意味着什么，请咨询 Anthropic 销售团队。"
+
+#: ../developer/operations.md:3116
+msgid ""
+"OpenAI's [app-server documentation](https://learn.chatgpt.com/docs/app-"
+"server) says that app-server authentication \"has never been permitted "
+"for commercial or hosted services\", and its [Sign in with "
+"ChatGPT](https://developers.openai.com/siwc/quickstart) pages ask a paid "
+"or remotely hosted app to complete an interest form. Do not offer Codex "
+"on ChatGPT plans from a hosted deployment until OpenAI has approved it. "
+"An owner must also allow device code sign-in in ChatGPT's security "
+"settings."
+msgstr ""
+"OpenAI 的 [app-server 文档](https://learn.chatgpt.com/docs/app-server) 写明"
+"，app-server 认证“从未被允许用于商业或托管服务”；其 [Sign in with "
+"ChatGPT](https://developers.openai.com/siwc/quickstart) "
+"页面要求付费应用或远程托管的应用先填写意向表。在 OpenAI 批准之前，不要在托管部署中提供基于 ChatGPT 套餐的 "
+"Codex。所有者还需要先在 ChatGPT 的安全设置中允许设备代码登录。"
+
+#: ../developer/operations.md:3123
+msgid ""
+"xAI publishes no rule for or against a service hosting Grok Build on its "
+"users' own Grok sign-ins, as searched on 2026-12-06: check xAI's own "
+"terms of service for your deployment. Grok Build itself is open source "
+"(Apache 2.0), which is what lets the sandbox image carry it."
+msgstr ""
+"截至 2026-12-06 的检索，xAI 没有发布任何规则，允许或禁止某项服务在其用户自己的 Grok 登录上托管 Grok "
+"Build：请针对你的部署查阅 xAI 自己的服务条款。Grok Build 本身是开源的（Apache 2.0），沙箱镜像正因此可以包含它。"
+
+#: ../developer/operations.md:3128
+msgid ""
+"A deployment never pays for an owner's subscription use: never list a "
+"model it pays for as a subscription, and never share one owner's login "
+"with another."
+msgstr "部署绝不为所有者的订阅用量付费：不要把部署付费的模型列为订阅模型，也不要把一位所有者的登录分享给别人。"
+
+#: ../developer/operations.md:3131
+msgid ""
+"**How an owner signs in.** The composer lists the offered models as "
+"*model · your Claude plan*, *model · your ChatGPT plan* or *model · your "
+"Grok plan*, at Auto reasoning only. A turn on one runs only its own "
+"agent, and nothing verifies the models: one the owner's plan does not "
+"include fails in the turn with the vendor's answer. Prompt rewriting is "
+"not offered on a subscription."
+msgstr ""
+"**所有者如何登录。** 输入框把提供的模型显示为 *模型 · 你的 Claude 套餐*、*模型 · 你的 ChatGPT 套餐* 或 *模型 "
+"· 你的 Grok 套餐*，推理强度只能是 Auto。这样的轮次只运行对应的 "
+"agent，模型也不经过验证：所有者套餐不包含的模型会在轮次中失败，并显示厂商的答复。订阅不提供提示词改写。"
+
+#: ../developer/operations.md:3137
+msgid ""
+"The chat's first turn gives its agent a place in the sandbox. Before the "
+"CLI starts, the host runs the CLI's own status command (`claude auth "
+"status`, `codex login status`) as the chat's member and reads only its "
+"exit status. Without a login the turn fails, with a message that says how"
+" to sign in (`subscription_sign_in_required`). Grok Build has no status "
+"command: its own session refuses to open without a login (`Authentication"
+" required`), and the turn fails the same way."
+msgstr ""
+"对话的第一轮会在沙箱里为它的 agent 分配位置。CLI 启动前，主机以该对话成员的身份运行 CLI 自带的状态命令（`claude auth "
+"status`、`codex login "
+"status`），只读取退出码。尚未登录时，这一轮会失败，并提示如何登录（`subscription_sign_in_required`）。Grok"
+" Build 没有状态命令：未登录时，它自己的会话会拒绝打开（`Authentication required`），这一轮也会以同样的方式失败。"
+
+#: ../developer/operations.md:3144
+msgid ""
+"In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**, "
+"**Sign in to ChatGPT** or **Sign in to Grok**. A terminal opens that runs"
+" the CLI's own login command (`claude auth login --claudeai`, `codex "
+"login --device-auth`, `grok login --device-auth`) as the chat's member, "
+"with the member's own home: no shell, no environment and no credential of"
+" the platform's. Claude Code prints a link and asks for the code "
+"claude.ai shows; Codex and Grok Build print a link and a one-time code."
+msgstr ""
+"所有者在对话的**终端**标签页中选择**登录 Claude**、**登录 ChatGPT**或**登录 "
+"Grok**。随后打开的终端以该对话成员的身份、在成员自己的主目录中运行 CLI 自带的登录命令（`claude auth login "
+"--claudeai`、`codex login --device-auth`、`grok login --device-auth`）：没有 "
+"shell，没有环境，也没有平台的任何凭据。Claude Code 会显示一个链接，并要求输入 claude.ai 给出的代码；Codex 和 "
+"Grok Build 会显示一个链接和一次性代码。"
+
+#: ../developer/operations.md:3151
+msgid ""
+"The owner sends their message again. The turn starts the CLI with no key,"
+" Base URL, relay, meter or translator, and without any variable that "
+"would outrank the login (an API key, a token, a cloud provider). The CLI "
+"reaches its vendor with the login it holds. Grok Build also starts with "
+"its own lock, `GROK_DISABLE_API_KEY_AUTH=1`, which refuses an API key "
+"whatever its configuration says."
+msgstr ""
+"所有者重新发送消息。这一轮启动 CLI 时不带密钥、Base URL、中继、计量或协议转换，也不设置任何会优先于该登录的变量（API "
+"key、令牌、云服务商）。CLI 用自己持有的登录访问厂商。Grok Build 启动时还会带上它自己的锁 "
+"`GROK_DISABLE_API_KEY_AUTH=1`：无论配置如何，它都拒绝使用 API key。"
+
+#: ../developer/operations.md:3158
+msgid ""
+"**Where the login is kept.** On the member's own tmpfs, `/run/agent-"
+"members/<slot>/logins/<sha256(chat)>`, which only the member's UID can "
+"open and which is not part of the sandbox's disk. No checkpoint, "
+"lifecycle archive, deletion backup or Fork copy carries it out of the "
+"sandbox, and the control plane never sees it: the terminal relays "
+"keystrokes and output, which it keeps in memory for replay and does not "
+"log. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;"
+" Codex's `$CODEX_HOME/auth.json` is a link there; Grok Build is given its"
+" login file there with `GROK_AUTH_PATH`, and keeps the rest of its home "
+"(`GROK_HOME`) per chat under the member's home. Before every status check"
+" and every sign-in, a step run as the member creates the directory, "
+"removes the logins of chats its slot held before, and removes any login "
+"file found in the member's home on the disk. Every launch in a slot, on a"
+" subscription or not, also removes those earlier logins first, before any"
+" plugin installer or CLI runs as the member: a slot a deleted chat held "
+"may next run another chat, under the same UID. Account details the CLI "
+"keeps beside its settings (such as the account's email) stay in that "
+"home."
+msgstr "**登录保存在哪里。** 保存在成员自己的 tmpfs 上，即 `/run/agent-members/<slot>/logins/<sha256(chat)>`。只有该成员的 UID 能打开它，它也不属于沙箱的磁盘。因此，检查点、生命周期归档、删除备份和 Fork 复制都不会把它带出沙箱，控制平面也看不到它：终端只转发按键和输出，输出只保存在内存中供回放，不写入日志。Claude Code 通过 `CLAUDE_SECURESTORAGE_CONFIG_DIR` 指向这里；Codex 的 `$CODEX_HOME/auth.json` 是指向这里的链接；Grok Build 通过 `GROK_AUTH_PATH` 得到这里的登录文件，主目录的其余部分（`GROK_HOME`）按对话保存在成员的主目录下。每次状态检查和每次登录之前，都会先以成员身份执行一个步骤：创建该目录，删除这个槽位之前承载的对话留下的登录，并删除成员磁盘主目录中出现的任何登录文件。槽位中的每次启动，无论是否使用订阅，也都会先删除这些更早的登录，然后才以成员身份运行任何插件安装程序或 CLI：已删除对话占用过的槽位，接下来可能以同一个 UID 运行另一个对话。CLI 存放在设置旁边的账户信息（例如账户邮箱）仍保留在那个主目录中。"
+
+#: ../developer/operations.md:3176
+msgid ""
+"So a sign-in lasts while the chat's sandbox runs. After the sandbox stops"
+" (by default after 30 idle minutes) or moves to another host, the next "
+"turn asks the owner to sign in again. Each chat signs in for itself. A "
+"turn on a subscription cannot be forked yet, so it offers no Fork and no "
+"side chat: a Fork child is a new chat, which needs its own sign-in before"
+" its CLI can start, and a Fork starts the child's CLI at once."
+msgstr ""
+"所以，登录只在对话的沙箱运行期间有效。沙箱停止（默认空闲 30 "
+"分钟后）或迁移到其他主机后，下一轮会要求所有者重新登录。每个对话都要单独登录。订阅上的轮次目前还不能 fork，因此不提供 "
+"Fork，也没有侧边对话：Fork 出的子对话是一个新对话，它的 CLI 启动前需要单独登录，而 Fork 会立即启动子对话的 CLI。"
+
+#: ../developer/operations.md:3183
+msgid ""
+"**What an owner accepts.** The CLI holds the login while it runs, so "
+"anything that runs as the chat's member during a turn (the agent's own "
+"commands, or code and instructions it meets) can read it and send it out,"
+" as with an owner's own key ([accepted owner key exposure](#mcp-"
+"prerequisite-and-accepted-owner-key-exposure)). A sign-in terminal and a "
+"turn of the same chat share the member: a new CLI start ends a sign-in "
+"still in progress."
+msgstr ""
+"**所有者需要接受的风险。** CLI 运行时持有登录，因此一轮中以该对话成员身份运行的任何东西（agent "
+"自己的命令，或它遇到的代码和指令）都能读取并外传登录，这和所有者自己的密钥一样（[已接受的所有者密钥暴露](#mcp-prerequisite-"
+"and-accepted-owner-key-exposure)）。同一对话的登录终端和轮次共用同一个成员：CLI "
+"重新启动时，会结束仍在进行的登录。"
+
+#: ../developer/operations.md:3190
+msgid ""
+"**Upgrading Claude Code, Codex or Grok Build.** Check that the new "
+"version still keeps its login where it is pointed: Claude Code in the "
+"directory `CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing "
+"`auth.json` in place rather than renaming a new file over the link, and "
+"Grok Build in the file `GROK_AUTH_PATH` names, refusing a key under "
+"`GROK_DISABLE_API_KEY_AUTH`. A version that does none of this would put "
+"the login on the sandbox's disk, or run on something other than the "
+"owner's sign-in, which this feature does not allow. Grok Build is not "
+"updated from Admin: the image pins one release by the SHA-256 of each "
+"architecture's binary (`deploy/sandbox/install-runtimes.sh`), and a new "
+"release needs its digests recorded there, with the image's default and "
+"`SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change."
+msgstr ""
+"**升级 Claude Code、Codex 或 Grok Build。** 请确认新版本仍把登录保存在指定的位置：Claude Code 保存在"
+" `CLAUDE_SECURESTORAGE_CONFIG_DIR` 指定的目录中，Codex 原地写入 "
+"`auth.json`，而不是把新文件重命名覆盖在链接上，Grok Build 保存在 `GROK_AUTH_PATH` 指定的文件中，并在 "
+"`GROK_DISABLE_API_KEY_AUTH` "
+"下拒绝密钥。不满足这些的版本会把登录写到沙箱磁盘上，或者不用所有者的登录运行，这项功能不允许这样。Grok Build 不能从 Admin "
+"更新：镜像按每种架构二进制文件的 SHA-256 固定一个版本（`deploy/sandbox/install-"
+"runtimes.sh`），新版本需要在那里记录它的摘要，并在同一个经过审查的变更中同时更新镜像默认值和 "
+"`SHARED_SANDBOX_RUNTIME_PINS`。"
+
+#: ../developer/operations.md:3202
+msgid ""
+"**What Grok Build does not do yet.** It speaks the Agent Client Protocol,"
+" which has no fork: a chat on Grok Build offers no Fork, no fork from an "
+"earlier turn and no side chat, and the control plane refuses a Fork asked"
+" for anyway. It takes no MCP servers, plugins or reasoning setting, and a"
+" message sent during a turn waits for the turn to end. The platform's "
+"instructions reach it when the chat's session is created and stay with "
+"that session. It starts without trusting the workspace folder, so it does"
+" not read the repository's own `.grok` settings or `AGENTS.md` at "
+"startup: trusted, a repository's settings could send its requests, and "
+"the owner's login, elsewhere. The agent still reads `AGENTS.md` like any "
+"other file when the task calls for it."
+msgstr ""
+"**Grok Build 目前还不支持的功能。** 它使用 Agent Client Protocol，而该协议没有 fork：Grok "
+"Build 上的对话不提供 Fork，不能从更早的轮次 fork，也没有侧边对话；即使请求 Fork，控制平面也会拒绝。它不接受 MCP "
+"服务器、插件或推理强度设置，轮次进行中发送的消息会等到这一轮结束。平台的指令在对话的会话创建时传给它，并一直随该会话保留。它启动时不信任工作区文件夹，因此启动时不会读取仓库自己的"
+" `.grok` 设置或 `AGENTS.md`：如果信任了，仓库的设置就可能把它的请求连同所有者的登录发往别处。任务需要时，agent "
+"仍会像读取其他文件一样读取 `AGENTS.md`。"
+
+#: ../developer/operations.md:3213
 msgid "Provided models"
 msgstr "部署提供的模型"
 
-#: ../developer/operations.md:3091
+#: ../developer/operations.md:3215
 msgid ""
 "A deployment can offer models of its own. An administrator saves a "
 "provider's Base URL and the deployment's key under **Admin → Settings → "
@@ -6711,7 +6949,7 @@ msgstr ""
 "和部署的密钥；该连接会提供服务商为这个密钥列出的所有模型，每个获准的所有者无需任何设置，就能在输入框中找到它们。[AGENTS.md](../../AGENTS.md)"
 " §7 中关于部署提供模型的条目说明了相关边界。"
 
-#: ../developer/operations.md:3099
+#: ../developer/operations.md:3223
 msgid ""
 "**Where the key is.** Only in the control plane, encrypted under the "
 "settings root key. A member's CLI on a provided model points at the "
@@ -6731,7 +6969,7 @@ msgstr ""
 "会调用的推理和模型列表路径、且只针对已列出的模型，带着部署的密钥转发到该连接的 Base "
 "URL，并记录响应中报告的用量。停止、轮次结束、residency 轮换或主机被移除，都会在下一个请求时生效。"
 
-#: ../developer/operations.md:3109
+#: ../developer/operations.md:3233
 msgid ""
 "**Models and prices.** The save reads the provider's listing (`GET "
 "…/models`) and offers what it lists, so limit the key at the provider to "
@@ -6752,7 +6990,7 @@ msgstr ""
 "`input_cache_reads` 和 `input_cache_writes`，单位为每百万 token 的美元价格）；没有价格的模型只按 "
 "token 记录。一个模型 ID 最多来自一个部署提供的连接，所有者自己启用的连接如果提供同一个模型，对该所有者而言优先。"
 
-#: ../developer/operations.md:3120
+#: ../developer/operations.md:3244
 msgid ""
 "**What a request records.** When an answer ends, the relay adds its "
 "reported tokens, and their cost at the listed prices (rounded half up to "
@@ -6768,7 +7006,7 @@ msgstr ""
 " token；图像、音频和视频分别计 85、200 和 1,000 个 "
 "token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容。"
 
-#: ../developer/operations.md:3128
+#: ../developer/operations.md:3252
 msgid ""
 "**Nothing limits use here.** There is no budget, quota or cap, per owner "
 "or per model. The provider's own budget and limits on the key bound "
@@ -6777,7 +7015,7 @@ msgid ""
 "a bill."
 msgstr "**这里不限制用量**。没有按所有者或按模型的预算、配额或上限。花费由服务商对该密钥设置的预算和限制约束，所以请在服务商那里设置，并清楚一个所有者的大量使用会消耗所有人的额度。记录的费用只是按列表价格算出的数字，不是账单。"
 
-#: ../developer/operations.md:3133
+#: ../developer/operations.md:3257
 msgid ""
 "**Setting it up.** The control plane always runs the `model-relay` "
 "service on `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / "
@@ -6798,7 +7036,7 @@ msgstr ""
 "`AGENT_MODEL_TUNNEL_*`。这样的主机会声明 `model-"
 "relay-v1`；只有这些主机会接到使用部署提供模型的轮次，没有这样的主机时管理页面会发出警告。"
 
-#: ../developer/operations.md:3143
+#: ../developer/operations.md:3267
 msgid ""
 "Make sure at least one host advertises the model relay. Give a server set"
 " up before the model tunnel existed a new setup under **Admin → "
@@ -6812,23 +7050,23 @@ msgstr ""
 "密钥（`AGENT_MODEL_TUNNEL_*`），对应一个只允许这一项转发的独立账号，以及 "
 "`AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`："
 
-#: ../developer/operations.md:3153
+#: ../developer/operations.md:3277
 msgid ""
 "In **Admin → Settings → Models**, add the connection (a name, the Base "
 "URL and the key), let the save verify it, then enable it."
 msgstr "在 **Admin → Settings → Models** 中添加连接（名称、Base URL 和密钥），等保存时完成验证，然后启用它。"
 
-#: ../developer/operations.md:3156
+#: ../developer/operations.md:3280
 msgid "**Operating it:**"
 msgstr "**运维要点**："
 
-#: ../developer/operations.md:3158
+#: ../developer/operations.md:3282
 msgid ""
 "**A new key closes nothing**, because no process holds it. A new Base "
 "URL, disabling and deleting close every member process on the connection."
 msgstr "**换新密钥不会关闭任何进程**，因为没有进程持有它。新的 Base URL、停用和删除会关闭该连接上的所有成员进程。"
 
-#: ../developer/operations.md:3160
+#: ../developer/operations.md:3284
 msgid ""
 "**The relay is on the path.** Requests and answers pass through the "
 "control plane, which stores and logs none of their content: one log line "
@@ -6841,7 +7079,7 @@ msgstr ""
 "ID、模型、状态、耗时），以及记录用量的 `agent_model_relay_charged`。`model-relay` "
 "重启（例如控制平面发布时）会切断进行中的响应；CLI 会重试，被切断的响应按估算记录。"
 
-#: ../developer/operations.md:3165
+#: ../developer/operations.md:3289
 msgid ""
 "**Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 "
 "and 120 seconds, then every 5 minutes (`agent_model_relay_charge_retry`, "
@@ -6854,7 +7092,7 @@ msgstr ""
 " `agent_model_relay_charge_lost`，为可能已经写入的记录记录 "
 "`agent_model_relay_charge_unknown`。"
 
-#: ../developer/operations.md:3170
+#: ../developer/operations.md:3294
 msgid ""
 "**A refused key.** If the provider answers `401`, the relay answers "
 "`502`, logs `agent_model_relay_key_refused`, and the admin page shows "
@@ -6863,24 +7101,24 @@ msgstr ""
 "**密钥被拒绝**。如果服务商返回 `401`，中继会向 agent 返回 `502`，记录 "
 "`agent_model_relay_key_refused`，管理页面会显示从何时开始，直到某个请求成功或密钥被替换。"
 
-#: ../developer/operations.md:3173
+#: ../developer/operations.md:3297
 msgid ""
 "**Nothing falls back** between a provided connection and an owner's own. "
 "`AGENT_MODEL_CONNECTIONS_ENABLED` switches both off."
 msgstr "部署提供的连接与所有者自己的连接之间**不会互相回退**。`AGENT_MODEL_CONNECTIONS_ENABLED` 会同时关闭两者。"
 
-#: ../developer/operations.md:3175
+#: ../developer/operations.md:3299
 msgid ""
 "**Claude Code** decides some features from the host name it is pointed "
 "at, so a provided connection to its vendor's own API behaves like any "
 "third-party endpoint."
 msgstr "**Claude Code** 会根据它所指向的主机名决定部分功能，所以连接到其厂商自家 API 的部署提供连接，表现与任何第三方端点相同。"
 
-#: ../developer/operations.md:3179
+#: ../developer/operations.md:3303
 msgid "Reusable cloud environments"
 msgstr "可复用的云环境"
 
-#: ../developer/operations.md:3181
+#: ../developer/operations.md:3305
 msgid ""
 "Environments are always available: Settings, task selection and the "
 "Environment tab always show them, and `/config` always returns "
@@ -6890,7 +7128,7 @@ msgstr ""
 "环境功能始终可用：Settings、任务选择和 Environment 标签页总会显示它们，`/config` "
 "也总会返回环境限制。没有环境的任务使用基础环境，不做任何准备。"
 
-#: ../developer/operations.md:3185
+#: ../developer/operations.md:3309
 msgid ""
 "Environment variables and Secrets are encrypted with "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under a separate `hybridinference"
@@ -6902,7 +7140,7 @@ msgstr ""
 "`hybridinference/environment-variable/v1` "
 "域下加密。把这个密钥与凭据存储一起备份；不重新加密就更换它，会让旧的绑定无法读取。所有者的读取和历史 API 从不返回 Secrets。"
 
-#: ../developer/operations.md:3191
+#: ../developer/operations.md:3315
 msgid ""
 "**Environment tests** obey the deployment pin, compute admission, replica"
 " attestation and host slot limits. Each reserves one local slot on a "
@@ -6919,13 +7157,13 @@ msgstr ""
 " 或仓库写入授权。取消会立即用栅栏封住结果，但槽位在确认清理完成或租约过期之前一直保持租用；回收进程会让租约和超过 30 "
 "分钟的执行过期。带着已过期测试回来的主机，会在确认清理之前先删除那些带标签的容器，在此之前不认领新任务。不要为了腾出容量而删除无关的组，或绕过租约和容器身份检查。"
 
-#: ../developer/operations.md:3201
+#: ../developer/operations.md:3325
 msgid ""
 "**Host state.** Keep these directories, in the host credential directory,"
 " across sandbox manager restarts:"
 msgstr "**主机状态**。以下目录位于主机凭据目录中，在 Sandbox Manager 重启之间要保留："
 
-#: ../developer/operations.md:3204
+#: ../developer/operations.md:3328
 msgid ""
 "`environment-preparation` holds preparation receipts: binding, container "
 "and boot identities and masked steps, never values. Installation succeeds"
@@ -6937,7 +7175,7 @@ msgstr ""
 "保存准备回执：绑定、容器和启动的身份，以及屏蔽后的步骤，从不包含变量值。每个固定的工作区只安装成功一次，每次启动运行一次启动脚本。失败的步骤会一直显示在"
 " Environment 标签页中，可以针对原来的绑定重试。"
 
-#: ../developer/operations.md:3208
+#: ../developer/operations.md:3332
 msgid ""
 "`environment-actions` holds manual-action receipts. Each reserves its run"
 " before launching the command and keeps the masked result after the "
@@ -6951,7 +7189,7 @@ msgstr ""
 "保存手动操作的回执。每个回执在启动命令之前预留其运行，并在终端关闭后保留屏蔽后的结果。删除该目录会移除主机针对确认丢失的请求的重放栅栏。中断且无法恢复结果的启动会报告为"
 " `unknown`，从不自动重放；在用不同的幂等键开始新的运行之前，先检查它在外部造成的影响。"
 
-#: ../developer/operations.md:3215
+#: ../developer/operations.md:3339
 msgid ""
 "The output of tests, preparation and actions is stored masked and "
 "bounded, with each NUL and unpaired surrogate replaced by U+FFFD, because"
@@ -6962,7 +7200,7 @@ msgstr ""
 "测试、准备和操作的输出会经过屏蔽并限制大小后保存，其中每个 NUL 和未配对的代理字符都会替换为 U+FFFD，因为 Postgres "
 "两者都无法存储。归档且不再被引用的环境版本会在 30 天后回收；已有的工作区和测试绑定会保留其加密值，用于屏蔽。"
 
-#: ../developer/operations.md:3221
+#: ../developer/operations.md:3345
 msgid ""
 "Setup, startup and actions share executable package data in `/workspace"
 "/.cloud-agent-tools`, excluded through Git's local exclude file, and "
@@ -6973,7 +7211,7 @@ msgstr ""
 "安装脚本、启动脚本和操作共享 `/workspace/.cloud-agent-tools` 中的可执行包数据，该目录通过 Git "
 "的本地排除文件排除，成员的凭据主目录保持私有。运行时刷新从下一轮开始生效，正在运行的服务保留旧值。启动恢复只允许接下来再进行一轮人工对话，从不算作永久成功。"
 
-#: ../developer/operations.md:3227
+#: ../developer/operations.md:3351
 msgid ""
 "Owner-provided credentials can be read and sent outside by user code over"
 " the normal network. Masking known values does not cover encoded secrets,"
@@ -6984,11 +7222,11 @@ msgstr ""
 "所有者提供的凭据可以被用户代码读取，并通过普通网络发送出去。对已知值的屏蔽不覆盖编码后的秘密、所有者直接打开的终端或文件，也不覆盖 Git "
 "推送，平台也不会扫描任何推送。平台持有的长期凭据、保留的变量名和固定的网络仍受保护。"
 
-#: ../developer/operations.md:3233
+#: ../developer/operations.md:3357
 msgid "Team environments"
 msgstr "团队环境"
 
-#: ../developer/operations.md:3235
+#: ../developer/operations.md:3359
 msgid ""
 "A team's owner and admins can create environments for the team: in "
 "**Settings → Environments**, **New environment** or **Copy** offers the "
@@ -7006,7 +7244,7 @@ msgstr ""
 " 403），创建、编辑和移除团队环境都会记录在团队的审计日志中。见[团队](../agents/specs/2026-10-15-team-"
 "shared-workspace-design.zh-CN.md)第 6 节。"
 
-#: ../developer/operations.md:3244
+#: ../developer/operations.md:3368
 msgid ""
 "**Each member's own container.** A team environment is shared "
 "configuration, not a shared workspace. A member's task runs in that "
@@ -7020,7 +7258,7 @@ msgstr ""
 " MCP "
 "连接，并且只在运行时加入该成员的个人全局变量（仅安装阶段的变量不加入，同名变量以团队的定义为准）。因此每个成员的安装结果都相同，团队才能共享快照。"
 
-#: ../developer/operations.md:3251
+#: ../developer/operations.md:3375
 msgid ""
 "**Secrets are shared.** Every member who can run a task with a team "
 "environment can read its Secrets from inside that task, as the dialog "
@@ -7030,7 +7268,7 @@ msgstr ""
 "**Secrets 是共享的**。每个能用团队环境运行任务的成员，都能在任务内部读取它的 "
 "Secrets，对话框中也会这样提示。请把它们视为整个团队都知道的内容，有不应继续持有的成员离开后，及时轮换。"
 
-#: ../developer/operations.md:3255
+#: ../developer/operations.md:3379
 msgid ""
 "**Leaving.** A binding records the team and the member's access "
 "generation. When a member leaves or is removed, or the team is deleted, "
@@ -7047,7 +7285,7 @@ msgstr ""
 "`agent_job_team_environment_revoked`）；正在运行的轮次会跑完。这类对话上的终端、操作、Fork、准备和运行时刷新都会返回"
 " 409。重新加入不会让旧对话恢复，成员的仓库默认设置如果指向他已无法使用的团队环境，会在他下次创建任务时被清除。"
 
-#: ../developer/operations.md:3264
+#: ../developer/operations.md:3388
 msgid ""
 "**Removal.** Removing a team environment clears every member's default "
 "that names it; conversations already bound keep their fixed "

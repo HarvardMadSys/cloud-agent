@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.application.residency import close_released_residencies
+from cloud_agent.application.subscriptions import require_subscription, subscription_access
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
     CredentialCipher,
@@ -68,6 +69,7 @@ from cloud_agent_shared.model_connections import (
     ProtocolPlan,
     is_operator_connection_id,
 )
+from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY, is_subscription_source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -163,7 +165,16 @@ async def resolve_turn_connection(
     An owner's connection is read scoped to ``user_id``: a connection id of
     somebody else's reads as missing, which is the only answer a forged or
     shared id ever gets. A provided connection is everybody's.
+
+    A subscription (``sub_<runtime>``) is no connection and has no row: it is
+    answered from the deployment's offer for that agent, and the row returned
+    only names it.
     """
+    if is_subscription_source(connection_id):
+        plan = require_subscription(
+            connection_id, runtime=runtime, model=model, reasoning_effort=reasoning_effort
+        )
+        return {"id": connection_id, "subscription": True}, plan
     if not is_connection_id(connection_id):
         raise ModelConnectionUnusable("not_found")
     if is_operator_connection_id(connection_id):
@@ -274,6 +285,7 @@ def connection_access(
         api_key="" if relayed else cipher.decrypt(str(row["api_key_ciphertext"])),
         local_token=token,
         relayed=relayed,
+        subscription=False,
     )
 
 
@@ -305,6 +317,10 @@ async def access_for_job(
         model=str(job["model"]),
         reasoning_effort=job.get("reasoning_effort"),
     )
+    if row.get("subscription"):
+        # Nothing to decrypt and nothing to derive: the member's CLI holds
+        # the only credential, its owner's own sign-in.
+        return subscription_access(str(connection_id), plan)
     return connection_access(
         row,
         plan,
@@ -438,6 +454,8 @@ async def claim_model_connection(
         if access is None:
             raise ModelConnectionUnusable("not_found")
         needed = [
+            # A host of an earlier release would launch it with no key at all.
+            SUBSCRIPTION_CAPABILITY if access.subscription else None,
             MODEL_PROTOCOL_COMPAT_CAPABILITY if access.plan.translated else None,
             MODEL_RELAY_CAPABILITY if access.relayed else None,
             # A host of the release before refuses a relayed owner connection.
@@ -495,6 +513,11 @@ async def connection_residency_credential(
     access = await access_for_job(store.model_connections, job, member=str(row["thread_id"]))
     if access is None:
         raise ModelConnectionUnusable("not_found")
+    if access.subscription:
+        # No key to hand over and no revision that can change under it: the
+        # check just made is the whole of it. Turning the offer off refuses
+        # the next turn's claim.
+        return access
     if access.relayed:
         access = access.model_copy(
             update={

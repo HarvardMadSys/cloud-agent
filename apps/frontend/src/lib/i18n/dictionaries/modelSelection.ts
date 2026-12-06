@@ -2,12 +2,14 @@ import { modelConnectionsEn } from './modelConnections';
 import { modelSignInEn } from './modelSignIn';
 import { modelSourcesEn } from './modelSources';
 import { providedModelsEn } from './providedModels';
+import { subscriptionSignInEn } from './subscriptionSignIn';
 
 export const modelSelectionEn = {
   ...modelConnectionsEn,
   ...modelSignInEn,
   ...modelSourcesEn,
   ...providedModelsEn,
+  ...subscriptionSignInEn,
   'composer.chooseModel': 'Choose a model first',
   'composer.chooseModelPlaceholder': 'Choose model',
   'picker.search': 'Search…',

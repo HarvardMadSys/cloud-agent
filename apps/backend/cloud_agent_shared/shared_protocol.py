@@ -142,6 +142,7 @@ SHARED_SANDBOX_RUNTIME_PINS = {
     "pi": "0.73.1",
     "opencode": "1.18.9",
     "kilo": "7.4.17",
+    "grok": "1.0.92",
 }
 #: The in-image helper that forks a native Claude session. Only a Fork runs it,
 #: inside the group's own container, so the control plane asks for it before a

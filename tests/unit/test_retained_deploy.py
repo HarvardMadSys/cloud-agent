@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 from deploy.host import storage_attestation as host_storage_attestation
 
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_RUNTIME_PINS
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SANDBOX_HOST = REPO_ROOT / "deploy/host/sandbox_host.sh"
 HOST_DEPLOY = REPO_ROOT / "deploy/host/deploy.sh"
@@ -166,11 +168,7 @@ def _host(
         "AGENT_HOST_STORAGE_PROBE",
         # Runtime image defaults are reviewed source pins. A launcher's own
         # CLI version must not become an operator override in this fixture.
-        "CLAUDE_CODE_VERSION",
-        "CODEX_VERSION",
-        "PI_VERSION",
-        "OPENCODE_VERSION",
-        "KILO_VERSION",
+        *(f"{name.upper().replace('-', '_')}_VERSION" for name in SHARED_SANDBOX_RUNTIME_PINS),
         "DOCKER_DAEMON_JSON",
     ):
         env.pop(name, None)

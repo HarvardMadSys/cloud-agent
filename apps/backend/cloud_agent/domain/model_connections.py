@@ -63,6 +63,10 @@ UnusableReason = Literal[
     "no_connection",
     "provided_unavailable",
     "provided_model_unavailable",
+    "subscription_unavailable",
+    "subscription_model_unavailable",
+    "subscription_agent_mismatch",
+    "subscription_effort_auto",
 ]
 
 #: What the owner is told when a turn cannot run on its connection. Each names
@@ -114,6 +118,21 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
     "provided_model_unavailable": (
         "This deployment no longer provides that model for this agent. Choose another model."
+    ),
+    # An agent on its owner's own vendor sign-in: whether it is offered, and
+    # which models, are the administrator's; the sign-in is the owner's.
+    "subscription_unavailable": (
+        "This deployment does not let this agent run on your own subscription. "
+        "Choose another model."
+    ),
+    "subscription_model_unavailable": (
+        "This deployment does not offer that model on your own subscription. Choose another model."
+    ),
+    "subscription_agent_mismatch": (
+        "A subscription runs only its own agent. Choose a model this agent offers."
+    ),
+    "subscription_effort_auto": (
+        "On your own subscription the agent chooses its reasoning level. Leave reasoning on Auto."
     ),
 }
 

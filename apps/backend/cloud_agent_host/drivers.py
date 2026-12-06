@@ -44,6 +44,7 @@ from cloud_agent_host.runtimes import (
 )
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import subagent_owned
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -322,9 +323,15 @@ class LaunchContext:
     #: path. They provide this trusted writer so Claude's passive hooks are
     #: installed in the filesystem the CLI will actually read.
     install_tool_hooks: Callable[[dict[str, Any]], None] | None = None
-    #: Claude launch settings and its process registry are member-private;
-    #: only native project history is linked to the group's shared store.
-    claude_config_dir: str | None = None
+    #: The member-private directory the CLI keeps its launch settings in
+    #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
+    #: project history alone is linked to the group's shared store, and Grok
+    #: Build's home. ``None`` for a CLI without one.
+    member_config_dir: str | None = None
+    #: The platform's instructions for this member, for a CLI that takes them
+    #: in its live protocol (Grok Build's ``session/new``) rather than in its
+    #: argv (``MemberLaunch.place_instructions``). ``""`` for none.
+    platform_instructions: str = ""
 
 
 class HarnessTurn(Generic[_RuntimeT]):
@@ -592,7 +599,8 @@ class LiveDriver(Generic[_RuntimeT_co]):
         return HarnessCapabilities(
             continuity="resume",
             steering="mid_turn" if self._mid_turn else "none",
-            fork="at_anchor",
+            # Every live protocol forks at a turn but Grok Build's (ACP).
+            fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
             model_switch="restart",
             resident_transport="supervisor_live",
             concurrent_shared_workspace=True,

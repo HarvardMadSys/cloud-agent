@@ -110,6 +110,7 @@ class SharedSessionRoutes:
                 body.token,
                 resident_launch(thread_id, body.launch),
                 profiling=body.profiling,
+                borrow_only=body.borrow_only,
             )
         except (DriverError, SandboxError, ValueError) as exc:
             raise supervisor_error(exc) from exc

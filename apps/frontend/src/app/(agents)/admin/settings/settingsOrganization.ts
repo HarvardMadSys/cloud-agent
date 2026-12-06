@@ -342,6 +342,18 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.secret',
     ],
   },
+  // Subscription sign-in (on the Models tab)
+  {
+    title: 'Agents on their own subscriptions',
+    keys: [
+      'subscription.claude_code.enabled',
+      'subscription.claude_code.models',
+      'subscription.codex.enabled',
+      'subscription.codex.models',
+      'subscription.grok.enabled',
+      'subscription.grok.models',
+    ],
+  },
 ];
 
 interface SettingPlacement {
@@ -382,6 +394,10 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
   ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
+  [
+    'Subscription sign-in',
+    { tab: 'models', section: 'Models', title: 'Agents on their own subscriptions' },
+  ],
 ]);
 
 /** The settings tab that shows an application settings category. */

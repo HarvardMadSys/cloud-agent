@@ -938,8 +938,13 @@ class _SharedLiveAttempt:
             runtime_version=job.runtime_version,
         )
         credential = str(residency.get("credential") or "")
-        if not credential:
+        # A turn on its owner's own vendor sign-in has none: its CLI holds the
+        # owner's login in its member's home.
+        subscription = job.model_connection is not None and job.model_connection.subscription
+        if not credential and not subscription:
             raise SandboxError("control plane returned no shared residency credential")
+        if credential and subscription:
+            raise SandboxError("control plane returned a credential for a subscription turn")
         # The residency's: this process serves later turns' tools without a restart.
         mcp_credential = str(residency.get("mcp_credential") or "") if job.mcp_bindings else ""
         if job.mcp_bindings and not mcp_credential:

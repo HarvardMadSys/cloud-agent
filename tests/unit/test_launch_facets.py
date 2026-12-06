@@ -90,6 +90,7 @@ def _hand_list(held: ResidentLaunch, launch: ResidentLaunch) -> tuple[str, ...]:
         ("model", held.model == launch.model),
         ("reasoning_effort", held.reasoning_effort == launch.reasoning_effort),
         ("plugins", held.plugins == launch.plugins),
+        ("inference_subscription", held.inference_subscription == launch.inference_subscription),
         ("inference_source", held.inference_source == launch.inference_source),
         ("inference_base_url", held.inference_base_url == launch.inference_base_url),
         ("inference_protocol", held.inference_protocol == launch.inference_protocol),
@@ -176,6 +177,18 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
     ],
     "inference_local_token": [{"inference_local_token": "b" * 64}],
     "inference_relayed": [{"inference_relayed": "1"}],
+    # The owner's own vendor sign-in: no key, relay or translation comes with it.
+    "inference_subscription": [
+        {
+            "inference_subscription": "1",
+            "inference_source": "sub_claude-code@1",
+            "inference_base_url": "https://api.anthropic.com",
+            "credential": None,
+            "inference_relayed": "",
+            "inference_client_protocol": "",
+            "inference_local_token": "",
+        }
+    ],
 }
 
 #: What the runner's probe looks like: no residency credentials, no identity.

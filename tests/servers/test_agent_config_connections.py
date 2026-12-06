@@ -15,9 +15,11 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixture
 )
 from tests.support.owners import connection_row
 
+from cloud_agent import settings
 from cloud_agent.api.deps import get_owner_directory
 from cloud_agent.application import model_sign_in_secret as secret
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
+from cloud_agent.domain.subscriptions import enabled_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -81,3 +83,20 @@ async def test_kept_models_says_whether_a_connection_could_take_one(monkeypatch)
     values[KEY_SECRET] = "s" * 40
     monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "0")
     assert (await _config(lambda user: [connection_row(user)]))["kept_models"] is False
+
+
+async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatch) -> None:
+    """It runs on no connection, so without the offer nothing could run it."""
+    monkeypatch.setattr(settings, "_values", None)
+    monkeypatch.setattr(settings, "_revision", -1)
+
+    body = await _config(lambda user: [connection_row(user)])
+    assert "grok" not in body["runtimes"]
+    assert {"claude-code", "codex"} <= set(body["runtimes"])
+
+    settings.apply_settings(1, settings.encode_changes({enabled_key("grok"): True}))
+    body = await _config(lambda user: [])
+    assert "grok" in body["runtimes"]
+    (source,) = body["subscription_sources"]
+    assert source["id"] == "sub_grok" and source["name"] == "Grok"
+    assert source["model_runtimes"] == {"grok-4.6": ["grok"], "grok-4.5": ["grok"]}

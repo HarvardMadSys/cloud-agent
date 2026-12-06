@@ -3086,6 +3086,130 @@ The model requests of these tasks pass through the control plane, so allow
 for that traffic. What an owner runs in their own sandbox during a running
 task can reach the provider through the relay too.
 
+## Subscription sign-in
+
+An administrator can let owners run an agent on their own subscription with
+that agent's vendor, instead of on a model connection: Claude Code on a Claude
+plan, Codex on a ChatGPT plan, and Grok Build on a Grok plan. Grok Build runs
+on nothing else. Each agent is switched on by itself under **Admin → Settings →
+Models → Agents on their own subscriptions**, off by default, with the model
+ids owners may choose (Claude Code's own aliases `opus`, `sonnet` and `haiku`,
+four Codex models, and `grok-4.6` and `grok-4.5`, until the administrator
+lists others). Turning one off stops new turns on it; a running turn finishes
+([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+
+**Read the vendor's terms before you turn one on.** Whether a hosted service
+may offer this is the vendor's decision, not this setting's. As read on
+2026-12-05:
+
+- Anthropic's [legal and compliance page for Claude
+  Code](https://code.claude.com/docs/en/legal-and-compliance) allows an end
+  user to sign in to the unmodified Claude Code binary with their own Claude
+  subscription, including where a platform hosts Claude Code. It forbids a
+  third party to route requests through Free, Pro, Max or Ultra plan
+  credentials on its users' behalf, or to collect, store or intermediate
+  Claude.ai credentials or session tokens. Running Claude Code in hosted
+  sandboxes or other agent infrastructure requires accepting Anthropic's
+  Commercial Terms, and the host may not remove, disable or restrict Claude
+  Code's sign-in methods. Ask Anthropic sales if any of this is unclear for
+  your deployment.
+- OpenAI's [app-server documentation](https://learn.chatgpt.com/docs/app-server)
+  says that app-server authentication "has never been permitted for commercial
+  or hosted services", and its [Sign in with
+  ChatGPT](https://developers.openai.com/siwc/quickstart) pages ask a paid or
+  remotely hosted app to complete an interest form. Do not offer Codex on
+  ChatGPT plans from a hosted deployment until OpenAI has approved it. An owner
+  must also allow device code sign-in in ChatGPT's security settings.
+- xAI publishes no rule for or against a service hosting Grok Build on its
+  users' own Grok sign-ins, as searched on 2026-12-06: check xAI's own terms of
+  service for your deployment. Grok Build itself is open source (Apache 2.0),
+  which is what lets the sandbox image carry it.
+
+A deployment never pays for an owner's subscription use: never list a model it
+pays for as a subscription, and never share one owner's login with another.
+
+**How an owner signs in.** The composer lists the offered models as
+*model · your Claude plan*, *model · your ChatGPT plan* or *model · your Grok
+plan*, at Auto reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
+one the owner's plan does not include fails in the turn with the vendor's
+answer. Prompt rewriting is not offered on a subscription.
+
+1. The chat's first turn gives its agent a place in the sandbox. Before the
+   CLI starts, the host runs the CLI's own status command (`claude auth
+   status`, `codex login status`) as the chat's member and reads only its exit
+   status. Without a login the turn fails, with a message that says how to
+   sign in (`subscription_sign_in_required`). Grok Build has no status
+   command: its own session refuses to open without a login (`Authentication
+   required`), and the turn fails the same way.
+2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
+   **Sign in to ChatGPT** or **Sign in to Grok**. A terminal opens that runs the
+   CLI's own login command (`claude auth login --claudeai`, `codex login
+   --device-auth`, `grok login --device-auth`) as the chat's member, with the
+   member's own home: no shell, no environment and no credential of the
+   platform's. Claude Code prints a link and asks for the code claude.ai shows;
+   Codex and Grok Build print a link and a one-time code.
+3. The owner sends their message again. The turn starts the CLI with no key,
+   Base URL, relay, meter or translator, and without any variable that would
+   outrank the login (an API key, a token, a cloud provider). The CLI reaches
+   its vendor with the login it holds. Grok Build also starts with its own lock,
+   `GROK_DISABLE_API_KEY_AUTH=1`, which refuses an API key whatever its
+   configuration says.
+
+**Where the login is kept.** On the member's own tmpfs,
+`/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID
+can open and which is not part of the sandbox's disk. No checkpoint, lifecycle
+archive, deletion backup or Fork copy carries it out of the sandbox, and the
+control plane never sees it: the terminal relays keystrokes and output, which
+it keeps in memory for replay and does not log. Claude Code is pointed there
+with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
+link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
+Before every status check and every sign-in, a step run as the
+member creates the directory, removes the logins of chats its slot held
+before, and removes any login file found in the member's home on the disk.
+Every launch in a slot, on a subscription or not, also removes those earlier
+logins first, before any plugin installer or CLI runs as the member: a slot a
+deleted chat held may next run another chat, under the same UID. Account
+details the CLI keeps beside its settings (such as the account's email) stay
+in that home.
+
+So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
+default after 30 idle minutes) or moves to another host, the next turn asks the
+owner to sign in again. Each chat signs in for itself. A turn on a subscription
+cannot be forked yet, so it offers no Fork and no side chat: a Fork child is a
+new chat, which needs its own sign-in before its CLI can start, and a Fork
+starts the child's CLI at once.
+
+**What an owner accepts.** The CLI holds the login while it runs, so anything
+that runs as the chat's member during a turn (the agent's own commands, or code
+and instructions it meets) can read it and send it out, as with an owner's own
+key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-exposure)).
+A sign-in terminal and a turn of the same chat share the member: a new CLI
+start ends a sign-in still in progress.
+
+**Upgrading Claude Code, Codex or Grok Build.** Check that the new version
+still keeps its login where it is pointed: Claude Code in the directory
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
+rather than renaming a new file over the link, and Grok Build in the file
+`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`. A
+version that does none of this would put the login on the sandbox's disk, or
+run on something other than the owner's sign-in, which this feature does not
+allow. Grok Build is not updated from Admin: the image pins one release by the
+SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
+and a new release needs its digests recorded there, with the image's default
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change.
+
+**What Grok Build does not do yet.** It speaks the Agent Client Protocol, which
+has no fork: a chat on Grok Build offers no Fork, no fork from an earlier turn
+and no side chat, and the control plane refuses a Fork asked for anyway. It
+takes no MCP servers, plugins or reasoning setting, and a message sent during
+a turn waits for the turn to end. The platform's instructions reach it when the
+chat's session is created and stay with that session. It starts without
+trusting the workspace folder, so it does not read the repository's own `.grok`
+settings or `AGENTS.md` at startup: trusted, a repository's settings could
+send its requests, and the owner's login, elsewhere. The agent still reads
+`AGENTS.md` like any other file when the task calls for it.
+
 ## Provided models
 
 A deployment can offer models of its own. An administrator saves a provider's
