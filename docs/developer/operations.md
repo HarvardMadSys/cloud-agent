@@ -3097,11 +3097,23 @@ plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
 account, and Antigravity on a Google account. Grok Build, Muse Code and
 Antigravity run on nothing else. Each agent is switched on by itself under
 **Admin → Settings → Models → Agents on their own subscriptions**, off by
-default, with the model ids owners may choose (Claude Code's own aliases
-`opus`, `sonnet` and `haiku`, four Codex models, `grok-4.6` and `grok-4.5`,
-`muse-spark-1.3` and `muse-spark-1.2`, and `gemini-4-hydrogen-high`, until the
-administrator lists others). Turning one off stops new turns on it; a running
-turn finishes ([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+default, with the model ids owners may choose. Until the administrator lists
+others, those are each vendor's newest models as of December 2026: Claude
+Code's own aliases `opus`, `fable`, `sonnet` and `haiku`; Codex's
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6-luna`; `grok-4.7`,
+`grok-4.6` and `grok-4.5`; `muse-wonder-1.0`, `muse-wonder-full-1.0`,
+`muse-spark-1.3` and `muse-ember-1.0`; and Antigravity's `gemini-4-neon-high`,
+`gemini-4-carbon-high`, `gemini-4-hydrogen-high`, `claude-opus-5-5-high` and
+`claude-sonnet-5-5-high`. Not every plan includes every one: a model the
+owner's plan does not include fails in the turn with the vendor's answer.
+Turning one off stops new turns on it; a running turn finishes
+([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+
+Two of these need a newer agent than the image carries, which an
+administrator installs under **Admin → Settings → Agent versions**. None of
+Codex's GPT-6 models runs on the image's Codex 0.145.0. Claude Code's aliases
+reach Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 from Claude Code 2.1.321;
+the image's 2.1.220 runs Opus 5, Fable 5, Sonnet 5 and Haiku 4.5 instead.
 No image carries Muse Code or Antigravity: an administrator installs each first
 ([Installing Muse Code and Antigravity](#installing-muse-code-and-antigravity)).
 
