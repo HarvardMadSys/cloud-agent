@@ -1,4 +1,4 @@
-"""Subscription sign-in: an agent running on its owner's own vendor sign-in.
+"""Bring your own subscription: an agent running on its owner's own vendor sign-in.
 
 An owner may run an agent on a subscription they hold with that agent's vendor
 (a Claude plan for Claude Code, a ChatGPT plan for Codex) instead of on a model
@@ -13,7 +13,7 @@ platform key, no Base URL, no relay and no meter, and the CLI reaches its
 vendor with the login it holds.
 
 A deployment offers it per agent, off by default: each vendor's terms decide
-whether a hosted service may (see "Subscription sign-in" in
+whether a hosted service may (see "Bring your own subscription" in
 ``docs/developer/operations.md``).
 
 A turn names a subscription the way it names a connection, in

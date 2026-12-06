@@ -356,9 +356,9 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.secret',
     ],
   },
-  // Subscription sign-in (on the Models tab)
+  // Bring your own subscription (on the Models tab)
   {
-    title: 'Agents on their own subscriptions',
+    title: 'Bring your own subscription',
     keys: [
       'subscription.claude_code.enabled',
       'subscription.claude_code.models',
@@ -413,8 +413,8 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
   ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
   [
-    'Subscription sign-in',
-    { tab: 'models', section: 'Models', title: 'Agents on their own subscriptions' },
+    'Bring your own subscription',
+    { tab: 'models', section: 'Models', title: 'Bring your own subscription' },
   ],
 ]);
 
