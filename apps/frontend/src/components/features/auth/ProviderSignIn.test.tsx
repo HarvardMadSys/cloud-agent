@@ -74,6 +74,11 @@ const IDENTITY: AccountIdentity = {
 };
 const CONTINUE = { name: 'Continue with Example Inference' };
 
+/** Whether `later` comes after `earlier` on the page. */
+function comesAfter(earlier: Element, later: Element): boolean {
+  return Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   window.sessionStorage.clear();
@@ -107,8 +112,10 @@ describe('the sign-in page', () => {
     );
     // Someone with an account here is told to link it instead of making another.
     expect(screen.getByText(/link Example Inference from your Account page/)).toBeVisible();
-    // The password form stays.
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    // The password form stays the way in: the provider is a quiet line under it.
+    expect(comesAfter(screen.getByLabelText('Password'), button)).toBe(true);
+    expect(comesAfter(screen.getByRole('link', { name: 'Create account' }), button)).toBe(true);
+    expect(button).not.toHaveClass('ui-button');
 
     fireEvent.click(button);
     await waitFor(() =>
@@ -159,11 +166,19 @@ describe('the sign-in page', () => {
 });
 
 describe('the sign-up page', () => {
-  it('offers the provider above the form', async () => {
+  it('offers the provider quietly, under the form', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
     render(<SignupPage />);
-    fireEvent.click(await screen.findByRole('button', CONTINUE));
+    const button = await screen.findByRole('button', CONTINUE);
+    // The deployment's own sign-up stays the way in.
+    expect(comesAfter(screen.getByLabelText('Email'), button)).toBe(true);
+    expect(comesAfter(screen.getByRole('link', { name: 'Sign in' }), button)).toBe(true);
+    expect(button).not.toHaveClass('ui-button');
+    expect(
+      screen.getByText(/By continuing with Example Inference, you agree to the/),
+    ).toBeVisible();
+    fireEvent.click(button);
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize'),
     );
@@ -188,7 +203,10 @@ describe('the sign-up page', () => {
     });
     vi.mocked(api.startProviderSignIn).mockResolvedValue('https://provider.example/authorize');
     render(<SignupPage />);
-    fireEvent.click(await screen.findByRole('button', CONTINUE));
+    const button = await screen.findByRole('button', CONTINUE);
+    // The only way in here, so the page's button.
+    expect(button).toHaveClass('ui-button');
+    fireEvent.click(button);
     await waitFor(() =>
       expect(leaveFor).toHaveBeenCalledWith('https://provider.example/authorize'),
     );

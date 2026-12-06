@@ -17,6 +17,9 @@ import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
 
 const TERMS_LINK = 'ui-focus-ring rounded-sm font-medium text-accent hover:underline';
+/** Beside the deployment's own form: a muted line, so the form stays the way in. */
+const QUIET_CHOICE =
+  'ui-focus-ring rounded-sm text-[13px] font-medium text-muted underline-offset-2 hover:text-foreground hover:underline disabled:opacity-60';
 
 /** Off to the provider's page, noting where to land once signed in. */
 function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
@@ -38,11 +41,12 @@ function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
 }
 
 /**
- * The button, the Terms it accepts, and a rule saying "or" above the form;
- * nothing when the deployment names no provider. `returnTo` is where an
- * account with Agent use lands once signed in. `existingHint` tells someone
- * with an account here to link it instead. `alone` leaves out the rule where
- * no form follows.
+ * Continue with the provider, and the Terms it accepts; nothing when the
+ * deployment names no provider. Pages place it under their own form as a
+ * muted line, so that form stays the way in; `alone` makes it the page's
+ * button, where no form can make an account. `returnTo` is where an account
+ * with Agent use lands once signed in. `existingHint` tells someone with an
+ * account here to link it instead.
  */
 export function ProviderSignInChoice({
   provider,
@@ -81,35 +85,26 @@ function ProviderChoice({
   const { name } = provider;
   const { leaving, error, start } = useProviderSignInStart(name, 'sign_in');
   return (
-    <div className="space-y-4">
-      <div className="space-y-2">
-        <button
-          type="button"
-          className="ui-button ui-button-secondary w-full"
-          disabled={leaving}
-          onClick={() => void start(returnTo)}
-        >
-          {t(leaving ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
-        </button>
-        <p className="text-center text-xs leading-5 text-muted">
-          {t('providerSignIn.termsBefore', { name })}{' '}
-          <Link className={TERMS_LINK} href="/terms">
-            {t('providerSignIn.termsLink')}
-          </Link>
-          {t('providerSignIn.termsAfter')}
-        </p>
-      </div>
-      {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
+    <div className={alone ? 'space-y-2' : 'space-y-1 text-center'}>
+      <button
+        type="button"
+        className={alone ? 'ui-button ui-button-secondary w-full' : QUIET_CHOICE}
+        disabled={leaving}
+        onClick={() => void start(returnTo)}
+      >
+        {t(leaving ? 'providerSignIn.leaving' : 'providerSignIn.continue', { name })}
+      </button>
+      <p className="text-center text-xs leading-5 text-muted">
+        {t('providerSignIn.termsBefore', { name })}{' '}
+        <Link className={TERMS_LINK} href="/terms">
+          {t('providerSignIn.termsLink')}
+        </Link>
+        {t('providerSignIn.termsAfter')}
+      </p>
       {existingHint && (
         <p className="text-xs leading-5 text-muted">{t('providerSignIn.existingHint', { name })}</p>
       )}
-      {!alone && (
-        <div className="flex items-center gap-3 text-xs text-muted">
-          <span aria-hidden="true" className="h-px flex-1 bg-border" />
-          <span>{t('providerSignIn.or')}</span>
-          <span aria-hidden="true" className="h-px flex-1 bg-border" />
-        </div>
-      )}
+      {error && <AccountNotice error>{say(t, error)}</AccountNotice>}
     </div>
   );
 }
