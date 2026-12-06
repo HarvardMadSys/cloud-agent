@@ -86,6 +86,8 @@ def test_translated_codex_runs_behind_the_helper_with_only_a_token():
     assert _KEY not in joined and TOKEN_PLACEHOLDER not in joined
     assert f'base_url="{ORIGIN_PLACEHOLDER}/v1"' in joined
     assert 'web_search="disabled"' in joined
+    # A failed connection fails the turn after the bounded retries.
+    assert "-c features.unbounded_connection_retries=false" in joined
     # Sub-agent tools stay on: the helper carries namespaced functions.
     assert "multi_agent" not in joined
     assert env["CODEX_API_KEY"] == env["OPENAI_API_KEY"] == TOKEN_PLACEHOLDER
@@ -130,6 +132,9 @@ def test_translated_claude_code_keeps_its_model_slot_behind_the_launcher():
     assert env["AGENT_COMPAT_CLIENT"] == "anthropic_messages"
     assert env["AGENT_COMPAT_UPSTREAM_KEY"] == _KEY
     assert env["AGENT_COMPAT_MODEL"] == ""
+    # The helper refuses a tool search's references: every tool goes up front.
+    assert env["ENABLE_TOOL_SEARCH"] == "false"
+    assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
 
 
 def test_direct_claude_code_on_messages_is_unchanged():

@@ -338,6 +338,12 @@ class LaunchContext:
     #: told so by a flag rather than a variable (Antigravity's
     #: ``--gemini-dir``). ``None`` for a member on a model connection.
     member_login_dir: str | None = None
+    #: The CLI version this member runs: the one its attempt is stamped with,
+    #: which a retained chat keeps from its first turn
+    #: (``resolve_runtime_version``) after the image moves on. ``None`` when
+    #: no host reported one. A launch passes a flag only some versions know
+    #: by it.
+    runtime_version: str | None = None
 
 
 class HarnessTurn(Generic[_RuntimeT]):

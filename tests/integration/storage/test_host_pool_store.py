@@ -107,6 +107,10 @@ async def _expire_residency(db, *, thread_id: str) -> None:
         )
 
 
+#: The Claude Code the image pins: what a claim stamps when no version was chosen.
+_CLAUDE_PIN = SHARED_SANDBOX_RUNTIME_PINS["claude-code"]
+
+
 def _kata_attestation(**overrides) -> dict:
     stamp = {
         "sandbox_runtime": "io.containerd.kata.v2",
@@ -844,7 +848,7 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
         )
     assert attempt["sandbox_runtime"] == "io.containerd.kata.v2"
     assert attempt["sandbox_image_digest"] == "sandbox@sha256:claim"
-    assert attempt["runtime_version"] == "2.1.220"
+    assert attempt["runtime_version"] == _CLAUDE_PIN
     assert attempt["host_kernel"] == "6.8.0-host"
     assert attempt["guest_kernel"] == "6.1.0-kata"
 
@@ -861,7 +865,7 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
         )
     assert dict(unchanged) == {
         "sandbox_image_digest": "sandbox@sha256:claim",
-        "runtime_version": "2.1.220",
+        "runtime_version": _CLAUDE_PIN,
     }
 
     # Trusted execution changes the isolation profile, not the retained
@@ -877,7 +881,7 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
             trusted["attempt_id"],
         )
     assert attempt["sandbox_runtime"] == ""
-    assert attempt["runtime_version"] == "2.1.220"
+    assert attempt["runtime_version"] == _CLAUDE_PIN
 
 
 @pytest.mark.parametrize(
@@ -897,13 +901,7 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
             }
         ),
         _shared_attestation(
-            runtime_versions={
-                "claude-code": "2.1.219",
-                "codex": "0.145.0",
-                "pi": "0.73.1",
-                "opencode": "1.18.9",
-                "kilo": "7.4.17",
-            }
+            runtime_versions={**SHARED_SANDBOX_RUNTIME_PINS, "claude-code": "2.1.219"}
         ),
     ],
 )
@@ -2632,7 +2630,7 @@ async def test_each_claim_keeps_its_own_image_stamp_across_a_rolling_upgrade(
         claim_attestation=_shared_attestation(sandbox_image_digest="sandbox@sha256:image-v1"),
     )
     assert claim_one is not None
-    assert claim_one["runtime_version"] == "2.1.220"
+    assert claim_one["runtime_version"] == _CLAUDE_PIN
     assert claim_one["sandbox_image_digest"] == "sandbox@sha256:image-v1"
 
     claim_two = await _claim(
@@ -2653,7 +2651,7 @@ async def test_each_claim_keeps_its_own_image_stamp_across_a_rolling_upgrade(
 
 
 #: The image these tests' host holds: default first, then the extra.
-MENU = ["2.1.220", "2.1.235"]
+MENU = [_CLAUDE_PIN, "2.1.235"]
 
 
 async def _menu_host(
@@ -2704,8 +2702,8 @@ async def test_a_heartbeat_round_trips_the_menu_beside_the_default(
 
     row = await hosts.record_host_heartbeat(host="runner-a")
 
-    assert row["runtime_versions"] == {"claude-code": "2.1.220"}
-    assert row["runtime_versions_available"] == {"claude-code": ["2.1.220", "2.1.235"]}
+    assert row["runtime_versions"] == {"claude-code": _CLAUDE_PIN}
+    assert row["runtime_versions_available"] == {"claude-code": [_CLAUDE_PIN, "2.1.235"]}
 
 
 async def test_a_selection_reaches_the_attempt_the_claim_stamps(
@@ -2726,7 +2724,7 @@ async def test_a_version_no_host_offers_is_refused(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """Refused rather than stored: the claim would fall back and say nothing."""
-    await _menu_host(host_pool_store, "runner-a", menu=["2.1.220"], hosts=hosts)
+    await _menu_host(host_pool_store, "runner-a", menu=[_CLAUDE_PIN], hosts=hosts)
 
     assert not await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
 
@@ -2745,7 +2743,7 @@ async def test_clearing_a_selection_returns_to_the_host_default(
     claim = await _menu_claim(host_pool_store, "w1")
 
     assert claim is not None
-    assert claim["runtime_version"] == "2.1.220"
+    assert claim["runtime_version"] == _CLAUDE_PIN
 
 
 async def test_a_selection_the_image_lost_falls_back_instead_of_parking(
@@ -2767,10 +2765,10 @@ async def test_a_selection_the_image_lost_falls_back_instead_of_parking(
     # its heartbeat may not have caught up mid-rollout.
     await _create_job(host_pool_store)
 
-    claim = await _menu_claim(host_pool_store, "w1", menu=["2.1.220"])
+    claim = await _menu_claim(host_pool_store, "w1", menu=[_CLAUDE_PIN])
 
     assert claim is not None, "an unservable selection must not park the queue"
-    assert claim["runtime_version"] == "2.1.220"
+    assert claim["runtime_version"] == _CLAUDE_PIN
 
 
 async def test_physical_server_grouping_preserves_deployment_identity_and_labels(
@@ -2908,7 +2906,7 @@ async def test_a_retry_changes_only_the_nonce(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """Same cutoff, same rollback, same switch: only the request to try again is new."""
-    await _menu_host(host_pool_store, "runner-a", hosts=hosts)  # offers 2.1.220 and 2.1.235
+    await _menu_host(host_pool_store, "runner-a", hosts=hosts)  # offers MENU, 2.1.235 among it
     assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
 
     first = await hosts.request_runtime_upgrade(
@@ -3046,7 +3044,7 @@ async def test_rolling_back_keeps_the_version_on_every_host(
 async def test_a_hand_picked_version_replaces_the_update_and_the_default_clears_it(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
-    await _menu_host(host_pool_store, "runner-a", hosts=hosts)  # offers 2.1.220 and 2.1.235
+    await _menu_host(host_pool_store, "runner-a", hosts=hosts)  # offers MENU, 2.1.235 among it
     await hosts.request_runtime_upgrade(
         runtime="claude-code", version="2.1.300", requested_by="admin@test"
     )

@@ -285,6 +285,7 @@ def _context(
         spawn_live=spawn,
         member_config_dir=member_config_dir,
         member_login_dir=member_login_dir,
+        runtime_version=version,
     )
 
 

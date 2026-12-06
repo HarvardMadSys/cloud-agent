@@ -125,7 +125,8 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
     # CLAUDE_CONFIG_DIR to choose where the login lives (2.1.220).
     login_dir_env="CLAUDE_SECURESTORAGE_CONFIG_DIR",
     # Anything here outranks the stored login (an API key, a token, a cloud
-    # provider) or sends it to another host.
+    # provider), sends it to another host, or picks a model the plan may
+    # not offer.
     clear_env=(
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -133,14 +134,15 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
         "ANTHROPIC_SMALL_FAST_MODEL",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDE_CODE_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
     ),
     # The CLI's own aliases, which follow the newest model of each family:
     # Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 on Claude Code 2.1.321 or
-    # later. The image's 2.1.220 resolves them to Opus 5, Fable 5, Sonnet 5 and
-    # Haiku 4.5 (Anthropic's model configuration docs, 2026-12-06).
+    # later, the image's 2.1.337 included (Anthropic's model configuration
+    # docs, 2026-12-06).
     default_models=("opus", "fable", "sonnet", "haiku"),
     protocol="anthropic_messages",
 )
@@ -159,12 +161,11 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     # member's tmpfs keeps the login there.
     login_dir_env=None,
     clear_env=("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"),
-    # OpenAI's newest Codex models for a ChatGPT sign-in, in Codex 0.174.0's
-    # picker order (2026-12-06). None runs on the image's 0.145.0 (GPT-6.2's
-    # catalog entry names 0.166.0 as its minimum), so Agent versions installs
-    # a newer Codex first; nor does a ChatGPT sign-in still run 0.145.0's own
-    # (GPT-5.5 retired on 2026-10-14; GPT-5.6 Sol and Terra left the picker
-    # on 2026-12-02).
+    # OpenAI's newest Codex models for a ChatGPT sign-in, in the picker order
+    # of the image's Codex 0.174.0 (2026-12-06). GPT-6.2's catalog entry
+    # names 0.166.0 as its minimum, and a ChatGPT sign-in no longer runs
+    # the GPT-5.x models (GPT-5.5 retired on 2026-10-14; GPT-5.6 Sol and
+    # Terra left the picker on 2026-12-02).
     default_models=("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
     protocol="responses",
 )

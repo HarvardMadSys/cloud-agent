@@ -88,8 +88,8 @@ Pi reports terminal API errors as failures, not as empty successful turns.
 OpenCode and Kilo collect only assistant-owned text, by message role, so user
 text never appears in the assistant's output.
 
-The pinned Claude Code CLI (2.1.220) has a reproduced defect: on a later
-resume, a delayed `system/api_error` can bypass an assistant reply that
+Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced defect:
+on a later resume, a delayed `system/api_error` can bypass an assistant reply that
 succeeded on retry. So when the driver sees `system/api_retry`, it settles the
 turn, saves the locator and gracefully retires the process; the next turn
 resumes the same session in the same container once the history is flushed.

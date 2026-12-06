@@ -998,6 +998,7 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
         model="glm-5.1",
         model_base_url="https://gateway.example.com/v1",
         credential="ajt.a.b",
+        cli_version="2.1.337",
     )
     # Prompts arrive on stdin, as stream-json, and each is echoed when read.
     assert argv[:5] == ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages"]
@@ -1006,6 +1007,13 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
     # supplied explicitly later; the effective set here must stay empty.
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == "user"
+    # Nothing but the driver writes into the session (2.1.337's messaging socket).
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"crossSessionInbound": "refuse"}
+    # A resumed session takes this launch's instructions, not the first one's.
+    assert argv[argv.index("--system-prompt-snapshot") + 1] == "off"
+    # Every tool up front, the task list included, as before 2.1.337.
+    assert env["ENABLE_TOOL_SEARCH"] == "false"
+    assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
     assert env["ANTHROPIC_BASE_URL"] == "https://gateway.example.com"
     assert env["ANTHROPIC_API_KEY"] == "ajt.a.b"
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
@@ -1376,6 +1384,8 @@ _KNOWN_SILENT_LINES = [
         "elapsed_time_seconds": 30,
         "heartbeat": True,
     },
+    # The CLI's own heartbeat, from the pinned 2.1.337's SDK types.
+    {"type": "keep_alive"},
     {
         "type": "control_request",
         "request_id": "r1",

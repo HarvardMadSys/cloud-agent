@@ -3357,6 +3357,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
     job_pool,
     job_store: Storage,
 ):
+    pin = SHARED_SANDBOX_RUNTIME_PINS["claude-code"]
     job = await _create_job(job_store)
     original = await _claim(
         job_store,
@@ -3367,7 +3368,7 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
             **_shared_claim_attestation(),
             "sandbox_runtime": "runc",
             "sandbox_image_digest": "sha256:original-image",
-            "runtime_versions_available": {"claude-code": ["2.1.220"]},
+            "runtime_versions_available": {"claude-code": [pin]},
         },
     )
     assert original is not None
@@ -3467,17 +3468,16 @@ async def test_retained_follow_up_keeps_owning_host_image_and_cli_pin_after_pool
         host="runner-a",
         claim_attestation={
             **_previous_release_claim_attestation(),
-            # An owner may stay on the previous release and keep continuing
-            # the exact retained group it holds after placement moves, even
-            # from a rebuilt runner image.
+            # An owner may stay on the previous release and keep continuing the exact
+            # retained group it holds after placement moves, even from a rebuilt runner image.
             "sandbox_runtime": "runc",
             "sandbox_image_digest": "sha256:new-runner-image",
-            "runtime_versions_available": {"claude-code": ["2.1.220", "2.1.999"]},
+            "runtime_versions_available": {"claude-code": [pin, "2.1.999"]},
         },
     )
 
     assert follow_up is not None
-    assert follow_up["runtime_version"] == "2.1.220"
+    assert follow_up["runtime_version"] == original["runtime_version"] == pin
     assert follow_up["sandbox_image_digest"] == "sha256:original-image"
     assert follow_up["thread_sandbox"]["container_id"] == "container-pinned"
 

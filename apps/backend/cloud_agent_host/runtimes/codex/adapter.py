@@ -80,6 +80,12 @@ REVIEWED_SHIMS = (
         ("0.166.0", "0.166.0"),
         clears=_MANAGED_BY,
     ),
+    # Against 0.166.0's, only how it forwards signals to the child changed.
+    ReviewedShim(
+        "2df5872e22d0da48d1a4bcc4791ce30ae7e00f9b9214b2dd261ba6d9baae590b",
+        ("0.174.0", "0.174.0"),
+        clears=_MANAGED_BY,
+    ),
 )
 
 _NATIVE_LAUNCH = r"""CODEX_LAUNCH_PREFIX=__PREFIX__
@@ -182,7 +188,7 @@ class CodexRuntime(AgentRuntime):
         resume_session_id: str | None = None,
         activation_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
-        """Build the pinned 0.145.0 stdio app-server transport.
+        """Build the stdio app-server transport.
 
         Thread creation/resume is an RPC after the initialize handshake, so
         ``model``, ``workdir`` and ``resume_session_id`` intentionally do not
@@ -214,6 +220,7 @@ class CodexRuntime(AgentRuntime):
             *NATIVE_LAUNCHER,
             self.binary,
             *self.effort_args(reasoning_effort),
+            *self.LAUNCH_ARGS,
             *(self.TRANSLATED_ARGS if translated else ()),
             *self._mcp_args(mcp_config, model_base_url=model_base_url),
             "-c",
@@ -275,6 +282,7 @@ class CodexRuntime(AgentRuntime):
             *NATIVE_LAUNCHER,
             self.binary,
             *self.effort_args(reasoning_effort),
+            *self.LAUNCH_ARGS,
             *self._mcp_args(mcp_config, model_base_url=model_base_url),
             "-c",
             f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',
@@ -287,6 +295,15 @@ class CodexRuntime(AgentRuntime):
         for name in CODEX_SUBSCRIPTION.clear_env:
             env.pop(name, None)
         return argv, env
+
+    #: What every launch sets. From 0.174.0 Codex retries a request whose
+    #: connection failed without end (``unbounded_connection_retries``, on by
+    #: default), saying only "Reconnecting... waiting for network" in an error
+    #: it marks for retry: a turn whose upstream is down would wait out the
+    #: whole turn limit. Off, a failed connection gets the bounded retries
+    #: every other failure gets and then fails the turn. An earlier Codex an
+    #: administrator installs only warns of the key it does not know.
+    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
 
     #: What a translated Codex leaves out of its requests: 0.145.0 otherwise
     #: offers the hosted ``web_search`` tool, which only a Responses provider

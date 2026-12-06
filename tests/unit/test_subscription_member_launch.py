@@ -381,6 +381,14 @@ def test_claude_code_runs_on_the_stored_login_with_no_key_or_address() -> None:
     assert env["CLAUDE_CONFIG_DIR"] == f"/home/agent-member-1/.claude-members/{_KEY}"
     assert not set(env) & set(CLAUDE_SUBSCRIPTION.clear_env)
     assert env[MCP_TOKEN_ENV] == "mcp-token"
+    # The plan's own tool choices stay the CLI's; the session still takes no
+    # message but the driver's.
+    assert not {
+        "CLAUDE_CODE_DISABLE_1M_CONTEXT",
+        "ENABLE_TOOL_SEARCH",
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS",
+    } & set(env)
+    assert '{"crossSessionInbound": "refuse"}' in argv
     assert "api.anthropic.com" not in " ".join(argv)
     with pytest.raises(RuntimeConnectionUnsupportedError):
         ClaudeCodeRuntime().prepare_live(
@@ -401,6 +409,7 @@ def test_codex_runs_its_own_openai_provider_on_the_chatgpt_login() -> None:
     )
     assert argv[-1] == "app-server"
     assert 'model_provider="openai"' in argv and 'forced_login_method="chatgpt"' in argv
+    assert "features.unbounded_connection_retries=false" in argv
     assert env["CODEX_HOME"] == f"/agent-state/codex-homes/{_KEY}"
     assert not set(env) & set(CODEX_SUBSCRIPTION.clear_env)
     assert "chatgpt.com" not in " ".join(argv)

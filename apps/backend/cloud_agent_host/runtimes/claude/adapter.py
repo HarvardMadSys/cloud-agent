@@ -26,6 +26,7 @@ from ..base import (
     compat_cli_credential,
     compat_effort_env,
     compat_launch,
+    first_party,
     metered_cli_url,
 )
 from ..events import (
@@ -47,6 +48,23 @@ from ..preview import ReplyPreview
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+#: The first Claude Code that records a conversation's system prompt on its
+#: first request and sends that record again on every resume, and with it
+#: ``--system-prompt-snapshot`` (2.1.267's changelog). An earlier CLI renders
+#: the prompt anew for every request, and exits on the flag as an unknown option.
+PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
+
+
+def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
+    """Whether ``version`` (``2.1.337``) is ``minimum`` or later; ``False`` when unknown."""
+    if not version:
+        return False
+    try:
+        parts = tuple(int(part) for part in version.split("-", 1)[0].split("."))
+    except ValueError:
+        return False
+    return parts >= minimum
 
 
 class ClaudeCodeRuntime(AgentRuntime):
@@ -91,11 +109,19 @@ class ClaudeCodeRuntime(AgentRuntime):
         }
     )
     #: Top-level types likewise. ``tool_progress`` is a running tool's heartbeat
-    #: (one every few seconds, hundreds a job); the ``control_*`` lines are the
-    #: driver's own exchange with the CLI (questions, plan approval,
-    #: interrupts), which it reads from the stream and records itself.
+    #: (one every few seconds, hundreds a job), and ``keep_alive`` the CLI's own
+    #: ("Liveness heartbeat ... the CLI emits it periodically", the pinned
+    #: 2.1.337's SDK types); the ``control_*`` lines are the driver's own
+    #: exchange with the CLI (questions, plan approval, interrupts), which it
+    #: reads from the stream and records itself.
     SILENT_TYPES = frozenset(
-        {"tool_progress", "control_request", "control_response", "control_cancel_request"}
+        {
+            "tool_progress",
+            "keep_alive",
+            "control_request",
+            "control_response",
+            "control_cancel_request",
+        }
     )
 
     def __init__(self, *, clock: Callable[[], float] | None = None) -> None:
@@ -131,6 +157,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         reasoning_effort: str | None = None,
         config_dir: str | None = None,
         resume_session_id: str | None = None,
+        cli_version: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """The resident invocation (HOT): prompts arrive on stdin, not argv.
 
@@ -144,6 +171,11 @@ class ClaudeCodeRuntime(AgentRuntime):
         ``config_dir`` relocates the CLI's config/session storage inside the
         retained container's writable layer; ``resume_session_id`` continues
         an earlier native session after the resident process was replaced.
+
+        ``cli_version`` is the version this member runs
+        (``LaunchContext.runtime_version``). A retained chat keeps the one
+        it started on after the image moves on, so a flag only later
+        versions know is passed only to them.
 
         On the owner's own Claude subscription (``SubscriptionBaseUrl``) the
         CLI runs on the login its owner stored in ``config_dir`` with the CLI's
@@ -199,6 +231,29 @@ class ClaudeCodeRuntime(AgentRuntime):
             # user settings (including platform-installed hooks) are loaded.
             "--setting-sources",
             "user",
+            # The driver is the session's only input. From 2.1.337 any process
+            # the session starts, a repository's test script included, finds a
+            # socket and token in its environment and can put a message into
+            # the conversation that the model is told to act on as a
+            # teammate's request; by default it is delivered. ``refuse`` opts
+            # the session out; an older CLI ignores the setting
+            # (tests/external/test_claude_launch_surface.py).
+            "--settings",
+            json.dumps({"crossSessionInbound": "refuse"}),
+            # A resumed session follows this launch's instructions, as before
+            # 2.1.267: by default the CLI records the system prompt, the
+            # platform's appended instructions included, on the first request
+            # and sends that record on every resume until a compaction, even
+            # when the new launch passes other text. Within one process the
+            # prompt stays the same either way, so caching is unchanged
+            # (tests/external/test_claude_launch_surface.py). An earlier CLI
+            # needs no flag and would exit on it. Without a known version it
+            # is left out: a newer CLI then only keeps its first instructions.
+            *(
+                ["--system-prompt-snapshot", "off"]
+                if version_at_least(cli_version, PROMPT_SNAPSHOT_SINCE)
+                else []
+            ),
             # The sandbox IS the boundary, so an interactive permission prompt
             # inside it has nothing left to protect — it only guarantees the
             # agent cannot do the work. Without this the CLI denies every write
@@ -243,10 +298,13 @@ class ClaudeCodeRuntime(AgentRuntime):
             MCP_TOKEN_ENV: mcp_config.credential,
             "ANTHROPIC_MODEL": model,
             "ANTHROPIC_SMALL_FAST_MODEL": model,
-            # A concrete env override outranks Agent's model argument and the
-            # subagent definition. `inherit` skips that override, allowing
-            # Explore to pick an ungranted default (e.g. opus for DeepSeek).
+            # Every subagent runs the granted model. Since 2.1.251 this names
+            # only the default: an Agent call's own ``model`` and an agent
+            # definition's ``model:`` outrank it unless FORCE is set too (the
+            # pinned 2.1.337 sent an Agent call's ``opus`` as
+            # claude-opus-5-5 without it; tests/external/test_subagent_model.py).
             "CLAUDE_CODE_SUBAGENT_MODEL": model,
+            "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
             # The pinned CLI retries transient inference failures inside the
             # current native turn with exponential backoff and jitter. Extend
             # its default request budget without replaying the user's prompt;
@@ -271,6 +329,26 @@ class ClaudeCodeRuntime(AgentRuntime):
             for name in CLAUDE_SUBSCRIPTION.clear_env:
                 env.pop(name, None)
             return argv, env
+        # Behind a base URL of its own the CLI keeps what it had before 2.1.337
+        # (tests/external/test_claude_context_window.py and
+        # test_claude_launch_surface.py), Anthropic's own API included. On the
+        # owner's own plan each of these stays the CLI's to choose.
+        #
+        # Compact at the 200K window the CLI assumed before 2.1.285: the pinned
+        # 2.1.337 assumes 1M for a model that has it and for any id it does not
+        # know, which is what a gateway serves, so a session would compact
+        # only near 1M, past what most upstreams take, and then fail every turn.
+        env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] = "1"
+        # Every tool up front: the CLI otherwise defers most of them behind a
+        # tool search, which the helper refuses and a model it does not know
+        # may never run. On Anthropic's own API it searched before 2.1.337 too
+        # (``FIRST_PARTY_HOSTS``), with a Claude model, so it still does there.
+        if not first_party(CLAUDE_CODE.name, anthropic_url):
+            env["ENABLE_TOOL_SEARCH"] = "false"
+        # Its task list (TaskCreate, TaskUpdate, ...) on every model, as
+        # before 2.1.268, which offers it only to older Claude models: the
+        # chat's activity overview reads that list.
+        env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
         if isinstance(model_base_url, MessagesViaChatUrl):
             # The model is pinned later through ``--model``; the helper locks to it.
             return compat_launch(
@@ -503,7 +581,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             # activity and reply from the conversation's own answer.
             usage_fields["parent_tool_use_id"] = parent_tool_use_id
         elif self._block_started is not None:
-            # The pinned 2.1.220 writes a block's complete line as the block
+            # Claude Code (2.1.220, 2.1.337) writes a block's complete line as the block
             # ends: the time since its start is how long it streamed to this
             # host. Passive (no request of its own), one number per block.
             usage_fields["block_ms"] = int((time.monotonic() - self._block_started) * 1000)
@@ -537,7 +615,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             and not event.get("parent_tool_use_id")
             and preview_id.startswith(f"{message.get('id')}:")
         ):
-            # The pinned 2.1.220 writes a block's complete line before that
+            # Claude Code (2.1.220, 2.1.337) writes a block's complete line before that
             # block's stop event, so this is the block that was previewed.
             payload["preview_id"] = preview_id
             self._preview.finish(preview_id)
@@ -605,7 +683,7 @@ class ClaudeCodeRuntime(AgentRuntime):
     def _compaction_summary(self, event: dict[str, Any]) -> NormalizedEvent | None:
         """The summary a compaction carries forward, from the message it names.
 
-        After ``compact_boundary`` the pinned 2.1.220 writes the summary as a
+        After ``compact_boundary`` Claude Code 2.1.220 writes the summary as a
         synthetic user message whose uuid is the boundary's anchor. It is what
         the next request carries in place of the compacted history.
         """
@@ -632,7 +710,7 @@ class ClaudeCodeRuntime(AgentRuntime):
         if event.get("is_error") or event.get("terminal_reason") == "api_error":
             # An API failure arrives as subtype "success" with the reason in
             # ``result``; the error subtypes carry it in ``errors`` instead
-            # (both verified against the pinned 2.1.220).
+            # (both verified against 2.1.220).
             errors = event.get("errors")
             reasons = [str(item) for item in errors if item] if isinstance(errors, list) else []
             text = (
@@ -666,7 +744,8 @@ class ClaudeCodeRuntime(AgentRuntime):
             },
         )
 
-    #: Captured from the pinned 2.1.220, **not** from ``--help``: the 2.1.90
+    #: Captured from the CLI's requests (2.1.220, and the pinned 2.1.337 by
+    #: tests/external/test_effort_wire_cli.py), **not** from ``--help``: the 2.1.90
     #: help string reads "(low, medium, high, max)" and this list was first
     #: written from it, missing ``xhigh`` — which the CLI does put on the wire.
     #: Reading the documentation instead of the request is how a level the
@@ -712,7 +791,7 @@ class ClaudeCodeRuntime(AgentRuntime):
 def _compaction_fields(subtype: str, event: dict[str, Any]) -> dict[str, Any]:
     """A ``compact_boundary``'s own account of the compaction.
 
-    Pinned 2.1.220 sends ``compact_metadata`` with the trigger (``auto`` or
+    Claude Code 2.1.220 sends ``compact_metadata`` with the trigger (``auto`` or
     ``manual``), the tokens before, and from later releases the tokens after.
     Stored so a reader can show what the CLI said it reclaimed rather than
     guess it from the next request's size.

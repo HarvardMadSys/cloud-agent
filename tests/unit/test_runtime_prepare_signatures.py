@@ -57,6 +57,7 @@ _CLAUDE_SESSION_KWARGS: dict[str, Any] = {
     "mcp_config": EMPTY_RUNTIME_MCP_CONFIG,
     "config_dir": "/agent-state/claude",
     "resume_session_id": None,
+    "cli_version": "2.1.337",
 }
 
 

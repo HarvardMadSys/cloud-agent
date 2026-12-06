@@ -784,6 +784,7 @@ class ResidentTransportFactory:
                 if launch.inference_subscription
                 else None
             ),
+            runtime_version=launch.runtime_version,
         )
 
     def fork_native(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
