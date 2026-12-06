@@ -70,6 +70,13 @@ export interface ModelConnection {
   model_status: ModelStatus[];
   created_at: string;
   updated_at: string;
+  /**
+   * Turns on it go through the model relay with the deployment's secret: its
+   * Base URL is on the sign-in provider's origin while the secret is set.
+   * Only such a connection, enabled, is offered the models the provider keeps
+   * for this service (`listKeptModels`). Optional in the API.
+   */
+  relayed?: boolean;
 }
 
 /** A connection as a refresh of its reasoning levels left it. */
@@ -102,12 +109,6 @@ export interface ModelConnectionList {
    * of their own; absent when none is offered or a connection already uses it.
    */
   sign_in?: ModelSignInOffer | null;
-  /**
-   * Whether one of these connections is to the sign-in provider while the
-   * deployment's secret is set, so `listKeptModels` may offer models to add.
-   * Optional in the API.
-   */
-  kept_models?: boolean;
 }
 
 /** A model provider the owner can sign in to, or sign up at, for a key of their own. */

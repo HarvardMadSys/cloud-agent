@@ -122,6 +122,26 @@ describe('OfferedModels', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeDisabled());
   });
 
+  it('counts an addition once the offer is read again after it', async () => {
+    const add = vi.fn(async () => saved);
+    const { rerender } = render(
+      <OfferedModels offer={offer({ models: ['kept-b', 'kept-c'], room: 2 })} add={add} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add kept-b' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /kept-b/ })).not.toBeInTheDocument(),
+    );
+
+    // Read again: kept-b is listed now, and the offer's room counts it.
+    rerender(<OfferedModels offer={offer({ models: ['kept-c'], room: 1 })} add={add} />);
+    expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
+    expect(screen.getByRole('group')).toHaveTextContent('Your provider keeps these models');
+
+    // Should it leave the connection, a later offer has it again.
+    rerender(<OfferedModels offer={offer({ models: ['kept-b', 'kept-c'], room: 2 })} add={add} />);
+    expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
+  });
+
   it('waits while its card is busy with something else', () => {
     render(<OfferedModels offer={offer()} add={vi.fn()} disabled />);
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeDisabled();

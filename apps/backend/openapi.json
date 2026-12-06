@@ -17935,11 +17935,6 @@
             "title": "Enabled",
             "type": "boolean"
           },
-          "kept_models": {
-            "default": false,
-            "title": "Kept Models",
-            "type": "boolean"
-          },
           "max_models": {
             "default": 16,
             "title": "Max Models",
@@ -18120,6 +18115,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
           },
           "runtimes": {
             "items": {
@@ -20423,6 +20423,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
           },
           "runtimes": {
             "items": {

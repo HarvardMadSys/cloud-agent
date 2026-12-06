@@ -16,6 +16,7 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   listModelConnections: vi.fn(),
   listKeptModels: vi.fn(),
   addConnectionModel: vi.fn(),
+  updateModelConnection: vi.fn(),
 }));
 
 function ready(model: string): api.ModelStatus {
@@ -44,6 +45,7 @@ const connection: api.ModelConnection = {
   model_status: [ready('listed-a')],
   created_at: '2026-10-27T00:00:00Z',
   updated_at: '2026-10-27T00:00:00Z',
+  relayed: true,
 };
 
 const offer: api.KeptModelOffer = {
@@ -68,9 +70,7 @@ function card() {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
-  vi.mocked(api.listModelConnections).mockResolvedValue(
-    connectionList([connection], { kept_models: true }),
-  );
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));
   vi.mocked(api.listKeptModels).mockResolvedValue([offer]);
 });
 afterEach(cleanup);
@@ -120,20 +120,17 @@ describe('models the provider keeps for this service', () => {
 
   it('are not offered again once any connection lists them', async () => {
     vi.mocked(api.listModelConnections).mockResolvedValue(
-      connectionList(
-        [
-          connection,
-          {
-            ...connection,
-            id: 'mconn_other',
-            name: 'Elsewhere',
-            base_url: 'https://other.example/v1',
-            models: ['kept-b'],
-            model_status: [ready('kept-b')],
-          },
-        ],
-        { kept_models: true },
-      ),
+      connectionList([
+        connection,
+        {
+          ...connection,
+          id: 'mconn_other',
+          name: 'Elsewhere',
+          base_url: 'https://other.example/v1',
+          models: ['kept-b'],
+          model_status: [ready('kept-b')],
+        },
+      ]),
     );
     renderSettings();
 
@@ -142,7 +139,9 @@ describe('models the provider keeps for this service', () => {
   });
 
   it('are not asked about unless a connection could take one', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, relayed: false }]),
+    );
     renderSettings();
 
     expect(await screen.findByText('Example Inference')).toBeInTheDocument();
@@ -150,13 +149,26 @@ describe('models the provider keeps for this service', () => {
     expect(screen.queryByRole('group', { name: /Also available/ })).not.toBeInTheDocument();
   });
 
-  it('are not offered on a disabled connection', async () => {
+  it('are asked about as soon as a save makes a connection eligible', async () => {
+    // Disabled, nothing is asked; the answer to Enable says it is relayed.
     vi.mocked(api.listModelConnections).mockResolvedValue(
-      connectionList([{ ...connection, enabled: false }], { kept_models: true }),
+      connectionList([{ ...connection, enabled: false }]),
     );
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      updated_at: '2026-10-28T00:00:00Z',
+    });
     renderSettings();
 
-    await waitFor(() => expect(api.listKeptModels).toHaveBeenCalled());
-    expect(screen.queryByRole('group', { name: /Also available/ })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+
+    await waitFor(() =>
+      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { enabled: true }),
+    );
+    expect(
+      await screen.findByRole('group', { name: 'Also available on Example Inference' }),
+    ).toBeInTheDocument();
+    // The connection list was not read again to learn it.
+    expect(api.listModelConnections).toHaveBeenCalledTimes(1);
   });
 });

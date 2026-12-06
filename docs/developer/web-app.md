@@ -249,9 +249,11 @@ than switch to another source with the same model name.
 When the sign-in provider keeps models for this deployment
 ([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
 the owner's connection cards and the composer offer each one none of the
-owner's connections lists, with an **Add** button. The page asks
-`GET /v1/agent/model-connections/kept-models` only while `kept_models` is true
-in the connection list or in `/v1/agent/config`. **Add** sends `{model}` to
+owner's connections lists, with an **Add** button. The Models page asks
+`GET /v1/agent/model-connections/kept-models` only while one of the owner's
+enabled connections is `relayed`, which every answer about a connection
+carries, so a save that makes one eligible counts at once. The composer asks
+only while `/v1/agent/config` says `kept_models`. **Add** sends `{model}` to
 `POST /v1/agent/model-connections/{id}/models`, which verifies that model with
 the saved key and adds it as an edit would.
 

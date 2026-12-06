@@ -53,7 +53,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._sensitive_routes import SensitiveRoute
 from cloud_agent.api.deps import get_storage, require_store
-from cloud_agent.application.kept_models import kept_model_offers, readable_connections
+from cloud_agent.application.kept_models import kept_model_offers
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
     CHECKS_PER_HOUR,
@@ -78,6 +78,7 @@ from cloud_agent.application.model_connections import (
     new_connection_id,
 )
 from cloud_agent.application.model_sign_in import sign_in_offer
+from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import (
     ModelConnectionAccessEnded,
@@ -302,6 +303,12 @@ class ModelConnectionView(BaseModel):
     model_status: list[ModelStatusView]
     created_at: str
     updated_at: str
+    #: Whether turns on it go through the model relay with the deployment's
+    #: secret: its Base URL is on the sign-in provider's origin while the
+    #: secret is set. Only such a connection, enabled, is offered the models
+    #: the provider keeps for this deployment (``kept-models``), so every
+    #: answer that changes a connection says whether it now may be.
+    relayed: bool = False
 
 
 class RefreshedConnectionView(ModelConnectionView):
@@ -333,10 +340,6 @@ class ModelConnectionList(BaseModel):
     #: saved as a new connection (``/v1/agent/model-sign-in``); absent when the
     #: deployment offers none or a connection already uses that provider.
     sign_in: ModelSignInOffer | None = None
-    #: Whether one of these connections is to the sign-in provider while the
-    #: deployment's secret is set, so ``kept-models`` may offer models to add;
-    #: the page asks only then.
-    kept_models: bool = False
 
 
 class DiscoveredModels(BaseModel):
@@ -407,6 +410,7 @@ def _view(row: dict[str, Any]) -> ModelConnectionView:
         model_status=[ModelStatusView(**status) for status in statuses],
         created_at=row["created_at"].isoformat(),
         updated_at=row["updated_at"].isoformat(),
+        relayed=keeps_key_from_sandbox(str(row["base_url"])),
     )
 
 
@@ -494,7 +498,6 @@ async def list_connections(
         enabled=model_connections_enabled(),
         connections=[_view(row) for row in rows],
         sign_in=ModelSignInOffer(name=offer.name, base_url=offer.base_url) if offer else None,
-        kept_models=configured and model_connections_enabled() and bool(readable_connections(rows)),
     )
 
 

@@ -56,11 +56,17 @@ export function OfferedModels({
 }) {
   const t = useT();
   const [adding, setAdding] = useState<string | null>(null);
+  // Models added here that `offer` still lists: it has not been read again
+  // since, so its room does not count them yet. A fresh offer that no longer
+  // lists one counts it in its room, so it is forgotten rather than counted
+  // twice, and offered again should it later leave the connection.
   const [added, setAdded] = useState<string[]>([]);
   const [failure, setFailure] = useState<AddFailure | null>(null);
-  const models = offer.models.filter((model) => !added.includes(model));
+  const pending = added.filter((model) => offer.models.includes(model));
+  if (pending.length !== added.length) setAdded(pending);
+  const models = offer.models.filter((model) => !pending.includes(model));
   if (models.length === 0) return null;
-  const full = offer.room - added.length <= 0;
+  const full = offer.room - pending.length <= 0;
 
   async function addOne(model: string) {
     if (adding) return;

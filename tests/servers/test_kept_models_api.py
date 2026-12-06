@@ -170,23 +170,33 @@ async def _listed(store: _Store, owner: str = "owner-1") -> dict[str, Any]:
     return response.json()
 
 
-async def test_the_list_says_whether_offers_are_worth_asking_for(configured, kept, monkeypatch):
-    """Only an owner with a connection an offer could be added to is asked; saying reads nothing."""
+async def test_every_answer_says_whether_a_connection_can_be_offered_kept_models(configured, kept):
+    """``relayed`` is in each view, so a save that makes a connection eligible says so at once.
+
+    The Models page asks for offers only while an enabled connection is
+    relayed; it learns that from the answer to the save itself, not from a
+    connection list it read before the save. Saying so reads nothing.
+    """
     store = _Store()
-    assert (await _listed(store))["kept_models"] is False
     view = await _create(store)
-    assert (await _listed(store))["kept_models"] is True
+    other = await _create(
+        store, name="Elsewhere", base_url="https://other.example/v1", models=["model-x"]
+    )
+    assert view["relayed"] is True
+    assert other["relayed"] is False
+    listed = {row["id"]: row["relayed"] for row in (await _listed(store))["connections"]}
+    assert listed == {view["id"]: True, other["id"]: False}
 
-    await _patch(store, view["id"], {"enabled": False})
-    assert (await _listed(store))["kept_models"] is False
-    await _patch(store, view["id"], {"enabled": True})
-    assert (await _listed(store))["kept_models"] is True
+    disabled = await _patch(store, view["id"], {"enabled": False})
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["relayed"] is True
+    enabled = await _patch(store, view["id"], {"enabled": True})
+    assert enabled.status_code == 200, enabled.text
+    assert (enabled.json()["enabled"], enabled.json()["relayed"]) == (True, True)
 
+    # Without the secret nothing is relayed, so nothing is offered either.
     configured[KEY_SECRET] = ""
-    assert (await _listed(store))["kept_models"] is False
-    configured[KEY_SECRET] = _SECRET
-    monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "0")
-    assert (await _listed(store))["kept_models"] is False
+    assert [row["relayed"] for row in (await _listed(store))["connections"]] == [False, False]
     assert kept.reads == []
 
 

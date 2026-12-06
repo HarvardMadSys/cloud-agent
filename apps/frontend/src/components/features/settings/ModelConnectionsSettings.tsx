@@ -38,11 +38,25 @@ function offerFor(
 }
 
 /**
+ * Whether one of the owner's connections could take a model the provider
+ * keeps for this service. Read from the connections themselves, so a save
+ * that makes one eligible (created, moved to the provider, enabled) counts at
+ * once: its answer says whether it is relayed.
+ */
+function anyOfferable(list: ModelConnectionList | null) {
+  return Boolean(
+    list?.connections.some(
+      (connection) => connection.enabled && connection.has_api_key && connection.relayed === true,
+    ),
+  );
+}
+
+/**
  * What each card is offered from the models the provider keeps for this
  * service: asked only while a connection could take one and can be edited.
  */
 function useCardOffers(list: ModelConnectionList | null, available: boolean) {
-  const offers = useKeptModels(available && list?.kept_models === true);
+  const offers = useKeptModels(available && anyOfferable(list));
   return (connection: ModelConnection) => (list ? offerFor(offers, list, connection) : undefined);
 }
 
