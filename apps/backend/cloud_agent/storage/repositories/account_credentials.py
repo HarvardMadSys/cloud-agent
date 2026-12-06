@@ -364,6 +364,70 @@ class CredentialsMixin:
         except asyncpg.UniqueViolationError:
             raise IdentifierTaken from None
 
+    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+        """Link an identity provider account its token proved to an active account without one.
+
+        As a phone binding, linking never replaces or merges: an account linked
+        to another provider account keeps it (``False``), and so does one that
+        is not active.
+
+        Raises:
+            IdentifierTaken: Another account is linked to the provider account.
+        """
+        try:
+            async with self._pool.acquire() as conn, conn.transaction():
+                current = await locked_account(conn, account_id)
+                if current.status != "active":
+                    return False
+                if current.provider_key is not None:
+                    return current.provider_key == identity_key
+                await conn.execute(
+                    "INSERT INTO agent_local_login_identities "
+                    "(account_id, kind, value, value_normalized, verified_at, verified_by) "
+                    "VALUES ($1, 'provider', $2, $3, NOW(), 'provider')",
+                    account_id,
+                    subject,
+                    identity_key,
+                )
+                await conn.execute(BUMP_VERSION_SQL, account_id)
+                return True
+        except asyncpg.UniqueViolationError:
+            raise IdentifierTaken from None
+
+    async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the account's identity provider link; what happened, as one word.
+
+        ``unlinked``; ``not_linked`` when it has none; ``last_method`` when it
+        would be left with no other way to sign in (a phone, or a password with
+        a login name or a verified email); ``unavailable`` when it is not
+        active. Every other session ends, as with a password change: a session
+        the provider opened cannot be told from the rest, and unlinking is
+        what an owner does when that account is no longer theirs alone.
+        ``keep_session_id`` stays signed in.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            current = await locked_account(conn, account_id)
+            if current.status != "active":
+                return "unavailable"
+            if current.provider_key is None:
+                return "not_linked"
+            password_sign_in = current.has_password and (
+                current.login_name is not None
+                or (current.email is not None and current.email_verified)
+            )
+            if current.phone is None and not password_sign_in:
+                return "last_method"
+            await conn.execute(
+                "DELETE FROM agent_local_login_identities "
+                "WHERE account_id = $1 AND kind = 'provider'",
+                account_id,
+            )
+            await conn.execute(
+                REVOKE_OTHER_SESSIONS_SQL, account_id, "provider_unlinked", keep_session_id
+            )
+            await conn.execute(BUMP_VERSION_SQL, account_id)
+            return "unlinked"
+
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""
         async with self._pool.acquire() as conn:

@@ -498,7 +498,11 @@ async def _read_local_session(
                 raise _account_switched()
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
-                owner = SessionOwner(session_id=member.session_id, account=member.account)
+                owner = SessionOwner(
+                    session_id=member.session_id,
+                    account=member.account,
+                    session_started_at=member.session_started_at,
+                )
     except HTTPException:
         raise
     except LocalAuthNotConfigured:

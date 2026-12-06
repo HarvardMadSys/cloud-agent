@@ -166,6 +166,8 @@ _DECLARED: tuple[AuditAction, ...] = (
             "password_change",
             "request_bind_email",
             "bind_phone",
+            "link_provider",
+            "unlink_provider",
             "reclaim",
             "self_delete",
         )

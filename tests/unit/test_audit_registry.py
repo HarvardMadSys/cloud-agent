@@ -188,6 +188,8 @@ _DECLARED_AFTER_0114 = {
     "agent.compute.profile.remove",
     "agent.compute.connection.remove",
     "agent.database.backup.download",
+    "agent.local_account.link_provider",
+    "agent.local_account.unlink_provider",
 }
 
 

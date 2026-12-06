@@ -45,3 +45,30 @@ export const saveAccountLocale = (locale: string, chosenAt?: string) =>
     locale,
     ...(chosenAt ? { chosen_at: chosenAt } : {}),
   });
+
+/**
+ * Where to send the browser to link an account at the deployment's sign-in
+ * provider to this one, proven as for any change of how it signs in. The trip
+ * is bound to the account that starts it.
+ */
+export async function startProviderLink(proof: OwnerProof): Promise<string> {
+  const started = await jsonOrThrow<{ authorization_url: string }>(
+    await fetchWithAuth(agentApiBase, '/v1/auth/provider/link', {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: proof.password, phone_code: proof.phone_code }),
+    }),
+  );
+  return started.authorization_url;
+}
+
+/** Unlink the provider's account: refused while it is this account's only way to sign in. */
+export async function unlinkProvider(): Promise<AccountIdentity> {
+  return jsonOrThrow<AccountIdentity>(
+    await fetchWithAuth(agentApiBase, '/v1/auth/account/provider', {
+      method: 'DELETE',
+      cache: 'no-store',
+    }),
+  );
+}

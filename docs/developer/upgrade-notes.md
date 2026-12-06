@@ -311,6 +311,23 @@ notifying as before. The downgrade restores the function as
 `0101_notification_state_deltas` made it; this release serves on that schema
 too, where an answer's conversation is told twice.
 
+### Accounts may link a sign-in provider
+
+`0140_provider_sign_in` replaces five check constraints so that an account may
+hold a link to the deployment's
+[sign-in provider](local-accounts.md#signing-in-with-another-service): a
+sign-in identity of kind `provider`, verified by `provider`, a sign-in event
+with the method `provider`, and a phone code with the purpose `link_provider`.
+It writes no row. Each new check is validated against its table's existing
+rows while the table is locked, so sign-ins wait for the scan of the sign-in
+history, which is short unless that history is very long. Each lock is waited
+for at most five seconds; on a timeout nothing changes and the migration can be
+applied again. The control plane being replaced never writes the new values, so
+it keeps serving. The downgrade refuses while an account linked to the provider
+has no other way to sign in (a phone, or a password with a login name or a
+verified email); otherwise it deletes every provider link, provider sign-in
+event and `link_provider` phone code before restoring the checks.
+
 ## MCP servers must speak Streamable HTTP
 
 The MCP relay speaks Streamable HTTP only: the HTTP+SSE transport of MCP

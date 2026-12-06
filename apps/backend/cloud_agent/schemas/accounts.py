@@ -45,6 +45,12 @@ class PhoneAuthConfig(BaseModel):
     allowed_prefixes: list[str] = Field(default_factory=list)
 
 
+class SignInProviderOffer(BaseModel):
+    """The identity provider the sign-in pages offer: the name its button shows."""
+
+    name: str
+
+
 class AuthConfigResponse(BaseModel):
     """Whether this deployment offers sign-up. Public; carries no secret."""
 
@@ -70,6 +76,12 @@ class AuthOptionsResponse(BaseModel):
     #: True while the first administrator has not been created.
     setup_required: bool = False
     max_accounts_per_browser: int = 5
+    #: The identity provider people may sign in with (``/v1/auth/provider``),
+    #: when one is configured; ``None`` otherwise.
+    sign_in_provider: SignInProviderOffer | None = None
+    #: Sign-up through that provider: one is offered and sign-up is open. It
+    #: mails nothing, so unlike email sign-up it needs no mail transport.
+    provider_signup_enabled: bool = False
 
 
 class LoginRequest(_Request):
@@ -125,7 +137,9 @@ class PhoneCodeRequest(_Request):
     """Ask for a code for one purpose."""
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
-    purpose: Literal["signup", "login", "bind", "delete_account", "bind_email", "set_password"]
+    purpose: Literal[
+        "signup", "login", "bind", "delete_account", "bind_email", "set_password", "link_provider"
+    ]
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
@@ -174,6 +188,32 @@ class BindEmailRequest(_Request):
     phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
 
 
+class ProviderStartRequest(_Request):
+    """Start signing in with the identity provider; continuing accepts the Terms."""
+
+    accepted_tos: bool = False
+
+
+class ProviderLinkRequest(_Request):
+    """Link the identity provider, confirmed with the password or a ``link_provider`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class ProviderFinishRequest(_Request):
+    """What the provider sent back to the web app's callback page."""
+
+    code: str = Field(min_length=1, max_length=2048, repr=False)
+    state: str = Field(min_length=1, max_length=512, repr=False)
+
+
+class ProviderRedirectResponse(BaseModel):
+    """Where to send the browser: the provider's page, with this flow's challenge."""
+
+    authorization_url: str
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 
@@ -203,6 +243,8 @@ class AccountIdentity(BaseModel):
     identity_verified: bool
     user_name: str | None
     label: str
+    #: Linked to the deployment's identity provider, so it signs in with it.
+    provider_linked: bool = False
 
 
 class BrowserAccountEntry(BaseModel):
@@ -558,10 +600,15 @@ __all__ = [
     "PhoneCodeResponse",
     "PhoneSignupRequest",
     "PhoneVerifyRequest",
+    "ProviderFinishRequest",
+    "ProviderLinkRequest",
+    "ProviderRedirectResponse",
+    "ProviderStartRequest",
     "PurgedResponse",
     "ResetPasswordRequest",
     "ResetPasswordResponse",
     "SetupAdminRequest",
+    "SignInProviderOffer",
     "SignupDomainEntry",
     "SignupDomainRequest",
     "SignupDomainsResponse",

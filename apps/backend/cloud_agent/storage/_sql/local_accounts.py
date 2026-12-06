@@ -27,7 +27,8 @@ ACCOUNT_COLUMNS = """
     x.identity_verified, a.status, a.is_admin, a.version, a.created_at,
     m.status AS admission_status, m.purpose, m.review_reason, m.submitted_at, m.reviewed_at,
     a.user_name, a.admin_note, a.suspension_message, a.last_login_at, a.deleted_at,
-    a.erased_at, a.locale, a.locale_chosen_at, m.reviewed_by
+    a.erased_at, a.locale, a.locale_chosen_at, m.reviewed_by,
+    v.value_normalized AS provider_key
 """
 
 ACCOUNT_FROM = """
@@ -37,6 +38,7 @@ ACCOUNT_FROM = """
     LEFT JOIN agent_local_login_identities e ON e.account_id = a.id AND e.kind = 'email'
     LEFT JOIN agent_local_login_identities n ON n.account_id = a.id AND n.kind = 'login_name'
     LEFT JOIN agent_local_login_identities p ON p.account_id = a.id AND p.kind = 'phone'
+    LEFT JOIN agent_local_login_identities v ON v.account_id = a.id AND v.kind = 'provider'
     LEFT JOIN agent_local_password_credentials c ON c.account_id = a.id
 """
 
@@ -92,6 +94,7 @@ def record(row: Any) -> AccountRecord:
         locale=row["locale"],
         locale_chosen_at=row["locale_chosen_at"],
         reviewed_by=row["reviewed_by"],
+        provider_key=row.get("provider_key"),
     )
 
 

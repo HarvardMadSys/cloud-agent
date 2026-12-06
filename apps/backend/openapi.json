@@ -270,6 +270,11 @@
             ],
             "title": "Phone"
           },
+          "provider_linked": {
+            "default": false,
+            "title": "Provider Linked",
+            "type": "boolean"
+          },
           "user_name": {
             "anyOf": [
               {
@@ -9245,6 +9250,11 @@
             "title": "Phone Signup Enabled",
             "type": "boolean"
           },
+          "provider_signup_enabled": {
+            "default": false,
+            "title": "Provider Signup Enabled",
+            "type": "boolean"
+          },
           "require_email_verification": {
             "default": true,
             "title": "Require Email Verification",
@@ -9254,6 +9264,16 @@
             "default": false,
             "title": "Setup Required",
             "type": "boolean"
+          },
+          "sign_in_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "signup_enabled": {
             "title": "Signup Enabled",
@@ -19493,7 +19513,8 @@
               "bind",
               "delete_account",
               "bind_email",
-              "set_password"
+              "set_password",
+              "link_provider"
             ],
             "title": "Purpose",
             "type": "string"
@@ -20057,6 +20078,119 @@
           "models"
         ],
         "title": "ProvidedModelSource",
+        "type": "object"
+      },
+      "ProviderFinishRequest": {
+        "additionalProperties": false,
+        "description": "What the provider sent back to the web app's callback page.",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "ProviderFinishRequest",
+        "type": "object"
+      },
+      "ProviderFinishResponse": {
+        "description": "What finishing a sign-in with the identity provider did.\n\n``signed_in`` and ``created`` carry the session ``POST /v1/auth/login``\nanswers; ``linked`` leaves the browser as it was and carries none.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "signed_in",
+              "created",
+              "linked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionUserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ProviderFinishResponse",
+        "type": "object"
+      },
+      "ProviderLinkRequest": {
+        "additionalProperties": false,
+        "description": "Link the identity provider, confirmed with the password or a ``link_provider`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "ProviderLinkRequest",
+        "type": "object"
+      },
+      "ProviderRedirectResponse": {
+        "description": "Where to send the browser: the provider's page, with this flow's challenge.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url"
+        ],
+        "title": "ProviderRedirectResponse",
+        "type": "object"
+      },
+      "ProviderStartRequest": {
+        "additionalProperties": false,
+        "description": "Start signing in with the identity provider; continuing accepts the Terms.",
+        "properties": {
+          "accepted_tos": {
+            "default": false,
+            "title": "Accepted Tos",
+            "type": "boolean"
+          }
+        },
+        "title": "ProviderStartRequest",
         "type": "object"
       },
       "ProviderTokens": {
@@ -22969,6 +23103,20 @@
           "username"
         ],
         "title": "SetupMachine",
+        "type": "object"
+      },
+      "SignInProviderOffer": {
+        "description": "The identity provider the sign-in pages offer: the name its button shows.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SignInProviderOffer",
         "type": "object"
       },
       "SignupDomainEntry": {
@@ -50540,6 +50688,28 @@
         ]
       }
     },
+    "/v1/auth/account/provider": {
+      "delete": {
+        "description": "Unlink the identity provider while another way to sign in remains.\n\nEvery other session of the account ends, as when the password changes:\na session the provider opened cannot be told from the others, and an\nowner unlinks when that provider account may no longer be theirs alone.",
+        "operationId": "unlink_provider_v1_auth_account_provider_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unlink Provider",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/accounts": {
       "get": {
         "description": "The accounts signed in on this browser, oldest first, for the chooser.",
@@ -50876,6 +51046,135 @@
           }
         },
         "summary": "Phone Sign Up",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/finish": {
+      "post": {
+        "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
+        "operationId": "finish_provider_sign_in_v1_auth_provider_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderFinishResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Provider Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/link": {
+      "post": {
+        "description": "Start linking the provider to the signed-in account, once its owner confirmed it.\n\nLinking adds a way into the account, so it asks for the password, or a\n``link_provider`` code for an account without one, as binding an email\ndoes: a session alone does not get to add one.",
+        "operationId": "start_provider_link_v1_auth_provider_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner started too many links in the last hour."
+          }
+        },
+        "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/start": {
+      "post": {
+        "description": "Start signing in with the provider in this browser; nothing is made until it returns.\n\nEvery sign-in this browser starts shares its cookie, so two tabs can each\nfinish their own. Finishing one leaves the cookie to the others, and it\nlapses ten minutes after the last start: it binds only this browser's\nown states, so keeping it grants nothing.",
+        "operationId": "start_provider_sign_in_v1_auth_provider_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Provider Sign In",
         "tags": [
           "auth"
         ]

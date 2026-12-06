@@ -184,7 +184,8 @@ def _already_connected(provider: SignInProvider, row: dict[str, Any]) -> Refused
     )
 
 
-def _pkce_pair() -> tuple[str, str]:
+def pkce_pair() -> tuple[str, str]:
+    """A PKCE verifier and its S256 challenge."""
     verifier = secrets.token_urlsafe(64)[:128]
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
@@ -206,7 +207,7 @@ async def start_sign_in(store: SignInStorage, *, user_id: str) -> str:
     )
     if started >= STARTS_PER_HOUR:
         raise SignInLimitReached
-    verifier, challenge = _pkce_pair()
+    verifier, challenge = pkce_pair()
     state = await issue_oauth_state(
         store.source_control,
         user_id=user_id,
@@ -438,6 +439,7 @@ __all__ = [
     "connected_to",
     "exchange_code",
     "finish_sign_in",
+    "pkce_pair",
     "sign_in_offer",
     "sign_in_provider",
     "start_sign_in",

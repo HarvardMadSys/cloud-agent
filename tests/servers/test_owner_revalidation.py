@@ -270,6 +270,18 @@ PUBLIC_ROUTES = {
     ("POST", "/v1/auth/account/delete"): (
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
+    ("DELETE", "/v1/auth/account/provider"): (
+        "identity only, re-read per request: removes a way in, never the last, and grants nothing"
+    ),
+    ("POST", "/v1/auth/provider/start"): (
+        "starts a sign-in before there is a session; its state is bound to this browser"
+    ),
+    ("POST", "/v1/auth/provider/link"): (
+        "identity only, re-read per request, and the owner proves it again in the handler"
+    ),
+    ("POST", "/v1/auth/provider/finish"): (
+        "redeems a single-use state bound to the browser or the account that started it"
+    ),
 }
 
 
