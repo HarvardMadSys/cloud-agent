@@ -276,6 +276,8 @@ class SharedResidentLaunchRequest(SharedLeaseRequest):
     """Lease fence plus resident launch configuration."""
 
     launch: SharedResidentLaunchConfig
+    #: A runner's probe: reuse the live process or refuse, never open one.
+    borrow_only: bool = False
     #: See ``SharedSandboxAcquireRequest.profiling``. Deliberately unvalidated
     #: here too, so a malformed selection cannot reject a resident request.
     profiling: Any = None

@@ -3143,7 +3143,10 @@ email) stay in that home.
 
 So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
 default after 30 idle minutes) or moves to another host, the next turn asks the
-owner to sign in again. Each chat signs in for itself, a Fork child included.
+owner to sign in again. Each chat signs in for itself. A turn on a subscription
+cannot be forked yet, so it offers no Fork and no side chat: a Fork child is a
+new chat, which needs its own sign-in before its CLI can start, and a Fork
+starts the child's CLI at once.
 
 **What an owner accepts.** The CLI holds the login while it runs, so anything
 that runs as the chat's member during a turn (the agent's own commands, or code

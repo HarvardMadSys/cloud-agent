@@ -499,9 +499,13 @@ class SharedChatSessionSupervisor:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        *,
+        borrow_only: bool = False,
     ) -> SharedSessionDescriptor:
         """Open or reuse the member transport after workspace preparation."""
-        return self._sessions.ensure_resident(thread_id, token, launch, profiling)
+        return self._sessions.ensure_resident(
+            thread_id, token, launch, profiling, borrow_only=borrow_only
+        )
 
     def start_turn(
         self,
