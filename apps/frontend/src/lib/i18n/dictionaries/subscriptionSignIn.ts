@@ -12,4 +12,6 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in to Claude, and paste the code Claude shows into the terminal.',
   'subscription.signInCodex':
     'Open the link it prints and enter the code it shows. If ChatGPT refuses, first allow device code sign-in in ChatGPT’s security settings.',
+  'subscription.signInGrok':
+    'Open the link it prints, sign in to Grok, and enter the code it shows.',
 } as const;

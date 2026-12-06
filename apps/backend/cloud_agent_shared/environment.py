@@ -82,6 +82,8 @@ RESERVED_PREFIXES = (
 INFERENCE_FAMILIES = (
     ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
     ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
+    # Grok Build would use an xAI key in place of its owner's Grok sign-in.
+    ("XAI_API_KEY",),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
 Phase = Literal["setup", "runtime", "both"]

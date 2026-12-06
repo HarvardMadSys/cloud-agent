@@ -13,4 +13,5 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
     '打开它显示的链接，登录 Claude，然后把 Claude 给出的代码粘贴到终端中。',
   'subscription.signInCodex':
     '打开它显示的链接，并输入它显示的代码。如果 ChatGPT 拒绝，请先在 ChatGPT 的安全设置中允许设备代码登录。',
+  'subscription.signInGrok': '打开它显示的链接，登录 Grok，然后输入它显示的代码。',
 };

@@ -19,11 +19,7 @@ from cloud_agent.domain.subscriptions import (
     configured_subscription,
 )
 from cloud_agent.settings import get_setting
-from cloud_agent_shared.model_connections import (
-    ModelConnectionAccess,
-    ProtocolPlan,
-    runtime_protocol,
-)
+from cloud_agent_shared.model_connections import ModelConnectionAccess, ProtocolPlan
 from cloud_agent_shared.subscriptions import (
     SUBSCRIPTION_REVISION,
     SUBSCRIPTION_VENDORS,
@@ -69,9 +65,10 @@ def require_subscription(
         raise ModelConnectionUnusable("subscription_model_unavailable")
     if reasoning_effort is not None:
         raise ModelConnectionUnusable("subscription_effort_auto")
-    protocol = runtime_protocol(runtime)
-    if protocol is None:
-        raise ModelConnectionUnusable("runtime_unsupported")
+    # The vendor's own API, which the CLI calls with its own sign-in. An agent
+    # on a subscription may have no model connection protocol at all (Grok
+    # Build runs on nothing else), so the plan never asks for one.
+    protocol = SUBSCRIPTION_VENDORS[runtime].protocol
     return ProtocolPlan(protocol, protocol)
 
 

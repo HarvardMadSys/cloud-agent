@@ -10,9 +10,9 @@ Self-hosted coding agents that work on your repositories in isolated, retained
 sandboxes, and get better at working for you with every task.
 
 You give a task from a web interface. An enrolled host runs Claude Code, Codex,
-pi, OpenCode, or Kilo against the repository, in a sandbox that survives
-between turns. The agent remembers the rules you gave it earlier, and opens a
-pull request as you when asked.
+pi, OpenCode, Kilo, or Grok Build against the repository, in a sandbox that
+survives between turns. The agent remembers the rules you gave it earlier, and
+opens a pull request as you when asked.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
@@ -25,8 +25,9 @@ pull request as you when asked.
   memories that apply to it, one click rewrites a draft into a full prompt,
   and the homepage points out what your recent requests left unsaid. See
   [Automatic prompt optimization](#automatic-prompt-optimization).
-- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, and Kilo run
-  natively at pinned versions, with their own sessions, tools, and plugins.
+- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, and Grok
+  Build run natively at pinned versions, with their own sessions, tools, and
+  plugins.
 - **It keeps the sandbox.** A chat keeps its container, workspace, and native
   CLI session, so a follow-up continues the session instead of replaying a
   transcript.

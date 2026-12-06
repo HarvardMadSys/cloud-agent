@@ -506,7 +506,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             credential=context.credential,
             provides_isolation=context.provides_isolation,
             mcp_config=context.mcp_config,
-            config_dir=context.claude_config_dir or CLAUDE_STATE_CONFIG_DIR,
+            config_dir=context.member_config_dir or CLAUDE_STATE_CONFIG_DIR,
             resume_session_id=self._resume_session_id,
         )
         self._argv_template = argv

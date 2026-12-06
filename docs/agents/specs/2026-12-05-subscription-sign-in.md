@@ -1,7 +1,7 @@
 # Running an agent on its owner's own subscription
 
 - **Date**: 2026-12-05.
-- **Status**: Claude Code and Codex implemented, in the same pull request. Grok Build, Antigravity and Muse Code are follow-ups (below).
+- **Status**: Claude Code and Codex implemented, in the same pull request. Grok Build implemented after them, as a new runtime. Antigravity and Muse Code are follow-ups (below).
 - **Builds on**: model connections, which stay the only other source a turn runs on ([operations](../../developer/operations.md#owner-model-connections)).
 
 ## Decision
@@ -24,18 +24,21 @@ A deployment offers it per agent, off by default. The vendor's terms decide whet
 
 Each agent is described once, in `cloud_agent_shared/subscriptions.py`:
 
-| | Claude Code 2.1.220 | Codex 0.145.0 |
-|---|---|---|
-| Account | Claude | ChatGPT |
-| Login | `claude auth login --claudeai` (paste the code claude.ai shows) | `codex login --device-auth` (enter a one-time code) |
-| Status | `claude auth status`, exit 0 when signed in | `codex login status`, exit 0 when signed in |
-| Where the login is kept | the directory `CLAUDE_SECURESTORAGE_CONFIG_DIR` names | `$CODEX_HOME/auth.json`, a link into the member's tmpfs |
-| Launch | no `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` or cloud-provider variable | `-c model_provider="openai" -c forced_login_method="chatgpt"`, no `OPENAI_*` or `CODEX_API_KEY` |
+| | Claude Code 2.1.220 | Codex 0.145.0 | Grok Build 1.0.92 |
+|---|---|---|---|
+| Account | Claude | ChatGPT | Grok |
+| Login | `claude auth login --claudeai` (paste the code claude.ai shows) | `codex login --device-auth` (enter a one-time code) | `grok login --device-auth` (enter a one-time code) |
+| Status | `claude auth status`, exit 0 when signed in | `codex login status`, exit 0 when signed in | none: `session/new` answers `-32000 Authentication required` |
+| Where the login is kept | the directory `CLAUDE_SECURESTORAGE_CONFIG_DIR` names | `$CODEX_HOME/auth.json`, a link into the member's tmpfs | the file `GROK_AUTH_PATH` names, in the member's tmpfs |
+| Launch | no `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` or cloud-provider variable | `-c model_provider="openai" -c forced_login_method="chatgpt"`, no `OPENAI_*` or `CODEX_API_KEY` | `grok agent --no-leader --always-approve --model <id> stdio`, `GROK_DISABLE_API_KEY_AUTH=1`, no `XAI_API_KEY`, `GROK_AUTH`, proxy or OIDC variable |
 
 The placement was checked against the pinned binaries, with no network:
 
 - **Claude Code** writes its login to `<dir>/.credentials.json.tmp.<random>`, then renames it over `.credentials.json`. A link would therefore be replaced by a file on the disk. It reads `CLAUDE_SECURESTORAGE_CONFIG_DIR` before `CLAUDE_CONFIG_DIR` to choose `<dir>`. With the variable set, `auth status` read a login from that directory only, and `auth logout` removed it there.
 - **Codex** opens `auth.json` in place (`OpenOptions` with `truncate`, `write` and `create`, in `codex-rs/login/src/auth/storage.rs`). An API-key login written through the link landed on the stand-in tmpfs, and the home kept only the link. `login status` succeeded, and reported "Not logged in" once the tmpfs was emptied.
+- **Grok Build** reads and writes its login at the path `GROK_AUTH_PATH` names, writing a temporary file beside it and renaming it over the login, so both stay on the tmpfs (`xai-grok-login`'s `storage.rs`, read at 1.0.92). With an empty home, the pinned binary answered `initialize` and then `session/new` with `Authentication required`. The sandbox image cannot run a release it has not checked: xAI's installer checks no digest, so the image pins each architecture's binary by its SHA-256.
+
+**Grok Build is a new runtime**, not only a new sign-in: its own ACP session in the host (`runtimes/acp`), a per-chat home under the member's home, and no fork, since ACP has none. Its chats offer no Fork, fork from a turn or side chat, and the control plane refuses a Fork with `fork_unsupported`. It takes no MCP servers, plugins or effort yet, and it is never trusted with the workspace folder, whose `.grok` settings could otherwise redirect its requests and the login with them.
 
 ## What Cloud Agent does
 
@@ -56,7 +59,6 @@ The placement was checked against the pinned binaries, with no network:
 
 ## Follow-ups
 
-- **Grok Build** (`grok`, xAI, Apache-2.0). `grok login --device-auth` keeps its login in `$GROK_HOME/auth.json`, and `grok agent stdio` speaks ACP. A new runtime, baked into the sandbox image. I found no xAI rule for or against hosted sign-in.
 - **Antigravity** (`agy`, Google). `agy acp --login`, and headless `agy -p` with `stream-json`. Google's terms permit wrapping it, forbid using its OAuth tokens outside the runtime or pooling entitlements, and forbid redistributing the binary. So each host installs a pinned release itself, rather than the image carrying it.
 - **Muse Code** (`muse`, Meta). `muse login` (device code), `muse exec --json` and `muse acp`. The credential is for the harness only, and the binary may not be redistributed. So it is installed per host as well, and written permission from Meta is advisable before offering it.
 - **Signed-in state before sending.** A status route, so the composer can offer sign-in before a turn fails.

@@ -12,16 +12,18 @@ import pytest
 from pydantic import ValidationError
 
 from cloud_agent_host.container.sandbox import SandboxError, runtime_bin_dir
+from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch.facets import launch_facets
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.manager_api.models import TerminalCreateRequest, TerminalSignIn
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.resident_transport import ResidentLaunch, _login_entries
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime
+from cloud_agent_host.runtimes import ClaudeCodeRuntime, CodexRuntime, GrokRuntime
 from cloud_agent_host.runtimes.base import (
     MCP_TOKEN_ENV,
     RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
+    RuntimeMCPUnavailableError,
     SubscriptionBaseUrl,
     connection_base_url,
 )
@@ -36,16 +38,16 @@ from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import (
     CLAUDE_SUBSCRIPTION,
     CODEX_SUBSCRIPTION,
+    GROK_SUBSCRIPTION,
     SIGN_IN_REQUIRED,
+    SUBSCRIPTION_VENDORS,
     subscription_runtime,
 )
 
 _THREAD = "athr_1"
 _KEY = hashlib.sha256(_THREAD.encode()).hexdigest()
 #: Every name a credential could reach a CLI by; a sign-in carries none.
-_CREDENTIAL_NAMES = {
-    name for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION) for name in vendor.clear_env
-}
+_CREDENTIAL_NAMES = {name for vendor in SUBSCRIPTION_VENDORS.values() for name in vendor.clear_env}
 
 
 def _access(runtime: str = "codex", **changes: Any) -> ModelConnectionAccess:
@@ -182,10 +184,11 @@ def _cli_env(vendor) -> dict[str, str]:
         MCP_TOKEN_ENV: "mcp-token",
         "ANTHROPIC_API_KEY": "sk-never",
         "OPENAI_API_KEY": "sk-never",
+        "XAI_API_KEY": "xai-never",
     }
 
 
-@pytest.mark.parametrize("vendor", [CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION])
+@pytest.mark.parametrize("vendor", list(SUBSCRIPTION_VENDORS.values()), ids=lambda v: v.runtime)
 def test_a_member_starts_only_once_its_own_cli_says_it_is_signed_in(vendor) -> None:
     manager = _Manager(0)
     env = _cli_env(vendor)
@@ -204,15 +207,25 @@ def test_a_member_starts_only_once_its_own_cli_says_it_is_signed_in(vendor) -> N
     login_dir = f"/run/agent-members/2/logins/{_KEY}"
     assert call["argv"][:3] == ["/bin/sh", "-c", _LOGIN_PLACE]
     assert call["argv"][4:6] == [login_dir, f"/state/{_KEY}"]
-    assert call["argv"][-len(vendor.status) - 1 :] == ["cli", *vendor.status]
+    # Grok Build has no status command: its session says whether it is signed in.
+    status = ["cli", *vendor.status] if vendor.status else ["true"]
+    assert call["argv"][-len(status) :] == status
     assert (call["user_uid"], call["user_gid"]) == (11003, 10001)
     # The status command gets the member's home and nothing that is a secret.
     assert not set(call["env"]) & (_CREDENTIAL_NAMES | {MCP_TOKEN_ENV})
     assert call["env"]["HOME"] == "/home/agent-member-2"
+    assert all(call["env"][name] == value for name, value in vendor.cli_env)
+    where = {}
     if vendor.login_dir_env:
-        assert call["env"][vendor.login_dir_env] == launched[vendor.login_dir_env] == login_dir
-    else:
-        assert launched == env
+        where = {vendor.login_dir_env: login_dir}
+    if vendor.login_file_env:
+        where = {vendor.login_file_env: f"{login_dir}/{vendor.credential_files[0]}"}
+    assert where or vendor.runtime == "codex", "Codex's login files are links instead"
+    assert all(call["env"][name] == value for name, value in where.items())
+    # The launch keeps all it had but what would outrank the sign-in, wherever
+    # in the launch that came from, and learns where the login is.
+    kept = {name: value for name, value in env.items() if name not in vendor.clear_env}
+    assert launched == {**kept, **where}
 
 
 def test_a_member_not_signed_in_ends_its_turn_with_the_way_to_sign_in() -> None:
@@ -248,6 +261,12 @@ def test_a_member_not_signed_in_ends_its_turn_with_the_way_to_sign_in() -> None:
             ["1", "auth.json"],
             ["codex", "login", "--device-auth"],
         ),
+        (
+            "grok",
+            f"/home/agent-member-3/.grok-members/{_KEY}",
+            ["0", "auth.json"],
+            ["grok", "login", "--device-auth"],
+        ),
     ],
 )
 def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, login, argv) -> None:
@@ -264,12 +283,19 @@ def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, logi
     assert spec.env["HOME"] == "/home/agent-member-3"
     # The pinned CLI first, as when the member's CLI starts.
     assert spec.env["PATH"].startswith(f"{runtime_bin_dir(runtime, '1.0.0')}:")
-    vendor = CLAUDE_SUBSCRIPTION if runtime == "claude-code" else CODEX_SUBSCRIPTION
+    vendor = SUBSCRIPTION_VENDORS[runtime]
     assert spec.env[vendor.home_env] == home
     expected = {"HOME", "PATH", "LANG", "TERM", vendor.home_env}
     if vendor.login_dir_env:
         assert spec.env[vendor.login_dir_env] == login_dir
         expected.add(vendor.login_dir_env)
+    if vendor.login_file_env:
+        assert spec.env[vendor.login_file_env] == f"{login_dir}/auth.json"
+        expected.add(vendor.login_file_env)
+    # The vendor's own lock to the sign-in holds for its login too.
+    for name, value in vendor.cli_env:
+        assert spec.env[name] == value
+        expected.add(name)
     # Nothing of the host's environment but the language: no credential at all.
     assert set(spec.env) == expected
 
@@ -325,6 +351,88 @@ def test_codex_runs_its_own_openai_provider_on_the_chatgpt_login() -> None:
     assert env["CODEX_HOME"] == f"/agent-state/codex-homes/{_KEY}"
     assert not set(env) & set(CODEX_SUBSCRIPTION.clear_env)
     assert "chatgpt.com" not in " ".join(argv)
+
+
+def _grok_live(**changes: Any) -> tuple[list[str], dict[str, str]]:
+    arguments: dict[str, Any] = {
+        "workdir": "/workspace",
+        "model": "grok-4.6",
+        "model_base_url": SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
+        "credential": "",
+        "config_dir": f"/home/agent-member-1/.grok-members/{_KEY}",
+    }
+    return GrokRuntime().prepare_live(**{**arguments, **changes})
+
+
+def test_grok_build_runs_on_the_stored_login_with_no_key_or_address() -> None:
+    argv, env = _grok_live()
+    assert argv == [
+        "grok",
+        "agent",
+        "--no-leader",
+        "--always-approve",
+        "--model",
+        "grok-4.6",
+        "stdio",
+    ]
+    assert env["GROK_HOME"] == f"/home/agent-member-1/.grok-members/{_KEY}"
+    # Its own lock: no API key whatever its config says, and no self-update.
+    assert env["GROK_DISABLE_API_KEY_AUTH"] == "1"
+    assert env["GROK_DISABLE_AUTOUPDATER"] == "1"
+    # Nobody is at the sandbox to answer a question in the middle of a turn.
+    assert env["GROK_ASK_USER_QUESTION"] == "0"
+    assert not set(env) & set(GROK_SUBSCRIPTION.clear_env)
+    assert "grok.com" not in " ".join(argv)
+
+
+@pytest.mark.parametrize(
+    ("changes", "refusal"),
+    [
+        # A connection: Grok Build speaks no protocol one offers.
+        (
+            {"model_base_url": "http://gateway:8080", "credential": "agr.fake.fake"},
+            RuntimeConnectionUnsupportedError,
+        ),
+        # No private home to find its login in.
+        ({"config_dir": None}, RuntimeConnectionUnsupportedError),
+        # No MCP relay yet: tools it cannot reach must not be promised.
+        (
+            {
+                "mcp_config": RuntimeMCPConfig(
+                    server_ids=("notion",), base_url="http://mcp.local:9", credential="mcp-token"
+                )
+            },
+            RuntimeMCPUnavailableError,
+        ),
+    ],
+)
+def test_grok_build_runs_on_nothing_but_its_owners_own_sign_in(changes, refusal) -> None:
+    with pytest.raises(refusal):
+        _grok_live(**changes)
+
+
+def test_grok_build_has_its_login_put_in_place_and_its_session_says_the_rest() -> None:
+    """With no status command, the place is put in order and the session decides."""
+    env = _cli_env(GROK_SUBSCRIPTION)
+    arguments: dict[str, Any] = {
+        "runtime_id": "grok",
+        "binary": "grok",
+        "env": env,
+        "slot_id": 2,
+        "thread_id": _THREAD,
+        "user_uid": 11003,
+        "user_gid": 10001,
+    }
+    manager = _Manager(0)
+    launched = require_signed_in(manager, SimpleNamespace(), **arguments)  # type: ignore[arg-type]
+    (call,) = manager.calls
+    assert call["argv"][-2:] == ["--", "true"]
+    assert launched["GROK_AUTH_PATH"] == f"/run/agent-members/2/logins/{_KEY}/auth.json"
+    assert "XAI_API_KEY" not in launched
+    # A place that cannot be put in order is the sandbox's failure, not a sign-in.
+    with pytest.raises(DriverError, match="could not be put in place") as failed:
+        require_signed_in(_Manager(1), SimpleNamespace(), **arguments)  # type: ignore[arg-type]
+    assert not isinstance(failed.value, SubscriptionSignInRequired)
 
 
 def test_the_launch_url_is_typed_as_a_sign_in_before_its_protocol() -> None:

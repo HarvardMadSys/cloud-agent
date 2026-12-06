@@ -2312,7 +2312,7 @@ def test_claude_member_launch_shares_only_native_projects(monkeypatch, tmp_path)
         assert not (config / "sessions").exists()
 
     context = factory._launch_context(_spec(), child, credential="child-grant")
-    assert context.claude_config_dir == claude_member_config_dir(1, child.thread_id)
+    assert context.member_config_dir == claude_member_config_dir(1, child.thread_id)
     assert context.base_env["HOME"] == "/home/agent-member-1"
 
 

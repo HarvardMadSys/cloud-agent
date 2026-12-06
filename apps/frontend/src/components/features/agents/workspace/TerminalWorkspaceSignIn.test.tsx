@@ -113,6 +113,18 @@ describe('TerminalWorkspace sign-in', () => {
     expect(screen.getByText(/allow device code sign-in/)).toBeInTheDocument();
   });
 
+  it('names a Grok plan’s device code step', async () => {
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={{ account: 'Grok', agent: 'Grok Build', runtime: 'grok' }}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'Sign in to Grok' })).toBeInTheDocument();
+    expect(screen.getByText(/sign in to Grok, and enter the code it shows/)).toBeInTheDocument();
+  });
+
   it('offers no sign-in to a chat on a model connection', async () => {
     render(<TerminalWorkspace jobId="job-1" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));

@@ -87,6 +87,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     SandboxActionFacts as SandboxActionFacts,
     SandboxRestoreFailed as SandboxRestoreFailed,
     claude_member_config_dir as claude_member_config_dir,
+    grok_member_home as grok_member_home,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
 from cloud_agent_host.container.chat_sandbox_terminal import (
