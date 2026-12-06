@@ -1,4 +1,4 @@
-"""Pure readings of the pinned Codex app-server's (0.145.0) notifications.
+"""Pure readings of the Codex app-server's notifications (0.145.0, 0.174.0).
 
 Token use arrives in ``thread/tokenUsage/updated``: ``tokenUsage.last`` is the
 thread's latest model call and ``tokenUsage.total`` the thread's running sum,

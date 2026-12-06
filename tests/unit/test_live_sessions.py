@@ -796,6 +796,9 @@ def test_codex_sandbox_mode_follows_the_backend_boundary(tmp_path, isolated, san
     assert start["params"]["sandbox"] == sandbox
     assert start["params"]["model"] == "glm-5.1"
     assert start["params"]["modelProvider"] == "hybridinference"
+    # The rollout history the fork, clone and path rewrites read; 0.174.0
+    # would otherwise make a new thread paginated.
+    assert start["params"]["historyMode"] == "legacy"
 
 
 def test_codex_resumes_its_thread_by_id_and_runs_the_next_turn_on_it(tmp_path):

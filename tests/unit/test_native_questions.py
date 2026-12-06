@@ -332,6 +332,59 @@ def test_claude_unsupported_or_malformed_interactions_are_denied(tmp_path, tool_
     assert turn.pending_questions() == []
 
 
+def test_claude_a_safety_check_ask_is_refused_with_its_own_reason(tmp_path):
+    """Bypass mode still asks about a dangerous ``rm``; the model is told why it was refused.
+
+    The request is the one the pinned 2.1.337 sent for ``rm -rf ./*`` under the
+    production launch, its path shortened, with a terminal escape and a line
+    break added to the reason.
+    """
+    process, _session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
+    turn.events_for_line(
+        json.dumps({"type": "control_cancel_request", "request_id": request["request_id"]})
+    )
+    request["request_id"] = "rm-1"
+    request["request"] = {
+        "subtype": "can_use_tool",
+        "tool_name": "Bash",
+        "input": {"command": "rm -rf ./*", "description": "Clean"},
+        "tool_use_id": "toolu_rm",
+        "decision_reason_type": "safetyCheck",
+        "decision_reason": "\x1b[1mDangerous rm operation\x1b[0m on working directory\n"
+        "or its ancestor: /workspace/*",
+        "classifier_approvable": False,
+    }
+    turn.events_for_line(json.dumps(request))
+    reply = json.loads(process.sent[-1])
+    assert reply["response"]["request_id"] == "rm-1"
+    assert reply["response"]["response"] == {
+        "behavior": "deny",
+        "message": "Refused: Dangerous rm operation on working directory or its ancestor: "
+        "/workspace/*. Nobody can approve this in this session; use a narrower command, "
+        "or ask the user in chat.",
+    }
+    assert turn.pending_questions() == []
+
+
+def test_claude_a_long_refusal_reason_is_bounded(tmp_path):
+    process, _session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
+    turn.events_for_line(
+        json.dumps({"type": "control_cancel_request", "request_id": request["request_id"]})
+    )
+    request["request_id"] = "long-1"
+    request["request"] = {
+        "subtype": "can_use_tool",
+        "tool_name": "Bash",
+        "input": {"command": "rm -rf ./*"},
+        "decision_reason": "x" * 5000,
+    }
+    turn.events_for_line(json.dumps(request))
+    message = json.loads(process.sent[-1])["response"]["response"]["message"]
+    assert message.startswith("Refused: xxx")
+    assert "x" * 400 not in message
+    assert len(message) < 600
+
+
 def _plan_turn(tmp_path, original):
     process, session, turn, request, _response, _spawned = _turn(tmp_path, "claude")
     turn.events_for_line(

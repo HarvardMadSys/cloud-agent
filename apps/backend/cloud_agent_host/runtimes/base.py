@@ -147,18 +147,25 @@ COMPAT_LAUNCHER = ("/usr/bin/python3", "-I", "/usr/local/libexec/model-protocol-
 
 
 #: Provider hosts a CLI treats as its vendor's own, deciding features from the
-#: host name it is pointed at: Claude Code turns MCP tool search off by default
-#: for any other host. A direct plan to one is not metered, so the CLI never
-#: sees another host and does the same as it would without the meter.
+#: host name it is pointed at: Claude Code searched its tools only on one of
+#: these until 2.1.337, which searches behind any host, and its launch keeps
+#: that split (``ClaudeCodeRuntime.prepare_live``). A direct plan to one is
+#: not metered, so the CLI never sees another host and does the same as it
+#: would without the meter.
 FIRST_PARTY_HOSTS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"api.anthropic.com"}),
 }
 
 
+def first_party(runtime_id: str, base_url: str) -> bool:
+    """Whether ``base_url`` is on a host ``runtime_id``'s CLI treats as its vendor's own."""
+    host = (urlsplit(base_url).hostname or "").lower()
+    return host in FIRST_PARTY_HOSTS.get(runtime_id, frozenset())
+
+
 def meters_direct_plan(runtime_id: str, base_url: str) -> bool:
     """Whether a direct plan's CLI runs behind its member's request meter."""
-    host = (urlsplit(base_url).hostname or "").lower()
-    return host not in FIRST_PARTY_HOSTS.get(runtime_id, frozenset())
+    return not first_party(runtime_id, base_url)
 
 
 def connection_base_url(

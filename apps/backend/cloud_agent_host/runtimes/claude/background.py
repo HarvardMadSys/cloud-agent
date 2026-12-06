@@ -8,9 +8,10 @@ background task that finished. Claude reports both on stdout:
 - ``system``/``task_notification`` says a task finished;
 - the notification is a message Claude reads into the conversation, and with
   ``--replay-user-messages`` it echoes that read as a ``user`` replay whose
-  text is ``<task-notification>``, then ``<task-id>ID</task-id>``. Claude Code 2.1.300
-  marks it ``origin: {"kind": "task-notification"}`` as well; the pinned
-  2.1.220 echoes the text alone.
+  text is ``<task-notification>``, then ``<task-id>ID</task-id>``. From 2.1.300
+  (the pinned 2.1.337 included) Claude Code marks it
+  ``origin: {"kind": "task-notification"}`` as well; 2.1.220 echoed the
+  text alone.
 
 Claude reads it in the turn it is running, between tool calls, before the
 model's next request, so that turn's result answers it; or, when no request
@@ -57,7 +58,7 @@ def is_task_notification(record: dict[str, Any]) -> bool:
 def notified_tasks(record: dict[str, Any], text: str, known: set[str]) -> frozenset[str] | None:
     """The tasks a replayed message tells Claude finished; ``None`` for any other message.
 
-    Without the ``origin`` mark (the pinned 2.1.220) only the text tells, so it
+    Without the ``origin`` mark (before 2.1.300) only the text tells, so it
     must name a task Claude listed for this session: an owner's message that
     quotes a notification, say pasted from a log, names none of them. An empty
     set is a marked notification naming no task the driver can match.
@@ -144,10 +145,14 @@ class BackgroundWork:
         elif subtype == "task_notification":
             task_id = str(record.get("task_id") or "")
             # A stopped task gets no turn of its own; a foreground agent's
-            # notification is answered by its tool result.
+            # notification is answered by its tool result; and Claude Code
+            # starts none for a task a resumed process closed, which it marks
+            # with a ``reason`` (2.1.337's ``unfinished_at_resume`` may be
+            # ``failed``).
             if (
                 task_id not in self._known
                 or record.get("status") == "stopped"
+                or record.get("reason")
                 or task_id in self._read
             ):
                 return

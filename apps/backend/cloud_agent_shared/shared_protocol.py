@@ -137,8 +137,8 @@ SHARED_DEPLOYMENT_CAPABILITY_PREFIX = "shared-sandbox-deployment:"
 #: accidentally violate.
 SHARED_MEMBER_ACCOUNTING_VERSION = "shared-member-v1"
 SHARED_SANDBOX_RUNTIME_PINS = {
-    "claude-code": "2.1.220",
-    "codex": "0.145.0",
+    "claude-code": "2.1.337",
+    "codex": "0.174.0",
     "pi": "0.73.1",
     "opencode": "1.18.9",
     "kilo": "7.4.17",

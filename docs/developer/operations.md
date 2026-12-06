@@ -673,7 +673,7 @@ never as zero.
 |---|---|---|
 | Claude Code | Anthropic counters per response: uncached input, cache reads, cache writes, output | The three input counters added |
 | pi | The same counters per assistant message | The three input counters added |
-| Codex 0.145.0 | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
+| Codex (0.145.0, 0.174.0) | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
 | OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
 
 Only Codex reports reasoning tokens, which are part of the output and shown
@@ -893,6 +893,12 @@ keep a schema-compatible service and the migrated data; fix forward when a
 downgrade would discard them. MCP credentials share
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` with source control, separated by domain.
 
+A retained chat keeps the agent CLI it started on after the image moves to a
+newer one, so a release's adapters also launch every earlier pinned version. A
+flag only a newer CLI knows goes by the version the turn is stamped with
+(`LaunchContext.runtime_version`): Claude Code is given `--system-prompt-snapshot`
+from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not.
+
 ### Runtime boundaries
 
 Claude Code retries transient inference failures (HTTP 429 and 5xx) within the
@@ -912,10 +918,10 @@ runtime without MCP support is refused at creation.
 
 | Runtime | Pin | How the relay reaches it | Why the repository cannot add servers |
 | --- | --- | --- | --- |
-| `claude-code` | 2.1.220 | `--mcp-config` with the platform's servers | `--strict-mcp-config`, verified against the CLI: without it a committed `.mcp.json` is loaded alongside ours with no approval step |
+| `claude-code` | 2.1.337 | `--mcp-config` with the platform's servers | `--strict-mcp-config`, verified against the CLI: without it a committed `.mcp.json` is loaded alongside ours with no approval step |
 | `opencode` | 1.18.9 | the reviewed `opencode-freeinference` wrapper merges the relay endpoints into the `OPENCODE_CONFIG` it writes | the wrapper exports `OPENCODE_DISABLE_PROJECT_CONFIG`, which covers both `opencode.json` and `.opencode/` |
 | `kilo` | 7.4.17 | the reviewed wrapper configures the authenticated merged relay for run and serve; the live bridge verifies connection before reporting ready | the pinned build patches the legacy MCP loader to honor `KILO_DISABLE_PROJECT_CONFIG`, covering `.kilo/mcp.json` and `.kilocode/mcp.json` alongside the regular project configuration |
-| `codex` | 0.145.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs the deployment's exact relay URL as the sole server identity in `/etc/codex/requirements.toml` before launch; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that one-relay policy with the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
+| `codex` | 0.174.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs the deployment's exact relay URL as the sole server identity in `/etc/codex/requirements.toml` before launch; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that one-relay policy with the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
 | `pi` | 0.73.1 | the reviewed `pi-mcp-bridge.ts` shipped at `/usr/local/libexec/`, loaded with an explicit `-e` | `--no-extensions` disables every other extension source (the project's `.pi/extensions/`, the global directory, and anything a settings file names), so the explicit path is the only way in. Verified against the pinned binary and against 1.2.0 from `@earendil-works/pi-coding-agent`, the package pi moved to: a repository's own extension does not load, the relay's tools are registered as `<alias>__<tool>`, and a call reaches the upstream. On 1.2.0 the flag also keeps pi's built-in MCP client off, so neither `.pi/mcp.json` nor the config directory's `mcp.json` starts a server, with the project trusted or not |
 
 **Use the runtime's credential-reference syntax.** Claude Code expands
@@ -3111,11 +3117,9 @@ fails in the turn with the vendor's answer.
 Turning one off stops new turns on it; a running turn finishes
 ([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
 
-Two of these need a newer agent than the image carries, which an
-administrator installs under **Admin → Settings → Agent versions**. None of
-Codex's GPT-6 models runs on the image's Codex 0.145.0. Claude Code's aliases
-reach Opus 5.5, Fable 5.2, Sonnet 5.5 and Haiku 5.5 from Claude Code 2.1.321;
-the image's 2.1.220 runs Opus 5, Fable 5, Sonnet 5 and Haiku 4.5 instead.
+The image's Codex 0.174.0 runs Codex's GPT-6 models, which need 0.166.0 or
+later, and on the image's Claude Code 2.1.337 the aliases reach Opus 5.5,
+Fable 5.2, Sonnet 5.5 and Haiku 5.5, which need 2.1.321 or later.
 No image carries Muse Code or Antigravity: an administrator installs each first
 ([Installing Muse Code and Antigravity](#installing-muse-code-and-antigravity)).
 
