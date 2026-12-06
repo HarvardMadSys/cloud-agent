@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import (
     HTTPException,
@@ -80,6 +80,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import AccountEntry, AccountIdentity, WaitlistEntry
 from cloud_agent.schemas.session import SessionUserResponse
+from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
@@ -156,18 +157,44 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
 }
 
 
+def _encodable_step(step: Any) -> Any:
+    """A step of an error's location, with any half of a surrogate pair replaced.
+
+    Only the parameter check's own refusal can name a key holding one, since it
+    refuses a person's body holding one before validation. An ASCII step holds
+    none and is passed on as it is.
+    """
+    if isinstance(step, str) and not step.isascii():
+        return encodable_json(step)
+    return step
+
+
 class LocalAuthRoute(SensitiveRoute):
-    """No caching, input-free validation errors, and the flows' refusals typed."""
+    """No caching, input-free validation errors, and the flows' refusals typed.
+
+    The class also marks its routes' bodies as a person's, so the parameter
+    check (``api/_parameters.py``) refuses NUL and half a surrogate pair in them
+    before the route runs. A route that takes what a machine sends, such as a
+    webhook, belongs on another router. The mark is this class's own: a
+    subclass is not marked unless it sets it too.
+    """
+
+    #: Read by ``api/_parameters.py`` from this class itself: a body here is a person's.
+    body_written_by_a_person: ClassVar[bool] = True
 
     def validation_response(self, exc: Exception) -> Response:
-        """Field and rule only; the refused value is never repeated."""
+        """Field and rule only; the refused value is never repeated.
+
+        A body key is where an error is, so a key holding half a surrogate
+        pair comes back with it replaced: UTF-8 cannot encode it.
+        """
         errors: list[dict[str, Any]] = list(getattr(exc, "errors", list)())
         return JSONResponse(
             status_code=422,
             content={
                 "detail": [
                     {
-                        "loc": list(error.get("loc", ())),
+                        "loc": [_encodable_step(step) for step in error.get("loc", ())],
                         "msg": error.get("msg"),
                         "type": error.get("type"),
                     }
