@@ -695,4 +695,4 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
     factory.open(_SPEC, _launch("claude-code", native_session_id=None, thread_id="athr_new"))
 
     assert events == ["reap", "prepare", "browser", "mcp", "helper", "spawn"]
-    assert contexts[0].claude_config_dir == claude_member_config_dir(1, "athr_new")
+    assert contexts[0].member_config_dir == claude_member_config_dir(1, "athr_new")

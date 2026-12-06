@@ -32,6 +32,7 @@ from cloud_agent_host.runtimes import (
     PiRuntime,
     registered_runtimes,
 )
+from cloud_agent_host.runtimes.acp.session import GrokAcpSession
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
@@ -560,6 +561,7 @@ _LIVE_SESSION_TYPES = {
     "pi": PiRpcSession,
     "opencode": HttpAgentLiveSession,
     "kilo": HttpAgentLiveSession,
+    "grok": GrokAcpSession,
 }
 
 

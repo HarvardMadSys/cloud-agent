@@ -1,13 +1,14 @@
 """A member on its owner's own vendor sign-in: where the login is kept, and the check.
 
 The owner signs in with the agent's own CLI (``claude auth login``, ``codex
-login --device-auth``) in a terminal that runs as the chat's member, with the
-same private home the member's CLI keeps its state in, so the CLI finds the
-login where it looks for it. The login itself is kept on the member's own
-tmpfs (:func:`member_login_dir`), never in that home: the home is on the
-sandbox's disk, which checkpoints, archives and deletion backups copy out of
-the sandbox. Every check and every sign-in first puts the login's place in
-order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own command.
+login --device-auth``, ``grok login --device-auth``) in a terminal that runs as
+the chat's member, with the same private home the member's CLI keeps its state
+in, so the CLI finds the login where it looks for it. The login itself is kept
+on the member's own tmpfs (:func:`member_login_dir`), never in that home: the
+home is on the sandbox's disk, which checkpoints, archives and deletion backups
+copy out of the sandbox. Every check and every sign-in first puts the login's
+place in order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own
+command.
 
 Nothing here reads the login: the check asks the CLI's own status command,
 and only its exit status is used.
@@ -25,6 +26,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     CHAT_WORKDIR,
     MEMBER_TMPFS_ROOT,
     claude_member_config_dir,
+    grok_member_home,
 )
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
@@ -114,15 +116,24 @@ def member_login_dir(slot_id: int, thread_id: str) -> str:
 
 
 def login_env(vendor: SubscriptionVendor, login_dir: str) -> dict[str, str]:
-    """What tells a CLI that keeps its login in a directory of its own which one."""
-    return {vendor.login_dir_env: login_dir} if vendor.login_dir_env else {}
+    """What tells a CLI where in the member's login dir its login is kept.
+
+    The directory itself for a CLI that keeps its login in a directory it is
+    given, the login file in that directory for one that is given its file,
+    and nothing for one whose login files are links into the directory.
+    """
+    if vendor.login_dir_env:
+        return {vendor.login_dir_env: login_dir}
+    if vendor.login_file_env:
+        return {vendor.login_file_env: f"{login_dir}/{vendor.credential_files[0]}"}
+    return {}
 
 
 def login_place_argv(
     vendor: SubscriptionVendor, *, home: str, login_dir: str, argv: list[str]
 ) -> list[str]:
     """``argv``, run once the member's login is where :data:`_LOGIN_PLACE` keeps it."""
-    link = "0" if vendor.login_dir_env else "1"
+    link = "0" if vendor.login_dir_env or vendor.login_file_env else "1"
     return [
         "/bin/sh",
         "-c",
@@ -150,18 +161,20 @@ def member_cli_env(
     if not home:
         raise DriverError(f"{vendor.agent} has no private home to keep its sign-in in")
     passed = {name: env[name] for name in _PASSED_ON if env.get(name)}
-    return {**passed, vendor.home_env: home, **login_env(vendor, login_dir)}
+    return {**passed, **dict(vendor.cli_env), vendor.home_env: home, **login_env(vendor, login_dir)}
 
 
 def member_vendor_home(runtime_id: str, slot_id: int, thread_id: str) -> str:
     """The private home a member's CLI keeps its state, and so its login, in.
 
     The same directory its launch points the CLI at: Claude Code's per-member
-    config dir under the slot's home, Codex's per-member home in its private
-    collection.
+    config dir and Grok Build's per-chat home under the slot's home, Codex's
+    per-member home in its private collection.
     """
     if runtime_id == "claude-code":
         return claude_member_config_dir(slot_id, thread_id)
+    if runtime_id == "grok":
+        return grok_member_home(slot_id, thread_id)
     root = PRIVATE_MEMBER_STATE_ROOTS.get(runtime_id)
     if root is None or not thread_id:
         raise DriverError(f"{runtime_id} has no private home to keep its sign-in in")
@@ -184,8 +197,12 @@ def require_signed_in(
 
     Puts the login's place in order, then runs the CLI's own status command as
     the member, with the member's own home: exit status 0 is signed in,
-    anything else is not. The output is not read and not kept. Returns the
-    CLI's launch environment ``env`` with where its login is kept.
+    anything else is not. The output is not read and not kept. A CLI with no
+    status command (Grok Build) only has its login's place put in order: its
+    session says itself, when it starts, whether anyone is signed in. Returns
+    the CLI's launch environment ``env`` with where its login is kept, and
+    without any variable that would outrank it (``clear_env``), wherever in
+    the launch it came from.
     """
     vendor = required_vendor(runtime_id)
     login_dir = member_login_dir(slot_id, thread_id)
@@ -196,7 +213,7 @@ def require_signed_in(
             vendor,
             home=cli_env[vendor.home_env],
             login_dir=login_dir,
-            argv=[binary, *vendor.status],
+            argv=[binary, *vendor.status] if vendor.status else ["true"],
         ),
         env=cli_env,
         timeout_s=STATUS_TIMEOUT_S,
@@ -204,8 +221,11 @@ def require_signed_in(
         user_gid=user_gid,
     )
     if result.returncode != 0:
+        if not vendor.status:
+            raise DriverError(f"{vendor.agent}'s sign-in could not be put in place in its sandbox")
         raise SubscriptionSignInRequired(vendor)
-    return {**env, **login_env(vendor, login_dir)}
+    kept = {name: value for name, value in env.items() if name not in vendor.clear_env}
+    return {**kept, **login_env(vendor, login_dir)}
 
 
 def sign_in_argv(runtime_id: str, binary: str) -> list[str]:
@@ -234,6 +254,7 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         "TERM": "xterm-256color",
         "HOME": f"/home/agent-member-{sign_in.slot_id}",
         "PATH": path,
+        **dict(vendor.cli_env),
         vendor.home_env: home,
         **login_env(vendor, login_dir),
     }

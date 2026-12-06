@@ -350,6 +350,8 @@ const SETTING_GROUPS: SettingGroup[] = [
       'subscription.claude_code.models',
       'subscription.codex.enabled',
       'subscription.codex.models',
+      'subscription.grok.enabled',
+      'subscription.grok.models',
     ],
   },
 ];

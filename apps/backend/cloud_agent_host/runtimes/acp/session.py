@@ -1,0 +1,456 @@
+"""Grok Build's live session: the Agent Client Protocol (ACP) over one resident process.
+
+ACP v1 is JSON-RPC 2.0, one message per line. The process starts with
+``initialize``; a chat's first process opens its session with ``session/new``
+and a later one picks it up with ``session/resume`` (or ``session/load``, whose
+replayed history is dropped: the platform keeps its own). Each turn is one
+``session/prompt``, whose answer -- with the reason the turn stopped -- arrives
+after every ``session/update`` of the turn. ``session/cancel`` interrupts it.
+
+The client offers the agent nothing of its own (no file system, no terminal):
+the agent reads, writes and runs commands itself, inside the sandbox. A
+request for anything else is refused; a permission request is allowed once,
+as every agent here runs its tools without asking.
+
+The protocol has no message ids an update must carry: the answer is whatever
+``agent_message_chunk`` text arrives until the agent does something else, and
+reasoning likewise. The turn gathers each block and reports it whole when it
+ends, previewing the answer as it is written.
+"""
+
+from __future__ import annotations
+
+import secrets
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent_host.drivers import (
+    DriverError,
+    JsonResidentSession,
+    JsonResidentTurn,
+    TurnInput,
+)
+from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.runtimes import ERROR, MESSAGE, RAW, THINKING
+from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, GrokRuntime
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_shared.subscriptions import GROK_SUBSCRIPTION
+
+if TYPE_CHECKING:
+    from cloud_agent_host.container.sandbox import SandboxProcess
+    from cloud_agent_host.runtimes.events import NormalizedEvent
+
+#: The ACP version this client speaks.
+PROTOCOL_VERSION = 1
+#: What the client offers the agent: nothing. Advertised as such, so a
+#: conforming agent never asks; one that asks anyway is refused.
+CLIENT_CAPABILITIES: dict[str, Any] = {
+    "fs": {"readTextFile": False, "writeTextFile": False},
+    "terminal": False,
+}
+METHOD_NOT_FOUND = -32601
+#: How much reasoning a block keeps: the platform stores no more of it.
+_THINKING_CHARS = 4000
+#: Why a turn stopped, other than finishing or being cancelled, for its owner.
+_STOPPED = {
+    "max_tokens": "Grok Build stopped: the answer reached the model's output limit.",
+    "max_turn_requests": "Grok Build stopped: the turn reached its limit of model requests.",
+    "refusal": "Grok Build stopped: the model refused to continue.",
+}
+#: The permission options allowed, best first: once, so nothing is remembered.
+_ALLOW_KINDS = ("allow_once", "allow_always")
+
+
+class AcpTurn(JsonResidentTurn[GrokRuntime]):
+    """One prompt turn, and the answer or reasoning block it is gathering."""
+
+    def __init__(self, session: GrokAcpSession, process: SandboxProcess) -> None:
+        """Start with no block, and no tool call seen."""
+        super().__init__(session, process)
+        #: MESSAGE or THINKING while a block is being written, else ``None``.
+        self.block_kind: str | None = None
+        #: The block's preview id (an answer's) or ``None``.
+        self.block_id: str | None = None
+        self.block_text: list[str] = []
+        self.block_chars = 0
+        #: Each tool call's title, for its result; and the calls with results.
+        self.tool_names: dict[str, str] = {}
+        self.finished_tools: set[str] = set()
+
+
+class GrokAcpSession(JsonResidentSession[GrokRuntime]):
+    """Grok Build's ACP mode with an explicit native session id.
+
+    Verified against 1.0.92: ``initialize``, and ``session/new`` answering
+    ``Authentication required`` with no sign-in.
+    """
+
+    # -- the process ---------------------------------------------------------
+
+    def _prepare_live(
+        self, *, model: str, reasoning_effort: str | None
+    ) -> tuple[list[str], dict[str, str]]:
+        """Grok Build's argv, with the member's own home (``member_config_dir``)."""
+        return self.runtime.prepare_live(
+            workdir=self._context.workdir,
+            model=model,
+            model_base_url=self._context.model_base_url,
+            credential=self._context.credential,
+            provides_isolation=self._context.provides_isolation,
+            mcp_config=self._context.mcp_config,
+            reasoning_effort=reasoning_effort,
+            session_state_dir=self._context.session_state_dir,
+            resume_session_id=self._resume_session_id,
+            activation_dir=self._context.activation_dir,
+            config_dir=self._context.member_config_dir,
+        )
+
+    def _new_turn(self) -> AcpTurn:
+        assert self._process is not None
+        return AcpTurn(self, self._process)
+
+    def _send(self, message: dict[str, Any]) -> None:
+        self._write_json({"jsonrpc": "2.0", **message})
+
+    def _call(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """Send a request outside a turn and return its answer.
+
+        Notifications that arrive first are setup state or, after
+        ``session/load``, the replayed history: dropped. A request the agent
+        makes meanwhile is answered as during a turn.
+        """
+        request_id = self._request_id(method.replace("/", "-"))
+        self._send({"id": request_id, "method": method, "params": params})
+        while True:
+            value = self._object(self._next_line())
+            if value is None:
+                continue
+            if "method" in value:
+                if "id" in value:
+                    self._answer_request(value)
+                continue
+            if value.get("id") == request_id:
+                return value
+
+    def _raise_for_error(self, method: str, answer: dict[str, Any]) -> dict[str, Any]:
+        """The answer's result, or the failure its error stands for."""
+        error = answer.get("error")
+        if error is None:
+            result = answer.get("result")
+            return result if isinstance(result, dict) else {}
+        if isinstance(error, dict) and error.get("code") == AUTH_REQUIRED_CODE:
+            raise SubscriptionSignInRequired(GROK_SUBSCRIPTION)
+        raise DriverError(f"Grok Build refused {method}: {_error_message(error)}")
+
+    def _initialize_protocol(self) -> None:
+        initialized = self._raise_for_error(
+            "initialize",
+            self._call(
+                "initialize",
+                {
+                    "protocolVersion": PROTOCOL_VERSION,
+                    "clientCapabilities": CLIENT_CAPABILITIES,
+                    "clientInfo": {"name": "cloud-agent", "title": "Cloud Agent", "version": "1"},
+                },
+            ),
+        )
+        if initialized.get("protocolVersion") != PROTOCOL_VERSION:
+            raise DriverError("Grok Build does not speak ACP version 1")
+        capabilities = initialized.get("agentCapabilities")
+        capabilities = capabilities if isinstance(capabilities, dict) else {}
+        params: dict[str, Any] = {"cwd": self._context.workdir, "mcpServers": []}
+        if self._resume_session_id:
+            session_capabilities = capabilities.get("sessionCapabilities")
+            if isinstance(session_capabilities, dict) and "resume" in session_capabilities:
+                method = "session/resume"
+            elif capabilities.get("loadSession") is True:
+                method = "session/load"
+            else:
+                raise DriverError("Grok Build cannot resume its session")
+            result = self._raise_for_error(
+                method, self._call(method, {**params, "sessionId": self._resume_session_id})
+            )
+            session_id: object = self._resume_session_id
+        else:
+            # Folded into the session's system prompt when it is created, and
+            # kept by every later process that resumes it.
+            instructions = self._context.platform_instructions
+            if instructions:
+                params["_meta"] = {"rules": instructions}
+            result = self._raise_for_error("session/new", self._call("session/new", params))
+            session_id = result.get("sessionId")
+        if not isinstance(session_id, str) or not session_id:
+            raise DriverError("Grok Build opened no session")
+        self.runtime.session_id = session_id
+        self._select_model(result)
+
+    def _select_model(self, result: dict[str, Any]) -> None:
+        """Run the turn's model, which a resumed session may not have kept.
+
+        Only when the session says it runs another one: the process was
+        started with the model, and a session that does not list its options
+        has nothing to change.
+        """
+        options = result.get("configOptions")
+        if not isinstance(options, list) or not self._model:
+            return
+        for option in options:
+            if (
+                isinstance(option, dict)
+                and option.get("category") == "model"
+                and isinstance(option.get("id"), str)
+                and option.get("currentValue") != self._model
+            ):
+                self._raise_for_error(
+                    "the model",
+                    self._call(
+                        "session/set_config_option",
+                        {
+                            "sessionId": self.runtime.session_id,
+                            "configId": option["id"],
+                            "value": self._model,
+                        },
+                    ),
+                )
+                return
+
+    def _answer_request(self, value: dict[str, Any]) -> None:
+        """Answer one request of the agent's: allow a permission once, refuse the rest."""
+        method = value.get("method")
+        if method == "session/request_permission":
+            params = value.get("params")
+            options = params.get("options") if isinstance(params, dict) else None
+            choices = {
+                option.get("kind"): option.get("optionId")
+                for option in options or []
+                if isinstance(option, dict) and isinstance(option.get("optionId"), str)
+            }
+            chosen = next((choices[kind] for kind in _ALLOW_KINDS if kind in choices), None)
+            outcome = (
+                {"outcome": "selected", "optionId": chosen} if chosen else {"outcome": "cancelled"}
+            )
+            self._send({"id": value.get("id"), "result": {"outcome": outcome}})
+            return
+        self._send(
+            {
+                "id": value.get("id"),
+                "error": {
+                    "code": METHOD_NOT_FOUND,
+                    "message": f"{method} is not offered by this client",
+                },
+            }
+        )
+
+    # -- a turn --------------------------------------------------------------
+
+    def _start_protocol_turn(
+        self, turn_input: TurnInput, turn: JsonResidentTurn[GrokRuntime]
+    ) -> None:
+        request_id = self._request_id("prompt")
+        turn.protocol_turn_id = request_id
+        self._send(
+            {
+                "id": request_id,
+                "method": "session/prompt",
+                "params": {
+                    "sessionId": self.runtime.session_id,
+                    "prompt": [{"type": "text", "text": turn_input.prompt}],
+                },
+            }
+        )
+
+    @staticmethod
+    def _answers_prompt(value: dict[str, Any], turn: JsonResidentTurn[GrokRuntime]) -> bool:
+        return (
+            "method" not in value
+            and value.get("id") == turn.protocol_turn_id
+            and ("result" in value or "error" in value)
+        )
+
+    def line_settles_turn(
+        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+    ) -> tuple[bool, bool, bool]:
+        """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
+        value = self._object(line)
+        if value is None or not self._answers_prompt(value, turn):
+            return False, False, False
+        if value.get("error") is not None:
+            return True, True, False
+        result = value.get("result")
+        reason = result.get("stopReason") if isinstance(result, dict) else None
+        return True, reason in _STOPPED, True
+
+    def event_for_protocol_line(
+        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+    ) -> HarnessEvent:
+        """The first event one line stands for."""
+        return self.events_for_protocol_line(line, turn)[0]
+
+    def events_for_protocol_line(
+        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+    ) -> list[HarnessEvent]:
+        """Every event one line of ``turn`` stands for; a block is reported when it ends."""
+        assert isinstance(turn, AcpTurn)
+        value = self._object(line)
+        if value is None:
+            return [HarnessEvent(LINE, raw_line=line)]
+        if self._answers_prompt(value, turn):
+            events = self._end_block(turn, line)
+            turn.preview.clear()
+            text = self._prompt_failure(value)
+            if text:
+                events.append(HarnessEvent(ERROR, {"text": text[:2000]}, raw_line=line))
+            return events or [HarnessEvent(LINE, raw_line=line)]
+        if "method" in value and "id" in value:
+            self._answer_request(value)
+            return [HarnessEvent(LINE, raw_line=line)]
+        raw_params = value.get("params")
+        params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+        update = params.get("update")
+        if (
+            value.get("method") != "session/update"
+            or not isinstance(update, dict)
+            or params.get("sessionId") != self.runtime.session_id
+        ):
+            return [HarnessEvent(LINE, raw_line=line)]
+        kind = update.get("sessionUpdate")
+        if kind == "agent_message_chunk":
+            return self._message_chunk(update, turn, line)
+        if kind == "agent_thought_chunk":
+            events = [] if turn.block_kind == THINKING else self._end_block(turn, line)
+            turn.block_kind = THINKING
+            self._gather(turn, self.runtime.chunk_text(update), limit=_THINKING_CHARS)
+            return events or [HarnessEvent(LINE, raw_line=line)]
+        if kind == "tool_call":
+            return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
+        if kind == "tool_call_update":
+            call_id = str(update.get("toolCallId") or "")
+            if not self.runtime.finished(update) or call_id in turn.finished_tools:
+                return [HarnessEvent(LINE, raw_line=line)]
+            return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
+        if kind == "plan":
+            text = _plan_text(update.get("entries"))
+            if not text:
+                return [HarnessEvent(LINE, raw_line=line)]
+            return [
+                *self._end_block(turn, line),
+                _from(self.runtime.text_event(THINKING, text[:_THINKING_CHARS]), line),
+            ]
+        # Commands, modes, titles and usage: nothing the conversation shows.
+        return [HarnessEvent(LINE, raw_line=line)]
+
+    def _message_chunk(
+        self, update: dict[str, Any], turn: AcpTurn, line: str
+    ) -> list[HarnessEvent]:
+        """Gather a piece of the answer, and preview it when a preview is due."""
+        message_id = update.get("messageId")
+        events: list[HarnessEvent] = []
+        if turn.block_kind != MESSAGE or (
+            isinstance(message_id, str) and message_id and message_id != turn.block_id
+        ):
+            events = self._end_block(turn, line)
+            turn.block_kind = MESSAGE
+            turn.block_id = (
+                message_id
+                if isinstance(message_id, str) and message_id
+                else f"acp-{secrets.token_hex(8)}"
+            )
+        text = self.runtime.chunk_text(update)
+        self._gather(turn, text)
+        assert turn.block_id is not None
+        piece = turn.preview.add(turn.block_id, text)
+        if piece:
+            events.append(HarnessEvent(RAW, piece, raw_line=line))
+        return events or [HarnessEvent(LINE, raw_line=line)]
+
+    @staticmethod
+    def _gather(turn: AcpTurn, text: str, *, limit: int | None = None) -> None:
+        if limit is not None:
+            text = text[: max(0, limit - turn.block_chars)]
+        if text:
+            turn.block_text.append(text)
+            turn.block_chars += len(text)
+
+    def _end_block(self, turn: AcpTurn, line: str) -> list[HarnessEvent]:
+        """The block being gathered, whole, now that something else has begun."""
+        kind, preview_id, text = turn.block_kind, turn.block_id, "".join(turn.block_text)
+        turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
+        if kind == MESSAGE and preview_id:
+            turn.preview.finish(preview_id)
+        if kind is None or not text.strip():
+            return []
+        if kind == MESSAGE:
+            return [_from(self.runtime.text_event(MESSAGE, text, preview_id), line)]
+        return [_from(self.runtime.text_event(THINKING, text), line)]
+
+    def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:
+        """A tool call's use the first time it is seen, and its result once it has one."""
+        call_id = str(update.get("toolCallId") or "")
+        events: list[HarnessEvent] = []
+        if not call_id or call_id not in turn.reported_tools:
+            use = self.runtime.tool_use(update)
+            if call_id:
+                turn.reported_tools.add(call_id)
+                turn.tool_names[call_id] = str(use.payload.get("name") or "tool")
+            events.append(_from(use, line))
+        if self.runtime.finished(update):
+            if call_id:
+                turn.finished_tools.add(call_id)
+            name = turn.tool_names.get(call_id) or str(update.get("title") or "tool")
+            events.append(_from(self.runtime.tool_result(update, name), line))
+        return events
+
+    @staticmethod
+    def _prompt_failure(value: dict[str, Any]) -> str:
+        """What the owner reads when the prompt failed or stopped short, else ``""``."""
+        error = value.get("error")
+        if error is not None:
+            if isinstance(error, dict) and error.get("code") == AUTH_REQUIRED_CODE:
+                # The sign-in ended (or was revoked) while the session ran.
+                return str(SubscriptionSignInRequired(GROK_SUBSCRIPTION))
+            return f"Grok Build could not run the turn: {_error_message(error)}"
+        result = value.get("result")
+        reason = result.get("stopReason") if isinstance(result, dict) else None
+        return _STOPPED.get(str(reason), "")
+
+    def interrupt_turn(self, turn: JsonResidentTurn[GrokRuntime]) -> None:
+        """Cancel the running prompt; the agent answers it with ``cancelled``."""
+        self._send({"method": "session/cancel", "params": {"sessionId": self.runtime.session_id}})
+
+    def fork_native(
+        self,
+        *,
+        source_session_id: str,
+        operation_id: str,
+        source_native_turn_no: int,
+    ) -> str:
+        """ACP has no fork: a Grok Build chat cannot be forked."""
+        del source_session_id, operation_id, source_native_turn_no
+        raise DriverError("Grok Build chats cannot be forked")
+
+
+def _from(event: NormalizedEvent, line: str) -> HarnessEvent:
+    """The adapter's event, its payload already bounded, as the line's own."""
+    return HarnessEvent(event.event_type, dict(event.payload or {}), raw_line=line)
+
+
+def _error_message(error: object) -> str:
+    """A JSON-RPC error's message, bounded; never its data, which may hold anything."""
+    if isinstance(error, dict):
+        return str(error.get("message") or "unknown error")[:500]
+    return "unknown error"
+
+
+def _plan_text(entries: object) -> str:
+    """An ACP plan as a checklist, or ``""`` for none."""
+    if not isinstance(entries, list):
+        return ""
+    marks = {"completed": "x", "in_progress": "~"}
+    lines = [
+        f"- [{marks.get(str(entry.get('status')), ' ')}] {entry.get('content')}"
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("content")
+    ]
+    return "Plan:\n" + "\n".join(lines) if lines else ""
+
+
+__all__ = ["CLIENT_CAPABILITIES", "PROTOCOL_VERSION", "AcpTurn", "GrokAcpSession"]

@@ -68,6 +68,7 @@ from cloud_agent_host.runtimes.http_bridge import member as http_member
 from cloud_agent_host.runtimes.live import get_driver, member_launch
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
 from cloud_agent_shared.plugins import validate_sandbox_plugins
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
@@ -776,7 +777,8 @@ class ResidentTransportFactory:
                 thread_id=launch.thread_id,
                 batch=preparation,
             ),
-            claude_config_dir=steps.config_dir(launch),
+            member_config_dir=steps.config_dir(launch),
+            platform_instructions=instructions,
         )
 
     def fork_native(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
@@ -788,6 +790,9 @@ class ResidentTransportFactory:
         source_native_turn_no: int,
     ) -> str:
         """Materialize or recover one prompt-free, journaled native fork."""
+        if not runtime_forks(source.launch.runtime_id):
+            # Refused before anything is journaled: there is nothing to recover.
+            raise DriverError(f"runtime {source.launch.runtime_id!r} has no native fork")
         source_id = source.native_session_id
         if not source_id:
             raise DriverError("native fork source has no settled session id")

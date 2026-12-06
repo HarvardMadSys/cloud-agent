@@ -52,13 +52,23 @@ class SubscriptionVendor:
     variable the platform already points at the member's private provider
     home: on the sandbox's disk, so everything in it can leave the sandbox in
     a checkpoint. The login (``credential_files``) is kept on the member's
-    tmpfs instead, one of two ways. With ``login_dir_env``, the CLI keeps its
-    login in the directory that variable names, and a copy found in the home
-    is removed. Without it, each of ``credential_files`` in the home is a
+    tmpfs instead, one of three ways. With ``login_dir_env``, the CLI keeps
+    its login in the directory that variable names; with ``login_file_env``,
+    in the file that variable names (the first of ``credential_files``, in
+    the member's login directory). Either way a copy found in the home is
+    removed. With neither, each of ``credential_files`` in the home is a
     symbolic link into that tmpfs, which only works for a CLI that writes the
     file in place rather than renaming a new one over it. ``clear_env`` lists
     every variable that would make the CLI use something other than that
     login: a subscription launch sets none of them.
+
+    ``status`` is empty for a CLI with no status command of its own; its live
+    protocol says instead, when its session starts, that nobody is signed in.
+    ``protocol`` is the platform's name for the API the CLI calls at its
+    vendor: bookkeeping only, since nothing relays or translates it.
+    ``cli_env`` is what every command of the CLI runs with on a subscription,
+    its launch and its sign-in alike: the vendor's own lock to the sign-in, and
+    whatever keeps the pinned CLI from replacing itself.
     """
 
     runtime: str
@@ -75,6 +85,9 @@ class SubscriptionVendor:
     clear_env: tuple[str, ...]
     #: The model ids a deployment offers until its administrator lists others.
     default_models: tuple[str, ...]
+    protocol: str
+    login_file_env: str | None = None
+    cli_env: tuple[tuple[str, str], ...] = ()
 
 
 CLAUDE_SUBSCRIPTION = SubscriptionVendor(
@@ -107,6 +120,7 @@ CLAUDE_SUBSCRIPTION = SubscriptionVendor(
     ),
     # The CLI's own aliases, which follow the newest model of each family.
     default_models=("opus", "sonnet", "haiku"),
+    protocol="anthropic_messages",
 )
 CODEX_SUBSCRIPTION = SubscriptionVendor(
     runtime="codex",
@@ -125,11 +139,55 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     clear_env=("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL"),
     # The models 0.145.0 lists in its picker.
     default_models=("gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5"),
+    protocol="responses",
+)
+GROK_SUBSCRIPTION = SubscriptionVendor(
+    runtime="grok",
+    agent="Grok Build",
+    account="Grok",
+    # Where the CLI sends a signed-in account's requests (its installer's
+    # default chat proxy).
+    origin="https://cli-chat-proxy.grok.com",
+    # The device-code flow: the CLI prints a URL and a code, the owner enters
+    # the code there, and the CLI finishes by itself.
+    login=("login", "--device-auth"),
+    # Grok Build has no status command: its ACP session answers session/new
+    # with "Authentication required" when nobody is signed in.
+    status=(),
+    home_env="GROK_HOME",
+    credential_files=("auth.json",),
+    login_dir_env=None,
+    # Grok Build reads and writes its login at the file this names, through a
+    # temporary file beside it and a rename (1.0.92), so that file is put in
+    # the member's login directory on tmpfs.
+    login_file_env="GROK_AUTH_PATH",
+    # A key, a token, a proxy, an enterprise identity provider or a login
+    # helper would each be used instead of, or alongside, the owner's sign-in
+    # (1.0.92's own list of credential variables included).
+    clear_env=(
+        "XAI_API_KEY",
+        "GROK_AUTH",
+        "GROK_CODE_XAI_API_KEY",
+        "GROK_EXTRA_AUTH_KEY",
+        "GROK_CLI_CHAT_PROXY_BASE_URL",
+        "GROK_PROXY_URL",
+        "GROK_DEPLOYMENT_KEY",
+        "GROK_OIDC_ISSUER",
+        "GROK_OIDC_CLIENT_ID",
+        "GROK_AUTH_PROVIDER_COMMAND",
+    ),
+    # Grok Build's own lock: it refuses an API key, whatever its config says,
+    # so only a grok.com sign-in runs it; and the image pins its release.
+    cli_env=(("GROK_DISABLE_API_KEY_AUTH", "1"), ("GROK_DISABLE_AUTOUPDATER", "1")),
+    # The models 1.0.92 lists over ACP.
+    default_models=("grok-4.6", "grok-4.5"),
+    protocol="chat_completions",
 )
 
 #: Every agent whose CLI can run on its vendor's own sign-in, by runtime id.
 SUBSCRIPTION_VENDORS: dict[str, SubscriptionVendor] = {
-    vendor.runtime: vendor for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION)
+    vendor.runtime: vendor
+    for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION, GROK_SUBSCRIPTION)
 }
 
 
@@ -163,6 +221,7 @@ def subscription_vendor(runtime: str) -> SubscriptionVendor | None:
 __all__ = [
     "CLAUDE_SUBSCRIPTION",
     "CODEX_SUBSCRIPTION",
+    "GROK_SUBSCRIPTION",
     "SIGN_IN_REQUIRED",
     "SUBSCRIPTION_CAPABILITY",
     "SUBSCRIPTION_PREFIX",

@@ -45,6 +45,7 @@ from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
 )
+from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.plugins import supported_plugin_runtimes
 from cloud_agent_shared.runtime_catalog import (
     registered_runtimes,
@@ -180,9 +181,22 @@ async def get_agent_config(
         # allowlisted public repository runs without a GitHub App at all (the
         # runner clones it anonymously).
         github_connected = bool(repos)
+    # An agent that speaks no connection's protocol (Grok Build) runs only on
+    # its owner's own sign-in: offered while that is, so the picker never
+    # offers an agent nothing could run.
+    signed_in = {
+        runtime
+        for source in subscribed
+        for runtimes in source.model_runtimes.values()
+        for runtime in runtimes
+    }
     return AgentConfigResponse(
         repos=repos,
-        runtimes=registered_runtimes(),
+        runtimes=[
+            runtime
+            for runtime in registered_runtimes()
+            if runtime_protocol(runtime) or runtime in signed_in
+        ],
         plugin_runtimes=supported_plugin_runtimes(),
         # An owner runs nothing until one of their own connections has a model
         # verified for some Agent; the composer then offers the way to set one

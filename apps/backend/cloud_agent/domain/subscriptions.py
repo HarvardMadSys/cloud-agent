@@ -58,6 +58,11 @@ _TERMS: dict[str, str] = {
         "OpenAI asks remotely hosted apps to apply for Sign in with ChatGPT before offering it. "
         "Each owner must also allow device code sign-in in their ChatGPT security settings."
     ),
+    "grok": (
+        "xAI publishes no rule for or against a platform hosting Grok Build on its users' own "
+        "Grok sign-ins; check xAI's terms for your deployment. Chats on Grok Build cannot be "
+        "forked."
+    ),
 }
 
 

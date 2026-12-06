@@ -31,6 +31,7 @@ from cloud_agent.schemas import (
     ToolCallResources,
 )
 from cloud_agent_shared.git.branches import branch_name_for
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
@@ -134,9 +135,11 @@ def _job_response(
         base_ref = None
     sandbox = job.get("thread_sandbox") or {}
     native_fork_available = bool(
-        # A turn on its owner's own subscription is no Fork anchor yet
+        # An agent with no native fork (Grok Build) is never a Fork anchor,
+        # and a turn on its owner's own subscription is none yet
         # (application.session_fork.refuse_ineligible_anchor).
-        not is_subscription_source(job.get("model_connection_id"))
+        runtime_forks(str(job.get("runtime") or ""))
+        and not is_subscription_source(job.get("model_connection_id"))
         and sandbox.get("native_fork_capable") is True
         and sandbox.get("native_state") == "ready"
         and sandbox.get("fork_operation_id") is None

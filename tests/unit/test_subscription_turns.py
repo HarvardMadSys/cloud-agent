@@ -82,6 +82,8 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
         models_key("claude-code"),
         enabled_key("codex"),
         models_key("codex"),
+        enabled_key("grok"),
+        models_key("grok"),
     }
     assert all(setting.category == CATEGORY for setting in SUBSCRIPTION_SETTINGS)
     assert all(key in settings.SETTINGS_BY_KEY for key in keys)
@@ -129,7 +131,11 @@ def test_what_a_subscription_cannot_run_reads_as_that(offer, source, changes, re
 
 @pytest.mark.parametrize(
     ("runtime", "model", "protocol"),
-    [("claude-code", "opus", "anthropic_messages"), ("codex", "gpt-5.5", "responses")],
+    [
+        ("claude-code", "opus", "anthropic_messages"),
+        ("codex", "gpt-5.5", "responses"),
+        ("grok", "grok-4.6", "chat_completions"),
+    ],
 )
 async def test_a_turn_resolves_to_its_agent_protocol_without_reading_a_row(
     offer, runtime, model, protocol

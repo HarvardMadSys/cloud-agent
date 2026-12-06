@@ -15,6 +15,7 @@ const AGENT_NAMES: Record<string, string> = {
   pi: 'pi',
   opencode: 'OpenCode',
   kilo: 'Kilo Code',
+  grok: 'Grok Build',
 };
 
 export function agentName(runtime: string): string {
