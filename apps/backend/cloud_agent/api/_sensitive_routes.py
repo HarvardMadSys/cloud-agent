@@ -6,9 +6,11 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from cloud_agent.api.errors import raising_http
+from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine
@@ -26,6 +28,18 @@ def no_store_exception(exc: HTTPException) -> HTTPException:
     """Add ``no-store`` without discarding challenges or other HTTP headers."""
     exc.headers = {**(exc.headers or {}), "Cache-Control": "no-store"}
     return exc
+
+
+def encodable_json_response(content: Any, *, status_code: int) -> JSONResponse:
+    """A JSON response with half of any surrogate pair in it replaced (U+FFFD).
+
+    For a validation answer, which repeats what the body sent: where each
+    error is names the body's own keys, and FastAPI's default answer also
+    repeats each refused value. JSON can carry half a surrogate pair, but
+    Starlette writes UTF-8, which cannot encode one: the answer would fail as
+    it was written, and the 422 would be answered as a 500.
+    """
+    return JSONResponse(status_code=status_code, content=encodable_json(content))
 
 
 class SensitiveRoute(APIRoute):
@@ -77,4 +91,4 @@ class SensitiveRoute(APIRoute):
         return sensitive
 
 
-__all__ = ["SensitiveRoute", "no_store", "no_store_exception"]
+__all__ = ["SensitiveRoute", "encodable_json_response", "no_store", "no_store_exception"]

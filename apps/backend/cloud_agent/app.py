@@ -12,7 +12,7 @@ requires the retained container and native CLI state.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -23,11 +23,13 @@ from starlette.responses import JSONResponse, PlainTextResponse
 
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
 from cloud_agent.api._parameters import refuse_unstorable_parameters
-from cloud_agent.api._sensitive_routes import no_store
+from cloud_agent.api._sensitive_routes import encodable_json_response, no_store
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.logging_utils import configure_process_logging, get_logger
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-from cloud_agent_shared.storable_text import encodable_json
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -61,6 +63,11 @@ def install_repository_access_errors(app: FastAPI) -> None:
 ADMIN_READ_PREFIXES = ("/admin",)
 
 
+def _input_free(errors: Sequence[Any]) -> list[dict[str, Any]]:
+    """Where each validation error is and why, without the input it refused."""
+    return [{"loc": error["loc"], "msg": error["msg"], "type": error["type"]} for error in errors]
+
+
 def install_admin_no_store(
     app: FastAPI, *, prefixes: tuple[str, ...] = ADMIN_READ_PREFIXES
 ) -> None:
@@ -70,9 +77,9 @@ def install_admin_no_store(
     FastAPI builds a fresh response for a raised refusal and for its own
     validation errors. These handlers wrap the defaults instead of replacing
     them (the validation answer keeps the default's shape, with what it repeats
-    made encodable), and are registered here rather than as middleware:
-    middleware would also sit in front of the event streams, which are
-    long-lived by design.
+    made encodable and an input JSON cannot write left out), and are registered
+    here rather than as middleware: middleware would also sit in front of the
+    event streams, which are long-lived by design.
     """
     normalized = tuple(prefix.rstrip("/") for prefix in prefixes)
 
@@ -87,23 +94,33 @@ def install_admin_no_store(
                 # Validation errors normally echo invalid input. Settings,
                 # pgAdmin setup and query filters can contain credentials,
                 # even when the request body is malformed.
-                response = JSONResponse(
-                    status_code=422,
-                    content={
-                        "detail": [
-                            {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
-                            for error in exc.errors()
-                        ]
-                    },
+                response = encodable_json_response(
+                    {"detail": _input_free(exc.errors())}, status_code=422
                 )
             else:
-                # FastAPI's own answer, which repeats each refused input. Half
-                # a surrogate pair is replaced in what it repeats: Starlette
-                # writes UTF-8, which has none, and the 422 would be a 500.
-                response = JSONResponse(
-                    status_code=422,
-                    content={"detail": encodable_json(jsonable_encoder(exc.errors()))},
-                )
+                try:
+                    # FastAPI's own answer, which repeats each refused input.
+                    response = encodable_json_response(
+                        {"detail": jsonable_encoder(exc.errors())}, status_code=422
+                    )
+                except (RecursionError, ValueError) as unwritable:
+                    # Some inputs cannot be repeated: one nested deeper than
+                    # Python's recursion limit, and a number JSON has no
+                    # spelling for (NaN, Infinity), which Starlette reads but
+                    # refuses to write. Where each error is and why is still
+                    # answered, without the input. The warning names neither
+                    # the input nor where it was: a location holds body keys.
+                    logger.warning(
+                        "validation_answer_without_input",
+                        extra={
+                            "event": "validation_answer_without_input",
+                            "path": request.url.path,
+                            "error": type(unwritable).__name__,
+                        },
+                    )
+                    response = encodable_json_response(
+                        {"detail": _input_free(exc.errors())}, status_code=422
+                    )
         else:
             response = await http_exception_handler(request, exc)  # type: ignore[arg-type]
         if any(
