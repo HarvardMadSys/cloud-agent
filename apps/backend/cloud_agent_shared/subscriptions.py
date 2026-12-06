@@ -183,11 +183,60 @@ GROK_SUBSCRIPTION = SubscriptionVendor(
     default_models=("grok-4.6", "grok-4.5"),
     protocol="chat_completions",
 )
+MUSE_SUBSCRIPTION = SubscriptionVendor(
+    runtime="muse",
+    agent="Muse Code",
+    account="Meta",
+    # Where the CLI sends a signed-in account's requests (its Meta provider's
+    # default).
+    origin="https://api.meta.ai",
+    # The device-code flow: the CLI prints a URL and a code, the owner approves
+    # the code in their browser, and the CLI finishes by itself.
+    login=("login",),
+    # Muse Code has no status command (``muse auth`` only stores API keys):
+    # its ACP session answers session/new with "log in to Muse before opening
+    # a session" when nobody is signed in.
+    status=(),
+    # The chat's own Muse data home on the sandbox's disk, where its sessions
+    # are kept.
+    home_env="XDG_DATA_HOME",
+    # Muse Code keeps all of its configuration, its login included, under
+    # ``$XDG_CONFIG_HOME/muse`` (1.4.25), so that variable names the member's
+    # login dir itself, and no file of the login is ever in the data home.
+    credential_files=(),
+    login_dir_env="XDG_CONFIG_HOME",
+    # An API key, extra headers, another routing or backend lane, flags that
+    # change either, another provider's key or endpoint, or the CLI's own
+    # internal overrides would each be used instead of, or alongside, the
+    # owner's sign-in (1.4.25's own list of variables).
+    clear_env=(
+        "META_API_KEY",
+        "MUSE_CUSTOM_HEADERS",
+        "MUSE_WWW_ROUTING",
+        "MUSE_LANE_BACKEND",
+        "MUSE_FLAGS",
+        "MUSE_MODEL",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_BASE_URL",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_BASE_URL",
+        "TBH_MODEL",
+        "TBH_EVAL_APPEND_SYSTEM_PROMPT",
+        "TBH_EVAL_APPEND_SYSTEM_PROMPT_FILE",
+        "TBH_EVAL_APPEND_DEVELOPER_PROMPT_FILE",
+    ),
+    # The models 1.4.25 names.
+    default_models=("muse-spark-1.3", "muse-spark-1.2"),
+    # Bookkeeping only: Meta's API is closest to chat completions.
+    protocol="chat_completions",
+)
 
 #: Every agent whose CLI can run on its vendor's own sign-in, by runtime id.
 SUBSCRIPTION_VENDORS: dict[str, SubscriptionVendor] = {
     vendor.runtime: vendor
-    for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION, GROK_SUBSCRIPTION)
+    for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION, GROK_SUBSCRIPTION, MUSE_SUBSCRIPTION)
 }
 
 
@@ -222,6 +271,7 @@ __all__ = [
     "CLAUDE_SUBSCRIPTION",
     "CODEX_SUBSCRIPTION",
     "GROK_SUBSCRIPTION",
+    "MUSE_SUBSCRIPTION",
     "SIGN_IN_REQUIRED",
     "SUBSCRIPTION_CAPABILITY",
     "SUBSCRIPTION_PREFIX",

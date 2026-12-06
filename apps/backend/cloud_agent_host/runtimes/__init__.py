@@ -22,7 +22,7 @@ under ``tests/fixtures/agent_runtime_streams/`` pin their observed CLI formats;
 version pins and image wrappers live alongside ``deploy/sandbox/``.
 """
 
-from .acp.adapter import GrokRuntime
+from .acp.adapter import GrokRuntime, MuseRuntime
 from .base import (
     EMPTY_RUNTIME_MCP_CONFIG,
     MCP_SERVERS_ENV,
@@ -93,6 +93,7 @@ __all__ = [
     "KiloRuntime",
     "MessagesBaseUrl",
     "MessagesViaChatUrl",
+    "MuseRuntime",
     "NormalizedEvent",
     "OpencodeRuntime",
     "PiRuntime",

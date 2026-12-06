@@ -403,7 +403,7 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
 def test_complete_local_stack_runs_every_native_session_driver(local_compose: dict):
     from cloud_agent_host.runtimes import registered_runtimes
 
-    expected = {"claude-code", "codex", "pi", "opencode", "kilo", "grok"}
+    expected = {"claude-code", "codex", "pi", "opencode", "kilo", "grok", "muse"}
     assert set(registered_runtimes()) == expected
     for service_name in ("runner", "sandbox-manager"):
         configured = local_compose["services"][service_name]["environment"]

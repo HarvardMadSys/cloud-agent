@@ -16,6 +16,7 @@ const AGENT_NAMES: Record<string, string> = {
   opencode: 'OpenCode',
   kilo: 'Kilo Code',
   grok: 'Grok Build',
+  muse: 'Muse Code',
 };
 
 export function agentName(runtime: string): string {
@@ -31,7 +32,9 @@ const NAMED_SERVERS = 2;
  * Each server runs its own image's default, so the label shows it when every
  * server agrees and says so when they do not.
  */
-function defaultLabel(servers: NamedHost[], runtime: string): string {
+function defaultLabel(servers: NamedHost[], runtime: string, release: boolean): string {
+  // No image carries a vendor's release: without a version it does not run.
+  if (release) return 'Not installed';
   const versions = new Set(
     servers.flatMap(({ host }) => {
       const version = host.runtime_versions?.[runtime];
@@ -47,13 +50,13 @@ function versionOptions(versions: string[]) {
   return versions.map((version) => ({ value: version, label: version }));
 }
 
-/** Versions on servers, grouped apart from npm releases when there are any to download. */
-function versionChoices(versions: string[], fromNpm: string[]): SelectItem[] {
-  if (fromNpm.length === 0) return versionOptions(versions);
-  return [
-    { label: 'On servers', options: versionOptions(versions) },
-    { label: 'Download from npm', options: versionOptions(fromNpm) },
-  ];
+/** Versions on servers, grouped apart from releases when there are any to download. */
+function versionChoices(versions: string[], toDownload: string[], from: string): SelectItem[] {
+  if (toDownload.length === 0) return versionOptions(versions);
+  const download = { label: `Download from ${from}`, options: versionOptions(toDownload) };
+  // A vendor's release is on no server until it is installed.
+  if (versions.length === 0) return [download];
+  return [{ label: 'On servers', options: versionOptions(versions) }, download];
 }
 
 /**
@@ -74,12 +77,26 @@ function lacking(servers: NamedHost[], runtime: string, version: string) {
 function LackingNote({
   missing,
   pending,
+  release = false,
 }: {
   missing: { name: string; fallback: string | null }[];
   pending: boolean;
+  /** A vendor's release, which a server without it cannot run at all. */
+  release?: boolean;
 }) {
   const verb = pending ? 'would use' : 'use';
   if (missing.length === 0) return null;
+  if (release) {
+    return (
+      <p className="mt-2 text-xs leading-5 text-status-warning">
+        Not yet on{' '}
+        {missing.length > NAMED_SERVERS
+          ? `${missing.length} servers`
+          : missing.map(({ name }) => name).join(' and ')}
+        : new chats there cannot run it until it downloads.
+      </p>
+    );
+  }
   if (missing.length > NAMED_SERVERS) {
     return (
       <p className="mt-2 text-xs leading-5 text-status-warning">
@@ -132,7 +149,8 @@ function previousLabel(previous: string | null): string {
 }
 
 /**
- * Update one agent to npm's latest release, and follow the update through.
+ * Update one agent to its latest release (npm's, or the newest vendor release
+ * pinned here), and follow the update through.
  *
  * Two states an admin waits on — downloading, then updated — and failed when
  * a server could not download or check the version, in which case new chats
@@ -234,7 +252,8 @@ export function UpdateControls({
             onClick={() => onUpdate(item.runtime, item.latest_version as string)}
             className="ui-button ui-button-primary min-h-11"
           >
-            Update to {item.latest_version}
+            {item.source === 'release' && !item.current_version ? 'Install' : 'Update to'}{' '}
+            {item.latest_version}
           </button>
           {rollback}
         </div>
@@ -273,6 +292,23 @@ function DownloadNote({ version, missing }: { version: string; missing: number }
   );
 }
 
+/** Where a version the servers lack downloads from: npm, or the agent's own vendor. */
+function downloadSource(update: RuntimeUpgradeItem | undefined): string {
+  if (update?.source !== 'release') return 'npm';
+  return update.publisher ?? 'its publisher';
+}
+
+/** The saved version is on no server; a vendor's release has no image default to fall back on. */
+function UnavailableNote({ release }: { release: boolean }) {
+  return (
+    <p className="mt-2 text-xs leading-5 text-status-warning">
+      {release
+        ? 'No server holds the saved version. New chats cannot run it until it downloads again.'
+        : 'The saved version is no longer available. Servers use their installed default.'}
+    </p>
+  );
+}
+
 function VersionRow({
   runtime,
   versions,
@@ -297,18 +333,20 @@ function VersionRow({
   updateBusy: boolean;
   onUpdate: (runtime: string, version: string) => void;
   onRollback: (runtime: string, version: string | null) => void;
-  /** npm's releases, for an agent the page can update. */
+  /** Its releases (npm's, or its vendor's pinned here), for an agent the page can update. */
   releases?: RuntimeVersions;
   waiting: boolean;
 }) {
   const [draft, setDraft] = useState(saved);
+  // A vendor's own release, which no image carries.
+  const release = update?.source === 'release';
   const unavailable = saved !== '' && !versions.includes(saved);
   const pending = draft !== saved;
   const shown = pending ? draft : saved;
   // A version no server has gets its own line below; a partial gap names servers.
   const missing = shown === '' || (!pending && unavailable) ? [] : lacking(servers, runtime, shown);
   // Releases no server has yet; the saved one keeps its own disabled line.
-  const fromNpm = (releases?.versions ?? []).filter(
+  const toDownload = (releases?.versions ?? []).filter(
     (version) => !versions.includes(version) && version !== saved,
   );
   // An agent the page can update downloads a release first wherever it is
@@ -334,15 +372,11 @@ function VersionRow({
         <label htmlFor={`agent-version-${runtime}`} className="text-sm font-medium text-foreground">
           {agentName(runtime)}
         </label>
-        {unavailable && !pending && (
-          <p className="mt-2 text-xs leading-5 text-status-warning">
-            The saved version is no longer available. Servers use their installed default.
-          </p>
-        )}
+        {unavailable && !pending && <UnavailableNote release={release} />}
         {downloads ? (
           <DownloadNote version={draft} missing={missing.length} />
         ) : (
-          <LackingNote missing={missing} pending={pending} />
+          <LackingNote missing={missing} pending={pending} release={release} />
         )}
         {releases?.deprecated && (
           <p className="mt-2 break-words text-xs leading-5 text-muted">
@@ -364,11 +398,11 @@ function VersionRow({
             onValueChange={setDraft}
             className="ui-input min-h-11 min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
             options={[
-              { value: '', label: defaultLabel(servers, runtime) },
+              { value: '', label: defaultLabel(servers, runtime, release) },
               ...(unavailable
                 ? [{ value: saved, label: `${saved} (unavailable)`, disabled: true }]
                 : []),
-              ...versionChoices(versions, fromNpm),
+              ...versionChoices(versions, toDownload, downloadSource(update)),
             ]}
           />
           <button
@@ -422,7 +456,7 @@ export default function AgentVersions({
   updateError?: string | null;
   onUpdate?: (runtime: string, version: string) => void;
   onRollback?: (runtime: string, version: string | null) => void;
-  /** npm's releases per agent the page can update, as they arrive. */
+  /** Releases per agent the page can update, as they arrive. */
   releases?: Record<string, RuntimeVersions>;
 }) {
   const updateFor = new Map((updates ?? []).map((item) => [item.runtime, item]));
@@ -435,6 +469,12 @@ export default function AgentVersions({
     ...entries.keys(),
     ...servers.flatMap(({ host }) => Object.keys(host.runtime_versions ?? {})),
   ]);
+  // A vendor's release is on no server until an admin installs it here.
+  if (entries.size > 0) {
+    for (const item of updates ?? []) {
+      if (item.source === 'release' && !entries.has(item.runtime)) entries.set(item.runtime, []);
+    }
+  }
   return (
     <section className="ui-card mt-6 p-4 sm:p-6">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Agent versions</h2>
@@ -473,7 +513,10 @@ export default function AgentVersions({
                   onUpdate={onUpdate}
                   onRollback={onRollback}
                   releases={releases[runtime]}
-                  waiting={registryWaitingOn.length > 0}
+                  // A vendor's release does not come from the package registry.
+                  waiting={
+                    updateFor.get(runtime)?.source !== 'release' && registryWaitingOn.length > 0
+                  }
                 />
               ))}
           </div>
@@ -516,7 +559,10 @@ export default function AgentVersions({
                         {name}
                       </th>
                       <td className="p-2">{agentName(runtime)}</td>
-                      <td className="p-2">{host.runtime_versions?.[runtime] ?? 'Not reported'}</td>
+                      <td className="p-2">
+                        {host.runtime_versions?.[runtime] ??
+                          (updateFor.get(runtime)?.source === 'release' ? 'None' : 'Not reported')}
+                      </td>
                       <td className="p-2">
                         {host.runtime_versions_available?.[runtime]?.join(', ') || 'Not reported'}
                       </td>

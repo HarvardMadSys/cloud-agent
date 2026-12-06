@@ -135,7 +135,7 @@ async def test_each_updatable_agent_is_listed_beside_its_latest_release(api):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     items = _by_runtime(response.json())
-    assert sorted(items) == ["claude-code", "codex", "opencode", "pi"]
+    assert sorted(items) == ["claude-code", "codex", "muse", "opencode", "pi"]
     assert items["claude-code"] == {
         "runtime": "claude-code",
         "current_version": "2.1.220",
@@ -144,11 +144,61 @@ async def test_each_updatable_agent_is_listed_beside_its_latest_release(api):
         "latest_error": None,
         "update_available": True,
         "upgrade": None,
+        "source": "npm",
+        "publisher": None,
     }
     # pi's image default is the last release of the package pi left; the
     # update is the latest of the one it moved to.
     assert (items["pi"]["current_version"], items["pi"]["latest_version"]) == ("0.73.1", "1.2.0")
     assert items["pi"]["update_available"] is True
+
+
+MUSE = "1.4.25-R9361.1"
+
+
+async def test_a_vendor_release_installs_only_a_version_this_deployment_pins(api):
+    """Muse Code is in no image: the page offers Meta's pinned release, and npm is not asked."""
+    client, store, audited, _registry = api
+
+    listed = _by_runtime((await client.get("/admin/agent/runtime-upgrades")).json())
+    assert listed["muse"] == {
+        "runtime": "muse",
+        "current_version": None,
+        "default_version": None,
+        "latest_version": MUSE,
+        "latest_error": None,
+        "update_available": True,
+        "upgrade": None,
+        "source": "release",
+        "publisher": "Meta",
+    }
+    menu = (await client.get("/admin/agent/runtime-upgrades/muse/versions")).json()
+    assert (menu["versions"], menu.get("error"), menu.get("deprecated")) == ([MUSE], None, None)
+
+    refused = await client.post(
+        "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": "1.4.26-R1.1"}
+    )
+    assert refused.status_code == 422
+    assert (
+        refused.json()["detail"] == "muse 1.4.26-R1.1 is not a Meta release this deployment pins."
+    )
+    assert (store.host_pool.requests, audited) == ([], [])
+
+    installed = await client.post(
+        "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
+    )
+    assert installed.status_code == 200
+    assert store.host_pool.requests == [
+        {"runtime": "muse", "version": MUSE, "requested_by": "admin@test"}
+    ]
+    assert audited == [
+        (
+            "agent.runtime_version.upgrade",
+            {"runtime": "muse", "version": MUSE, "previous_version": None},
+        )
+    ]
+    item = _by_runtime(installed.json())["muse"]
+    assert (item["upgrade"]["state"], item["update_available"]) == ("downloading", False)
 
 
 async def test_a_chosen_version_shows_only_once_a_host_cannot_download_it(api):
@@ -380,6 +430,11 @@ async def test_no_update_starts_while_an_online_server_uses_another_registry(api
         assert "runner-a" in refused.json()["detail"]
         assert store.host_pool.requests == []
         assert audited == []
+        # A vendor's own release comes from no package registry.
+        vendor = await client.post(
+            "/admin/agent/runtime-upgrades", json={"runtime": "muse", "version": MUSE}
+        )
+        assert vendor.status_code == 200
 
         store.host_pool.hosts[0]["config_reports"] = {
             "runtime_registry_url": "https://npm.example.org"

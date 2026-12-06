@@ -1,24 +1,30 @@
-"""Grok Build's resident process: its Agent Client Protocol (ACP) mode over stdio.
+"""Agents whose resident process is their Agent Client Protocol (ACP) mode over stdio.
 
 ACP is JSON-RPC 2.0, one message per line. The client (this host) starts a
 session with ``session/new`` or picks one up with ``session/load``, sends each
 turn as ``session/prompt``, and reads the agent's progress from
 ``session/update`` notifications until the prompt's own response says why the
 turn stopped. :mod:`cloud_agent_host.runtimes.acp.session` speaks it; this
-module builds the process and maps one update onto the platform's events.
+module builds each agent's process and maps one update onto the platform's
+events.
 
-Grok Build runs only on its owner's own Grok sign-in (``SubscriptionBaseUrl``):
-it is given no key, no Base URL and no MCP relay. Verified against 1.0.92 with
-an empty home: ``initialize`` answers without a sign-in, and ``session/new``
-then answers ``Authentication required`` (JSON-RPC error ``-32000``).
+Every agent here runs only on its owner's own vendor sign-in
+(``SubscriptionBaseUrl``): it is given no key, no Base URL and no MCP relay.
+Verified with an empty home: Grok Build 1.0.92 and Muse Code 1.4.25 both
+answer ``initialize`` without a sign-in, and then ``session/new`` with the
+JSON-RPC error ``-32000``.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
-from cloud_agent_shared.runtime_catalog import GROK
-from cloud_agent_shared.subscriptions import GROK_SUBSCRIPTION
+from cloud_agent_shared.runtime_catalog import GROK, MUSE, RuntimeDefinition
+from cloud_agent_shared.subscriptions import (
+    GROK_SUBSCRIPTION,
+    MUSE_SUBSCRIPTION,
+    SubscriptionVendor,
+)
 
 from ..base import (
     EMPTY_RUNTIME_MCP_CONFIG,
@@ -60,25 +66,26 @@ def _content_text(content: Any) -> str:
     return ""
 
 
-class GrokRuntime(AgentRuntime):
-    """Grok Build (``grok agent stdio``), one resident ACP process per member.
+class AcpRuntime(AgentRuntime):
+    """One agent CLI's ACP mode, one resident process per member.
 
-    ``--no-leader`` keeps the member's process its own: Grok can otherwise
-    hand sessions to a shared leader process, which a sibling member would
-    share. ``--always-approve`` runs its tools without asking, as every other
-    agent here runs in its sandbox; a permission request that still arrives
-    is answered by the session. It is not given ``--trust``, so a repository's
-    own ``.grok`` configuration (its MCP servers and plugins) is not loaded at
-    startup. The platform's instructions reach it as a home rule
-    (``$GROK_HOME/rules``), which Grok loads in every project.
+    Each agent names its catalog entry and the vendor it signs in to, and
+    builds its own argv and environment around the member's own home
+    (``config_dir``): everything else, the protocol included, is shared.
     """
 
-    name = GROK.name
-    binary = "grok"
+    #: The agent's catalog entry, and the vendor its CLI signs in to.
+    definition: ClassVar[RuntimeDefinition]
+    vendor: ClassVar[SubscriptionVendor]
 
     def __init__(self) -> None:
         """Remember this member's native ACP session id."""
         self.session_id: str | None = None
+
+    @property
+    def agent(self) -> str:
+        """The agent, as people name it."""
+        return self.vendor.agent
 
     def prepare_live(
         self,
@@ -95,7 +102,7 @@ class GrokRuntime(AgentRuntime):
         activation_dir: str | None = None,
         config_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
-        """Build ``grok agent stdio`` for the member whose home is ``config_dir``.
+        """Build the agent's ACP process for the member whose home is ``config_dir``.
 
         The session, not the argv, names a resumed session (``session/load``).
         """
@@ -103,35 +110,35 @@ class GrokRuntime(AgentRuntime):
         del resume_session_id
         if not isinstance(model_base_url, SubscriptionBaseUrl):
             raise RuntimeConnectionUnsupportedError(
-                "Grok Build runs only on its owner's own Grok sign-in"
+                f"{self.agent} runs only on its owner's own {self.vendor.account} sign-in"
             )
         if not config_dir:
             raise RuntimeConnectionUnsupportedError(
-                "Grok Build needs its member's own home to keep its sessions in"
+                f"{self.agent} needs its member's own home to keep its sessions in"
             )
         self._require_empty_mcp_config(mcp_config)
         self._check_effort(reasoning_effort)
-        argv = [
-            self.binary,
-            "agent",
-            "--no-leader",
-            "--always-approve",
-            "--model",
-            model,
-            "stdio",
-        ]
         # Nothing that would outrank the owner's sign-in: the launch's sign-in
-        # check removes every name in GROK_SUBSCRIPTION.clear_env from the
-        # whole environment, the owner's own variables included.
-        env = {
-            "GROK_HOME": config_dir,
-            # No API key, whatever the config says; no self-update.
-            **dict(GROK_SUBSCRIPTION.cli_env),
-            # Nobody is at the sandbox to answer a question mid-turn: the
-            # agent decides, and the owner steers with the next message.
-            "GROK_ASK_USER_QUESTION": "0",
-        }
-        return argv, env
+        # check removes every name in the vendor's ``clear_env`` from the whole
+        # environment, the owner's own variables included.
+        return self.live_argv(model), self.live_env(config_dir)
+
+    def live_argv(self, model: str) -> list[str]:
+        """The agent's ACP process, running ``model``."""
+        raise NotImplementedError
+
+    def live_env(self, home: str) -> dict[str, str]:
+        """What the agent's process adds to its environment, given its member's home."""
+        raise NotImplementedError
+
+    def session_meta(self, instructions: str) -> dict[str, Any] | None:
+        """``session/new``'s ``_meta`` carrying the platform's instructions, if the agent reads one.
+
+        ``None`` for an agent with no such field: the session then puts the
+        instructions ahead of its first prompt instead.
+        """
+        del instructions
+        return None
 
     def parse_event(self, line: str) -> NormalizedEvent | None:
         """Lines are mapped by the session, which holds the turn's state."""
@@ -140,7 +147,9 @@ class GrokRuntime(AgentRuntime):
 
     def capabilities(self) -> RuntimeCapabilities:
         """No MCP relay and no reasoning control yet."""
-        return RuntimeCapabilities(mcp=GROK.mcp, reasoning_efforts=GROK.reasoning_efforts)
+        return RuntimeCapabilities(
+            mcp=self.definition.mcp, reasoning_efforts=self.definition.reasoning_efforts
+        )
 
     @staticmethod
     def tool_use(update: dict[str, Any]) -> NormalizedEvent:
@@ -194,4 +203,83 @@ class GrokRuntime(AgentRuntime):
         return _content_text(update.get("content"))
 
 
-__all__ = ["AUTH_REQUIRED_CODE", "GrokRuntime"]
+class GrokRuntime(AcpRuntime):
+    """Grok Build (``grok agent stdio``).
+
+    ``--no-leader`` keeps the member's process its own: Grok can otherwise
+    hand sessions to a shared leader process, which a sibling member would
+    share. ``--always-approve`` runs its tools without asking, as every other
+    agent here runs in its sandbox; a permission request that still arrives
+    is answered by the session. It is not given ``--trust``, so a repository's
+    own ``.grok`` configuration (its MCP servers and plugins) is not loaded at
+    startup. The platform's instructions reach it as ``_meta.rules`` on
+    ``session/new``, which Grok folds into the session's system prompt.
+    """
+
+    name = GROK.name
+    binary = "grok"
+    definition = GROK
+    vendor = GROK_SUBSCRIPTION
+
+    def live_argv(self, model: str) -> list[str]:
+        """``grok agent --no-leader --always-approve --model <model> stdio``."""
+        return [self.binary, "agent", "--no-leader", "--always-approve", "--model", model, "stdio"]
+
+    def live_env(self, home: str) -> dict[str, str]:
+        """Its own home, its lock to the sign-in, and no question asked mid-turn."""
+        return {
+            "GROK_HOME": home,
+            # No API key, whatever the config says; no self-update.
+            **dict(GROK_SUBSCRIPTION.cli_env),
+            # Nobody is at the sandbox to answer a question mid-turn: the
+            # agent decides, and the owner steers with the next message.
+            "GROK_ASK_USER_QUESTION": "0",
+        }
+
+    def session_meta(self, instructions: str) -> dict[str, Any] | None:
+        """Grok Build's ``_meta.rules``."""
+        return {"rules": instructions}
+
+
+class MuseRuntime(AcpRuntime):
+    """Muse Code (``muse acp``).
+
+    ``--provider meta`` keeps it on its owner's Meta sign-in, whatever its
+    settings say. ``--disable-sandbox`` leaves isolation to the chat's own
+    sandbox, as every agent here: Muse's would need privileges that sandbox
+    does not grant. ``--disable-request-user-input``: nobody is at the sandbox
+    to answer a question mid-turn, and a permission request is answered by the
+    session. It is not given ``--trust-workspace``, so a repository's own Muse
+    rules, skills and MCP servers are not loaded (1.4.25). Muse Code reads no
+    instructions from ``session/new``, so the session puts the platform's
+    ahead of the first prompt of a new session.
+
+    Its data home (``XDG_DATA_HOME``), where its sessions are kept, is the
+    member's own home for this chat; its configuration, the login included,
+    is in the member's login dir (``MUSE_SUBSCRIPTION.login_dir_env``).
+    """
+
+    name = MUSE.name
+    binary = "muse"
+    definition = MUSE
+    vendor = MUSE_SUBSCRIPTION
+
+    def live_argv(self, model: str) -> list[str]:
+        """``muse acp --provider meta --model <model>``, its own sandbox and questions off."""
+        return [
+            self.binary,
+            "acp",
+            "--provider",
+            "meta",
+            "--model",
+            model,
+            "--disable-sandbox",
+            "--disable-request-user-input",
+        ]
+
+    def live_env(self, home: str) -> dict[str, str]:
+        """Its data home, this chat's own."""
+        return {"XDG_DATA_HOME": home, **dict(MUSE_SUBSCRIPTION.cli_env)}
+
+
+__all__ = ["AUTH_REQUIRED_CODE", "AcpRuntime", "GrokRuntime", "MuseRuntime"]

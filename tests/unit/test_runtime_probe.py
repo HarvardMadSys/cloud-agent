@@ -35,10 +35,13 @@ from tests.support.owners import on_connection
 
 from cloud_agent_host import runtime_probe
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT, SANDBOX_GID
-from cloud_agent_host.drivers import TurnResult
+from cloud_agent_host.drivers import DriverError, TurnResult
 from cloud_agent_host.runtime_probe import PROBE_MODEL_PORT, ProbeResult, probe_runtime
 from cloud_agent_host.runtime_probe_model import MODEL, REPLY
+from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 from cloud_agent_host.runtimes.events import MESSAGE, RAW, NormalizedEvent
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_shared.subscriptions import MUSE_SUBSCRIPTION
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -746,3 +749,101 @@ def test_the_model_source_is_the_module_the_tests_import() -> None:
     assert runtime_probe._model_source() == Path(runtime_probe_model.__file__).read_text(
         encoding="utf-8"
     )
+
+
+# ── an agent that runs only on its owner's own sign-in ────────────────────
+
+MUSE = "1.4.25-R9361.1"
+
+
+class _SignIn(FakeSession):
+    """A session whose start ends as ``ending`` says: refused, crashed, or opened."""
+
+    def __init__(self, ending: Exception | None, stderr: str = "") -> None:
+        super().__init__(FakeTurn([], _completed()), stderr=stderr)
+        self.ending = ending
+
+    def ensure_started(self, **kwargs: Any) -> None:
+        self.started_with = kwargs
+        if self.ending is not None:
+            raise self.ending
+
+
+def _sign_in(
+    monkeypatch: pytest.MonkeyPatch, session: _SignIn
+) -> tuple[ProbeResult, list[Any], FakeBox]:
+    launched: list[Any] = []
+
+    def launch_live(context: Any) -> _SignIn:
+        launched.append(context)
+        return session
+
+    monkeypatch.setattr(
+        runtime_probe, "get_driver", lambda _runtime: SimpleNamespace(launch_live=launch_live)
+    )
+    box = FakeBox()
+    return runtime_probe._sign_in_refused(box, "muse", MUSE), launched, box
+
+
+def test_a_release_on_its_owners_sign_in_passes_by_refusing_a_session(monkeypatch) -> None:
+    """No model can answer it here: what proves it runs is its refusal with nobody signed in."""
+    session = _SignIn(SubscriptionSignInRequired(MUSE_SUBSCRIPTION))
+
+    result, (context,), box = _sign_in(monkeypatch, session)
+
+    assert result == ProbeResult(True)
+    home, login = "/agent-state/runtime-probe/home", "/agent-state/runtime-probe/login"
+    assert (("install", "-d", "-m", "0700", home, login), MEMBER) in box.runs
+    # Launched as a member's launch on its owner's sign-in: no key, no endpoint.
+    assert isinstance(context.model_base_url, SubscriptionBaseUrl)
+    assert context.model_base_url == "https://api.meta.ai"
+    assert context.credential == ""
+    assert context.member_config_dir == home
+    assert context.base_env["XDG_CONFIG_HOME"] == login
+    assert session.started_with == {"model": "muse-spark-1.3", "reasoning_effort": None}
+    assert session.closed
+
+
+@pytest.mark.parametrize(
+    ("ending", "detail"),
+    [
+        (None, f"muse {MUSE} opened a session with nobody signed in"),
+        (DriverError("resident process exited"), f"muse {MUSE} did not start: "),
+    ],
+)
+def test_a_release_that_does_not_refuse_fails(monkeypatch, ending, detail) -> None:
+    session = _SignIn(ending, stderr="muse: cannot read its configuration\n")
+
+    result, _, _ = _sign_in(monkeypatch, session)
+
+    assert not result.ok
+    assert result.detail.startswith(detail)
+    if ending is not None:
+        assert "cannot read its configuration" in result.detail
+    assert session.closed
+
+
+def test_only_an_agent_with_no_model_connection_is_checked_by_its_refusal(monkeypatch) -> None:
+    checks: list[str] = []
+    monkeypatch.setattr(
+        runtime_probe, "_Container", lambda *_args: SimpleNamespace(close=lambda: None)
+    )
+    monkeypatch.setattr(runtime_probe, "_prepare", lambda *_args: None)
+
+    def check(kind: str):
+        def run(_box: Any, runtime: str, _version: str) -> ProbeResult:
+            checks.append(f"{kind}:{runtime}")
+            return ProbeResult(True)
+
+        return run
+
+    monkeypatch.setattr(runtime_probe, "_sign_in_refused", check("refusal"))
+    monkeypatch.setattr(runtime_probe, "_turn", check("turn"))
+
+    for runtime, version in (("muse", MUSE), ("claude-code", VERSION)):
+        result = probe_runtime(
+            docker="docker", image="image", runtime_id=runtime, version=version, label="k=v"
+        )
+        assert result == ProbeResult(True)
+
+    assert checks == ["refusal:muse", "turn:claude-code"]

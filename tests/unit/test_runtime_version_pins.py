@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from cloud_agent_host.runtimes import registered_runtimes
+from cloud_agent_shared.runtime_catalog import release_runtimes
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
@@ -432,7 +433,8 @@ def test_every_menu_label_is_its_pin() -> None:
 def test_every_menu_is_labelled() -> None:
     """An unlabelled menu is a host that reports one option and holds several."""
     dockerfile = DOCKERFILE.read_text()
-    for runtime_id in registered_runtimes():
+    # A vendor release no image carries has no menu: test_sandbox_image_labels.
+    for runtime_id in set(registered_runtimes()) - set(release_runtimes()):
         for suffix in ("version", "versions"):
             assert re.search(
                 rf"org\.freeinference\.runtime\.{re.escape(runtime_id)}\.{suffix}="

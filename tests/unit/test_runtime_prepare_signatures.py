@@ -8,8 +8,8 @@ from its caller if something checks them against each other.
 
 So this calls `prepare_live` on every id in the registry with the exact keyword
 set its session passes: `JsonResidentSession._prepare_live` for the four JSON
-protocols, `ClaudeCodeLiveSession` for Claude Code, and `GrokAcpSession`, which
-adds the member's own home, for Grok Build. It is a compile-time
+protocols, `ClaudeCodeLiveSession` for Claude Code, and `AcpSession`, which
+adds the member's own home, for Grok Build and Muse Code. It is a compile-time
 check written as a test, which is what Python leaves you when the sessions
 reach a runtime through a table rather than a type.
 
@@ -59,7 +59,7 @@ _CLAUDE_SESSION_KWARGS: dict[str, Any] = {
 }
 
 
-#: Exactly what `GrokAcpSession._prepare_live` passes, on the only source
+#: Exactly what `AcpSession._prepare_live` passes, on the only source
 #: Grok Build runs on: its owner's own sign-in, with no credential.
 _GROK_SESSION_KWARGS: dict[str, Any] = {
     **_SESSION_KWARGS,
@@ -70,9 +70,21 @@ _GROK_SESSION_KWARGS: dict[str, Any] = {
 }
 
 
+#: The same for Muse Code, on its owner's own Meta sign-in.
+_MUSE_SESSION_KWARGS: dict[str, Any] = {
+    **_SESSION_KWARGS,
+    "model": "muse-spark-1.3",
+    "model_base_url": SubscriptionBaseUrl("https://api.meta.ai"),
+    "credential": "",
+    "config_dir": "/home/agent-member-0/.muse-members/home",
+}
+
+
 def _session_call(name: str) -> dict[str, Any]:
     if name == "grok":
         return _GROK_SESSION_KWARGS
+    if name == "muse":
+        return _MUSE_SESSION_KWARGS
     return _CLAUDE_SESSION_KWARGS if name == "claude-code" else _SESSION_KWARGS
 
 

@@ -84,6 +84,8 @@ INFERENCE_FAMILIES = (
     ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
     # Grok Build would use an xAI key in place of its owner's Grok sign-in.
     ("XAI_API_KEY",),
+    # Muse Code would use a Meta key in place of its owner's Meta sign-in.
+    ("META_API_KEY",),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
 Phase = Literal["setup", "runtime", "both"]
