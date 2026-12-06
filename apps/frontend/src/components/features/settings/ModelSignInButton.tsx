@@ -8,6 +8,7 @@ import {
   type ModelConnectionList,
   type ModelSignInOffer,
 } from '@/lib/api/modelConnections';
+import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
 
@@ -31,9 +32,12 @@ export function ModelSignInButton({
   async function go() {
     setLeaving(true);
     setError(null);
-    rememberReturn(`${window.location.pathname}${window.location.search}`);
+    const returnTo = `${window.location.pathname}${window.location.search}`;
     try {
-      leaveFor(await startModelSignIn());
+      const trip = departure(await startModelSignIn());
+      // A trip that must start again at another address notes nothing here.
+      if (!trip.moved) rememberReturn(returnTo);
+      leaveFor(trip.to);
     } catch (cause) {
       setLeaving(false);
       setError(failure(cause, 'modelSignIn.startFailed'));

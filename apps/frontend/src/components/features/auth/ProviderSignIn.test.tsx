@@ -128,6 +128,22 @@ describe('the sign-in page', () => {
     expect(takeProviderTrip()).toEqual({ kind: 'sign_in', returnTo: '/' });
   });
 
+  it('moves to the address the sign-in comes back to before leaving from another', async () => {
+    // This page is served at an alias; the provider sends the browser back to the
+    // web app URL, where this browser holds nothing of the trip.
+    window.history.replaceState(null, '', '/login?return_to=%2F');
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(api.startProviderSignIn).mockResolvedValue(
+      'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fsign-in%2Fprovider',
+    );
+    render(<LocalLogin signupEnabled />);
+    fireEvent.click(await screen.findByRole('button', CONTINUE));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://app.example/login?return_to=%2F'),
+    );
+    expect(takeProviderTrip()).toBeNull();
+  });
+
   it('stays, and says so, when the trip cannot start', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(api.startProviderSignIn).mockRejectedValue(new APIError('SERVER_ERROR', '', 500));
@@ -232,6 +248,26 @@ describe('the provider on the Account page', () => {
     );
     expect(self.startProviderLink).toHaveBeenCalledWith({ password: 'Oldpass123' });
     expect(takeProviderTrip()).toEqual({ kind: 'link', returnTo: '/settings/account' });
+  });
+
+  it('moves to the address a link comes back to before leaving from another', async () => {
+    window.history.replaceState(null, '', '/settings/account');
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
+    vi.mocked(self.startProviderLink).mockResolvedValue(
+      'https://provider.example/authorize?redirect_uri=https%3A%2F%2Fapp.example%2Fsign-in%2Fprovider',
+    );
+    render(<AccountSecurity />);
+    await open('Link a Example Inference account');
+    const form = screen.getByRole('group', { name: 'Link a Example Inference account' });
+    fireEvent.change(within(form).getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue to Example Inference' }));
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://app.example/settings/account'),
+    );
+    expect(takeProviderTrip()).toBeNull();
   });
 
   it('links an account without a password by a code sent to its phone', async () => {

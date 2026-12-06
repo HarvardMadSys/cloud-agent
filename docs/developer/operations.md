@@ -3020,8 +3020,11 @@ Configure it under **Admin → Settings → Models → Provider sign-in**. Fill 
 the provider's name, its authorization page URL, its key exchange URL, the
 inference Base URL the connection uses, and up to sixteen model ids.
 Then register `<web app URL>/settings/models/connected` as an allowed callback
-with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set. With any
-of these empty, nothing is offered and both routes refuse. None of these
+with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set, to the
+address people use: the owner always comes back to it, so a sign-in started at
+another address the deployment answers on first moves the browser to the same
+page there, where the owner signs in to Cloud Agent again. With any of these
+empty, nothing is offered and both routes refuse. None of these
 settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
