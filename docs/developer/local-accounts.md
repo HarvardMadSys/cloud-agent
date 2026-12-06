@@ -231,7 +231,10 @@ the button shows, the authorization page URL, the token URL, the keys URL, the
 issuer, and the client id (`cloud-agent` by default), and whether to **Approve
 new accounts**. Each URL must be HTTPS, without a
 query or fragment. Register `<web app URL>/sign-in/provider` with the provider
-as an allowed redirect, exactly. The web app URL must be set too. With any of
+as an allowed redirect, exactly. The web app URL must be set too, to the
+address people use: the browser always comes back to it, so a sign-in started
+at another address the deployment answers on first moves the browser to the
+same page there. With any of
 these empty or unusable nothing is offered, and the routes answer 404
 `sign_in_provider_unavailable`. None of these settings has an environment
 variable. Each sign-in's PKCE verifier is kept encrypted with

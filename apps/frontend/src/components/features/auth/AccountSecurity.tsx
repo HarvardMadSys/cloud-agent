@@ -30,6 +30,7 @@ import {
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
 import { AccountField, AccountNotice } from './AccountFrame';
 import { NewPasswordFields } from './NewPasswordFields';
@@ -624,9 +625,9 @@ function ProviderLinkForm({
   function submit(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
-      const url = await startProviderLink(proof);
-      rememberProviderTrip({ kind: 'link', returnTo: window.location.pathname });
-      leaveFor(url);
+      const trip = departure(await startProviderLink(proof));
+      if (!trip.moved) rememberProviderTrip({ kind: 'link', returnTo: window.location.pathname });
+      leaveFor(trip.to);
     });
   }
   return (

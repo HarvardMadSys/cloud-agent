@@ -11,6 +11,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { startProviderSignIn, type SignInProvider } from '@/lib/api/accounts';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
+import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
 import { AccountNotice } from './AccountFrame';
 import { rememberProviderTrip } from './providerTrip';
@@ -25,9 +26,9 @@ function useProviderSignInStart(name: string, kind: 'sign_in' | 'again') {
     setLeaving(true);
     setError(null);
     try {
-      const url = await startProviderSignIn();
-      rememberProviderTrip({ kind, returnTo });
-      leaveFor(url);
+      const trip = departure(await startProviderSignIn());
+      if (!trip.moved) rememberProviderTrip({ kind, returnTo });
+      leaveFor(trip.to);
     } catch (cause) {
       setLeaving(false);
       setError(failure(cause, 'providerSignIn.startFailed', { name }));

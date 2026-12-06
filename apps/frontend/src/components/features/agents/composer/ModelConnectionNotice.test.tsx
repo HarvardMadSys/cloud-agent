@@ -149,6 +149,30 @@ describe('ModelConnectionNotice', () => {
     expect(takeReturnPath()).toBe('/?repo=acme%2Fapp');
   });
 
+  it('moves to the address the sign-in comes back to before leaving from another', async () => {
+    window.history.replaceState(null, '', '/?repo=acme%2Fapp');
+    const callback = encodeURIComponent('https://app.example/settings/models/connected?state=s');
+    startModelSignIn.mockResolvedValue(
+      `https://provider.example/authorize/key?callback_url=${callback}`,
+    );
+    render(
+      <ModelConnectionNotice
+        config={config({
+          model_connection_required: true,
+          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+    );
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://app.example/?repo=acme%2Fapp'),
+    );
+    // Nothing is noted at this address: the trip starts again at the other.
+    expect(takeReturnPath()).toBeNull();
+  });
+
   it('says why signing in could not start, and stays', async () => {
     startModelSignIn.mockRejectedValue(new Error('This deployment does not offer it.'));
     render(

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 04:33+0000\n"
+"POT-Creation-Date: 2026-12-06 14:02+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -6557,23 +6557,28 @@ msgid ""
 "URL, the inference Base URL the connection uses, and up to sixteen model "
 "ids. Then register `<web app URL>/settings/models/connected` as an "
 "allowed callback with the provider. The web app URL "
-"(`AGENT_WEB_BASE_URL`) must be set. With any of these empty, nothing is "
-"offered and both routes refuse. None of these settings has an environment"
-" variable. This obtains the owner's own key and nothing else: it signs no"
-" one in to Cloud Agent, decides no admission, and never runs during a "
-"turn ([AGENTS.md](../../AGENTS.md) §5)."
+"(`AGENT_WEB_BASE_URL`) must be set, to the address people use: the owner "
+"always comes back to it, so a sign-in started at another address the "
+"deployment answers on first moves the browser to the same page there, "
+"where the owner signs in to Cloud Agent again. With any of these empty, "
+"nothing is offered and both routes refuse. None of these settings has an "
+"environment variable. This obtains the owner's own key and nothing else: "
+"it signs no one in to Cloud Agent, decides no admission, and never runs "
+"during a turn ([AGENTS.md](../../AGENTS.md) §5)."
 msgstr ""
 "在 **Admin → Settings → Models → Provider sign-in** 中配置：填写服务商名称、授权页面 "
 "URL、密钥交换 URL、连接使用的推理 Base URL，以及最多十六个模型 ID。然后在服务商那里把 `<web app "
 "URL>/settings/models/connected` 登记为允许的回调地址。必须设置 web app "
-"URL（`AGENT_WEB_BASE_URL`）。其中任何一项为空，都不会出现入口，两个路由也都会拒绝请求。这些设置都没有对应的环境变量。这个流程只为所有者获取自己的密钥，不做别的：它不让任何人登录"
+"URL（`AGENT_WEB_BASE_URL`），并且要设为用户实际使用的地址：所有者总是回到这个地址，因此在本部署的其他地址上开始的登录，会先把浏览器带到该地址下的同一页面，所有者需要在那里重新登录"
+" Cloud "
+"Agent。其中任何一项为空，都不会出现入口，两个路由也都会拒绝请求。这些设置都没有对应的环境变量。这个流程只为所有者获取自己的密钥，不做别的：它不让任何人登录"
 " Cloud Agent，不决定准入，也不会在轮次运行期间执行（[AGENTS.md](../../AGENTS.md) §5）。"
 
-#: ../developer/operations.md:3029
+#: ../developer/operations.md:3032
 msgid "Models the provider keeps for this deployment"
 msgstr "提供方只留给本部署的模型"
 
-#: ../developer/operations.md:3031
+#: ../developer/operations.md:3034
 msgid ""
 "A provider may serve some models to this deployment's tasks only. An "
 "owner's key cannot prove a request is one of them: the owner can read "
@@ -6586,7 +6591,7 @@ msgstr ""
 "key，沙箱里也有它。因此提供方给部署发一个密钥，并要求每个请求在 `X-Application-Secret` "
 "请求头里带上它（[AGENTS.md §7](../../AGENTS.md#owner-model-connections)）。"
 
-#: ../developer/operations.md:3038
+#: ../developer/operations.md:3041
 msgid ""
 "Save it as **Application secret** in the same section. It is optional, "
 "takes at least 32 printable characters without spaces, and has no "
@@ -6598,13 +6603,13 @@ msgstr ""
 "个不含空格的可打印字符，没有对应的环境变量。设置之后，凡是 Base URL 位于推理 Base URL "
 "所在主机上的连接，无论是登录流程建立的还是所有者手工填写的："
 
-#: ../developer/operations.md:3043
+#: ../developer/operations.md:3046
 msgid ""
 "Verification, the model listing and the reasoning-level read send the "
 "secret."
 msgstr "验证、模型列表和推理强度读取都会发送这个密钥。"
 
-#: ../developer/operations.md:3045
+#: ../developer/operations.md:3048
 msgid ""
 "A task on the connection reaches the provider through the model relay, as"
 " a task on a [provided model](#provided-models) does. The agent holds a "
@@ -6617,15 +6622,15 @@ msgstr ""
 "只持有占位凭据，由中继加上所有者的 key "
 "和这个密钥，两者都不进入沙箱。中继不为这些请求记录用量，因为所有者的提供方向所有者计费；提供方的应答原样转回。"
 
-#: ../developer/operations.md:3052
+#: ../developer/operations.md:3055
 msgid "The secret is sent to that host and to no other."
 msgstr "这个密钥只发往那台主机，不发往别处。"
 
-#: ../developer/operations.md:3054
+#: ../developer/operations.md:3057
 msgid "Before you set it:"
 msgstr "设置之前："
 
-#: ../developer/operations.md:3056
+#: ../developer/operations.md:3059
 msgid ""
 "Upgrade every server that has a model relay. Only a server advertising "
 "`model-relay-owner-v1` runs such a task, and a task waits until one is "
@@ -6634,7 +6639,7 @@ msgstr ""
 "升级每一台带模型中继的服务器。只有通告 `model-relay-owner-v1` "
 "的服务器才会运行这类任务，任务会一直等到有这样的服务器空闲。没有模型中继的部署应当把密钥留空。"
 
-#: ../developer/operations.md:3059
+#: ../developer/operations.md:3062
 msgid ""
 "Register the same secret with the provider for this deployment. On the "
 "HybridInference Gateway, add `<web app host>=<secret>` to "
@@ -6645,14 +6650,14 @@ msgstr ""
 " 加进 `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`，并在 "
 "`API_KEY_AUTHORIZATION_RESERVED_MODELS` 里列出这些模型。"
 
-#: ../developer/operations.md:3063
+#: ../developer/operations.md:3066
 msgid ""
 "Add the model ids to the **Models** setting, so new sign-ins list them. "
 "An owner who already has the connection is offered them, as described "
 "below."
 msgstr "把模型 id 加进 **Models** 设置项，新的登录就会列出它们。已经有这个连接的所有者会看到可以添加的这些模型，见下文。"
 
-#: ../developer/operations.md:3066
+#: ../developer/operations.md:3069
 msgid ""
 "While the secret is set, **Settings → Models** and the composer offer "
 "each owner the models the provider keeps for this deployment. These are "
@@ -6670,7 +6675,7 @@ msgstr ""
 "**Add** 按钮。添加一个模型时，会像保存连接时一样，用这个连接保存的 key "
 "验证该模型：这会用掉所有者每小时检查次数中的一次，提供方也可能对这几次请求计费。所有者点击之前，不会添加任何模型，也不会运行任何模型。"
 
-#: ../developer/operations.md:3075
+#: ../developer/operations.md:3078
 msgid ""
 "Reading the offer runs no model, spends no check and writes nothing. It "
 "lists the provider's models twice with the saved key, with and without "
@@ -6685,7 +6690,7 @@ msgstr ""
 "分钟，所以提供方新保留的模型大约在这段时间内就会出现。在输入框的提示上点 **Not now**，这个浏览器就不再显示它；**Settings →"
 " Models** 里仍然会显示。"
 
-#: ../developer/operations.md:3083
+#: ../developer/operations.md:3086
 msgid ""
 "Setting or clearing the secret starts a new agent process on each "
 "connection's next task; a task already running keeps the way it started. "
@@ -6696,11 +6701,11 @@ msgstr ""
 "设置或清空密钥后，每个连接的下一个任务会启动新的 agent "
 "进程；已经在运行的任务保持启动时的方式。这些任务的模型请求会经过控制面，请为这部分流量留出余量。所有者在任务运行期间在自己沙箱里运行的程序，同样可以经由中继访问提供方。"
 
-#: ../developer/operations.md:3089
+#: ../developer/operations.md:3092
 msgid "Subscription sign-in"
 msgstr "订阅登录"
 
-#: ../developer/operations.md:3091
+#: ../developer/operations.md:3094
 msgid ""
 "An administrator can let owners run an agent on their own subscription "
 "with that agent's vendor, instead of on a model connection: Claude Code "
@@ -6726,14 +6731,14 @@ msgstr ""
 "-subscription-sign-in.md)）。任何镜像都不包含 Muse Code：管理员需要先安装它（[安装 Muse Code"
 "](#installing-muse-code)）。"
 
-#: ../developer/operations.md:3105
+#: ../developer/operations.md:3108
 msgid ""
 "**Read the vendor's terms before you turn one on.** Whether a hosted "
 "service may offer this is the vendor's decision, not this setting's. As "
 "read on 2026-12-05:"
 msgstr "**开启前请先阅读厂商的条款。** 托管服务能否提供这项功能，由厂商决定，而不是由这个设置决定。以下内容截至 2026-12-05："
 
-#: ../developer/operations.md:3109
+#: ../developer/operations.md:3112
 msgid ""
 "Anthropic's [legal and compliance page for Claude "
 "Code](https://code.claude.com/docs/en/legal-and-compliance) allows an end"
@@ -6754,7 +6759,7 @@ msgstr ""
 "的商业条款（Commercial Terms），托管方也不得移除、禁用或限制 Claude Code "
 "的登录方式。如果不确定这些规定对你的部署意味着什么，请咨询 Anthropic 销售团队。"
 
-#: ../developer/operations.md:3120
+#: ../developer/operations.md:3123
 msgid ""
 "OpenAI's [app-server documentation](https://learn.chatgpt.com/docs/app-"
 "server) says that app-server authentication \"has never been permitted "
@@ -6771,7 +6776,7 @@ msgstr ""
 "页面要求付费应用或远程托管的应用先填写意向表。在 OpenAI 批准之前，不要在托管部署中提供基于 ChatGPT 套餐的 "
 "Codex。所有者还需要先在 ChatGPT 的安全设置中允许设备代码登录。"
 
-#: ../developer/operations.md:3127
+#: ../developer/operations.md:3130
 msgid ""
 "xAI publishes no rule for or against a service hosting Grok Build on its "
 "users' own Grok sign-ins, as searched on 2026-12-06: check xAI's own "
@@ -6781,7 +6786,7 @@ msgstr ""
 "截至 2026-12-06 的检索，xAI 没有发布任何规则，允许或禁止某项服务在其用户自己的 Grok 登录上托管 Grok "
 "Build：请针对你的部署查阅 xAI 自己的服务条款。Grok Build 本身是开源的（Apache 2.0），沙箱镜像正因此可以包含它。"
 
-#: ../developer/operations.md:3131
+#: ../developer/operations.md:3134
 msgid ""
 "Meta's [terms of service](https://dev.meta.ai/legal/terms-of-service) for"
 " Muse Code, as updated on 2026-12-02, grant a personal, non-transferable "
@@ -6802,14 +6807,14 @@ msgstr ""
 "的书面许可。Muse Code 自己的安装程序在 Meta 拒绝下载时会提示 Muse 面向 Meta 员工开放：请确认你的所有者的 Meta "
 "账号能够登录它。"
 
-#: ../developer/operations.md:3143
+#: ../developer/operations.md:3146
 msgid ""
 "A deployment never pays for an owner's subscription use: never list a "
 "model it pays for as a subscription, and never share one owner's login "
 "with another."
 msgstr "部署绝不为所有者的订阅用量付费：不要把部署付费的模型列为订阅模型，也不要把一位所有者的登录分享给别人。"
 
-#: ../developer/operations.md:3146
+#: ../developer/operations.md:3149
 msgid ""
 "**How an owner signs in.** The composer lists the offered models as "
 "*model · your Claude plan*, *model · your ChatGPT plan*, *model · your "
@@ -6822,7 +6827,7 @@ msgstr ""
 "你的 Grok 套餐* 或 *模型 · 你的 Meta 套餐*，推理强度只能是 Auto。这样的轮次只运行对应的 "
 "agent，模型也不经过验证：所有者套餐不包含的模型会在轮次中失败，并显示厂商的答复。订阅不提供提示词改写。"
 
-#: ../developer/operations.md:3152
+#: ../developer/operations.md:3155
 msgid ""
 "The chat's first turn gives its agent a place in the sandbox. Before the "
 "CLI starts, the host runs the CLI's own status command (`claude auth "
@@ -6839,7 +6844,7 @@ msgstr ""
 " Build 和 Muse Code 没有状态命令：未登录时，它们各自的会话会拒绝打开（`Authentication "
 "required`、`log in to Muse before opening a session`），这一轮也会以同样的方式失败。"
 
-#: ../developer/operations.md:3160
+#: ../developer/operations.md:3163
 msgid ""
 "In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**, "
 "**Sign in to ChatGPT**, **Sign in to Grok** or **Sign in to Meta**. A "
@@ -6856,7 +6861,7 @@ msgstr ""
 "login`）：没有 shell，没有环境，也没有平台的任何凭据。Claude Code 会显示一个链接，并要求输入 claude.ai "
 "给出的代码；Codex、Grok Build 和 Muse Code 会显示一个链接和一次性代码。"
 
-#: ../developer/operations.md:3168
+#: ../developer/operations.md:3171
 msgid ""
 "The owner sends their message again. The turn starts the CLI with no key,"
 " Base URL, relay, meter or translator, and without any variable that "
@@ -6871,7 +6876,7 @@ msgstr ""
 "`GROK_DISABLE_API_KEY_AUTH=1`：无论配置如何，它都拒绝使用 API key；Muse Code 启动时带上 "
 "`--provider meta`：无论设置指定什么，它都只使用 Meta。"
 
-#: ../developer/operations.md:3176
+#: ../developer/operations.md:3179
 msgid ""
 "**Where the login is kept.** On the member's own tmpfs, `/run/agent-"
 "members/<slot>/logins/<sha256(chat)>`, which only the member's UID can "
@@ -6906,7 +6911,7 @@ msgstr ""
 " CLI：已删除对话占用过的槽位，接下来可能以同一个 UID 运行另一个对话。CLI "
 "存放在设置旁边的账户信息（例如账户邮箱）仍保留在那个主目录中。"
 
-#: ../developer/operations.md:3197
+#: ../developer/operations.md:3200
 msgid ""
 "So a sign-in lasts while the chat's sandbox runs. After the sandbox stops"
 " (by default after 30 idle minutes) or moves to another host, the next "
@@ -6919,7 +6924,7 @@ msgstr ""
 "分钟后）或迁移到其他主机后，下一轮会要求所有者重新登录。每个对话都要单独登录。订阅上的轮次目前还不能 fork，因此不提供 "
 "Fork，也没有侧边对话：Fork 出的子对话是一个新对话，它的 CLI 启动前需要单独登录，而 Fork 会立即启动子对话的 CLI。"
 
-#: ../developer/operations.md:3204
+#: ../developer/operations.md:3207
 msgid ""
 "**What an owner accepts.** The CLI holds the login while it runs, so "
 "anything that runs as the chat's member during a turn (the agent's own "
@@ -6934,7 +6939,7 @@ msgstr ""
 "and-accepted-owner-key-exposure)）。同一对话的登录终端和轮次共用同一个成员：CLI "
 "重新启动时，会结束仍在进行的登录。"
 
-#: ../developer/operations.md:3211
+#: ../developer/operations.md:3214
 msgid ""
 "**Upgrading an agent on a subscription.** Check that the new version "
 "still keeps its login where it is pointed: Claude Code in the directory "
@@ -6967,7 +6972,7 @@ msgstr ""
 "和大小固定（`apps/backend/cloud_agent_shared/runtime_catalog.py` 中的 "
 "`MUSE`）：新增版本需要在那里提交经过审查的变更。"
 
-#: ../developer/operations.md:3228
+#: ../developer/operations.md:3231
 msgid ""
 "**What Grok Build and Muse Code do not do yet.** They speak the Agent "
 "Client Protocol, which has no fork: a chat on either offers no Fork, no "
@@ -6992,11 +6997,11 @@ msgstr ""
 "MCP 服务器，也不会读取它的 `AGENTS.md`：如果信任了，仓库的设置就可能把它们的请求连同所有者的登录发往别处。任务需要时，agent "
 "仍会像读取其他文件一样读取 `AGENTS.md`。Muse Code 自己的沙箱是关闭的：和其他所有 agent 一样，隔离它的是对话的沙箱。"
 
-#: ../developer/operations.md:3242
+#: ../developer/operations.md:3245
 msgid "Installing Muse Code"
 msgstr "安装 Muse Code"
 
-#: ../developer/operations.md:3244
+#: ../developer/operations.md:3247
 msgid ""
 "No image carries Muse Code, because Meta's terms do not let one. Under "
 "**Admin → Settings → Agent versions**, its row offers **Install** with "
@@ -7016,20 +7021,23 @@ msgstr ""
 "Code 的轮次会失败，并在提示中指出这个页面。该行的默认值 **Not installed** "
 "会让新对话不再运行它；已经运行过某个版本的对话会继续使用该版本。"
 
-#: ../developer/operations.md:3254
+#: ../developer/operations.md:3257
 msgid ""
 "Each chat gets its own copy of the binary, about 470 MB on amd64 and 420 "
 "MB on arm64, in its sandbox's disk. Every checkpoint and deletion backup "
 "of a chat on Muse Code carries that copy into the deployment's object "
 "storage, so budget for it before you turn Muse Code on. Lifecycle "
 "archives do not: they keep only the chat's workspace and agent state."
-msgstr "每个对话都会在其沙箱磁盘中得到这个二进制文件的一份副本：amd64 上约 470 MB，arm64 上约 420 MB。使用 Muse Code 的对话的每个检查点和删除备份都会把这份副本带进部署的对象存储，所以开启 Muse Code 之前，请为此预留空间。生命周期归档不会带上它：它只保存对话的工作区和智能体状态。"
+msgstr ""
+"每个对话都会在其沙箱磁盘中得到这个二进制文件的一份副本：amd64 上约 470 MB，arm64 上约 420 MB。使用 Muse Code "
+"的对话的每个检查点和删除备份都会把这份副本带进部署的对象存储，所以开启 Muse Code "
+"之前，请为此预留空间。生命周期归档不会带上它：它只保存对话的工作区和智能体状态。"
 
-#: ../developer/operations.md:3260
+#: ../developer/operations.md:3263
 msgid "Provided models"
 msgstr "部署提供的模型"
 
-#: ../developer/operations.md:3262
+#: ../developer/operations.md:3265
 msgid ""
 "A deployment can offer models of its own. An administrator saves a "
 "provider's Base URL and the deployment's key under **Admin → Settings → "
@@ -7042,7 +7050,7 @@ msgstr ""
 "和部署的密钥；该连接会提供服务商为这个密钥列出的所有模型，每个获准的所有者无需任何设置，就能在输入框中找到它们。[AGENTS.md](../../AGENTS.md)"
 " §7 中关于部署提供模型的条目说明了相关边界。"
 
-#: ../developer/operations.md:3270
+#: ../developer/operations.md:3273
 msgid ""
 "**Where the key is.** Only in the control plane, encrypted under the "
 "settings root key. A member's CLI on a provided model points at the "
@@ -7062,7 +7070,7 @@ msgstr ""
 "会调用的推理和模型列表路径、且只针对已列出的模型，带着部署的密钥转发到该连接的 Base "
 "URL，并记录响应中报告的用量。停止、轮次结束、residency 轮换或主机被移除，都会在下一个请求时生效。"
 
-#: ../developer/operations.md:3280
+#: ../developer/operations.md:3283
 msgid ""
 "**Models and prices.** The save reads the provider's listing (`GET "
 "…/models`) and offers what it lists, so limit the key at the provider to "
@@ -7083,7 +7091,7 @@ msgstr ""
 "`input_cache_reads` 和 `input_cache_writes`，单位为每百万 token 的美元价格）；没有价格的模型只按 "
 "token 记录。一个模型 ID 最多来自一个部署提供的连接，所有者自己启用的连接如果提供同一个模型，对该所有者而言优先。"
 
-#: ../developer/operations.md:3291
+#: ../developer/operations.md:3294
 msgid ""
 "**What a request records.** When an answer ends, the relay adds its "
 "reported tokens, and their cost at the listed prices (rounded half up to "
@@ -7099,7 +7107,7 @@ msgstr ""
 " token；图像、音频和视频分别计 85、200 和 1,000 个 "
 "token），用量表会单独统计这些请求。服务商没有处理的请求不记录任何内容。"
 
-#: ../developer/operations.md:3299
+#: ../developer/operations.md:3302
 msgid ""
 "**Nothing limits use here.** There is no budget, quota or cap, per owner "
 "or per model. The provider's own budget and limits on the key bound "
@@ -7108,7 +7116,7 @@ msgid ""
 "a bill."
 msgstr "**这里不限制用量**。没有按所有者或按模型的预算、配额或上限。花费由服务商对该密钥设置的预算和限制约束，所以请在服务商那里设置，并清楚一个所有者的大量使用会消耗所有人的额度。记录的费用只是按列表价格算出的数字，不是账单。"
 
-#: ../developer/operations.md:3304
+#: ../developer/operations.md:3307
 msgid ""
 "**Setting it up.** The control plane always runs the `model-relay` "
 "service on `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / "
@@ -7129,7 +7137,7 @@ msgstr ""
 "`AGENT_MODEL_TUNNEL_*`。这样的主机会声明 `model-"
 "relay-v1`；只有这些主机会接到使用部署提供模型的轮次，没有这样的主机时管理页面会发出警告。"
 
-#: ../developer/operations.md:3314
+#: ../developer/operations.md:3317
 msgid ""
 "Make sure at least one host advertises the model relay. Give a server set"
 " up before the model tunnel existed a new setup under **Admin → "
@@ -7143,23 +7151,23 @@ msgstr ""
 "密钥（`AGENT_MODEL_TUNNEL_*`），对应一个只允许这一项转发的独立账号，以及 "
 "`AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`："
 
-#: ../developer/operations.md:3324
+#: ../developer/operations.md:3327
 msgid ""
 "In **Admin → Settings → Models**, add the connection (a name, the Base "
 "URL and the key), let the save verify it, then enable it."
 msgstr "在 **Admin → Settings → Models** 中添加连接（名称、Base URL 和密钥），等保存时完成验证，然后启用它。"
 
-#: ../developer/operations.md:3327
+#: ../developer/operations.md:3330
 msgid "**Operating it:**"
 msgstr "**运维要点**："
 
-#: ../developer/operations.md:3329
+#: ../developer/operations.md:3332
 msgid ""
 "**A new key closes nothing**, because no process holds it. A new Base "
 "URL, disabling and deleting close every member process on the connection."
 msgstr "**换新密钥不会关闭任何进程**，因为没有进程持有它。新的 Base URL、停用和删除会关闭该连接上的所有成员进程。"
 
-#: ../developer/operations.md:3331
+#: ../developer/operations.md:3334
 msgid ""
 "**The relay is on the path.** Requests and answers pass through the "
 "control plane, which stores and logs none of their content: one log line "
@@ -7172,7 +7180,7 @@ msgstr ""
 "ID、模型、状态、耗时），以及记录用量的 `agent_model_relay_charged`。`model-relay` "
 "重启（例如控制平面发布时）会切断进行中的响应；CLI 会重试，被切断的响应按估算记录。"
 
-#: ../developer/operations.md:3336
+#: ../developer/operations.md:3339
 msgid ""
 "**Use that could not be written** is retried after 1, 2, 5, 10, 30, 60 "
 "and 120 seconds, then every 5 minutes (`agent_model_relay_charge_retry`, "
@@ -7185,7 +7193,7 @@ msgstr ""
 " `agent_model_relay_charge_lost`，为可能已经写入的记录记录 "
 "`agent_model_relay_charge_unknown`。"
 
-#: ../developer/operations.md:3341
+#: ../developer/operations.md:3344
 msgid ""
 "**A refused key.** If the provider answers `401`, the relay answers "
 "`502`, logs `agent_model_relay_key_refused`, and the admin page shows "
@@ -7194,24 +7202,24 @@ msgstr ""
 "**密钥被拒绝**。如果服务商返回 `401`，中继会向 agent 返回 `502`，记录 "
 "`agent_model_relay_key_refused`，管理页面会显示从何时开始，直到某个请求成功或密钥被替换。"
 
-#: ../developer/operations.md:3344
+#: ../developer/operations.md:3347
 msgid ""
 "**Nothing falls back** between a provided connection and an owner's own. "
 "`AGENT_MODEL_CONNECTIONS_ENABLED` switches both off."
 msgstr "部署提供的连接与所有者自己的连接之间**不会互相回退**。`AGENT_MODEL_CONNECTIONS_ENABLED` 会同时关闭两者。"
 
-#: ../developer/operations.md:3346
+#: ../developer/operations.md:3349
 msgid ""
 "**Claude Code** decides some features from the host name it is pointed "
 "at, so a provided connection to its vendor's own API behaves like any "
 "third-party endpoint."
 msgstr "**Claude Code** 会根据它所指向的主机名决定部分功能，所以连接到其厂商自家 API 的部署提供连接，表现与任何第三方端点相同。"
 
-#: ../developer/operations.md:3350
+#: ../developer/operations.md:3353
 msgid "Reusable cloud environments"
 msgstr "可复用的云环境"
 
-#: ../developer/operations.md:3352
+#: ../developer/operations.md:3355
 msgid ""
 "Environments are always available: Settings, task selection and the "
 "Environment tab always show them, and `/config` always returns "
@@ -7221,7 +7229,7 @@ msgstr ""
 "环境功能始终可用：Settings、任务选择和 Environment 标签页总会显示它们，`/config` "
 "也总会返回环境限制。没有环境的任务使用基础环境，不做任何准备。"
 
-#: ../developer/operations.md:3356
+#: ../developer/operations.md:3359
 msgid ""
 "Environment variables and Secrets are encrypted with "
 "`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under a separate `hybridinference"
@@ -7233,7 +7241,7 @@ msgstr ""
 "`hybridinference/environment-variable/v1` "
 "域下加密。把这个密钥与凭据存储一起备份；不重新加密就更换它，会让旧的绑定无法读取。所有者的读取和历史 API 从不返回 Secrets。"
 
-#: ../developer/operations.md:3362
+#: ../developer/operations.md:3365
 msgid ""
 "**Environment tests** obey the deployment pin, compute admission, replica"
 " attestation and host slot limits. Each reserves one local slot on a "
@@ -7250,13 +7258,13 @@ msgstr ""
 " 或仓库写入授权。取消会立即用栅栏封住结果，但槽位在确认清理完成或租约过期之前一直保持租用；回收进程会让租约和超过 30 "
 "分钟的执行过期。带着已过期测试回来的主机，会在确认清理之前先删除那些带标签的容器，在此之前不认领新任务。不要为了腾出容量而删除无关的组，或绕过租约和容器身份检查。"
 
-#: ../developer/operations.md:3372
+#: ../developer/operations.md:3375
 msgid ""
 "**Host state.** Keep these directories, in the host credential directory,"
 " across sandbox manager restarts:"
 msgstr "**主机状态**。以下目录位于主机凭据目录中，在 Sandbox Manager 重启之间要保留："
 
-#: ../developer/operations.md:3375
+#: ../developer/operations.md:3378
 msgid ""
 "`environment-preparation` holds preparation receipts: binding, container "
 "and boot identities and masked steps, never values. Installation succeeds"
@@ -7268,7 +7276,7 @@ msgstr ""
 "保存准备回执：绑定、容器和启动的身份，以及屏蔽后的步骤，从不包含变量值。每个固定的工作区只安装成功一次，每次启动运行一次启动脚本。失败的步骤会一直显示在"
 " Environment 标签页中，可以针对原来的绑定重试。"
 
-#: ../developer/operations.md:3379
+#: ../developer/operations.md:3382
 msgid ""
 "`environment-actions` holds manual-action receipts. Each reserves its run"
 " before launching the command and keeps the masked result after the "
@@ -7282,7 +7290,7 @@ msgstr ""
 "保存手动操作的回执。每个回执在启动命令之前预留其运行，并在终端关闭后保留屏蔽后的结果。删除该目录会移除主机针对确认丢失的请求的重放栅栏。中断且无法恢复结果的启动会报告为"
 " `unknown`，从不自动重放；在用不同的幂等键开始新的运行之前，先检查它在外部造成的影响。"
 
-#: ../developer/operations.md:3386
+#: ../developer/operations.md:3389
 msgid ""
 "The output of tests, preparation and actions is stored masked and "
 "bounded, with each NUL and unpaired surrogate replaced by U+FFFD, because"
@@ -7293,7 +7301,7 @@ msgstr ""
 "测试、准备和操作的输出会经过屏蔽并限制大小后保存，其中每个 NUL 和未配对的代理字符都会替换为 U+FFFD，因为 Postgres "
 "两者都无法存储。归档且不再被引用的环境版本会在 30 天后回收；已有的工作区和测试绑定会保留其加密值，用于屏蔽。"
 
-#: ../developer/operations.md:3392
+#: ../developer/operations.md:3395
 msgid ""
 "Setup, startup and actions share executable package data in `/workspace"
 "/.cloud-agent-tools`, excluded through Git's local exclude file, and "
@@ -7304,7 +7312,7 @@ msgstr ""
 "安装脚本、启动脚本和操作共享 `/workspace/.cloud-agent-tools` 中的可执行包数据，该目录通过 Git "
 "的本地排除文件排除，成员的凭据主目录保持私有。运行时刷新从下一轮开始生效，正在运行的服务保留旧值。启动恢复只允许接下来再进行一轮人工对话，从不算作永久成功。"
 
-#: ../developer/operations.md:3398
+#: ../developer/operations.md:3401
 msgid ""
 "Owner-provided credentials can be read and sent outside by user code over"
 " the normal network. Masking known values does not cover encoded secrets,"
@@ -7315,11 +7323,11 @@ msgstr ""
 "所有者提供的凭据可以被用户代码读取，并通过普通网络发送出去。对已知值的屏蔽不覆盖编码后的秘密、所有者直接打开的终端或文件，也不覆盖 Git "
 "推送，平台也不会扫描任何推送。平台持有的长期凭据、保留的变量名和固定的网络仍受保护。"
 
-#: ../developer/operations.md:3404
+#: ../developer/operations.md:3407
 msgid "Team environments"
 msgstr "团队环境"
 
-#: ../developer/operations.md:3406
+#: ../developer/operations.md:3409
 msgid ""
 "A team's owner and admins can create environments for the team: in "
 "**Settings → Environments**, **New environment** or **Copy** offers the "
@@ -7337,7 +7345,7 @@ msgstr ""
 " 403），创建、编辑和移除团队环境都会记录在团队的审计日志中。见[团队](../agents/specs/2026-10-15-team-"
 "shared-workspace-design.zh-CN.md)第 6 节。"
 
-#: ../developer/operations.md:3415
+#: ../developer/operations.md:3418
 msgid ""
 "**Each member's own container.** A team environment is shared "
 "configuration, not a shared workspace. A member's task runs in that "
@@ -7351,7 +7359,7 @@ msgstr ""
 " MCP "
 "连接，并且只在运行时加入该成员的个人全局变量（仅安装阶段的变量不加入，同名变量以团队的定义为准）。因此每个成员的安装结果都相同，团队才能共享快照。"
 
-#: ../developer/operations.md:3422
+#: ../developer/operations.md:3425
 msgid ""
 "**Secrets are shared.** Every member who can run a task with a team "
 "environment can read its Secrets from inside that task, as the dialog "
@@ -7361,7 +7369,7 @@ msgstr ""
 "**Secrets 是共享的**。每个能用团队环境运行任务的成员，都能在任务内部读取它的 "
 "Secrets，对话框中也会这样提示。请把它们视为整个团队都知道的内容，有不应继续持有的成员离开后，及时轮换。"
 
-#: ../developer/operations.md:3426
+#: ../developer/operations.md:3429
 msgid ""
 "**Leaving.** A binding records the team and the member's access "
 "generation. When a member leaves or is removed, or the team is deleted, "
@@ -7378,7 +7386,7 @@ msgstr ""
 "`agent_job_team_environment_revoked`）；正在运行的轮次会跑完。这类对话上的终端、操作、Fork、准备和运行时刷新都会返回"
 " 409。重新加入不会让旧对话恢复，成员的仓库默认设置如果指向他已无法使用的团队环境，会在他下次创建任务时被清除。"
 
-#: ../developer/operations.md:3435
+#: ../developer/operations.md:3438
 msgid ""
 "**Removal.** Removing a team environment clears every member's default "
 "that names it; conversations already bound keep their fixed "
