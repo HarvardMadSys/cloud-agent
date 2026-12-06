@@ -90,6 +90,13 @@ export interface AgentConfigApi {
    */
   model_sign_in: ModelSignInOffer | null;
   /**
+   * Whether one of the owner's enabled connections is to the sign-in provider
+   * while the deployment's secret is set, so the provider may keep models for
+   * this service that it could add (`listKeptModels`). Asked only then.
+   * Optional in the API.
+   */
+  kept_models?: boolean;
+  /**
    * Neither an enabled connection of the owner's nor a provided one can run
    * anything yet; setup is gated separately.
    */

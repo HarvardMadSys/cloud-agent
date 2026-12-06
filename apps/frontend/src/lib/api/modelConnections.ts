@@ -102,6 +102,12 @@ export interface ModelConnectionList {
    * of their own; absent when none is offered or a connection already uses it.
    */
   sign_in?: ModelSignInOffer | null;
+  /**
+   * Whether one of these connections is to the sign-in provider while the
+   * deployment's secret is set, so `listKeptModels` may offer models to add.
+   * Optional in the API.
+   */
+  kept_models?: boolean;
 }
 
 /** A model provider the owner can sign in to, or sign up at, for a key of their own. */
@@ -116,8 +122,30 @@ export interface ModelSignInResult {
   skipped_models: string[];
 }
 
+/**
+ * Models the deployment's sign-in provider keeps for this service that one of
+ * the owner's connections could add: listed for its key with the service's
+ * secret and not without it, and on none of the owner's connections yet.
+ */
+export interface KeptModelOffer {
+  connection_id: string;
+  connection_name: string;
+  models: string[];
+  /** How many more models the connection can list now. */
+  room: number;
+}
+
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
+
+/** An added model refused because the connection already lists all it can. */
+export const CONNECTION_FULL = 'model_connection_full';
+
+/** A save refused because the owner's hourly checks are used up. */
+export const CHECK_LIMIT = 'model_connection_check_limit';
+
+/** A save that took longer than verification may. */
+export const VERIFICATION_TIMEOUT = 'model_connection_verification_timeout';
 
 /**
  * A refresh that could read neither of the provider's model listings, one of
@@ -245,6 +273,30 @@ export async function updateModelConnection(
 export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/refresh-efforts'), { method: 'POST' }),
+  );
+}
+
+/**
+ * What the deployment's sign-in provider now keeps for this service that the
+ * owner's connections could add. Reading it runs no model, saves nothing and
+ * uses no hourly check; the server reads the provider at most once in a while.
+ */
+export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOffer[]> {
+  const response = await fetchWithAuth(config.apiBase, `${ROOT}/kept-models`, {
+    cache: 'no-store',
+    signal,
+  });
+  return (await jsonOrThrow<{ offers: KeptModelOffer[] }>(response)).offers;
+}
+
+/**
+ * Add one model to a connection, against its list as it is now. The model is
+ * verified with the connection's saved key first (one hourly check); a refusal
+ * changes nothing (`refusedModels`, `CONNECTION_FULL`, `CHECK_LIMIT`).
+ */
+export async function addConnectionModel(id: string, model: string): Promise<ModelConnection> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id, '/models'), json('POST', { model })),
   );
 }
 

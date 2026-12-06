@@ -246,10 +246,21 @@ overrides a provided model of the same name. A follow-up keeps its parent's
 model and connection together, and marks the selection unavailable rather
 than switch to another source with the same model name.
 
+When the sign-in provider keeps models for this deployment
+([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
+the owner's connection cards and the composer offer each one none of the
+owner's connections lists, with an **Add** button. The page asks
+`GET /v1/agent/model-connections/kept-models` only while `kept_models` is true
+in the connection list or in `/v1/agent/config`. **Add** sends `{model}` to
+`POST /v1/agent/model-connections/{id}/models`, which verifies that model with
+the saved key and adds it as an edit would.
+
 Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
-[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts)
-and [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts).
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
+and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
 ### Prompt rewrite
 

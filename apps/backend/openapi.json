@@ -562,6 +562,22 @@
         "title": "AddMemory",
         "type": "object"
       },
+      "AddModelRequest": {
+        "additionalProperties": false,
+        "description": "One model id to add to a connection's list.",
+        "properties": {
+          "model": {
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "AddModelRequest",
+        "type": "object"
+      },
       "AddServerRequest": {
         "additionalProperties": false,
         "description": "Acquire or attach a resource and deploy a configured Host profile.",
@@ -4032,6 +4048,12 @@
           },
           "goal_limits": {
             "$ref": "#/components/schemas/GoalLimits"
+          },
+          "kept_models": {
+            "default": false,
+            "description": "Whether one of this owner's enabled connections is to the sign-in provider while the deployment's secret is set, so that the provider may keep models for this deployment that the connection could add: they are read at `/v1/agent/model-connections/kept-models`, and only then.",
+            "title": "Kept Models",
+            "type": "boolean"
           },
           "mcp_connections": {
             "description": "MCP servers this deployment offers. Empty means none are configured.",
@@ -17047,6 +17069,55 @@
         "title": "JoinRequestResponse",
         "type": "object"
       },
+      "KeptModelOfferView": {
+        "description": "Models the sign-in provider keeps for this deployment that a connection could add.",
+        "properties": {
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_name": {
+            "title": "Connection Name",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "room": {
+            "title": "Room",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connection_name",
+          "models",
+          "room"
+        ],
+        "title": "KeptModelOfferView",
+        "type": "object"
+      },
+      "KeptModelOffers": {
+        "description": "What the owner's connections could add; empty when there is nothing to offer.",
+        "properties": {
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/KeptModelOfferView"
+            },
+            "title": "Offers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "offers"
+        ],
+        "title": "KeptModelOffers",
+        "type": "object"
+      },
       "LatestContext": {
         "additionalProperties": false,
         "description": "The latest observed request, and what is known about it.",
@@ -17862,6 +17933,11 @@
           "enabled": {
             "default": true,
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "kept_models": {
+            "default": false,
+            "title": "Kept Models",
             "type": "boolean"
           },
           "max_models": {
@@ -43746,6 +43822,56 @@
         ]
       }
     },
+    "/v1/agent/model-connections/kept-models": {
+      "get": {
+        "description": "The models the sign-in provider keeps for this deployment that the owner could add.\n\nFor the owner's live, enabled connections on the provider's origin while\nthe deployment's secret is set: each model the provider lists for the\nsaved key with the secret and not without it, and that none of the\nowner's connections lists (``application.kept_models``). Writes nothing,\nruns no model and spends no hourly check; each connection's provider is\nread at most once in a while, and a provider that cannot be read offers\nnothing. Adding one is ``POST /{connection_id}/models``.",
+        "operationId": "kept_models_v1_agent_model_connections_kept_models_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptModelOffers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kept Models",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
     "/v1/agent/model-connections/{connection_id}": {
       "delete": {
         "description": "Delete a connection: its key is erased and its running processes are closed.\n\nTurns that name it are refused as deleted from now on, never moved elsewhere.",
@@ -43866,6 +43992,81 @@
           }
         },
         "summary": "Update Connection",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-connections/{connection_id}/models": {
+      "post": {
+        "description": "Add one model to the connection's list: an edit that verifies it with the saved key.\n\nWhat an offered model's Add button sends (``kept-models``). It is the edit\nthat sends the list with this model added, made against the list as it is\nnow, so it never undoes a change made meanwhile. A model already listed\nchanges nothing and calls no provider. Otherwise the model is verified at\nthe connection's saved Base URL with its saved key, which spends one\nhourly check, and added only if an agent can use it; a list already full\nis refused before any check (422 ``model_connection_full``).",
+        "operationId": "add_model_v1_agent_model_connections__connection_id__models_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Add Model",
         "tags": [
           "model-connections"
         ]
