@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  composerClamp,
   measureTranscript,
   resizedSkippedTurn,
   rowSpanAround,
@@ -164,5 +165,16 @@ describe('the rows a view needs', () => {
     expect(rowsCoverView(span, 400, 600)).toBe(true);
     expect(rowsCoverView(span, 1700, 600)).toBe(false);
     expect(rowsCoverView(span, 300, 600)).toBe(false);
+  });
+});
+
+describe('composerClamp', () => {
+  it('needs a composer shrink of at least 1px, and a move up of at most 1px more', () => {
+    expect(composerClamp(40, 40)).toBe(true);
+    expect(composerClamp(41, 40)).toBe(true);
+    expect(composerClamp(42, 40)).toBe(false);
+    expect(composerClamp(0, 40)).toBe(false);
+    expect(composerClamp(1, 0)).toBe(false);
+    expect(composerClamp(1, 0.5)).toBe(false);
   });
 });

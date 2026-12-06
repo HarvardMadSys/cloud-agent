@@ -140,3 +140,27 @@ function focusOutOfView(turn: HTMLElement, view: DOMRect): boolean {
   const box = focused.getBoundingClientRect();
   return box.bottom <= view.top || box.top >= view.bottom;
 }
+
+/**
+ * Whether a move `up` px while the composer got `shrink` px shorter is the browser
+ * clamping the offset of a page that got shorter under the end: at least 1 px up,
+ * and at most 1 px more than a composer shrink of at least 1 px.
+ */
+export function composerClamp(up: number, shrink: number): boolean {
+  return shrink >= 1 && up >= 1 && up <= shrink + 1;
+}
+
+/**
+ * How much of what `container` shows the sticky `composer` covers. Only the
+ * part that floats over the visible band hides content; on short pages the
+ * composer sits in the flow and hides nothing.
+ */
+export function composerOcclusion(container: Element, composer: Element | null): number {
+  if (composer === null) return 0;
+  const bounds = container.getBoundingClientRect();
+  const composerBounds = composer.getBoundingClientRect();
+  return Math.max(
+    0,
+    Math.min(bounds.bottom, composerBounds.bottom) - Math.max(bounds.top, composerBounds.top),
+  );
+}
