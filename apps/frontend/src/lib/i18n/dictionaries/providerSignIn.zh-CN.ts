@@ -9,7 +9,6 @@ export const providerSignInZhCN: Record<keyof typeof providerSignInEn, string> =
   'providerSignIn.termsBefore': '使用 {name} 继续，即表示你同意',
   'providerSignIn.termsLink': '服务条款',
   'providerSignIn.termsAfter': '。',
-  'providerSignIn.or': '或',
   'providerSignIn.existingHint':
     '已有这里的账号？请在下方登录，再到“账号”页面关联 {name}，以免出现第二个账号。',
   'providerSignIn.startFailed': '无法开始使用 {name} 登录，请重试。',

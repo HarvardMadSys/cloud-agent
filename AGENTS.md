@@ -275,7 +275,7 @@ design change, not a configuration.
   to the sign-in provider while the deployment holds a secret for that
   provider ([Owner model connections](#owner-model-connections)). On an
   agent's own subscription the member's CLI holds its owner's vendor login
-  instead ([Subscription sign-in](#subscription-sign-in)).
+  instead ([Bring your own subscription](#bring-your-own-subscription)).
 
 ### GitHub
 
@@ -481,13 +481,13 @@ sixteen) to every admitted owner alike, with no setup on their part
   unless at least one model has an agent that can use it. Every change is in
   the admin audit trail, without the key.
 
-### Subscription sign-in
+### Bring your own subscription
 
 An administrator may let owners run an agent on their own vendor subscription
 (Claude Code on a Claude plan, Codex on a ChatGPT plan, Grok Build on a Grok
 plan) instead of a model connection. Each agent is off by default, and the vendor's terms decide whether
 a deployment may turn it on
-([operations](docs/developer/operations.md#subscription-sign-in)).
+([operations](docs/developer/operations.md#bring-your-own-subscription)).
 
 - The owner signs in with the agent's own, unmodified CLI and its own login
   command, run as the chat's member in a terminal the platform only relays.

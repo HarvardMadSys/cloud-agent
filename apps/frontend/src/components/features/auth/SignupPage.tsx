@@ -477,7 +477,6 @@ export function SignupPage() {
         />
       ) : (
         <>
-          <ProviderSignInChoice provider={provider} />
           <ActiveSignupForm
             options={options}
             chosen={chosen}
@@ -490,6 +489,8 @@ export function SignupPage() {
         </>
       )}
       <HaveAccount />
+      {/* Under the form: the deployment's own sign-up stays the way in. */}
+      {!done && <ProviderSignInChoice provider={provider} />}
     </AuthFormFrame>
   );
 }

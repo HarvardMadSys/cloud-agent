@@ -10,7 +10,7 @@ Owners asked to run Claude Code on their own Claude plan, and Codex on their own
 
 So the owner signs in **inside the sandbox, with the vendor's own CLI and its own login command**, as the chat's member, in a terminal the platform only relays. Cloud Agent never holds the login. A turn on a subscription starts the CLI with no key, Base URL, relay, meter or translator, and the CLI reaches its vendor with the login it holds.
 
-A deployment offers it per agent, off by default. The vendor's terms decide whether a hosted deployment may turn it on, so the setting's description and the [operations section](../../developer/operations.md#subscription-sign-in) quote them.
+A deployment offers it per agent, off by default. The vendor's terms decide whether a hosted deployment may turn it on, so the setting's description and the [operations section](../../developer/operations.md#bring-your-own-subscription) quote them.
 
 **Not chosen: pasting a token into a form.** For example, the owner would run `claude setup-token` on their own machine and paste the result into Cloud Agent. That is the platform collecting and storing a Claude.ai credential, which Anthropic's [Claude Code legal page](https://code.claude.com/docs/en/legal-and-compliance) forbids. Anthropic allows an end user signing in to the unmodified binary, including where a platform hosts it.
 
@@ -48,7 +48,7 @@ The placement was checked against the pinned binaries, with no network:
 
 ## What Cloud Agent does
 
-- **Settings.** Two per agent in the `Subscription sign-in` category, on the Models tab: a switch, off by default, and up to sixteen model ids.
+- **Settings.** Two per agent in the `Bring your own subscription` category, on the Models tab: a switch, off by default, and up to sixteen model ids.
 - **Source.** A turn names a subscription in `model_connection_id` as `sub_<runtime>`. It is no connection: no row, no key, revision 1, Auto effort only. Admission, follow-ups, waiting messages, goal rounds, claims and residencies all ask `require_subscription`, which refuses when the agent is wrong, the offer is off, the model is not listed, or an effort is set. `/v1/agent/config` lists the offers as `subscription_sources`.
 - **Claim and residency.** The access carries `subscription: true`, the vendor's origin and no secret. A claim needs a host that advertises `subscription-sign-in-v1`. A residency binds nothing and hands the host an empty credential.
 - **Host.** A launch with `inference_subscription` refuses any key, relay or translation. Before the CLI starts, it runs one step as the member. That step creates the chat's login directory, `/run/agent-members/<slot>/logins/<sha256(chat)>`, removes the slot's earlier chats' logins, and links or removes the login file in the home. Every launch's reap, on any source, removes those earlier logins too, before any plugin installer or CLI runs as the member: a slot freed by a deleted chat may next run another, under the same UID. Then it runs the CLI's status command; a non-zero exit ends the turn with `subscription_sign_in_required`. A runner's probe for the chat's live process may only borrow it (`borrow_only`). A launch holding a new residency grant replaces it, a launch on a sign-in included, which carries no key.
