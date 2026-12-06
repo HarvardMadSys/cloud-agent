@@ -52,7 +52,10 @@ MAX_CACHED = 1024
 CONCURRENT_LOOKUPS = 4
 
 _RUNNERS = {"npx": "npm", "uvx": "pypi"}
-_NPM_NAME = re.compile(r"^(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*$")
+#: A name npm publishes under: ASCII only, as npm takes no name that URL encoding
+#: changes, and at most 214 characters, scope included. A longer name, or one
+#: with a letter outside ASCII, is not looked up.
+_NPM_NAME = re.compile(r"^(?=.{1,214}\Z)(?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*\Z", re.ASCII)
 _PYPI_NAME = re.compile(
     r"^(?P<name>[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[A-Za-z0-9._,-]+\])?$"
 )
@@ -108,7 +111,7 @@ class Releases:
             return cached[1]
         try:
             version = await self._lookup(ecosystem, name, tag)
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             logger.info(
                 "agent_mcp_package_lookup_failed",
                 extra={

@@ -246,6 +246,27 @@ def test_a_pasted_readme_command_is_shown_and_saved_at_its_current_release(
     assert row["launch_spec"]["args"] == ["@playwright/mcp@0.0.83"]
 
 
+def test_a_pasted_name_npm_would_not_publish_is_shown_as_pasted_and_not_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not looked up. This one's address is longer than httpx builds: it was a 500."""
+    _current_release(monkeypatch, "1.0.0")
+    name = "a" + "\u00e9" * 11_000
+    paste = json.dumps(
+        {"mcpServers": {"wiki": {"command": "npx", "args": ["-y", name]}}}, ensure_ascii=False
+    )
+    store = FakeStore()
+    with _client(store) as client:
+        preview = client.post("/v1/agent/mcp/connections/import", json={"text": paste})
+        saved = client.post("/v1/agent/mcp/connections/import", json={"text": paste, "save": True})
+
+    assert preview.status_code == 200, preview.text
+    (draft,) = preview.json()["drafts"]
+    assert draft["argv"] == ["npx", "-y", name]
+    assert saved.status_code == 400, saved.text
+    assert not store.connections
+
+
 def test_a_paste_whose_release_cannot_be_looked_up_says_so_and_saves_nothing() -> None:
     """The registry is unreachable here (tests/unit/conftest.py)."""
     store = FakeStore()
