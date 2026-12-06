@@ -58,7 +58,13 @@ class SubscriptionVendor:
     the member's login directory). Either way a copy found in the home is
     removed. With neither, each of ``credential_files`` in the home is a
     symbolic link into that tmpfs, which only works for a CLI that writes the
-    file in place rather than renaming a new one over it. ``clear_env`` lists
+    file in place rather than renaming a new one over it. ``login_dir_flag``
+    is for a CLI that keeps its login among the rest of its state, in the
+    directory a flag of its own names: its launch and its sign-in are both
+    given that flag with the login dir, so all of that state is on the tmpfs,
+    but for ``session_dirs``. Each of those, a path in the login dir, is a
+    symbolic link to the same path in the home, so the sessions kept there
+    outlive the sandbox as every other agent's do. ``clear_env`` lists
     every variable that would make the CLI use something other than that
     login: a subscription launch sets none of them.
 
@@ -88,6 +94,8 @@ class SubscriptionVendor:
     protocol: str
     login_file_env: str | None = None
     cli_env: tuple[tuple[str, str], ...] = ()
+    login_dir_flag: str | None = None
+    session_dirs: tuple[str, ...] = ()
 
 
 CLAUDE_SUBSCRIPTION = SubscriptionVendor(
@@ -233,10 +241,115 @@ MUSE_SUBSCRIPTION = SubscriptionVendor(
     protocol="chat_completions",
 )
 
+ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(
+    runtime="antigravity",
+    agent="Antigravity",
+    account="Google",
+    # Where the CLI sends a signed-in account's requests (Google's Cloud Code
+    # API, its default endpoint).
+    origin="https://cloudcode-pa.googleapis.com",
+    # Google's sign-in for a terminal: the CLI prints a URL, the owner signs in
+    # with Google in their browser and pastes the authorization code it shows
+    # back into the terminal, and the CLI exits.
+    login=("acp", "--login"),
+    # Antigravity has no status command: its ACP session answers session/new
+    # with "Authentication required" when nobody is signed in (1.5.25).
+    status=(),
+    # The chat's own data home on the sandbox's disk, where its conversations
+    # are kept (``session_dirs``). Antigravity itself reads no such variable.
+    home_env="XDG_DATA_HOME",
+    # With no keyring to reach, Antigravity keeps its login in files: its
+    # OAuth token (``antigravity-cli/antigravity-oauth-token``) beside its
+    # settings, auth state and conversations, in the directory its own
+    # ``--gemini-dir`` names, which it writes by renaming new files over old
+    # ones; and its secret store under Go's user config directory
+    # (``$XDG_CONFIG_HOME/antigravity``) (1.5.25). Both name the member's
+    # login dir, so the token is on tmpfs however it is written.
+    credential_files=(),
+    login_dir_env="XDG_CONFIG_HOME",
+    login_dir_flag="--gemini-dir",
+    # Its conversations, their artifacts and their implicit context: what a
+    # later process of the same chat resumes from. Never its token, its
+    # settings or its index of conversations, which stay on tmpfs.
+    session_dirs=(
+        "antigravity-cli/conversations",
+        "antigravity-cli/brain",
+        "antigravity-cli/implicit",
+    ),
+    # An API key or token, Application Default Credentials or a service
+    # account, another Google project, endpoint, account or sign-in mode, a
+    # gateway, proxy or CA, an already running language server, or a keyring
+    # would each be used instead of, or alongside, the owner's sign-in; and
+    # another state directory could keep the login off the tmpfs (1.5.25's
+    # own variables, read from its binary).
+    clear_env=(
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_PROJECT",
+        "GOOGLE_CLOUD_LOCATION",
+        "GOOGLE_CLOUD_QUOTA_PROJECT",
+        "GOOGLE_GENAI_USE_VERTEXAI",
+        "GOOGLE_GENAI_USE_ENTERPRISE",
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_SERVICE_ACCOUNT_AUTH",
+        "GEMINI_DEFAULT_PROJECT",
+        "ANTIGRAVITY_PROJECT_ID",
+        "CLOUD_CODE_URL",
+        "JETSKI_SERVICE_ENDPOINT_URL",
+        "JETSKI_PROXY_SOCKET",
+        "JETSKI_OAUTH_TOKEN",
+        "AGY_CLI_TOKEN_SEEDED",
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
+        "ANTIGRAVITY_CREDENTIAL_SCOPE",
+        "AGY_ADC_AUTH",
+        "AGY_ACCOUNT",
+        "AGY_BUSINESS_PAYGO_TIER",
+        "AGY_CDE_ENTERPRISE_AUTH",
+        "AGY_CDE_SEAMLESS_AUTH",
+        "AGY_CLI_CDE_AUTH_ACTION",
+        "AGY_ACP_ENABLE_GATEWAY_AUTH",
+        "AGY_LLM_GATEWAY_URL",
+        "AGY_LLM_GATEWAY_API_KEY",
+        "AGY_LLM_GATEWAY_HEADERS",
+        "AGY_LLM_GATEWAY_PROXY_URL",
+        "AGY_LLM_GATEWAY_CA_CERT",
+        "AGY_LLM_GATEWAY_CLIENT_CERT",
+        "AGY_LLM_GATEWAY_CLIENT_KEY",
+        "AGY_LLM_GATEWAY_WIRE_PROTOCOL",
+        "AGY_LLM_GATEWAY_MODELS",
+        "AGY_LLM_GATEWAY_EXTRA_MODELS",
+        "AGY_LLM_GATEWAY_TIER_PRO",
+        "AGY_LLM_GATEWAY_TIER_FLASH",
+        "AGY_LLM_GATEWAY_TIER_FLASH_LITE",
+        "AGY_CA_CERT",
+        "AGY_PROXY_STRICT_SSL",
+        "ANTIGRAVITY_GEMINI_DIR",
+        "ANTIGRAVITY_APP_DATA_DIR",
+        "JETSKI_APP_DATA_DIR",
+        "ANTIGRAVITY_CONFIG_REL_DIR",
+        "ANTIGRAVITY_LS_ADDRESS",
+        "ANTIGRAVITY_CSRF_TOKEN",
+        "DBUS_SESSION_BUS_ADDRESS",
+    ),
+    # The release is pinned here: Antigravity must not replace itself.
+    cli_env=(("AGY_CLI_DISABLE_AUTO_UPDATE", "true"),),
+    # A model 1.5.25 names that a Google plan runs; an administrator lists others.
+    default_models=("gemini-4-hydrogen-high",),
+    # Bookkeeping only: Google's API is closest to chat completions.
+    protocol="chat_completions",
+)
+
 #: Every agent whose CLI can run on its vendor's own sign-in, by runtime id.
 SUBSCRIPTION_VENDORS: dict[str, SubscriptionVendor] = {
     vendor.runtime: vendor
-    for vendor in (CLAUDE_SUBSCRIPTION, CODEX_SUBSCRIPTION, GROK_SUBSCRIPTION, MUSE_SUBSCRIPTION)
+    for vendor in (
+        CLAUDE_SUBSCRIPTION,
+        CODEX_SUBSCRIPTION,
+        GROK_SUBSCRIPTION,
+        MUSE_SUBSCRIPTION,
+        ANTIGRAVITY_SUBSCRIPTION,
+    )
 }
 
 
@@ -268,6 +381,7 @@ def subscription_vendor(runtime: str) -> SubscriptionVendor | None:
 
 
 __all__ = [
+    "ANTIGRAVITY_SUBSCRIPTION",
     "CLAUDE_SUBSCRIPTION",
     "CODEX_SUBSCRIPTION",
     "GROK_SUBSCRIPTION",

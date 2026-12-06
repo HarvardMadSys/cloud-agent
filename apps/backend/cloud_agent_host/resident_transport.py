@@ -779,6 +779,11 @@ class ResidentTransportFactory:
             ),
             member_config_dir=steps.config_dir(launch),
             platform_instructions=instructions,
+            member_login_dir=(
+                member_login_dir(launch.slot_id, launch.thread_id)
+                if launch.inference_subscription
+                else None
+            ),
         )
 
     def fork_native(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771

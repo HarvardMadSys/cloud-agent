@@ -150,15 +150,19 @@ _FETCH = (
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
 #: A vendor's release: the prefix, the file's URL, its pinned SHA-256 and size,
-#: and the binary's name. HTTPS only, redirects included; a larger file is
-#: refused; and the file becomes the binary only once its digest matches. It
-#: downloads beside the binary and is renamed, not copied, to it: a release can
-#: be hundreds of megabytes.
+#: the binary's name, and the member of a tarball that is the binary (empty
+#: when the file is the binary itself). HTTPS only, redirects included; a
+#: larger file is refused; and nothing of the file is used until its digest
+#: matches. It downloads beside the binary and is renamed, not copied, to it: a
+#: release can be hundreds of megabytes. From a tarball only that one member is
+#: taken, streamed to a name this script chooses, never one the tarball names,
+#: and it replaces the tarball before it becomes the binary.
 _FETCH_RELEASE = (
     'set -eu; mkdir -p "$1/bin"; part="$1/bin/.$5.part"; '
     'curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" '
     '--max-filesize "$4" --retry 3 --output "$part" "$2"; '
     'echo "$3  $part" | sha256sum --check --strict --quiet -; '
+    'if test -n "$6"; then tar -xzOf "$part" "$6" > "$part.member"; mv "$part.member" "$part"; fi; '
     'chmod 0755 "$part"; mv "$part" "$1/bin/$5"'
 )
 #: A vendor's release has no install scripts: its binary need only answer.
@@ -707,7 +711,7 @@ class RuntimeDownloads:
         if asset is None:
             raise _StepError(f"{name} has no release for {architecture or 'this host'}")
         binary = downloadable_runtimes()[target.runtime].binary
-        return (prefix, asset.url, asset.sha256, str(asset.size), binary)
+        return (prefix, asset.url, asset.sha256, str(asset.size), binary, asset.member)
 
     def _keep_tree(self, source: str, prefix: str, candidate: str, target: DownloadTarget) -> None:
         """Commit ``prefix`` from ``source`` as one layer on the sandbox image."""

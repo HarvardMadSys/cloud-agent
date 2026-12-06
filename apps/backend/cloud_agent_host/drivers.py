@@ -326,13 +326,18 @@ class LaunchContext:
     #: The member-private directory the CLI keeps its launch settings in
     #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
     #: project history alone is linked to the group's shared store, and the
-    #: home of Grok Build or Muse Code. ``None`` for a CLI without one.
+    #: home of Grok Build, Muse Code or Antigravity. ``None`` for a CLI without one.
     member_config_dir: str | None = None
     #: The platform's instructions for this member, for a CLI that takes them
-    #: in its live protocol (Grok Build's ``session/new``, Muse Code's first
-    #: prompt) rather than in its argv (``MemberLaunch.place_instructions``).
-    #: ``""`` for none.
+    #: in its live protocol (Grok Build's and Antigravity's ``session/new``,
+    #: Muse Code's first prompt) rather than in its argv
+    #: (``MemberLaunch.place_instructions``). ``""`` for none.
     platform_instructions: str = ""
+    #: Where a member on its owner's own vendor sign-in keeps that login, on
+    #: its tmpfs (``subscription_sign_in.member_login_dir``), for a CLI that is
+    #: told so by a flag rather than a variable (Antigravity's
+    #: ``--gemini-dir``). ``None`` for a member on a model connection.
+    member_login_dir: str | None = None
 
 
 class HarnessTurn(Generic[_RuntimeT]):
@@ -600,7 +605,7 @@ class LiveDriver(Generic[_RuntimeT_co]):
         return HarnessCapabilities(
             continuity="resume",
             steering="mid_turn" if self._mid_turn else "none",
-            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code).
+            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code, Antigravity).
             fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
             model_switch="restart",
             resident_transport="supervisor_live",

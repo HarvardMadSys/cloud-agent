@@ -106,12 +106,16 @@ def test_every_npm_runtime_but_kilo_can_be_updated():
 
 
 def test_a_vendor_release_is_installed_only_from_this_page():
-    """Muse Code is in no image: its pinned releases are all a server can get."""
-    assert sorted(release_runtimes()) == ["muse"]
+    """Muse Code and Antigravity are in no image: their pinned releases are all a server gets."""
+    assert sorted(release_runtimes()) == ["antigravity", "muse"]
     assert set(release_runtimes()) <= set(downloadable_runtimes())
     dockerfile = (REPO / "deploy/sandbox/Dockerfile.agent-sandbox").read_text()
     assert "install-runtimes.sh muse" not in dockerfile
+    assert "install-runtimes.sh antigravity" not in dockerfile
+    # Each copy is activated in a directory the image makes root's alone.
+    assert "/opt/runtimes/muse /opt/runtimes/antigravity" in dockerfile
     assert pinned_versions("muse") == ["1.4.25-R9361.1"]
+    assert pinned_versions("antigravity") == ["1.5.25"]
     assert runtime_release("muse", "1.4.25-R9361.1") is MUSE.releases[0]
     assert runtime_release("muse", "1.4.24-R1.1") is None
     # An npm agent pins nothing here: its versions are npm's.

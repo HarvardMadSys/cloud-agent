@@ -135,7 +135,7 @@ async def test_each_updatable_agent_is_listed_beside_its_latest_release(api):
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     items = _by_runtime(response.json())
-    assert sorted(items) == ["claude-code", "codex", "muse", "opencode", "pi"]
+    assert sorted(items) == ["antigravity", "claude-code", "codex", "muse", "opencode", "pi"]
     assert items["claude-code"] == {
         "runtime": "claude-code",
         "current_version": "2.1.220",

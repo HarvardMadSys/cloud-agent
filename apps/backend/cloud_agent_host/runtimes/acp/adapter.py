@@ -10,17 +10,18 @@ events.
 
 Every agent here runs only on its owner's own vendor sign-in
 (``SubscriptionBaseUrl``): it is given no key, no Base URL and no MCP relay.
-Verified with an empty home: Grok Build 1.0.92 and Muse Code 1.4.25 both
-answer ``initialize`` without a sign-in, and then ``session/new`` with the
-JSON-RPC error ``-32000``.
+Verified with an empty home: Grok Build 1.0.92, Muse Code 1.4.25 and
+Antigravity 1.5.25 all answer ``initialize`` without a sign-in, and then
+``session/new`` with the JSON-RPC error ``-32000``.
 """
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from cloud_agent_shared.runtime_catalog import GROK, MUSE, RuntimeDefinition
+from cloud_agent_shared.runtime_catalog import ANTIGRAVITY, GROK, MUSE, RuntimeDefinition
 from cloud_agent_shared.subscriptions import (
+    ANTIGRAVITY_SUBSCRIPTION,
     GROK_SUBSCRIPTION,
     MUSE_SUBSCRIPTION,
     SubscriptionVendor,
@@ -74,6 +75,16 @@ class AcpRuntime(AgentRuntime):
     (``config_dir``): everything else, the protocol included, is shared.
     """
 
+    #: Whether ``session/resume`` and ``session/load`` carry ``session_meta``
+    #: as ``session/new`` does: for an agent that builds its system prompt in
+    #: each process rather than keeping it with the session.
+    meta_on_resume: ClassVar[bool] = False
+
+    #: Whether the agent's argv names the turn's model. One whose argv cannot
+    #: has the session select it from the models it lists, with
+    #: ``session/set_model``; one started on its model is never moved by them.
+    model_in_argv: ClassVar[bool] = True
+
     #: The agent's catalog entry, and the vendor its CLI signs in to.
     definition: ClassVar[RuntimeDefinition]
     vendor: ClassVar[SubscriptionVendor]
@@ -101,10 +112,13 @@ class AcpRuntime(AgentRuntime):
         resume_session_id: str | None = None,
         activation_dir: str | None = None,
         config_dir: str | None = None,
+        login_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
         """Build the agent's ACP process for the member whose home is ``config_dir``.
 
         The session, not the argv, names a resumed session (``session/load``).
+        An agent whose vendor names its state dir with a flag
+        (``login_dir_flag``) is given the member's login dir with it.
         """
         del workdir, credential, provides_isolation, session_state_dir, activation_dir
         del resume_session_id
@@ -116,12 +130,20 @@ class AcpRuntime(AgentRuntime):
             raise RuntimeConnectionUnsupportedError(
                 f"{self.agent} needs its member's own home to keep its sessions in"
             )
+        flag = self.vendor.login_dir_flag
+        if flag and not login_dir:
+            raise RuntimeConnectionUnsupportedError(
+                f"{self.agent} needs its member's login dir to keep its sign-in in"
+            )
         self._require_empty_mcp_config(mcp_config)
         self._check_effort(reasoning_effort)
         # Nothing that would outrank the owner's sign-in: the launch's sign-in
         # check removes every name in the vendor's ``clear_env`` from the whole
         # environment, the owner's own variables included.
-        return self.live_argv(model), self.live_env(config_dir)
+        argv = self.live_argv(model)
+        if flag and login_dir:
+            argv = [*argv, flag, login_dir]
+        return argv, self.live_env(config_dir)
 
     def live_argv(self, model: str) -> list[str]:
         """The agent's ACP process, running ``model``."""
@@ -282,4 +304,51 @@ class MuseRuntime(AcpRuntime):
         return {"XDG_DATA_HOME": home, **dict(MUSE_SUBSCRIPTION.cli_env)}
 
 
-__all__ = ["AUTH_REQUIRED_CODE", "AcpRuntime", "GrokRuntime", "MuseRuntime"]
+class AntigravityRuntime(AcpRuntime):
+    """Antigravity (``agy acp``).
+
+    ``--dangerously-skip-permissions`` runs its tools without asking, as every
+    other agent here runs in its sandbox; a permission request that still
+    arrives is answered by the session. ``--disable-telemetry`` sends Google
+    none of the chat's usage beyond its requests. Antigravity takes no model in
+    its argv in ACP mode: the session selects the turn's (its model option, or
+    ``session/set_model``). The platform's instructions reach it as
+    ``_meta.antigravity.systemPrompt.append``, which it adds to the system
+    prompt it builds in each process: on ``session/new`` and on resuming.
+
+    Its state dir (``--gemini-dir``) is the member's login dir, on tmpfs: it
+    keeps its Google token there among its settings and its index of
+    conversations, and replaces each by renaming a new file over it (1.5.25).
+    Its conversations, which a later process of the chat resumes, are links
+    from there to this chat's own data home on the sandbox's disk
+    (``ANTIGRAVITY_SUBSCRIPTION.session_dirs``).
+    """
+
+    name = ANTIGRAVITY.name
+    binary = "agy"
+    definition = ANTIGRAVITY
+    vendor = ANTIGRAVITY_SUBSCRIPTION
+    meta_on_resume = True
+    model_in_argv = False
+
+    def live_argv(self, model: str) -> list[str]:
+        """``agy acp``, its tools allowed and its telemetry off; the session selects ``model``."""
+        del model
+        return [self.binary, "acp", "--dangerously-skip-permissions", "--disable-telemetry"]
+
+    def live_env(self, home: str) -> dict[str, str]:
+        """Its data home, this chat's own, and its pinned release."""
+        return {"XDG_DATA_HOME": home, **dict(ANTIGRAVITY_SUBSCRIPTION.cli_env)}
+
+    def session_meta(self, instructions: str) -> dict[str, Any] | None:
+        """Antigravity's ``_meta.antigravity.systemPrompt.append``."""
+        return {"antigravity": {"systemPrompt": {"append": instructions}}}
+
+
+__all__ = [
+    "AUTH_REQUIRED_CODE",
+    "AcpRuntime",
+    "AntigravityRuntime",
+    "GrokRuntime",
+    "MuseRuntime",
+]

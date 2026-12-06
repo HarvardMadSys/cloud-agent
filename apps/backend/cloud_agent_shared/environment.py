@@ -86,6 +86,8 @@ INFERENCE_FAMILIES = (
     ("XAI_API_KEY",),
     # Muse Code would use a Meta key in place of its owner's Meta sign-in.
     ("META_API_KEY",),
+    # Antigravity would use a Gemini key in place of its owner's Google sign-in.
+    ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
 Phase = Literal["setup", "runtime", "both"]

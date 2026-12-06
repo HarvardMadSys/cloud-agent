@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .acp.adapter import GrokRuntime, MuseRuntime
+from .acp.adapter import AntigravityRuntime, GrokRuntime, MuseRuntime
 from .base import AgentRuntime  # noqa: TC001 — Public factory annotation introspection.
 from .claude.adapter import ClaudeCodeRuntime
 from .codex.adapter import CodexRuntime
@@ -18,6 +18,7 @@ _REGISTRY: dict[str, type[AgentRuntime]] = {
     KiloRuntime.name: KiloRuntime,
     GrokRuntime.name: GrokRuntime,
     MuseRuntime.name: MuseRuntime,
+    AntigravityRuntime.name: AntigravityRuntime,
 }
 
 

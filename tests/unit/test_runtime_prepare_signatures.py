@@ -9,7 +9,8 @@ from its caller if something checks them against each other.
 So this calls `prepare_live` on every id in the registry with the exact keyword
 set its session passes: `JsonResidentSession._prepare_live` for the four JSON
 protocols, `ClaudeCodeLiveSession` for Claude Code, and `AcpSession`, which
-adds the member's own home, for Grok Build and Muse Code. It is a compile-time
+adds the member's own home and login dir, for Grok Build, Muse Code and
+Antigravity. It is a compile-time
 check written as a test, which is what Python leaves you when the sessions
 reach a runtime through a table rather than a type.
 
@@ -67,6 +68,7 @@ _GROK_SESSION_KWARGS: dict[str, Any] = {
     "model_base_url": SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
     "credential": "",
     "config_dir": "/home/agent-member-0/.grok-members/home",
+    "login_dir": "/run/agent-members/0/logins/chat",
 }
 
 
@@ -77,14 +79,29 @@ _MUSE_SESSION_KWARGS: dict[str, Any] = {
     "model_base_url": SubscriptionBaseUrl("https://api.meta.ai"),
     "credential": "",
     "config_dir": "/home/agent-member-0/.muse-members/home",
+    "login_dir": "/run/agent-members/0/logins/chat",
+}
+
+
+#: The same for Antigravity, on its owner's own Google sign-in.
+_ANTIGRAVITY_SESSION_KWARGS: dict[str, Any] = {
+    **_SESSION_KWARGS,
+    "model": "gemini-4-hydrogen-high",
+    "model_base_url": SubscriptionBaseUrl("https://cloudcode-pa.googleapis.com"),
+    "credential": "",
+    "config_dir": "/home/agent-member-0/.antigravity-members/home",
+    "login_dir": "/run/agent-members/0/logins/chat",
 }
 
 
 def _session_call(name: str) -> dict[str, Any]:
-    if name == "grok":
-        return _GROK_SESSION_KWARGS
-    if name == "muse":
-        return _MUSE_SESSION_KWARGS
+    acp = {
+        "grok": _GROK_SESSION_KWARGS,
+        "muse": _MUSE_SESSION_KWARGS,
+        "antigravity": _ANTIGRAVITY_SESSION_KWARGS,
+    }
+    if name in acp:
+        return acp[name]
     return _CLAUDE_SESSION_KWARGS if name == "claude-code" else _SESSION_KWARGS
 
 

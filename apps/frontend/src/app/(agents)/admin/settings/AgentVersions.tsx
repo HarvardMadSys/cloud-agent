@@ -17,6 +17,7 @@ const AGENT_NAMES: Record<string, string> = {
   kilo: 'Kilo Code',
   grok: 'Grok Build',
   muse: 'Muse Code',
+  antigravity: 'Antigravity',
 };
 
 export function agentName(runtime: string): string {

@@ -63,7 +63,11 @@ def test_discovery_returns_independent_mutable_projections() -> None:
 
 def test_only_acp_chats_cannot_be_forked() -> None:
     """ACP has no fork; every other live protocol forks at a turn."""
-    assert [d.name for d in runtime_catalog.RUNTIME_CATALOG if not d.fork] == ["grok", "muse"]
+    assert [d.name for d in runtime_catalog.RUNTIME_CATALOG if not d.fork] == [
+        "grok",
+        "muse",
+        "antigravity",
+    ]
     assert runtime_catalog.runtime_forks("codex")
     assert not runtime_catalog.runtime_forks("grok")
     assert not runtime_catalog.runtime_forks("muse")

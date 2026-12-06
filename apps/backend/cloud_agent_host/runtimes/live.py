@@ -39,6 +39,7 @@ _LIVE_SESSIONS: dict[str, tuple[SessionType, bool]] = {
     "kilo": (HttpAgentLiveSession, False),
     "grok": (AcpSession, False),
     "muse": (AcpSession, False),
+    "antigravity": (AcpSession, False),
 }
 
 #: Each registered CLI's own steps in a member's launch.
@@ -50,6 +51,7 @@ _MEMBER_LAUNCHES: dict[str, MemberLaunch] = {
     "kilo": http_member.KILO_LAUNCH,
     "grok": acp_member.GROK_LAUNCH,
     "muse": acp_member.MUSE_LAUNCH,
+    "antigravity": acp_member.ANTIGRAVITY_LAUNCH,
 }
 
 

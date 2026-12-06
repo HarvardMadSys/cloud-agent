@@ -16,11 +16,13 @@ const SIGN_IN_STEPS: Record<
   | 'subscription.signInCodex'
   | 'subscription.signInGrok'
   | 'subscription.signInMuse'
+  | 'subscription.signInAntigravity'
 > = {
   'claude-code': 'subscription.signInClaude',
   codex: 'subscription.signInCodex',
   grok: 'subscription.signInGrok',
   muse: 'subscription.signInMuse',
+  antigravity: 'subscription.signInAntigravity',
 };
 
 /**

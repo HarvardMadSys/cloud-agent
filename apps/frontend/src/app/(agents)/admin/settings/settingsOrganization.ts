@@ -368,6 +368,8 @@ const SETTING_GROUPS: SettingGroup[] = [
       'subscription.grok.models',
       'subscription.muse.enabled',
       'subscription.muse.models',
+      'subscription.antigravity.enabled',
+      'subscription.antigravity.models',
     ],
   },
 ];

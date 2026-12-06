@@ -18,9 +18,10 @@ reasoning likewise. The turn gathers each block and reports it whole when it
 ends, previewing the answer as it is written.
 
 The platform's instructions go where the agent reads them: in ``session/new``'s
-``_meta`` for one that reads it there (``AcpRuntime.session_meta``), and
-otherwise ahead of the first prompt of a new session, which a later process
-resuming that session finds in its history.
+``_meta`` for one that reads it there (``AcpRuntime.session_meta``), and in
+``session/resume``'s too for one that keeps them only for its process
+(``AcpRuntime.meta_on_resume``); otherwise ahead of the first prompt of a new
+session, which a later process resuming that session finds in its history.
 """
 
 from __future__ import annotations
@@ -84,8 +85,9 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
 class AcpSession(JsonResidentSession[AcpRuntime]):
     """An agent's ACP mode with an explicit native session id.
 
-    Verified against Grok Build 1.0.92 and Muse Code 1.4.25: ``initialize``,
-    and ``session/new`` answering error ``-32000`` with no sign-in.
+    Verified against Grok Build 1.0.92, Muse Code 1.4.25 and Antigravity
+    1.5.25: ``initialize``, and ``session/new`` answering error ``-32000`` with
+    no sign-in.
     """
 
     #: The platform's instructions, until the first prompt of a new session
@@ -97,7 +99,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def _prepare_live(
         self, *, model: str, reasoning_effort: str | None
     ) -> tuple[list[str], dict[str, str]]:
-        """The agent's argv, with the member's own home (``member_config_dir``)."""
+        """The agent's argv, with the member's own home and login dir."""
         return self.runtime.prepare_live(
             workdir=self._context.workdir,
             model=model,
@@ -110,6 +112,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             resume_session_id=self._resume_session_id,
             activation_dir=self._context.activation_dir,
             config_dir=self._context.member_config_dir,
+            login_dir=self._context.member_login_dir,
         )
 
     def _new_turn(self) -> AcpTurn:
@@ -166,7 +169,15 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         capabilities = initialized.get("agentCapabilities")
         capabilities = capabilities if isinstance(capabilities, dict) else {}
         params: dict[str, Any] = {"cwd": self._context.workdir, "mcpServers": []}
+        # Part of the session from when it is created, and kept by every later
+        # process that resumes it: in its system prompt where the agent reads
+        # them from ``_meta`` (given again on resuming to one that keeps them
+        # only for its process), else in its first prompt.
+        instructions = self._context.platform_instructions
+        meta = self.runtime.session_meta(instructions) if instructions else None
         if self._resume_session_id:
+            if meta is not None and self.runtime.meta_on_resume:
+                params["_meta"] = meta
             session_capabilities = capabilities.get("sessionCapabilities")
             if isinstance(session_capabilities, dict) and "resume" in session_capabilities:
                 method = "session/resume"
@@ -179,11 +190,6 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             )
             session_id: object = self._resume_session_id
         else:
-            # Part of the session from when it is created, and kept by every
-            # later process that resumes it: in its system prompt where the
-            # agent reads them from ``_meta``, else in its first prompt.
-            instructions = self._context.platform_instructions
-            meta = self.runtime.session_meta(instructions) if instructions else None
             if meta is not None:
                 params["_meta"] = meta
             result = self._raise_for_error("session/new", self._call("session/new", params))
@@ -198,32 +204,43 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
     def _select_model(self, result: dict[str, Any]) -> None:
         """Run the turn's model, which a resumed session may not have kept.
 
-        Only when the session says it runs another one: the process was
-        started with the model, and a session that does not list its options
-        has nothing to change.
+        Only when the session says it runs another one: in its model option
+        (``configOptions``), or else, for an agent whose argv cannot name the
+        model (``AcpRuntime.model_in_argv``), in the models it lists
+        (``models``, set with ``session/set_model``). A session that lists
+        neither has nothing to change.
         """
-        options = result.get("configOptions")
-        if not isinstance(options, list) or not self._model:
+        if not self._model:
             return
-        for option in options:
-            if (
-                isinstance(option, dict)
+        options = result.get("configOptions")
+        option = next(
+            (
+                option
+                for option in (options if isinstance(options, list) else [])
+                if isinstance(option, dict)
                 and option.get("category") == "model"
                 and isinstance(option.get("id"), str)
-                and option.get("currentValue") != self._model
-            ):
-                self._raise_for_error(
-                    "the model",
-                    self._call(
-                        "session/set_config_option",
-                        {
-                            "sessionId": self.runtime.session_id,
-                            "configId": option["id"],
-                            "value": self._model,
-                        },
-                    ),
+            ),
+            None,
+        )
+        if option is not None:
+            if option.get("currentValue") != self._model:
+                self._set_model(
+                    "session/set_config_option",
+                    {"configId": option["id"], "value": self._model},
                 )
-                return
+            return
+        if self.runtime.model_in_argv:
+            return
+        models = result.get("models")
+        current = models.get("currentModelId") if isinstance(models, dict) else None
+        if isinstance(current, str) and current != self._model:
+            self._set_model("session/set_model", {"modelId": self._model})
+
+    def _set_model(self, method: str, params: dict[str, Any]) -> None:
+        self._raise_for_error(
+            "the model", self._call(method, {"sessionId": self.runtime.session_id, **params})
+        )
 
     def _answer_request(self, value: dict[str, Any]) -> None:
         """Answer one request of the agent's: allow a permission once, refuse the rest."""

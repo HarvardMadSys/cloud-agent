@@ -16,4 +16,6 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in to Grok, and enter the code it shows.',
   'subscription.signInMuse':
     'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
+  'subscription.signInAntigravity':
+    'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
 } as const;

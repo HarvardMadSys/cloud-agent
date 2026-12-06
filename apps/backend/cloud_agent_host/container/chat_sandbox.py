@@ -86,6 +86,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost as RetainedChatLost,
     SandboxActionFacts as SandboxActionFacts,
     SandboxRestoreFailed as SandboxRestoreFailed,
+    antigravity_member_home as antigravity_member_home,
     claude_member_config_dir as claude_member_config_dir,
     grok_member_home as grok_member_home,
     muse_member_home as muse_member_home,
