@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentConfigApi } from '@/lib/api/agents';
@@ -58,12 +58,40 @@ describe('KeptModelsNotice', () => {
   it('offers the new models where tasks start', async () => {
     render(<KeptModelsNotice config={config()} />);
     const notice = await screen.findByRole('region', { name: 'New models are available' });
-    expect(notice).toHaveTextContent('Also available on Example Inference');
+    // Its title says what these are: one connection's models get no title of their own.
+    expect(within(notice).getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
+      'Your provider keeps these models for this service.',
+    );
+    expect(notice).not.toHaveTextContent('Also available');
+    expect(notice).not.toHaveTextContent('Example Inference');
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
     expect(screen.getByRole('link', { name: 'Open model settings' })).toHaveAttribute(
       'href',
       '/settings/models#settings-connections',
     );
+  });
+
+  it('names each connection when it offers models for more than one', async () => {
+    vi.mocked(listKeptModels).mockResolvedValue([
+      OFFER,
+      {
+        connection_id: 'mconn_2',
+        connection_name: 'Second Inference',
+        models: ['kept-b'],
+        room: 14,
+      },
+    ]);
+    render(<KeptModelsNotice config={config()} />);
+
+    const second = await screen.findByRole('group', { name: 'Second Inference' });
+    expect(second).toHaveTextContent('Second Inference');
+    expect(screen.getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
+      'Example Inference',
+    );
+    expect(screen.getByRole('region')).not.toHaveTextContent('Also available');
+
+    fireEvent.click(within(second).getByRole('button', { name: 'Add kept-b' }));
+    await waitFor(() => expect(addConnectionModel).toHaveBeenCalledWith('mconn_2', 'kept-b'));
   });
 
   it('adds one to the connection and tells the composer to read its models again', async () => {

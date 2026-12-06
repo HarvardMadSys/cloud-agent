@@ -69,6 +69,9 @@ export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) 
         <OfferedModels
           key={offer.connection_id}
           offer={offer}
+          // The notice's own title says what these are. It names a connection
+          // only when it offers models for more than one, to tell them apart.
+          heading={shown.length > 1 ? offer.connection_name : null}
           add={(model) => addConnectionModel(offer.connection_id, model)}
           onAdded={() => announceModelConnectionsChanged()}
         />
