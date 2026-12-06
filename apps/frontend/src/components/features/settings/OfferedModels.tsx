@@ -48,11 +48,19 @@ export function OfferedModels({
   add,
   onAdded,
   disabled = false,
+  heading,
 }: {
   offer: KeptModelOffer;
   add: (model: string) => Promise<ModelConnection | undefined>;
   onAdded?: (connection: ModelConnection | undefined, model: string) => void;
   disabled?: boolean;
+  /**
+   * The group's title. Left out, it says the models are also available on
+   * the connection, as under a connection's own models in Settings → Models.
+   * `null` shows none, for a notice whose own title says what these are; the
+   * connection's name still names the group for assistive technology.
+   */
+  heading?: string | null;
 }) {
   const t = useT();
   const [adding, setAdding] = useState<string | null>(null);
@@ -83,10 +91,15 @@ export function OfferedModels({
     }
   }
 
-  const title = t('connections.kept.title', { name: offer.connection_name });
+  const title =
+    heading === undefined ? t('connections.kept.title', { name: offer.connection_name }) : heading;
   return (
-    <div role="group" aria-label={title} className="mt-3 min-w-0 space-y-2">
-      <p className="text-sm font-medium">{title}</p>
+    <div
+      role="group"
+      aria-label={title ?? offer.connection_name}
+      className="mt-3 min-w-0 space-y-2"
+    >
+      {title ? <p className="text-sm font-medium">{title}</p> : null}
       <p className="text-xs leading-5 text-muted">
         {t(full ? 'connections.kept.full' : 'connections.kept.hint')}
       </p>
