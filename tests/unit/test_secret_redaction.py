@@ -7,6 +7,13 @@ overlapping and prefix-sharing values, values holding markers or marker
 fragments, multi-line PEM-like keys, random chunkings — must give the same
 ``text()``, the same output and held-back text from every ``feed()``, and the
 same ``flush()``.
+
+``payload()`` walks a JSON value recursively, and one nested past the frames
+that walk gets with a stack of its own, since a worker chooses how deep what it
+reports nests. The recursive walk it had is kept the same way, and seeded
+random payloads holding secrets at many depths and in every position -- keys,
+values, list items, protocol fields and identifiers, text data, scalars and
+tuples beside them -- must be masked exactly as it masked them, by either walk.
 """
 
 from __future__ import annotations
@@ -14,7 +21,7 @@ from __future__ import annotations
 import itertools
 import random
 import string
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -298,3 +305,192 @@ def test_identical_secret_sets_share_one_compiled_matcher() -> None:
     assert SecretRedactor(dict(reversed(secrets.items())))._matcher is first._matcher
     assert SecretRedactor({**secrets, "C": "charlie-secret-3"})._matcher is not first._matcher
     assert SecretRedactor({})._matcher is None
+
+
+class _RecursiveRedactor(SecretRedactor):
+    """``SecretRedactor`` whose ``payload`` is the recursive walk, verbatim: the oracle."""
+
+    def payload(self, value: Any, *, text_data: bool = False) -> Any:
+        """Mask text content while preserving protocol control fields."""
+        if not self._patterns:
+            # Nothing can be masked, so the value is returned as it is.
+            return value
+        if isinstance(value, list):
+            return [
+                self.text(item)
+                if isinstance(item, str)
+                else self.payload(item, text_data=text_data)
+                for item in value
+            ]
+        if not isinstance(value, dict):
+            return value
+        protected = {
+            "id",
+            "job_id",
+            "thread_id",
+            "binding_id",
+            "sandbox_id",
+            "host_id",
+            "measurement_id",
+            "event_type",
+            "state",
+            "phase",
+            "status",
+            "sha256",
+            "digest",
+            "token",
+            "owner",
+            "credential",
+            "runtime",
+            "runtime_id",
+            "runtime_version",
+            "kind",
+            "type",
+            "schema_version",
+            "version",
+            "preview_id",
+            "native_session_id",
+            "model",
+            "models",
+            "model_alias",
+            "model_name",
+            "model_allowlist",
+            "stage",
+            "container_id",
+            "base_sha",
+        }
+        return {
+            key: (
+                self.text(item)
+                if isinstance(item, str)
+                and (
+                    text_data
+                    or (
+                        key not in protected
+                        and not key.endswith(
+                            ("_id", "_sha", "_sha256", "_digest", "_token", "_credential")
+                        )
+                    )
+                )
+                else item
+                if key in protected and not text_data
+                else self.payload(
+                    item,
+                    text_data=text_data
+                    or key
+                    in {
+                        "args",
+                        "arguments",
+                        "parameters",
+                        "result",
+                        "output",
+                        "input",
+                        "text",
+                        "content",
+                        "data",
+                        "raw",
+                        "stdout",
+                        "stderr",
+                    },
+                )
+            )
+            for key, item in value.items()
+        }
+
+
+#: Keys of every kind ``payload`` tells apart: protocol fields, identifiers by
+#: their endings, text-data keys and ordinary keys.
+PAYLOAD_KEYS = (
+    "id",
+    "token",
+    "status",
+    "type",
+    "model",
+    "base_sha",
+    "session_id",
+    "head_sha",
+    "api_token",
+    "input",
+    "content",
+    "args",
+    "stdout",
+    "result",
+    "detail",
+    "message",
+    "query",
+    "x",
+)
+
+
+def _payload(rng: random.Random, secrets: Mapping[str, str], depth: int = 0) -> Any:
+    """A JSON value holding secrets, their fragments and markers in every position."""
+    roll = rng.random()
+    if depth < 8 and roll < 0.3:
+        # Some keys hold a secret themselves: keys are never masked.
+        keys = [*PAYLOAD_KEYS, _text(rng, secrets, 2), _text(rng, secrets, 2)]
+        return {
+            rng.choice(keys): _payload(rng, secrets, depth + 1) for _ in range(rng.randint(0, 5))
+        }
+    if depth < 8 and roll < 0.5:
+        return [_payload(rng, secrets, depth + 1) for _ in range(rng.randint(0, 4))]
+    if roll < 0.85:
+        return _text(rng, secrets, 6)
+    return rng.choice((None, True, False, 0, 17, -2.5, ("tuple", _text(rng, secrets, 2))))
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("walk", ["payload", "own-stack"])
+def test_random_payloads_mask_exactly_as_the_recursive_walk(seed: int, walk: str) -> None:
+    rng = random.Random(seed)
+    for _ in range(60):
+        secrets = _secrets(rng)
+        redactor, original = SecretRedactor(secrets), _RecursiveRedactor(secrets)
+        masked = redactor.payload if walk == "payload" else redactor._masked_iteratively
+        for _ in range(25):
+            value = _payload(rng, secrets)
+            text_data = rng.random() < 0.2
+            # The repr tells a tuple from a list and one key order from
+            # another, which equality alone does not.
+            assert repr(masked(value, text_data=text_data)) == repr(
+                original.payload(value, text_data=text_data)
+            ), (secrets, value, text_data)
+
+
+def test_a_protocol_fields_value_is_kept_whole_as_before() -> None:
+    secret = "alpha-secret-1"
+    value = {"state": {"text": secret}, "items": [{"text": secret}], "run_id": secret}
+    for redactor in (SecretRedactor({"A": secret}), _RecursiveRedactor({"A": secret})):
+        masked = redactor.payload(value)
+        assert masked["state"] is value["state"]
+        assert masked["run_id"] is value["run_id"]
+        assert masked["items"] == [{"text": "[secret:A]"}]
+        assert masked["items"] is not value["items"]
+
+
+def test_a_payload_that_contains_itself_is_refused_rather_than_walked_forever() -> None:
+    secret = "alpha-secret-1"
+    cyclic: list[Any] = [secret]
+    cyclic.append({"nested": cyclic})
+
+    with pytest.raises(ValueError, match="nested deeper than"):
+        SecretRedactor({"A": secret}).payload(cyclic)
+
+
+def test_a_payload_nested_far_past_the_recursion_limit_is_masked() -> None:
+    secret = "alpha-secret-1"
+    depth = 50_000
+    value: Any = {"detail": f"saw {secret}", "status": secret}
+    for level in range(depth):
+        value = [value, secret] if level % 2 else {"nested": value, "job_id": secret}
+
+    masked = SecretRedactor({"A": secret}).payload(value)
+
+    for level in reversed(range(depth)):
+        if level % 2:
+            assert masked[1] == "[secret:A]"
+            masked = masked[0]
+        else:
+            # An identifier's value is kept, as it is at the top.
+            assert masked["job_id"] == secret
+            masked = masked["nested"]
+    assert masked == {"detail": "saw [secret:A]", "status": secret}

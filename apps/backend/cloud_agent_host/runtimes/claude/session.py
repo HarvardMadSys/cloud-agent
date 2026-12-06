@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import copy
 import json
 import queue
 import sys
@@ -40,6 +39,7 @@ from cloud_agent_host.runtimes.claude.background import (
     SessionTasks,
     is_task_notification,
 )
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_TURN_ENDED,
@@ -60,10 +60,20 @@ CLAUDE_UNANSWERED_END_S = 60.0
 
 def _json_object(line: str) -> dict[str, Any] | None:
     try:
-        value = json.loads(line)
+        value = parsed_cli_line(line)
     except (ValueError, TypeError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
+    """A deep copy of an object read from a CLI line, made through JSON.
+
+    ``copy.deepcopy`` recurses, so a tool input nested deeper than Python's
+    recursion limit failed the turn; ``json`` copies any depth
+    :func:`parsed_cli_line` reads a line to.
+    """
+    return json.loads(json.dumps(value))
 
 
 #: Where the claude CLI keeps its config inside the sandbox: under the state
@@ -297,7 +307,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             )
             return
         assert isinstance(original, dict)
-        original_input: dict[str, Any] = copy.deepcopy(original)
+        original_input: dict[str, Any] = _json_copy(original)
 
         def respond(answers: dict[str, list[str]], reject: bool) -> None:
             response: dict[str, Any] = {
@@ -332,7 +342,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 },
             )
             return
-        original_input = copy.deepcopy(original)
+        original_input = _json_copy(original)
         text = "Approve this plan and continue implementation?"
         plan = original_input.get("plan")
         if isinstance(plan, str) and plan.strip():

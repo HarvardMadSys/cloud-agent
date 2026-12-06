@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
 from ..base import (
@@ -215,7 +216,7 @@ class PiRuntime(AgentRuntime):
         if not line:
             return []
         try:
-            event = json.loads(line)
+            event = parsed_cli_line(line)
         except json.JSONDecodeError:
             return [self._raw(line, "not json")]
         if not isinstance(event, dict):

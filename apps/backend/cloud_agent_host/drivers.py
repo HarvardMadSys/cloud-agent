@@ -43,7 +43,7 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPConfig,
 )
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
-from cloud_agent_shared.event_payloads import subagent_owned
+from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
@@ -953,7 +953,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     @staticmethod
     def _object(line: str) -> dict[str, Any] | None:
         try:
-            value = json.loads(line)
+            value = parsed_cli_line(line)
         except json.JSONDecodeError:
             return None
         return value if isinstance(value, dict) else None
