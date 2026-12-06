@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentBusy,
@@ -44,7 +44,7 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
             "execution_profile is server-owned" in error.get("msg", "") for error in exc.errors()
         ):
             detail = "execution_profile is server-owned"
-        return JSONResponse(status_code=422, content={"detail": detail})
+        return encodable_json_response({"detail": detail}, status_code=422)
 
     def http_exception_response(self, exc: HTTPException) -> JSONResponse:
         return JSONResponse(
