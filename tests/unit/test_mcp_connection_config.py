@@ -389,6 +389,27 @@ class TestConfigImport:
         assert [draft.label for draft in result.drafts] == ["good"]
         assert result.rejected and result.rejected[0][0] == "bad"
 
+    @pytest.mark.parametrize(
+        ("name", "shown"),
+        [("", "''"), ("A=B", "A=B"), ("A=" + "x" * 10_000, "A=" + "x" * 62 + "\u2026")],
+        ids=["empty", "equals", "long"],
+    )
+    def test_an_environment_name_no_process_takes_rejects_its_entry(
+        self, name: str, shown: str
+    ) -> None:
+        """The launch spec refuses it, which used to escape the import as a 500.
+
+        The reason shows the name as a refusal shows a key: quoted when bare is
+        unclear, and cut short.
+        """
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"command": "wiki", "env": {name: "x"}},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (("bad", f"invalid environment variable name: {shown}"),)
+
     def test_cursor_environment_reference_is_an_input_not_a_literal_secret(self) -> None:
         """Cursor's documented env syntax must not become a saved API key."""
         result = config_import.parse_import(

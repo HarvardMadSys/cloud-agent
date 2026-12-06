@@ -167,6 +167,52 @@ async def test_a_failed_lookup_keeps_the_paste_and_says_why(
     assert any("could not be looked up" in warning for warning in draft.warnings)
 
 
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "s\u00e9rver",
+        "@sc\u00f6pe/server",
+        "server\u0661",
+        "a" * 215,
+        "@" + "s" * 100 + "/" + "n" * 113,
+        "server\n@latest",
+    ],
+    ids=["accented", "accented-scope", "arabic-digit", "past-214", "scoped-past-214", "newline"],
+)
+async def test_a_name_npm_would_not_publish_is_kept_without_a_lookup(
+    monkeypatch: pytest.MonkeyPatch, reference: str
+) -> None:
+    """npm publishes ASCII names of at most 214 characters, the scope included."""
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    draft = await _pinned("npx", "-y", reference)
+
+    assert draft.launch is not None and draft.launch.args == ("-y", reference)
+    assert asked == []
+
+
+async def test_a_name_as_long_as_npm_takes_is_looked_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    longest = "@" + "s" * 100 + "/" + "n" * 112
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    draft = await _pinned("npx", longest)
+
+    assert draft.launch is not None and draft.launch.args == (f"{longest}@1.0.0",)
+    assert asked == [f"https://registry.npmjs.org/{longest}/latest"]
+
+
+@pytest.mark.parametrize("ecosystem", ["npm", "pypi"])
+async def test_a_name_too_long_for_a_url_is_not_found_rather_than_raised(ecosystem: str) -> None:
+    """``current`` never raises, and httpx builds no URL over 65,536 characters."""
+    asked: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, json={"version": "1.0.0", "info": {"version": "1.0.0"}})
+
+    releases = package_pins.Releases(transport=httpx.MockTransport(serve))
+    assert await releases.current(ecosystem, "a" * 70_000, "latest") is None
+    assert asked == []
+
+
 async def test_a_found_release_is_reused_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
     now = [0.0]
     asked: list[str] = []
