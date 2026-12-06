@@ -271,17 +271,25 @@ def test_the_walk_spells_out_a_location_only_to_refuse() -> None:
     A 20,000-character key over 5,000 values held 5,000 copies of the key at
     once, about 100 MB for a 35 KB paste. Each value now waits with a link to
     where it was reached, and only a refusal spells its location out.
+
+    Measured from what is traced when the import starts, so it holds where the
+    whole run is traced too (``PYTHONTRACEMALLOC``).
     """
     text = json.dumps({"mcpServers": {"docs": _URL}, "k" * 20_000: [0] * 5_000})
-    tracemalloc.start()
+    traced = tracemalloc.is_tracing()
+    if not traced:
+        tracemalloc.start()
     try:
+        tracemalloc.reset_peak()
+        before, _ = tracemalloc.get_traced_memory()
         result = config_import.parse_import(text)
         _, peak = tracemalloc.get_traced_memory()
     finally:
-        tracemalloc.stop()
+        if not traced:
+            tracemalloc.stop()
 
     assert [draft.label for draft in result.drafts] == ["docs"]
-    assert peak < 8 * 1024 * 1024
+    assert peak - before < 8 * 1024 * 1024
 
 
 def test_a_character_beyond_the_basic_plane_is_imported() -> None:
