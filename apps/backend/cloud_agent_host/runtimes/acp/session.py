@@ -1,4 +1,4 @@
-"""Grok Build's live session: the Agent Client Protocol (ACP) over one resident process.
+"""An agent's live session over its Agent Client Protocol (ACP) mode: one resident process.
 
 ACP v1 is JSON-RPC 2.0, one message per line. The process starts with
 ``initialize``; a chat's first process opens its session with ``session/new``
@@ -16,6 +16,11 @@ The protocol has no message ids an update must carry: the answer is whatever
 ``agent_message_chunk`` text arrives until the agent does something else, and
 reasoning likewise. The turn gathers each block and reports it whole when it
 ends, previewing the answer as it is written.
+
+The platform's instructions go where the agent reads them: in ``session/new``'s
+``_meta`` for one that reads it there (``AcpRuntime.session_meta``), and
+otherwise ahead of the first prompt of a new session, which a later process
+resuming that session finds in its history.
 """
 
 from __future__ import annotations
@@ -31,9 +36,8 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
 from cloud_agent_host.runtimes import ERROR, MESSAGE, RAW, THINKING
-from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, GrokRuntime
+from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, AcpRuntime
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
-from cloud_agent_shared.subscriptions import GROK_SUBSCRIPTION
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.sandbox import SandboxProcess
@@ -52,18 +56,18 @@ METHOD_NOT_FOUND = -32601
 _THINKING_CHARS = 4000
 #: Why a turn stopped, other than finishing or being cancelled, for its owner.
 _STOPPED = {
-    "max_tokens": "Grok Build stopped: the answer reached the model's output limit.",
-    "max_turn_requests": "Grok Build stopped: the turn reached its limit of model requests.",
-    "refusal": "Grok Build stopped: the model refused to continue.",
+    "max_tokens": "{agent} stopped: the answer reached the model's output limit.",
+    "max_turn_requests": "{agent} stopped: the turn reached its limit of model requests.",
+    "refusal": "{agent} stopped: the model refused to continue.",
 }
 #: The permission options allowed, best first: once, so nothing is remembered.
 _ALLOW_KINDS = ("allow_once", "allow_always")
 
 
-class AcpTurn(JsonResidentTurn[GrokRuntime]):
+class AcpTurn(JsonResidentTurn[AcpRuntime]):
     """One prompt turn, and the answer or reasoning block it is gathering."""
 
-    def __init__(self, session: GrokAcpSession, process: SandboxProcess) -> None:
+    def __init__(self, session: AcpSession, process: SandboxProcess) -> None:
         """Start with no block, and no tool call seen."""
         super().__init__(session, process)
         #: MESSAGE or THINKING while a block is being written, else ``None``.
@@ -77,19 +81,23 @@ class AcpTurn(JsonResidentTurn[GrokRuntime]):
         self.finished_tools: set[str] = set()
 
 
-class GrokAcpSession(JsonResidentSession[GrokRuntime]):
-    """Grok Build's ACP mode with an explicit native session id.
+class AcpSession(JsonResidentSession[AcpRuntime]):
+    """An agent's ACP mode with an explicit native session id.
 
-    Verified against 1.0.92: ``initialize``, and ``session/new`` answering
-    ``Authentication required`` with no sign-in.
+    Verified against Grok Build 1.0.92 and Muse Code 1.4.25: ``initialize``,
+    and ``session/new`` answering error ``-32000`` with no sign-in.
     """
+
+    #: The platform's instructions, until the first prompt of a new session
+    #: carries them (an agent that reads none from ``session/new``).
+    _instructions_due = ""
 
     # -- the process ---------------------------------------------------------
 
     def _prepare_live(
         self, *, model: str, reasoning_effort: str | None
     ) -> tuple[list[str], dict[str, str]]:
-        """Grok Build's argv, with the member's own home (``member_config_dir``)."""
+        """The agent's argv, with the member's own home (``member_config_dir``)."""
         return self.runtime.prepare_live(
             workdir=self._context.workdir,
             model=model,
@@ -138,8 +146,8 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
             result = answer.get("result")
             return result if isinstance(result, dict) else {}
         if isinstance(error, dict) and error.get("code") == AUTH_REQUIRED_CODE:
-            raise SubscriptionSignInRequired(GROK_SUBSCRIPTION)
-        raise DriverError(f"Grok Build refused {method}: {_error_message(error)}")
+            raise SubscriptionSignInRequired(self.runtime.vendor)
+        raise DriverError(f"{self.runtime.agent} refused {method}: {_error_message(error)}")
 
     def _initialize_protocol(self) -> None:
         initialized = self._raise_for_error(
@@ -154,7 +162,7 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
             ),
         )
         if initialized.get("protocolVersion") != PROTOCOL_VERSION:
-            raise DriverError("Grok Build does not speak ACP version 1")
+            raise DriverError(f"{self.runtime.agent} does not speak ACP version 1")
         capabilities = initialized.get("agentCapabilities")
         capabilities = capabilities if isinstance(capabilities, dict) else {}
         params: dict[str, Any] = {"cwd": self._context.workdir, "mcpServers": []}
@@ -165,21 +173,25 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
             elif capabilities.get("loadSession") is True:
                 method = "session/load"
             else:
-                raise DriverError("Grok Build cannot resume its session")
+                raise DriverError(f"{self.runtime.agent} cannot resume its session")
             result = self._raise_for_error(
                 method, self._call(method, {**params, "sessionId": self._resume_session_id})
             )
             session_id: object = self._resume_session_id
         else:
-            # Folded into the session's system prompt when it is created, and
-            # kept by every later process that resumes it.
+            # Part of the session from when it is created, and kept by every
+            # later process that resumes it: in its system prompt where the
+            # agent reads them from ``_meta``, else in its first prompt.
             instructions = self._context.platform_instructions
-            if instructions:
-                params["_meta"] = {"rules": instructions}
+            meta = self.runtime.session_meta(instructions) if instructions else None
+            if meta is not None:
+                params["_meta"] = meta
             result = self._raise_for_error("session/new", self._call("session/new", params))
             session_id = result.get("sessionId")
+            if instructions and meta is None:
+                self._instructions_due = instructions
         if not isinstance(session_id, str) or not session_id:
-            raise DriverError("Grok Build opened no session")
+            raise DriverError(f"{self.runtime.agent} opened no session")
         self.runtime.session_id = session_id
         self._select_model(result)
 
@@ -243,23 +255,26 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
     # -- a turn --------------------------------------------------------------
 
     def _start_protocol_turn(
-        self, turn_input: TurnInput, turn: JsonResidentTurn[GrokRuntime]
+        self, turn_input: TurnInput, turn: JsonResidentTurn[AcpRuntime]
     ) -> None:
         request_id = self._request_id("prompt")
         turn.protocol_turn_id = request_id
+        prompt = [{"type": "text", "text": turn_input.prompt}]
+        if self._instructions_due:
+            # Their own block, before the owner's words: the first prompt of a
+            # new session, which every later process of it resumes with.
+            prompt.insert(0, {"type": "text", "text": self._instructions_due})
+            self._instructions_due = ""
         self._send(
             {
                 "id": request_id,
                 "method": "session/prompt",
-                "params": {
-                    "sessionId": self.runtime.session_id,
-                    "prompt": [{"type": "text", "text": turn_input.prompt}],
-                },
+                "params": {"sessionId": self.runtime.session_id, "prompt": prompt},
             }
         )
 
     @staticmethod
-    def _answers_prompt(value: dict[str, Any], turn: JsonResidentTurn[GrokRuntime]) -> bool:
+    def _answers_prompt(value: dict[str, Any], turn: JsonResidentTurn[AcpRuntime]) -> bool:
         return (
             "method" not in value
             and value.get("id") == turn.protocol_turn_id
@@ -267,7 +282,7 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
         )
 
     def line_settles_turn(
-        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+        self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> tuple[bool, bool, bool]:
         """The prompt's answer ends the turn: an error before it ran, or why it stopped."""
         value = self._object(line)
@@ -280,13 +295,13 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
         return True, reason in _STOPPED, True
 
     def event_for_protocol_line(
-        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+        self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> HarnessEvent:
         """The first event one line stands for."""
         return self.events_for_protocol_line(line, turn)[0]
 
     def events_for_protocol_line(
-        self, line: str, turn: JsonResidentTurn[GrokRuntime]
+        self, line: str, turn: JsonResidentTurn[AcpRuntime]
     ) -> list[HarnessEvent]:
         """Every event one line of ``turn`` stands for; a block is reported when it ends."""
         assert isinstance(turn, AcpTurn)
@@ -399,20 +414,20 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
             events.append(_from(self.runtime.tool_result(update, name), line))
         return events
 
-    @staticmethod
-    def _prompt_failure(value: dict[str, Any]) -> str:
+    def _prompt_failure(self, value: dict[str, Any]) -> str:
         """What the owner reads when the prompt failed or stopped short, else ``""``."""
         error = value.get("error")
         if error is not None:
             if isinstance(error, dict) and error.get("code") == AUTH_REQUIRED_CODE:
                 # The sign-in ended (or was revoked) while the session ran.
-                return str(SubscriptionSignInRequired(GROK_SUBSCRIPTION))
-            return f"Grok Build could not run the turn: {_error_message(error)}"
+                return str(SubscriptionSignInRequired(self.runtime.vendor))
+            return f"{self.runtime.agent} could not run the turn: {_error_message(error)}"
         result = value.get("result")
         reason = result.get("stopReason") if isinstance(result, dict) else None
-        return _STOPPED.get(str(reason), "")
+        stopped = _STOPPED.get(str(reason))
+        return stopped.format(agent=self.runtime.agent) if stopped else ""
 
-    def interrupt_turn(self, turn: JsonResidentTurn[GrokRuntime]) -> None:
+    def interrupt_turn(self, turn: JsonResidentTurn[AcpRuntime]) -> None:
         """Cancel the running prompt; the agent answers it with ``cancelled``."""
         self._send({"method": "session/cancel", "params": {"sessionId": self.runtime.session_id}})
 
@@ -423,9 +438,9 @@ class GrokAcpSession(JsonResidentSession[GrokRuntime]):
         operation_id: str,
         source_native_turn_no: int,
     ) -> str:
-        """ACP has no fork: a Grok Build chat cannot be forked."""
+        """ACP has no fork: a chat on an agent over ACP cannot be forked."""
         del source_session_id, operation_id, source_native_turn_no
-        raise DriverError("Grok Build chats cannot be forked")
+        raise DriverError(f"{self.runtime.agent} chats cannot be forked")
 
 
 def _from(event: NormalizedEvent, line: str) -> HarnessEvent:
@@ -453,4 +468,4 @@ def _plan_text(entries: object) -> str:
     return "Plan:\n" + "\n".join(lines) if lines else ""
 
 
-__all__ = ["CLIENT_CAPABILITIES", "PROTOCOL_VERSION", "AcpTurn", "GrokAcpSession"]
+__all__ = ["CLIENT_CAPABILITIES", "PROTOCOL_VERSION", "AcpSession", "AcpTurn"]

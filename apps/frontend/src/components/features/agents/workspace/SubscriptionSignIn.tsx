@@ -12,11 +12,15 @@ export interface SubscriptionSignInTarget {
 /** The vendor's own steps, for the agents whose login this platform knows. */
 const SIGN_IN_STEPS: Record<
   string,
-  'subscription.signInClaude' | 'subscription.signInCodex' | 'subscription.signInGrok'
+  | 'subscription.signInClaude'
+  | 'subscription.signInCodex'
+  | 'subscription.signInGrok'
+  | 'subscription.signInMuse'
 > = {
   'claude-code': 'subscription.signInClaude',
   codex: 'subscription.signInCodex',
   grok: 'subscription.signInGrok',
+  muse: 'subscription.signInMuse',
 };
 
 /**

@@ -411,12 +411,22 @@ connection whose Base URL is on that provider's origin is *relayed*, however
 it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
-calls to that origin carry the secret too. It goes to that origin and nowhere
-else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+calls to that origin carry the secret too, all but one listing of the read
+below. It goes to that origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model
 ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+
+**Kept models.** What the provider keeps for this deployment is what it lists
+for a connection's saved key with the secret and not without it. While the
+secret is set, an owner's Models page and composer read that for at most four
+of the owner's live, enabled connections on that origin, and offer each model
+none of the owner's connections lists. The read lists twice with the saved key,
+at its exact saved Base URL, under the form listing's rules. It runs no model,
+writes nothing and spends no hourly check: each connection's answer is kept in
+the process for 15 minutes instead. An offer adds nothing. Adding one is the
+owner's click, an edit that verifies that model like any other.
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old

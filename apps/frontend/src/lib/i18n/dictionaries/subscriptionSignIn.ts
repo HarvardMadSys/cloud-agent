@@ -14,4 +14,6 @@ export const subscriptionSignInEn = {
     'Open the link it prints and enter the code it shows. If ChatGPT refuses, first allow device code sign-in in ChatGPT’s security settings.',
   'subscription.signInGrok':
     'Open the link it prints, sign in to Grok, and enter the code it shows.',
+  'subscription.signInMuse':
+    'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
 } as const;

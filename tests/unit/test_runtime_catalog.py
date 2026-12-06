@@ -61,11 +61,12 @@ def test_discovery_returns_independent_mutable_projections() -> None:
     ) == expected
 
 
-def test_only_a_grok_build_chat_cannot_be_forked() -> None:
+def test_only_acp_chats_cannot_be_forked() -> None:
     """ACP has no fork; every other live protocol forks at a turn."""
-    assert [d.name for d in runtime_catalog.RUNTIME_CATALOG if not d.fork] == ["grok"]
+    assert [d.name for d in runtime_catalog.RUNTIME_CATALOG if not d.fork] == ["grok", "muse"]
     assert runtime_catalog.runtime_forks("codex")
     assert not runtime_catalog.runtime_forks("grok")
+    assert not runtime_catalog.runtime_forks("muse")
     # An id nobody registered forks nothing.
     assert not runtime_catalog.runtime_forks("no-such-runtime")
 

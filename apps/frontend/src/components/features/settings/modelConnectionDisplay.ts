@@ -5,6 +5,7 @@ const AGENT_NAMES: Readonly<Record<string, string>> = {
   codex: 'Codex',
   grok: 'Grok Build',
   kilo: 'Kilo Code',
+  muse: 'Muse Code',
   opencode: 'OpenCode',
   pi: 'pi',
 };

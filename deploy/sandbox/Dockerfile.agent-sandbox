@@ -265,6 +265,12 @@ RUN python3 -m venv /opt/uv \
 # Grok Build is xAI's release binary rather than an npm package, and
 # install-runtimes.sh downloads it from the base URL given here and checks it
 # against the SHA-256 it records for that release and architecture.
+#
+# Muse Code is in no image: Meta's terms do not let one carry it. A server
+# downloads Meta's release when an admin installs it from Settings → Agent
+# versions (cloud_agent_host.runtime_downloads), and each chat gets its own
+# copy under /opt/runtimes/muse, which must already exist, root's alone, for
+# that copy to be activated there (cloud_agent_host.member_setup.runtime_install).
 COPY deploy/sandbox/install-runtimes.sh /tmp/install-runtimes.sh
 RUN --mount=type=cache,id=cloud-agent-sandbox-npm,target=/root/.npm,sharing=locked \
     --mount=type=bind,from=kilo-build,source=/opt/kilo,target=/opt/kilo \
@@ -275,6 +281,7 @@ RUN --mount=type=cache,id=cloud-agent-sandbox-npm,target=/root/.npm,sharing=lock
     && /tmp/install-runtimes.sh opencode opencode-ai opencode "${OPENCODE_VERSION}" \
     && /tmp/install-runtimes.sh kilo @kilocode/cli kilo "${KILO_VERSION}" \
     && /tmp/install-runtimes.sh grok https://x.ai/cli grok "${GROK_VERSION}" \
+    && install -d -o root -g root -m 0755 /opt/runtimes/muse \
     && rm /tmp/install-runtimes.sh
 
 # Claude's CLI has a live stdin transport but no prompt-free public fork RPC.

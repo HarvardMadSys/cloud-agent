@@ -194,6 +194,15 @@ class AgentConfigResponse(BaseModel):
             "their own, saved as a new connection; absent when none is offered."
         ),
     )
+    kept_models: bool = Field(
+        default=False,
+        description=(
+            "Whether one of this owner's enabled connections is to the sign-in provider "
+            "while the deployment's secret is set, so that the provider may keep models for "
+            "this deployment that the connection could add: they are read at "
+            "`/v1/agent/model-connections/kept-models`, and only then."
+        ),
+    )
     default_model_connection_id: str | None = Field(
         default=None,
         description=(

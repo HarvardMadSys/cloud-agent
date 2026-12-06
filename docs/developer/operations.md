@@ -1382,7 +1382,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -3061,7 +3061,24 @@ Before you set it:
    `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
    `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
 3. Add the model ids to the **Models** setting, so new sign-ins list them. An
-   owner who already has the connection adds them on **Settings → Models**.
+   owner who already has the connection is offered them, as described below.
+
+While the secret is set, **Settings → Models** and the composer offer each
+owner the models the provider keeps for this deployment. These are the models
+the provider lists for a connection's saved key with the secret and not
+without it, except those one of the owner's connections already lists. Each
+appears on the connection that can add it, with an **Add** button. Adding one
+verifies that model with the connection's saved key, as saving the connection
+does. It uses one of the owner's hourly checks, and the provider may bill the
+few requests. Nothing is added, and no model runs, until the owner clicks.
+
+Reading the offer runs no model, spends no check and writes nothing. It lists
+the provider's models twice with the saved key, with and without the secret,
+for at most four of the owner's enabled connections on that host. Each
+connection's answer is kept for 15 minutes in each control-plane process, so a
+model the provider starts keeping is offered within about that time. **Not
+now** hides the composer's offer in that browser. **Settings → Models** still
+shows it.
 
 Setting or clearing the secret starts a new agent process on each
 connection's next task; a task already running keeps the way it started.
@@ -3073,13 +3090,17 @@ task can reach the provider through the relay too.
 
 An administrator can let owners run an agent on their own subscription with
 that agent's vendor, instead of on a model connection: Claude Code on a Claude
-plan, Codex on a ChatGPT plan, and Grok Build on a Grok plan. Grok Build runs
-on nothing else. Each agent is switched on by itself under **Admin → Settings →
-Models → Agents on their own subscriptions**, off by default, with the model
-ids owners may choose (Claude Code's own aliases `opus`, `sonnet` and `haiku`,
-four Codex models, and `grok-4.6` and `grok-4.5`, until the administrator
-lists others). Turning one off stops new turns on it; a running turn finishes
-([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, and Muse Code on a
+Meta account. Grok Build and Muse Code run on nothing else. Each agent is
+switched on by itself under **Admin → Settings → Models → Agents on their own
+subscriptions**, off by default, with the model ids owners may choose (Claude
+Code's own aliases `opus`, `sonnet` and `haiku`, four Codex models,
+`grok-4.6` and `grok-4.5`, and `muse-spark-1.3` and `muse-spark-1.2`, until
+the administrator lists others). Turning one off stops new turns on it; a
+running turn finishes
+([design](../agents/specs/2026-12-05-subscription-sign-in.md)). No image
+carries Muse Code: an administrator installs it first
+([Installing Muse Code](#installing-muse-code)).
 
 **Read the vendor's terms before you turn one on.** Whether a hosted service
 may offer this is the vendor's decision, not this setting's. As read on
@@ -3107,13 +3128,24 @@ may offer this is the vendor's decision, not this setting's. As read on
   users' own Grok sign-ins, as searched on 2026-12-06: check xAI's own terms of
   service for your deployment. Grok Build itself is open source (Apache 2.0),
   which is what lets the sandbox image carry it.
+- Meta's [terms of service](https://dev.meta.ai/legal/terms-of-service) for
+  Muse Code, as updated on 2026-12-02, grant a personal, non-transferable
+  license, keep the subscription credential for use with Muse Code alone, and
+  forbid granting a third party access to the services or making the
+  downloaded software available to one. They say nothing of a service that
+  hosts Muse Code for others, as this one does: each owner's sandbox gets its
+  own copy of Meta's release, and its own login. Get Meta's written
+  permission before installing it on a deployment that serves anyone else.
+  Muse Code's own installer, when Meta refuses a download, says Muse is
+  available to Meta employees: check that your owners' Meta accounts can
+  sign in to it.
 
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
 **How an owner signs in.** The composer lists the offered models as
-*model · your Claude plan*, *model · your ChatGPT plan* or *model · your Grok
-plan*, at Auto reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
+*model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
+plan* or *model · your Meta plan*, at Auto reasoning only. A turn on one runs only its own agent, and nothing verifies the models:
 one the owner's plan does not include fails in the turn with the vendor's
 answer. Prompt rewriting is not offered on a subscription.
 
@@ -3121,22 +3153,25 @@ answer. Prompt rewriting is not offered on a subscription.
    CLI starts, the host runs the CLI's own status command (`claude auth
    status`, `codex login status`) as the chat's member and reads only its exit
    status. Without a login the turn fails, with a message that says how to
-   sign in (`subscription_sign_in_required`). Grok Build has no status
-   command: its own session refuses to open without a login (`Authentication
-   required`), and the turn fails the same way.
+   sign in (`subscription_sign_in_required`). Grok Build and Muse Code have no
+   status command: each one's own session refuses to open without a login
+   (`Authentication required`, `log in to Muse before opening a session`), and
+   the turn fails the same way.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
-   **Sign in to ChatGPT** or **Sign in to Grok**. A terminal opens that runs the
-   CLI's own login command (`claude auth login --claudeai`, `codex login
-   --device-auth`, `grok login --device-auth`) as the chat's member, with the
-   member's own home: no shell, no environment and no credential of the
-   platform's. Claude Code prints a link and asks for the code claude.ai shows;
-   Codex and Grok Build print a link and a one-time code.
+   **Sign in to ChatGPT**, **Sign in to Grok** or **Sign in to Meta**. A
+   terminal opens that runs the CLI's own login command (`claude auth login
+   --claudeai`, `codex login --device-auth`, `grok login --device-auth`, `muse
+   login`) as the chat's member, with the member's own home: no shell, no
+   environment and no credential of the platform's. Claude Code prints a link
+   and asks for the code claude.ai shows; Codex, Grok Build and Muse Code
+   print a link and a one-time code.
 3. The owner sends their message again. The turn starts the CLI with no key,
    Base URL, relay, meter or translator, and without any variable that would
    outrank the login (an API key, a token, a cloud provider). The CLI reaches
    its vendor with the login it holds. Grok Build also starts with its own lock,
    `GROK_DISABLE_API_KEY_AUTH=1`, which refuses an API key whatever its
-   configuration says.
+   configuration says, and Muse Code with `--provider meta`, which keeps it on
+   Meta whatever its settings name.
 
 **Where the login is kept.** On the member's own tmpfs,
 `/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID
@@ -3147,6 +3182,9 @@ it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
 link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
 keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
+Muse Code keeps all of its configuration, its login included, under
+`XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
+(`XDG_DATA_HOME`) per chat under the member's home.
 Before every status check and every sign-in, a step run as the
 member creates the directory, removes the logins of chats its slot held
 before, and removes any login file found in the member's home on the disk.
@@ -3170,28 +3208,54 @@ key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-expo
 A sign-in terminal and a turn of the same chat share the member: a new CLI
 start ends a sign-in still in progress.
 
-**Upgrading Claude Code, Codex or Grok Build.** Check that the new version
-still keeps its login where it is pointed: Claude Code in the directory
+**Upgrading an agent on a subscription.** Check that the new version still
+keeps its login where it is pointed: Claude Code in the directory
 `CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
-rather than renaming a new file over the link, and Grok Build in the file
-`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`. A
+rather than renaming a new file over the link, Grok Build in the file
+`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`, and
+Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`. A
 version that does none of this would put the login on the sandbox's disk, or
 run on something other than the owner's sign-in, which this feature does not
 allow. Grok Build is not updated from Admin: the image pins one release by the
 SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
 and a new release needs its digests recorded there, with the image's default
-and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change.
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
+offers only the Muse Code releases this deployment pins, each by the SHA-256
+and size of each architecture's binary (`MUSE` in
+`apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a reviewed
+change there.
 
-**What Grok Build does not do yet.** It speaks the Agent Client Protocol, which
-has no fork: a chat on Grok Build offers no Fork, no fork from an earlier turn
-and no side chat, and the control plane refuses a Fork asked for anyway. It
-takes no MCP servers, plugins or reasoning setting, and a message sent during
-a turn waits for the turn to end. The platform's instructions reach it when the
-chat's session is created and stay with that session. It starts without
-trusting the workspace folder, so it does not read the repository's own `.grok`
-settings or `AGENTS.md` at startup: trusted, a repository's settings could
-send its requests, and the owner's login, elsewhere. The agent still reads
-`AGENTS.md` like any other file when the task calls for it.
+**What Grok Build and Muse Code do not do yet.** They speak the Agent Client
+Protocol, which has no fork: a chat on either offers no Fork, no fork from an
+earlier turn and no side chat, and the control plane refuses a Fork asked for
+anyway. They take no MCP servers, plugins or reasoning setting, and a message
+sent during a turn waits for the turn to end. The platform's instructions
+reach Grok Build when the chat's session is created, and Muse Code ahead of
+the session's first message, and stay with that session. Neither starts
+trusting the workspace folder, so neither reads the repository's own `.grok`
+or Muse settings, rules, skills or MCP servers, or its `AGENTS.md`, at
+startup: trusted, a repository's settings could send its requests, and the
+owner's login, elsewhere. The agent still reads `AGENTS.md` like any other
+file when the task calls for it. Muse Code's own sandbox is off: the chat's
+sandbox is what isolates it, as it does every agent.
+
+### Installing Muse Code
+
+No image carries Muse Code, because Meta's terms do not let one. Under **Admin
+→ Settings → Agent versions**, its row offers **Install** with the release
+this deployment pins. Every online server then downloads Meta's file for its
+architecture over HTTPS, keeps it only if its SHA-256 matches the pin, runs
+only its `--version` with no network, and checks that it refuses to open a
+session with nobody signed in. New chats run it once every online server
+holds it; until a version is installed, a turn on Muse Code fails with a
+message that names this page. **Not installed**, that row's default, stops new
+chats from running it again; a chat that already ran a version keeps it.
+
+Each chat gets its own copy of the binary, about 470 MB on amd64 and 420 MB on
+arm64, in its sandbox's disk. Every checkpoint and deletion backup of a chat on
+Muse Code carries that copy into the deployment's object storage, so budget for
+it before you turn Muse Code on. Lifecycle archives do not: they keep only the
+chat's workspace and agent state.
 
 ## Provided models
 

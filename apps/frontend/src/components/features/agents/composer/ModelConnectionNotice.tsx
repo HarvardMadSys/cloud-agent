@@ -6,6 +6,7 @@ import type { ModelSignInOffer } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
 import { ModelSignInButton } from '@/components/features/settings/ModelSignInButton';
+import { KeptModelsNotice } from './KeptModelsNotice';
 import { leadingProvidedSource, modelSetupRequired } from './providedModels';
 
 /**
@@ -59,6 +60,19 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
     action: signIn ? 'modelSignIn.manual' : 'modelSource.setupAction',
     signIn,
   };
+}
+
+/**
+ * What a new task's composer says about models: how to set one up while none
+ * can run, and new ones the owner's provider keeps for this service.
+ */
+export function ModelNotices({ config }: { config: AgentConfigApi | null }) {
+  return (
+    <>
+      <ModelConnectionNotice config={config} />
+      <KeptModelsNotice config={config} />
+    </>
+  );
 }
 
 export function ModelConnectionNotice({ config }: { config: AgentConfigApi | null }) {

@@ -325,12 +325,13 @@ class LaunchContext:
     install_tool_hooks: Callable[[dict[str, Any]], None] | None = None
     #: The member-private directory the CLI keeps its launch settings in
     #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
-    #: project history alone is linked to the group's shared store, and Grok
-    #: Build's home. ``None`` for a CLI without one.
+    #: project history alone is linked to the group's shared store, and the
+    #: home of Grok Build or Muse Code. ``None`` for a CLI without one.
     member_config_dir: str | None = None
     #: The platform's instructions for this member, for a CLI that takes them
-    #: in its live protocol (Grok Build's ``session/new``) rather than in its
-    #: argv (``MemberLaunch.place_instructions``). ``""`` for none.
+    #: in its live protocol (Grok Build's ``session/new``, Muse Code's first
+    #: prompt) rather than in its argv (``MemberLaunch.place_instructions``).
+    #: ``""`` for none.
     platform_instructions: str = ""
 
 
@@ -599,7 +600,7 @@ class LiveDriver(Generic[_RuntimeT_co]):
         return HarnessCapabilities(
             continuity="resume",
             steering="mid_turn" if self._mid_turn else "none",
-            # Every live protocol forks at a turn but Grok Build's (ACP).
+            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code).
             fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
             model_switch="restart",
             resident_transport="supervisor_live",
