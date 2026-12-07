@@ -161,6 +161,10 @@ export const taskPageEn = {
   // The pane that holds the workspace beside the conversation, and its seam.
   'workspace.region': 'Job workspace',
   'workspace.resize': 'Resize workspace',
+  // Full screen gives the workspace the whole window; Escape gives it back.
+  'workspace.fullScreen': 'Full screen',
+  'workspace.exitFullScreen': 'Exit full screen',
+  'workspace.exitFullScreenTitle': 'Exit full screen · Esc',
 
   'workspaceFiles.region': 'Workspace files',
   'workspaceFiles.unavailable': 'Unavailable',
@@ -178,6 +182,11 @@ export const taskPageEn = {
   'workspaceFiles.selectFile': 'Select a file to preview it here.',
   'workspaceFiles.symlink': 'Symlinks are not previewed.',
   'workspaceFiles.truncated': 'Preview truncated',
+  'workspaceFiles.previewLimited': 'Preview limited to the first {count} lines.',
+  // A Markdown file shows as a document or as its source, as on GitHub.
+  'workspaceFiles.markdownView': 'Markdown view',
+  'workspaceFiles.preview': 'Preview',
+  'workspaceFiles.source': 'Source',
 
   'terminal.region': 'Workspace terminal',
   'terminal.loadFailed': 'Could not load terminals',

@@ -151,6 +151,9 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'workspaceTabs.close': '关闭侧边栏',
   'workspace.region': '任务工作区',
   'workspace.resize': '调整工作区宽度',
+  'workspace.fullScreen': '全屏',
+  'workspace.exitFullScreen': '退出全屏',
+  'workspace.exitFullScreenTitle': '退出全屏 · Esc',
 
   'workspaceFiles.region': '工作区文件',
   'workspaceFiles.unavailable': '不可用',
@@ -168,6 +171,10 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'workspaceFiles.selectFile': '选择一个文件，在这里预览。',
   'workspaceFiles.symlink': '不预览符号链接。',
   'workspaceFiles.truncated': '预览已截断',
+  'workspaceFiles.previewLimited': '预览仅显示前 {count} 行。',
+  'workspaceFiles.markdownView': 'Markdown 视图',
+  'workspaceFiles.preview': '预览',
+  'workspaceFiles.source': '源码',
 
   'terminal.region': '工作区终端',
   'terminal.loadFailed': '无法加载终端',

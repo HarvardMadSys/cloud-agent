@@ -4616,8 +4616,8 @@ describe('JobDetail', () => {
         kind: 'directory',
         entries: [
           {
-            name: 'README.md',
-            path: 'README.md',
+            name: 'notes.txt',
+            path: 'notes.txt',
             kind: 'file',
             size: null,
             status: 'modified',
@@ -4625,7 +4625,7 @@ describe('JobDetail', () => {
         ],
       })
       .mockResolvedValueOnce({
-        path: 'README.md',
+        path: 'notes.txt',
         kind: 'file',
         content: '# Updated',
         size: null,
@@ -4637,7 +4637,7 @@ describe('JobDetail', () => {
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
 
-    fireEvent.click(await screen.findByRole('button', { name: /README\.md/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /notes\.txt/ }));
 
     expect(await screen.findByText('# Updated')).toBeInTheDocument();
     expect(screen.getByLabelText('Workspace files')).not.toHaveTextContent('null B');
@@ -4648,12 +4648,12 @@ describe('JobDetail', () => {
       .mockResolvedValueOnce({
         path: '',
         kind: 'directory',
-        entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+        entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
         writable: true,
         source: 'workspace',
       })
       .mockResolvedValue({
-        path: 'README.md',
+        path: 'notes.txt',
         kind: 'file',
         content: '# Before',
         size: 8,
@@ -4665,7 +4665,7 @@ describe('JobDetail', () => {
     render(<JobDetail job={makeJob()} />);
     openWorkspace();
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
-    fireEvent.click(await screen.findByRole('button', { name: /README\.md/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /notes\.txt/ }));
 
     const pane = screen.getByLabelText('Workspace files');
     await waitFor(() => expect(pane).toHaveTextContent('# Before'));
@@ -4674,7 +4674,7 @@ describe('JobDetail', () => {
     expect(pane).not.toHaveTextContent('Live workspace');
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Edit README.md' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Edit notes.txt' })).not.toBeInTheDocument();
   });
 
   it('expands a directory in place and keeps the tree around the open file', async () => {
@@ -4739,10 +4739,10 @@ describe('JobDetail', () => {
         .mockResolvedValueOnce({
           path: '',
           kind: 'directory',
-          entries: [{ name: 'README.md', path: 'README.md', kind: 'file' }],
+          entries: [{ name: 'notes.txt', path: 'notes.txt', kind: 'file' }],
         })
         .mockResolvedValue({
-          path: 'README.md',
+          path: 'notes.txt',
           kind: 'file',
           content: '# Narrow',
           size: 8,
@@ -4752,7 +4752,7 @@ describe('JobDetail', () => {
       render(<JobDetail job={makeJob()} />);
       openWorkspace();
       fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
-      const row = await screen.findByRole('button', { name: /README\.md/ });
+      const row = await screen.findByRole('button', { name: /notes\.txt/ });
       row.focus();
       fireEvent.click(row);
 
@@ -4760,14 +4760,14 @@ describe('JobDetail', () => {
       await waitFor(() =>
         expect(screen.getByLabelText('Workspace files')).toHaveTextContent('# Narrow'),
       );
-      expect(screen.queryByRole('button', { name: /README\.md/ })).not.toBeInTheDocument();
-      expect(screen.getByRole('region', { name: 'Preview of README.md' })).toHaveFocus();
+      expect(screen.queryByRole('button', { name: /notes\.txt/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Preview of notes.txt' })).toHaveFocus();
 
       // …and the header button walks back to the tree instead of hiding it.
       const back = screen.getByRole('button', { name: 'Back to file list' });
       expect(back).toHaveTextContent('Back');
       fireEvent.click(back);
-      expect(await screen.findByRole('button', { name: /README\.md/ })).toHaveFocus();
+      expect(await screen.findByRole('button', { name: /notes\.txt/ })).toHaveFocus();
     } finally {
       if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
       else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;

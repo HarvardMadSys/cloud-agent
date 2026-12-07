@@ -877,3 +877,106 @@ describe('connected workspace previews', () => {
     expect(screen.getByRole('link', { name: 'Download file' })).toBeVisible();
   });
 });
+
+describe('Markdown files', () => {
+  function respondWithText(content: (path: string) => string) {
+    vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') =>
+      path ? textFile(content(path), { path }) : { path: '', kind: 'directory', entries: [] },
+    );
+  }
+
+  it('reads a Markdown file as a document and shows its source on request', async () => {
+    const source = '# Project\n\n| Step | Done |\n| --- | --- |\n| build | yes |\n';
+    respondWithText(() => source);
+    render(<WorkspaceFiles job={JOB} active requestedPath="README.md" />);
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Project' })).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    const views = screen.getByRole('group', { name: 'Markdown view' });
+    expect(within(views).getByRole('button', { name: 'Preview' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    // The document is how the file reads; a copy is still the file itself.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy contents' }));
+    await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith(source));
+
+    fireEvent.click(within(views).getByRole('button', { name: 'Source' }));
+
+    expect(within(views).getByRole('button', { name: 'Source' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByRole('heading', { name: 'Project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // Numbered lines, the table's delimiter row among them.
+    const pane = screen.getByLabelText('Workspace files');
+    expect(pane).toHaveTextContent('1# Project');
+    expect(pane).toHaveTextContent('4| --- | --- |');
+  });
+
+  it('keeps the chosen view from file to file and across a refresh', async () => {
+    respondWithText((path) => `# Title of ${path}`);
+    render(<WorkspaceFiles job={JOB} active requestedPath="README.md" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Source' }));
+    const pane = screen.getByLabelText('Workspace files');
+
+    openPath('docs/guide.md');
+    await waitFor(() => expect(pane).toHaveTextContent('# Title of docs/guide.md'));
+    expect(screen.queryByRole('heading', { name: /Title of/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh files' }));
+    await waitFor(() =>
+      expect(
+        vi.mocked(getAgentJobFiles).mock.calls.filter(([, path]) => path === 'docs/guide.md'),
+      ).toHaveLength(2),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Preview of docs/guide.md' })).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    );
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
+    expect(pane).toHaveTextContent('# Title of docs/guide.md');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Title of docs/guide.md' }),
+    ).toBeInTheDocument();
+  });
+
+  it('opens the file a document links to, from the folder the document is in', async () => {
+    respondWithText((path) =>
+      path === 'docs/README.md' ? 'Read [the guide](guide.md) next.' : 'Guide text',
+    );
+    render(<WorkspaceFiles job={JOB} active requestedPath="docs/README.md" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'the guide' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Preview of docs/guide.md' })).toHaveTextContent(
+        'Guide text',
+      ),
+    );
+    expect(getAgentJobFiles).toHaveBeenCalledWith(JOB.id, 'docs/guide.md');
+  });
+
+  it('limits a long document as it limits code, and keeps other text files as code', async () => {
+    const lines = Array.from({ length: 4001 }, (_, line) =>
+      line === 3999 ? 'last shown line' : line === 4000 ? 'first hidden line' : `line ${line}`,
+    );
+    respondWithText((path) => (path === 'long.md' ? lines.join('\n') : '# not a heading'));
+    render(<WorkspaceFiles job={JOB} active requestedPath="long.md" />);
+    const pane = screen.getByLabelText('Workspace files');
+
+    expect(await screen.findByText('Preview limited to the first 4,000 lines.')).toBeVisible();
+    expect(pane).toHaveTextContent('last shown line');
+    expect(pane).not.toHaveTextContent('first hidden line');
+
+    openPath('notes.txt');
+    await waitFor(() => expect(pane).toHaveTextContent('# not a heading'));
+    expect(screen.queryByRole('group', { name: 'Markdown view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'not a heading' })).not.toBeInTheDocument();
+  });
+});
