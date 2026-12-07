@@ -1165,16 +1165,8 @@ _AFTER_STANDING = {
     "kept": _KEPT_COLUMNS,
 }
 #: At head, where ``0141_schema_baseline`` dropped the ledger and the Fork's
-#: grant columns. The membership's stay until the next revision: the control
-#: plane it replaces clears them at every residency mint.
-_HEAD_STANDING = {
-    **_AFTER_STANDING,
-    "ledger": False,
-    "kept": {
-        ("agent_thread_sandbox_memberships", "residency_grant_id"),
-        ("agent_thread_sandbox_memberships", "residency_binding_id"),
-    },
-}
+#: grant columns, and ``0142_drop_retired_schema`` the membership's.
+_HEAD_STANDING = {**_AFTER_STANDING, "ledger": False, "kept": set()}
 
 
 async def test_the_attempts_grant_and_the_ledgers_hints_go(job_store, job_pool) -> None:

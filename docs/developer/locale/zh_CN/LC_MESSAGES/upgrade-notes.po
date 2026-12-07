@@ -94,6 +94,38 @@ msgstr ""
 "`migration` 也会保留：`0046` "
 "会为数据库中已有的每个沙箱组记录一条这种来源的事件。只有审计日志会被重写；其他每条语句只改动系统目录，并且每张表的锁最多等待五秒，所以遇到长时间的事务时，迁移会失败而不会阻塞心跳，之后可以再次应用。降级会恢复每张表、每一列和每个约束，内容为空。"
 
+#: ../developer/upgrade-notes.md:42
+msgid "What `0141_schema_baseline` kept is dropped"
+msgstr "删除 `0141_schema_baseline` 保留的内容"
+
+#: ../developer/upgrade-notes.md:44
+msgid ""
+"`0142_drop_retired_schema` drops what `0141_schema_baseline` kept for the"
+" control plane it replaced: `agent_runner_hosts.last_worker_id`, the "
+"Gateway grant columns of memberships, "
+"`agent_environment_bindings.overrides` and both identity namespace "
+"tables. No control plane since the release that brought `0141` reads "
+"them, so one running that release or a later one serves on this revision "
+"until its replacement does."
+msgstr ""
+"`0142_drop_retired_schema` 删除 `0141_schema_baseline` "
+"为它所替换的控制平面保留的内容：`agent_runner_hosts.last_worker_id`、成员关系上的 Gateway "
+"授权列、`agent_environment_bindings.overrides` 和两张身份命名空间表。自引入 `0141` "
+"的版本起，没有任何控制平面读取它们，所以运行该版本或更新版本的控制平面，在替换它的控制平面开始服务之前，可以在这个迁移之上照常服务。"
+
+#: ../developer/upgrade-notes.md:51
+msgid ""
+"A deployment that skipped that release runs a control plane that still "
+"reads them: stop its writers before applying this revision, as [applying "
+"migrations that are not backwards-compatible](operations.md#applying-"
+"migrations-that-are-not-backwards-compatible) describes. Every statement "
+"changes only the catalog and waits at most five seconds for its table's "
+"lock. The downgrade puts every column and table back, empty."
+msgstr ""
+"跳过了该版本的部署运行的控制平面仍会读取它们：应用这个迁移之前要先停止写入，步骤见[应用不向后兼容的迁移](operations.md"
+"#applying-migrations-that-are-not-backwards-"
+"compatible)。每条语句只改动系统目录，并且每张表的锁最多等待五秒。降级会恢复每一列和每张表，内容为空。"
+
 #: ../developer/upgrade-notes.md:555
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
