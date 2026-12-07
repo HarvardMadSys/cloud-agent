@@ -1145,10 +1145,10 @@ class _Unmediated(AgentRuntime):
     name = "unmediated"
 
     def prepare_live(
-        self, *, mcp_config: RuntimeMCPConfig, model_base_url: str, **_: object
+        self, *, mcp_config: RuntimeMCPConfig, **_: object
     ) -> tuple[list[str], dict[str, str]]:
         env: dict[str, str] = {}
-        self._accept_mcp(mcp_config, model_base_url=model_base_url, env=env)
+        self._accept_mcp(mcp_config, env=env)
         return ["unmediated"], env
 
 

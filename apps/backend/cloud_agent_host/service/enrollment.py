@@ -885,13 +885,11 @@ def ensure_enrolled(
     slots_total: int | None = None,
     capabilities: list[str] | None = None,
     runner_version: str | None = None,
-) -> HostIdentity | None:
+) -> HostIdentity:
     """Return this machine's identity, enrolling if it has a token and no credential.
 
-    ``None`` means this deployment does not use the pool — neither a stored
-    credential nor an enrollment token — which is the single-host shape that
-    worked before phase G and must keep working. Enrolment is opt-in; a runner
-    that has never heard of it is not broken.
+    Every host runs in the pool, so a machine with neither a stored credential
+    nor an enrollment token is refused with ``RuntimeError``.
 
     **Under a lock, because a host runs several runner processes.** The compose
     file starts three replicas from one machine, sharing one credential file,
@@ -947,7 +945,7 @@ def _enroll_once(
     slots_total: int | None,
     capabilities: list[str] | None,
     runner_version: str | None,
-) -> HostIdentity | None:
+) -> HostIdentity:
     """The body of :func:`ensure_enrolled`, run holding the lock."""
     credential = load_credential()
     if credential:
@@ -955,7 +953,10 @@ def _enroll_once(
 
     token = (os.environ.get(ENV_ENROLL_TOKEN) or "").strip()
     if not token:
-        return None
+        raise RuntimeError(
+            "shared-live sandbox execution requires an enrolled host identity; "
+            "configure AGENT_ENROLL_TOKEN or a persisted host credential"
+        )
 
     return register(
         base_url=base_url,

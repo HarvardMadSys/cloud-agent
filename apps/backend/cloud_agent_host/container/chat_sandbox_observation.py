@@ -309,26 +309,20 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     def _check_observer_self_test(self, stdout: str) -> None:
         """Accept the helper's identity line and report its window matrix.
 
-        The helper answers with ``freeinference-guest-observer-v<N>`` and, from
-        version 2, a second line naming the live counters this guest can
-        actually read. A capability this kernel lacks is reported here, where
-        an operator reads preflight output, rather than being discovered as a
-        permanently partial window later. It is deliberately not fatal: a
-        guest without a live census still observes process lifecycles, and
-        the platform offers what it can prove rather than refusing the host.
+        The helper answers with ``freeinference-guest-observer-v<N>`` and a
+        second line naming the live counters this guest can actually read. A
+        capability this kernel lacks is reported here, where an operator reads
+        preflight output, rather than being discovered as a permanently partial
+        window later. It is deliberately not fatal: a guest without a live
+        census still observes process lifecycles, and the platform offers what
+        it can prove rather than refusing the host.
         """
         lines = [line.strip() for line in stdout.splitlines() if line.strip()]
         if not lines or not lines[0].startswith("freeinference-guest-observer-v"):
             raise SandboxError("Kata guest observer self-test failed: unrecognised helper identity")
-        if len(lines) < 2:
-            logger.warning(
-                "Kata guest observer reports no member window capability",
-                extra={"event": "guest_observer_window_capability_absent"},
-            )
-            return
         try:
             capability = json.loads(lines[1]).get("window") or {}
-        except (ValueError, AttributeError):
+        except (IndexError, ValueError, AttributeError):
             logger.warning(
                 "Kata guest observer capability report is unreadable",
                 extra={"event": "guest_observer_window_capability_unreadable"},

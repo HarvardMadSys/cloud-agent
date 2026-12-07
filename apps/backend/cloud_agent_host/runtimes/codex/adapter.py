@@ -203,7 +203,6 @@ class CodexRuntime(AgentRuntime):
         if isinstance(model_base_url, SubscriptionBaseUrl):
             return self._subscription_launch(
                 mcp_config=mcp_config,
-                model_base_url=model_base_url,
                 reasoning_effort=reasoning_effort,
                 session_state_dir=session_state_dir,
             )
@@ -222,7 +221,7 @@ class CodexRuntime(AgentRuntime):
             *self.effort_args(reasoning_effort),
             *self.LAUNCH_ARGS,
             *(self.TRANSLATED_ARGS if translated else ()),
-            *self._mcp_args(mcp_config, model_base_url=model_base_url),
+            *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{provider}"',
             "-c",
@@ -262,7 +261,6 @@ class CodexRuntime(AgentRuntime):
         self,
         *,
         mcp_config: RuntimeMCPConfig,
-        model_base_url: str,
         reasoning_effort: str | None,
         session_state_dir: str | None,
     ) -> tuple[list[str], dict[str, str]]:
@@ -283,7 +281,7 @@ class CodexRuntime(AgentRuntime):
             self.binary,
             *self.effort_args(reasoning_effort),
             *self.LAUNCH_ARGS,
-            *self._mcp_args(mcp_config, model_base_url=model_base_url),
+            *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',
             # The login method stays the stored one even if a key is ever set.
@@ -312,9 +310,9 @@ class CodexRuntime(AgentRuntime):
     #: tool stays, namespaced ones (sub-agents, MCP) included.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
-    def _mcp_args(self, config: RuntimeMCPConfig, *, model_base_url: str) -> list[str]:
+    def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
-        endpoints = self.relay_urls(config, model_base_url=model_base_url)
+        endpoints = self.relay_urls(config)
         entries = []
         for name, url in endpoints.items():
             # The sandbox gateway is optional: a server the user chose that

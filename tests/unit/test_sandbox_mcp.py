@@ -420,7 +420,7 @@ def test_the_cli_is_told_of_the_gateway_only_with_servers(servers):
     )
 
     assert context.mcp_config.sandbox is bool(servers)
-    endpoints = AgentRuntime.relay_urls(context.mcp_config, model_base_url="")
+    endpoints = AgentRuntime.relay_urls(context.mcp_config)
     assert ("sandbox" in endpoints) is bool(servers)
     if servers:
         assert endpoints["sandbox"] == SANDBOX_MCP_URL
@@ -431,11 +431,11 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
         server_ids=("memory",), base_url="http://relay:1", credential="c", sandbox=True
     )
 
-    claude = AgentRuntime._mcp_endpoints(config, model_base_url="")
+    claude = AgentRuntime._mcp_endpoints(config)
     assert claude["sandbox"]["url"] == SANDBOX_MCP_URL
     assert claude["sandbox"]["headers"] == claude["session"]["headers"]
 
-    codex = CodexRuntime()._mcp_args(config, model_base_url="")
+    codex = CodexRuntime()._mcp_args(config)
     assert codex[0] == "-c"
     assert (
         f'sandbox = {{ url = "{SANDBOX_MCP_URL}", bearer_token_env_var = "AGENT_MCP_TOKEN", required = false, startup_timeout_sec = 180'
@@ -444,7 +444,7 @@ def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
     assert "session = {" in codex[1] and "required = true, startup_timeout_sec = 30" in codex[1]
 
     env: dict[str, str] = {}
-    AgentRuntime._wrapper_mcp_env(CodexRuntime(), config, model_base_url="", env=env)
+    AgentRuntime._wrapper_mcp_env(CodexRuntime(), config, env=env)
     assert json.loads(env["AGENT_MCP_SERVERS"])["sandbox"] == SANDBOX_MCP_URL
 
 
