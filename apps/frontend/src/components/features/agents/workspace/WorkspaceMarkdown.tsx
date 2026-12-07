@@ -431,9 +431,13 @@ export function WorkspaceMarkdown({
   );
   return (
     <DocumentLinksContext.Provider value={links}>
+      {/* Relative, so what GFM positions absolutely (the footnotes' sr-only
+          heading) stays inside the scrolling document. Placed against the
+          workspace pane instead, it made the pane overflow, and a link to the
+          end of the document scrolled the whole pane, tab bar and all. */}
       <article
         ref={container}
-        className="mx-auto max-w-[60rem] break-words px-6 py-5 text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12"
+        className="relative mx-auto max-w-[60rem] break-words px-6 py-5 text-[14px] leading-[1.7] text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_[data-slug]]:scroll-mt-12 [&_[id]]:scroll-mt-12"
       >
         {document}
       </article>
