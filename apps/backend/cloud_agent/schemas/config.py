@@ -125,6 +125,14 @@ class AgentConfigResponse(BaseModel):
         description="Repositories this deployment is entitled to work on. Empty means none.",
     )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
+    sign_in_only_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `runtimes` that run only on their owner's own vendor "
+            "subscription: no model connection can run them, so they are listed only while "
+            "a subscription offers them."
+        ),
+    )
     plugin_runtimes: list[str] = Field(
         default_factory=list,
         description="Runtime ids that support plugins installed at sandbox initialization.",

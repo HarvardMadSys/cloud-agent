@@ -3175,7 +3175,14 @@ may offer this is the vendor's decision, not this setting's. As read on
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
-**How an owner signs in.** The composer lists the offered models as
+**How an owner signs in.** New task keeps these agents in a mode of their own.
+Below the composer, **Run on your own subscription** switches to it, and a box
+above the composer then says that the agent runs on the owner's plan and signs
+in from the chat's **Terminal** tab, with **Use a model connection instead** to
+switch back. The other mode lists no plan model and none of the agents only a
+plan runs (Grok Build, Muse Code and Antigravity). New task opens in the mode
+the owner's default model runs in, and a follow-up offers only models of the
+kind its chat runs on. The subscription mode lists the offered models as
 *model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
 plan*, *model · your Meta plan* or *model · your Google plan*. They run at Auto
 reasoning only, the agent choosing its own level, except Antigravity's Gemini

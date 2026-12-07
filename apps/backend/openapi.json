@@ -4150,6 +4150,14 @@
             "title": "Runtimes",
             "type": "array"
           },
+          "sign_in_only_runtimes": {
+            "description": "The runtime ids among `runtimes` that run only on their owner's own vendor subscription: no model connection can run them, so they are listed only while a subscription offers them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sign In Only Runtimes",
+            "type": "array"
+          },
           "skill_limits": {
             "$ref": "#/components/schemas/SkillLimits"
           },

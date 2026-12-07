@@ -191,13 +191,17 @@ async def get_agent_config(
         for runtimes in source.model_runtimes.values()
         for runtime in runtimes
     }
+    runtimes = [
+        runtime
+        for runtime in registered_runtimes()
+        if runtime_protocol(runtime) or runtime in signed_in
+    ]
     return AgentConfigResponse(
         repos=repos,
-        runtimes=[
-            runtime
-            for runtime in registered_runtimes()
-            if runtime_protocol(runtime) or runtime in signed_in
-        ],
+        runtimes=runtimes,
+        # The composer keeps these to its own-subscription mode, apart from the
+        # agents a connection runs.
+        sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
         plugin_runtimes=supported_plugin_runtimes(),
         # An owner runs nothing until one of their own connections has a model
         # verified for some Agent; the composer then offers the way to set one

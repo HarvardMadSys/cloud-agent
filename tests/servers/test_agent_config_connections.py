@@ -93,10 +93,13 @@ async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatc
     body = await _config(lambda user: [connection_row(user)])
     assert "grok" not in body["runtimes"]
     assert {"claude-code", "codex"} <= set(body["runtimes"])
+    assert body["sign_in_only_runtimes"] == []
 
     settings.apply_settings(1, settings.encode_changes({enabled_key("grok"): True}))
     body = await _config(lambda user: [])
     assert "grok" in body["runtimes"]
+    # The composer keeps it apart, with the other agents a sign-in runs.
+    assert body["sign_in_only_runtimes"] == ["grok"]
     (source,) = body["subscription_sources"]
     assert source["id"] == "sub_grok" and source["name"] == "Grok"
     assert source["model_runtimes"] == {
@@ -104,3 +107,12 @@ async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatc
         "grok-4.6": ["grok"],
         "grok-4.5": ["grok"],
     }
+
+    # An agent a connection also runs is never sign-in only, even offered on a plan.
+    settings.apply_settings(
+        2,
+        settings.encode_changes({enabled_key("grok"): True, enabled_key("claude-code"): True}),
+    )
+    body = await _config(lambda user: [])
+    assert "claude-code" in body["runtimes"]
+    assert body["sign_in_only_runtimes"] == ["grok"]
