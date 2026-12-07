@@ -42,7 +42,6 @@ from tests.support.owners import (
     CONNECTION_ID,
     CONNECTION_MODELS,
     SessionAccounts,
-    connection_claim,
     connection_row,
     on_connection,
     use_session_secret,
@@ -838,9 +837,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         """One automatic round, as the store's ``create_goal_round`` appends it.
 
         The only write of a ``goal`` turn. Like the store's, it continues the
-        newest turn with that turn's runtime, model, effort and skills, adds the
-        goal report to what its metadata requires of a host, and is stamped with
-        the conversation's input count without moving it. A key the
+        newest turn with that turn's runtime, model, effort, skills and
+        metadata, and is stamped with the conversation's input count without
+        moving it. A key the
         conversation already used appends nothing, which is how a replayed
         decision finds the round it made. The controller's ``conn`` and
         ``wakeup_id`` are not modelled: nothing consumes this fake's wakeups.
@@ -2834,13 +2833,9 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
     assert thread.status_code == 200
     assert [message["content"] for message in thread.json()["messages"]] == ["fix it"]
 
-    claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert claim["job_id"] == parent_id
-    blocked = await client.post(
-        "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w2"})
-    )
+    blocked = await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})
     assert blocked.status_code == 200
     assert blocked.json() is None
     auth = {"Authorization": f"Bearer {claim['worker_token']}"}
@@ -2869,9 +2864,7 @@ async def test_a_message_sent_during_a_turn_waits_then_follows_it_in_native_cont
         "now add a regression test",
     ]
 
-    child_claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w2"}))
-    ).json()
+    child_claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})).json()
     assert child_claim["job_id"] == child["id"]
     assert "context_patch" not in child_claim
     assert "context_messages" not in child_claim
@@ -2892,9 +2885,7 @@ async def test_a_waiting_message_is_held_when_its_owners_agent_access_was_withdr
     sent = await _send(client, store, parent_id, {"prompt": "now add a regression test"})
     assert sent.status_code == 201
     waiting = sent.json()["pending"]
-    claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert claim["job_id"] == parent_id
 
     async def withdrawn(self: Any, user_id: str) -> dict[str, Any]:
@@ -2940,13 +2931,9 @@ async def test_cancelled_middle_turn_does_not_release_a_later_queued_turn(
     cancelled = await client.post(f"/v1/agent/jobs/{middle_id}/cancel")
     assert cancelled.status_code == 200
     assert cancelled.json()["state"] == "cancelled"
-    claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert claim["job_id"] == parent_id
-    blocked = await client.post(
-        "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w2"})
-    )
+    blocked = await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})
     assert blocked.status_code == 200
     assert blocked.json() is None
     assert store.jobs[latest_id]["state"] == "queued"
@@ -2957,9 +2944,7 @@ async def test_cancelled_middle_turn_does_not_release_a_later_queued_turn(
         headers={"Authorization": f"Bearer {claim['worker_token']}"},
     )
     assert finished.status_code == 200
-    next_claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w2"}))
-    ).json()
+    next_claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w2"})).json()
     assert next_claim["job_id"] == latest_id
 
 
@@ -3279,9 +3264,7 @@ async def test_messages_append_to_latest_turn_and_reject_blank_prompts(
     second = await _send(client, store, parent_id, {"prompt": "second follow-up"})
     assert second.status_code == 201
     assert second.json()["job"] is None
-    claim = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    claim = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert claim["job_id"] == first["id"]
     finished = await client.post(
         f"/v1/agent/worker/jobs/{first['id']}/finish",
@@ -4490,7 +4473,7 @@ async def test_worker_suspends_terminals_around_protected_workspace_phases(
         job_id = await _create_job(local_client)
         claim = await local_client.post(
             "/v1/agent/worker/claim",
-            json=connection_claim({"worker_id": "worker-1"}),
+            json={"worker_id": "worker-1"},
         )
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
         workspace_id = _attach_shared_workspace(store, job_id)
@@ -4582,7 +4565,7 @@ async def test_worker_re_suspends_terminals_if_ready_event_loses_lease(
         job_id = await _create_job(local_client)
         claim = await local_client.post(
             "/v1/agent/worker/claim",
-            json=connection_claim({"worker_id": "worker-1"}),
+            json={"worker_id": "worker-1"},
         )
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
         workspace_id = _attach_shared_workspace(store, job_id)
@@ -4624,7 +4607,7 @@ async def test_worker_re_suspends_terminals_if_finish_loses_lease(
         job_id = await _create_job(local_client)
         claim = await local_client.post(
             "/v1/agent/worker/claim",
-            json=connection_claim({"worker_id": "worker-1"}),
+            json={"worker_id": "worker-1"},
         )
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
         workspace_id = _attach_shared_workspace(store, job_id)
@@ -4901,7 +4884,7 @@ async def test_worker_flow_claim_event_finish(client: AsyncClient, store: FakeSt
     """The worker path is claim → token → event → fenced finish."""
     job_id = await _create_job(client)
 
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert claim.status_code == 200
     body = claim.json()
     assert body["job_id"] == job_id
@@ -4940,7 +4923,7 @@ async def test_worker_residency_establish_uses_the_token_attempt_fence(
 ):
     """The API must not substitute a same-host current attempt for its caller."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     calls: list[dict[str, Any]] = []
     records: list[dict[str, Any]] = []
@@ -5002,7 +4985,7 @@ async def test_retained_lifecycle_writes_echo_every_generation_fence(
     client: AsyncClient, store: FakeStorage
 ):
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     process = await client.post(
@@ -5088,7 +5071,7 @@ async def test_marking_a_group_running_pushes_its_ssh_state_as_it_is_now(
     every later change finds it, and this push covers the ones before.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     thread_id = _thread_of(store, job_id)
     pushes: list[tuple[Any, dict[str, Any]]] = []
@@ -5149,9 +5132,7 @@ async def test_shared_abandon_releases_the_exact_residency(store: FakeStorage, m
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
         auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
         job = store.jobs[job_id]
@@ -5215,7 +5196,7 @@ async def test_worker_api_bounds_oversized_events_without_failing_or_duplicating
 ):
     """A runner can upload a large event; the API stores a labelled preview."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     payload = {"tool_use_id": "tool-1", "content": "image data " * 100_000}
     body = _events({"event_type": "tool_result", "payload": payload})
@@ -5234,9 +5215,7 @@ async def test_worker_api_bounds_oversized_events_without_failing_or_duplicating
 
 async def test_empty_queue_claim_returns_null(client: AsyncClient):
     """Claiming with nothing queued is a 200 with a null body, not an error."""
-    response = await client.post(
-        "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-    )
+    response = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert response.status_code == 200
     assert response.json() is None
 
@@ -5244,7 +5223,7 @@ async def test_empty_queue_claim_returns_null(client: AsyncClient):
 async def test_lost_lease_maps_to_409_on_every_write_path(client: AsyncClient, store: FakeStorage):
     """Once the fence moves on, every remaining worker write returns 409."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     # The reaper hands ownership to a new attempt/generation.
@@ -5287,7 +5266,7 @@ async def test_worker_token_is_required_and_scoped(client: AsyncClient):
 async def test_finish_rejects_non_terminal_state(client: AsyncClient):
     """A worker cannot 'finish' into a non-terminal state."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     response = await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "running"}, headers=auth
@@ -5300,7 +5279,7 @@ async def test_sse_stream_replays_and_closes_on_terminal_state(
 ):
     """The SSE stream emits id-tagged frames and ends with job_finished."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     await client.post(
         f"/v1/agent/worker/jobs/{job_id}/events:batch",
@@ -5326,7 +5305,7 @@ async def test_sse_stream_replays_and_closes_on_terminal_state(
 async def test_sse_resumes_from_last_event_id(client: AsyncClient, store: FakeStorage):
     """Last-Event-ID skips already-delivered events."""
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     texts = [{"event_type": "message", "payload": {"text": text}} for text in ("one", "two")]
     await client.post(
@@ -5372,18 +5351,14 @@ async def test_claim_requires_an_enrolled_host_identity(store: FakeStorage):
     app = _build_app(store, role="pro", claim_auth=False)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        denied = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        denied = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert denied.status_code in (401, 403)
     assert store.jobs[next(iter(store.jobs))]["state"] == "queued"
 
     app = _build_app(store, claim_auth=True)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        allowed = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        allowed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert allowed.status_code == 200
     assert allowed.json()["repo"] == "private/repo"
 
@@ -5403,7 +5378,7 @@ async def test_pool_wide_bearer_token_does_not_open_claim(store: FakeStorage):
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post(
             "/v1/agent/worker/claim",
-            json=connection_claim({"worker_id": "w1"}),
+            json={"worker_id": "w1"},
             headers={"Authorization": "Bearer pool-wide-secret"},
         )
     assert response.status_code == 401
@@ -5420,7 +5395,7 @@ async def test_worker_cannot_inject_sse_frames_via_event_type(
     a fake job_finished — into the owner's live stream.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     rejected = await client.post(
@@ -5466,7 +5441,7 @@ async def test_lease_ttl_is_capped_server_side(client: AsyncClient):
     await _create_job(client)
     response = await client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1", "lease_ttl_seconds": 99_999_999}),
+        json={"worker_id": "w1", "lease_ttl_seconds": 99_999_999},
     )
     assert response.status_code == 422
 
@@ -5479,7 +5454,7 @@ async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store
     large backlog silently lost everything past the second page.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     # More than two pages (page size is 500).
@@ -5528,24 +5503,13 @@ async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
     sandbox's CLI runs on the owner's provider key from the connection.
     """
     await _create_job(client)
-    body = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert "sandbox_token" not in body
     assert body["model_connection"]["connection_id"] == CONNECTION_ID
 
     from cloud_agent.tokens import SCOPE_FULL, parse_worker_token
 
     assert parse_worker_token(body["worker_token"])["scope"] == SCOPE_FULL
-
-
-async def test_a_claim_from_a_host_that_cannot_run_connections_is_handed_back(
-    client: AsyncClient, store: FakeStorage
-):
-    job_id = await _create_job(client)
-    refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-    assert refused.status_code == 503
-    assert store.jobs[job_id]["state"] == "queued"
 
 
 # ``test_sandbox_token_cannot_write_job_state`` was here, asserting 403
@@ -5572,9 +5536,7 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
     worker token at all, so it fails to parse and gets a 401.
     """
     job_id = await _create_job(client)
-    body = (
-        await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
-    ).json()
+    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
     assert "mcp_token" not in body
     credential = mint_residency_mcp_token(thread_id=body["thread_id"], residency_generation=1)
     sandbox_auth = {"Authorization": f"Bearer {credential}"}
@@ -5636,9 +5598,7 @@ async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.json()["clone_token"] == "ghs_clone_only"
     assert asked == [
@@ -5655,7 +5615,7 @@ async def test_the_claim_carries_a_read_only_clone_credential(store: FakeStorage
 async def test_a_deployment_without_a_github_app_still_claims_jobs(client: AsyncClient):
     """No App configured is a working setup: a public repository needs no token."""
     await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.status_code == 200
     assert claim.json()["clone_token"] is None
@@ -5682,9 +5642,7 @@ async def test_an_uninstalled_app_hands_the_job_over_without_a_credential(
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         job_id = await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.status_code == 200
     assert claim.json()["job_id"] == job_id
@@ -5711,9 +5669,7 @@ async def test_a_transient_credential_error_is_retryable_not_terminal(store: Fak
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.status_code == 503, "a null token here would terminally fail the job"
     # And the claim is handed back, not merely left to lapse. A lapsed lease
@@ -5735,7 +5691,7 @@ async def test_the_worker_reports_the_commit_it_actually_worked_from(
     job_id = await _create_job(client)
     assert store.jobs[job_id].get("base_sha") in (None, "")
 
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     resolved = "a" * 40
 
@@ -5767,7 +5723,7 @@ async def test_a_worker_cannot_overwrite_a_base_the_owner_pinned(
     )
     job_id = created.json()["id"]
 
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     await client.post(
         f"/v1/agent/worker/jobs/{job_id}/finish",
@@ -5820,9 +5776,7 @@ async def test_a_legacy_row_gets_no_credential_at_claim(store: FakeStorage):
     app.dependency_overrides[get_agent_app_credentials] = lambda: FakeApp()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert claim.status_code == 403
     assert minted == [], "no credential may be minted for an unentitled repo"
@@ -5849,12 +5803,8 @@ async def test_a_definitively_unentitled_oldest_job_does_not_block_the_next_job(
     async with AsyncClient(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
-        refused = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
-        accepted = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+        accepted = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert refused.status_code == 403
     assert store.jobs[denied["id"]]["state"] == "failed"
     assert accepted.status_code == 200
@@ -5867,7 +5817,7 @@ async def test_a_worker_cannot_write_the_publish_record(client: AsyncClient):
     One could set `published_pr_url` to any string and show the owner that URL.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
 
     for path, body in (

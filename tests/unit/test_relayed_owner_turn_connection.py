@@ -147,8 +147,6 @@ async def test_a_host_that_relays_owner_connections_is_handed_the_turn(provider_
     "capabilities",
     [
         list(HOST_MODEL_CONNECTION_CAPABILITIES),
-        # A host of the release before reaches the relay but refuses this launch.
-        [*HOST_MODEL_CONNECTION_CAPABILITIES, MODEL_RELAY_CAPABILITY],
         [*HOST_MODEL_CONNECTION_CAPABILITIES, MODEL_RELAY_OWNER_CAPABILITY],
     ],
 )

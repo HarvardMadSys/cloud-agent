@@ -61,7 +61,6 @@ export const contextParityEn = {
   'context.events.source.cli_compact_boundary': 'Agent CLI',
   'context.events.source.codex_context_compaction': 'Codex',
   'context.events.source.codex_thread_compacted': 'Codex',
-  'context.events.source.pi_compaction_raw': 'pi',
   'context.events.source.opencode_session_compacted': 'Agent server',
   'context.events.source.turn_settings': 'Turn settings',
   'context.events.source.request_usage': 'Request usage',

@@ -418,7 +418,7 @@ it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
 calls to that origin carry the secret too, all but one listing of the read
-below. It goes to that origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+below. It goes to that origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model

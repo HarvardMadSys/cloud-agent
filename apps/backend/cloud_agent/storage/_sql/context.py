@@ -14,13 +14,12 @@ from __future__ import annotations
 _CODEX_METHODS = ("thread/tokenUsage/updated", "thread/compacted", "item/completed")
 _CODEX_METHODS_SQL = ", ".join(f"'{method}'" for method in _CODEX_METHODS)
 
-#: Stored OpenCode/Kilo bridge lines (and pi's raw compaction ends) that may
-#: carry evidence. The match is a cheap prefilter; the reducer parses the line.
+#: Stored OpenCode/Kilo bridge lines that may carry evidence. The match is a
+#: cheap prefilter; the reducer parses the line.
 _RAW_TEXT_MARKERS_SQL = """(
     e.payload->>'text' LIKE '%"step-finish"%'
     OR e.payload->>'text' LIKE '%"session.compacted"%'
     OR e.payload->>'text' LIKE '%"type":"compaction"%'
-    OR e.payload->>'reason' = 'unknown type ''compaction_end'''
 )"""
 
 _CODEX_NOTIFICATION_SQL = f"""
@@ -131,8 +130,6 @@ jsonb_strip_nulls(jsonb_build_object(
     'cache_read_tokens', CASE WHEN e.event_type = 'usage' THEN e.payload->'cache_read_tokens' END,
     'cache_write_tokens', CASE WHEN e.event_type = 'usage' THEN e.payload->'cache_write_tokens' END,
     'notification', {_CODEX_NOTIFICATION_SQL.strip()},
-    'reason', CASE WHEN e.event_type = 'raw' AND e.payload->>'reason' LIKE 'unknown type ''compaction%'
-                   THEN e.payload->'reason' END,
     'raw_text', CASE WHEN e.event_type = 'raw' AND e.payload->>'protocol' IS NULL
                       AND {_RAW_TEXT_MARKERS_SQL.strip()}
                      THEN to_jsonb(left(e.payload->>'text', 4000)) END,

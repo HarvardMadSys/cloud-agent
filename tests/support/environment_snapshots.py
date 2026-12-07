@@ -1,6 +1,6 @@
 """Installation snapshots built, received and claimed, for the snapshot storage tests.
 
-:func:`host` registers a host with the snapshot capability,
+:func:`host` registers a shared-live host,
 :func:`enable_archives` switches archive settings on, :func:`ready_snapshot`
 queues, claims and completes one prebuild, and :func:`receipt` is a build's
 receipt. :func:`claim` claims the next run on that host, and :func:`claim_task`
@@ -43,7 +43,7 @@ async def enable_archives(store) -> None:
 
 
 async def host(store, slots: int = 4) -> None:
-    capabilities = [*_SHARED_HOST_CAPABILITIES, "environment-snapshot-v1"]
+    capabilities = [*_SHARED_HOST_CAPABILITIES]
     await store.host_pool.register_host(
         host="environment-host",
         credential_hash="credential",

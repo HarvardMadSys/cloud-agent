@@ -47,7 +47,7 @@
  ],
  "compactions": [
   {"job_id": "j2", "turn_no": 2, "attempt_id": 4, "seq": 5, "event_id": 4005, "at": "2026-10-01T03:01:28.573000Z", "source": "cli_compact_boundary", "trigger": "auto", "pre_tokens": 158814, "post_tokens": null, "completed": true, "observed_before": 61000, "observed_after": 9000},
-  {"job_id": "j4", "turn_no": 4, "attempt_id": 7, "seq": 8, "event_id": 7008, "at": "2026-10-01T06:01:27.412000Z", "source": "pi_compaction_raw", "trigger": "overflow", "pre_tokens": null, "post_tokens": null, "completed": null, "observed_before": 31000, "observed_after": 18000},
+  {"job_id": "j4", "turn_no": 4, "attempt_id": 7, "seq": 8, "event_id": 7008, "at": "2026-10-01T06:01:27.412000Z", "source": "cli_compact_boundary", "trigger": "overflow", "pre_tokens": null, "post_tokens": null, "completed": true, "observed_before": 31000, "observed_after": 18000},
   {"job_id": "j6", "turn_no": 6, "attempt_id": 9, "seq": 11, "event_id": 9011, "at": "2026-10-01T08:01:57.871000Z", "source": "cli_compact_boundary", "trigger": "auto", "pre_tokens": 113228, "post_tokens": null, "completed": true, "observed_before": 34492, "observed_after": null}
  ],
  "largest_changes": [
@@ -62,7 +62,7 @@
   {"direction": "drop", "delta_tokens": -13000, "from_index": 15, "to_index": 16, "compaction_between": true},
   {"direction": "drop", "delta_tokens": -8045, "from_index": 11, "to_index": 12, "compaction_between": false}
  ],
- "coverage": {"turns": 7, "attempts": 9, "attempts_observed": 7, "main_requests": 27, "subagent_requests": 1, "compactions": 3, "compactions_unknown_outcome": 1, "points_omitted": 0, "unparsed_raw": 0},
+ "coverage": {"turns": 7, "attempts": 9, "attempts_observed": 7, "main_requests": 27, "subagent_requests": 1, "compactions": 3, "compactions_unknown_outcome": 0, "points_omitted": 0, "unparsed_raw": 0},
  "category_keys": [
   "user",
   "inject",
@@ -78,7 +78,7 @@
   {"kind": "injection", "source": "platform_skills", "label": null, "names": ["a"], "items": 2, "job_id": "j1", "turn_no": 1, "attempt_id": 1, "seq": 1, "event_id": 1001, "at": "2026-10-01T01:01:02.357000Z", "chars": 900, "tokens": 450, "tokens_basis": "estimate", "before_tokens": null, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},
   {"kind": "compaction", "source": "cli_compact_boundary", "label": "auto", "names": [], "items": null, "job_id": "j2", "turn_no": 2, "attempt_id": 4, "seq": 5, "event_id": 4005, "at": "2026-10-01T03:01:28.573000Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": 158814, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},
   {"kind": "model_switch", "source": "turn_settings", "label": null, "names": [], "items": null, "job_id": "j4", "turn_no": 4, "attempt_id": null, "seq": null, "event_id": null, "at": "2026-10-01T04:00:00Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": null, "after_tokens": null, "from_value": "m", "to_value": "m2", "superseded": false, "copied": false},
-  {"kind": "compaction", "source": "pi_compaction_raw", "label": "overflow", "names": [], "items": null, "job_id": "j4", "turn_no": 4, "attempt_id": 7, "seq": 8, "event_id": 7008, "at": "2026-10-01T06:01:27.412000Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": null, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},
+  {"kind": "compaction", "source": "cli_compact_boundary", "label": "overflow", "names": [], "items": null, "job_id": "j4", "turn_no": 4, "attempt_id": 7, "seq": 8, "event_id": 7008, "at": "2026-10-01T06:01:27.412000Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": null, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false},
   {"kind": "model_switch", "source": "turn_settings", "label": null, "names": [], "items": null, "job_id": "j5", "turn_no": 5, "attempt_id": null, "seq": null, "event_id": null, "at": "2026-10-01T05:00:00Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": null, "after_tokens": null, "from_value": "m2", "to_value": "m", "superseded": false, "copied": false},
   {"kind": "compaction", "source": "cli_compact_boundary", "label": "auto", "names": [], "items": null, "job_id": "j6", "turn_no": 6, "attempt_id": 9, "seq": 11, "event_id": 9011, "at": "2026-10-01T08:01:57.871000Z", "chars": null, "tokens": null, "tokens_basis": null, "before_tokens": 113228, "after_tokens": null, "from_value": null, "to_value": null, "superseded": false, "copied": false}
  ],

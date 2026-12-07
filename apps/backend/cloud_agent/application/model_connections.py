@@ -61,15 +61,12 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import mint_residency_model_token
 from cloud_agent_shared.model_connections import (
-    MODEL_CONNECTION_CAPABILITY,
-    MODEL_PROTOCOL_COMPAT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
-    MODEL_RELAY_OWNER_CAPABILITY,
     ModelConnectionAccess,
     ProtocolPlan,
     is_operator_connection_id,
 )
-from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY, is_subscription_source
+from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -425,13 +422,13 @@ async def claim_model_connection(
 ) -> ModelConnectionAccess:
     """The connection a claimed turn runs on.
 
-    Settled before the turn is handed to the host. A host that cannot launch a
-    member on a connection gets the claim back, as does a deployment that
-    cannot read the key: neither is the owner's to fix, and both pass. A turn
-    with no connection (one queued before connections were the only source),
-    or one whose connection the owner disabled, deleted or changed so that it
-    no longer serves the turn, ends with that reason; it is never run anywhere
-    else instead.
+    Settled before the turn is handed to the host. A host whose sandboxes
+    cannot reach the model relay gets back a claim that needs it, as does a
+    deployment that cannot read the key: neither is the owner's to fix, and
+    both pass. A turn with no connection (one queued before connections were
+    the only source), or one whose connection the owner disabled, deleted or
+    changed so that it no longer serves the turn, ends with that reason; it is
+    never run anywhere else instead.
     """
     fence = {
         "job_id": claim["id"],
@@ -440,30 +437,15 @@ async def claim_model_connection(
     }
     if not claim.get("model_connection_id"):
         await _end_unusable(store, claim, fence, ModelConnectionUnusable("no_connection"))
-    waiting = Unavailable(
-        None, "Waiting for a model-connection-capable host or available encryption"
-    )
-    if MODEL_CONNECTION_CAPABILITY not in capabilities:
-        await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
-        raise waiting
+    waiting = Unavailable(None, "Waiting for a host with the model relay or available encryption")
     try:
         access = await access_for_job(store.model_connections, claim)
-        # A translated plan also needs a host that can run the helper, and a
-        # relayed one a host whose sandboxes reach the model relay; a host
-        # without gets the claim back rather than a turn it cannot launch.
         if access is None:
             raise ModelConnectionUnusable("not_found")
-        needed = [
-            # A host of an earlier release would launch it with no key at all.
-            SUBSCRIPTION_CAPABILITY if access.subscription else None,
-            MODEL_PROTOCOL_COMPAT_CAPABILITY if access.plan.translated else None,
-            MODEL_RELAY_CAPABILITY if access.relayed else None,
-            # A host of the release before refuses a relayed owner connection.
-            MODEL_RELAY_OWNER_CAPABILITY
-            if access.relayed and not is_operator_connection_id(access.connection_id)
-            else None,
-        ]
-        if any(capability and capability not in capabilities for capability in needed):
+        # A relayed plan needs a host whose sandboxes reach the model relay,
+        # which only a host configured with its tunnel has; a host without
+        # gets the claim back rather than a turn it cannot launch.
+        if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
             raise waiting
         return access

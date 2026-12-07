@@ -1861,8 +1861,7 @@ A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
 stored like a checkpoint.
 
-- **Requirements.** Archives and **Save restorable checkpoints** must be on, and
-  prebuilds go only to hosts that advertise `environment-snapshot-v1`.
+- **Requirements.** Archives and **Save restorable checkpoints** must be on.
 - **Storage.** `cloud-agent/sandbox/env/v1/<sha256(owner)>/<snapshot id>.oci.tar`,
   under the checkpoint rules. The building host keeps the image as
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
@@ -2916,9 +2915,6 @@ accepted risks.
   saved one (only at the Base URL it was saved with; otherwise
   `422 model_connection_key_required`). It spends one hourly check and writes
   nothing.
-- **Hosts.** Runners advertise `model-connections-v1`, and
-  `model-protocol-translation-v1` when they can run a translated member; a
-  runner without what a turn needs hands it back without spending an attempt.
 - **What a turn does.** The claim carries the Base URL, protocol, credential
   revision and key (masked by the runner), and the residency binds the member to
   that revision. The CLI gets the key in its environment and activation tmpfs,
@@ -3058,9 +3054,9 @@ The secret is sent to that host and to no other.
 
 Before you set it:
 
-1. Upgrade every server that has a model relay. Only a server advertising
-   `model-relay-owner-v1` runs such a task, and a task waits until one is
-   free. A deployment with no model relay should leave the secret empty.
+1. Make sure a server has the model relay. Only a server advertising
+   `model-relay-v1` runs such a task, and a task waits until one is free. A
+   deployment with no model relay should leave the secret empty.
 2. Register the same secret with the provider for this deployment. On the
    HybridInference Gateway, add `<web app host>=<secret>` to
    `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
@@ -3371,9 +3367,8 @@ only that forward, plus `AGENT_SANDBOX_MODEL_RELAY_URL` and
 `model-relay-v1`; only those hosts get turns on provided models, and the admin
 page warns while there are none.
 
-1. Make sure at least one host advertises the model relay. Give a server set up
-   before the model tunnel existed a new setup under **Admin → Servers**. A host
-   that **Add server** did not set up needs a `model-tunnel` key of its own
+1. Make sure at least one host advertises the model relay. A host that
+   **Add server** did not set up needs a `model-tunnel` key of its own
    (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, and
    `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:
 

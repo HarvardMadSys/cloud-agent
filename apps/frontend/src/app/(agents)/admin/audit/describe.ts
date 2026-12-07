@@ -211,8 +211,6 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   transfer_team: (who) => `Handed ${who}'s team to another member`,
   setup_admin: (who) => `Created the first administrator, ${who}`,
   import: (who) => `Imported ${who} from another service, approved`,
-  provision_invite: (who) => `Invited ${who} to set up its inference account`,
-  provision_revoke: (who) => `Revoked ${who}'s inference account key`,
   signup: (who) => `${who} signed up`,
   password_set: (who) => `${who} set a password`,
   password_change: (who) => `${who} changed its password`,
@@ -369,10 +367,6 @@ const SENTENCES: Record<string, Sentence> = {
     `Requested stopping ${sandbox(entry, details)} on ${host}`,
   'agent.profiling.start': (details) => measurementChange('on', details),
   'agent.profiling.stop': (details) => measurementChange('off', details),
-  'agent.run.event_content.read': (details) => {
-    const turn = text(details.job_id);
-    return turn ? `Viewed a step's content in turn ${turn}` : "Viewed a step's content";
-  },
 };
 
 /** What happened, as one sentence. */

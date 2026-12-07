@@ -152,11 +152,7 @@ def test_every_computed_action_is_known_and_declared() -> None:
 def test_reads_and_checks_are_not_audited() -> None:
     """Only changes and access to someone's data are recorded."""
     assert "agent.compute.connection.validate" not in _compute_actions()
-    assert not [
-        name
-        for name in ACTIONS
-        if name.endswith((".list", ".read")) and name != "agent.run.event_content.read"
-    ]
+    assert not [name for name in ACTIONS if name.endswith((".list", ".read"))]
 
 
 def _page_list() -> list[dict[str, str]]:

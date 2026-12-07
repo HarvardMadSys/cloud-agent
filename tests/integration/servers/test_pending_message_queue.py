@@ -33,7 +33,6 @@ from tests.support.model_connections import (
     OWNER_ID as _OWNER,
     use_test_cipher,
     verified_connection,
-    with_connection_capability,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, FakeOwners, on_connection
 from tests.support.uploads import thread_uploads
@@ -68,20 +67,18 @@ _REPO = "owner/name"
 
 
 def _claim_body(worker_id: str) -> dict[str, Any]:
-    return with_connection_capability(
-        {
-            "worker_id": worker_id,
-            "attestation": {
-                "sandbox_image_digest": _IMAGE_DIGEST,
-                "runner_capabilities": [
-                    SHARED_SANDBOX_CAPABILITY,
-                    shared_deployment_capability("test-deployment"),
-                ],
-                "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
-                "helper_versions": dict(SHARED_SANDBOX_HELPER_PINS),
-            },
-        }
-    )
+    return {
+        "worker_id": worker_id,
+        "attestation": {
+            "sandbox_image_digest": _IMAGE_DIGEST,
+            "runner_capabilities": [
+                SHARED_SANDBOX_CAPABILITY,
+                shared_deployment_capability("test-deployment"),
+            ],
+            "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
+            "helper_versions": dict(SHARED_SANDBOX_HELPER_PINS),
+        },
+    }
 
 
 class Api:

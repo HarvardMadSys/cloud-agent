@@ -64,7 +64,6 @@ from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_shared.environment import (
     environment_payload,
 )
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 if TYPE_CHECKING:
@@ -197,9 +196,7 @@ async def _hand_over(
     await require_owner_agent_access(store, owners, claim)
     await require_entitled_repository(store, claim, app_credentials=app_credentials)
     capabilities = attestation.runner_capabilities if attestation else []
-    environment, environment_snapshot = await claim_environment(
-        store, claim, capabilities, attestation
-    )
+    environment, environment_snapshot = await claim_environment(store, claim, attestation)
     ssh_state, ssh_access = await claim_ssh_access(store, claim)
     credentials = await _mint_credentials(
         store, claim, fence, capabilities, app_credentials=app_credentials
@@ -404,7 +401,6 @@ async def require_entitled_repository(
 async def claim_environment(
     store: ClaimStorage,
     claim: dict[str, Any],
-    capabilities: Sequence[str],
     attestation: WorkerClaimAttestation | None,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
     """The chat's required environment and the snapshot it may start from.
@@ -442,9 +438,7 @@ async def claim_environment(
             event="agent_job_team_environment_revoked",
             error=Refused("forbidden", "team_environment_revoked", str(exc)),
         ) from exc
-    return environment, await _environment_snapshot(
-        store, claim, environment, capabilities, attestation
-    )
+    return environment, await _environment_snapshot(store, claim, environment, attestation)
 
 
 async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) -> None:
@@ -468,7 +462,6 @@ async def _environment_snapshot(
     store: ClaimStorage,
     claim: dict[str, Any],
     environment: BoundEnvironment,
-    capabilities: Sequence[str],
     attestation: WorkerClaimAttestation | None,
 ) -> dict[str, Any] | None:
     """The installation snapshot a new workspace may start from, if any."""
@@ -477,7 +470,6 @@ async def _environment_snapshot(
         and environment.setup_fingerprint
         # Only a workspace this turn creates can start from a snapshot.
         and not claim.get("thread_sandbox")
-        and ENVIRONMENT_SNAPSHOT_CAPABILITY in capabilities
     ):
         return None
     return await store.environment_snapshots.snapshot_for_claim(

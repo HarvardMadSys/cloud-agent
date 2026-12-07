@@ -239,19 +239,6 @@ class AuthProfile:
             raise ValueError("OAuth settings are only valid on an oauth auth profile")
 
 
-@dataclass(frozen=True)
-class Mount:
-    """A path a stored launch asks to be given.
-
-    Only the never-shipped managed worker would have honoured one. A row
-    saved for it keeps its mounts, and the sandbox refuses a launch with any.
-    """
-
-    source: str
-    target: str
-    read_only: bool = True
-
-
 class InvalidEnvironmentName(ValueError):
     """An environment variable name no process can be started with: empty, or holding ``=``.
 
@@ -280,9 +267,8 @@ class LaunchSpec:
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     #: As stored. The sandbox runs a server in the workspace and refuses a
-    #: launch that names either.
+    #: launch that names one.
     cwd: str | None = None
-    mounts: tuple[Mount, ...] = ()
     #: The resolved package and version, once a dependency plan exists.
     pinned_package: str | None = None
     pinned_version: str | None = None
@@ -611,7 +597,6 @@ __all__ = [
     "LaunchSpec",
     "McpConnection",
     "McpServer",
-    "Mount",
     "OAuthProfile",
     "SupportState",
     "ThreadBinding",

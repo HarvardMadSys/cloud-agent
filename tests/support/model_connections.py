@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_connections import model_connection_cipher, new_connection_id
 from cloud_agent.ports.accounts import ImportedIdentity
-from cloud_agent_shared.model_connections import MODEL_CONNECTION_CAPABILITY, PROTOCOLS
+from cloud_agent_shared.model_connections import PROTOCOLS
 
 if TYPE_CHECKING:
     import pytest
@@ -47,16 +47,6 @@ CHAT_COMPLETIONS_ONLY = {
 def use_test_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the connection cipher usable in this test."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", TEST_ENCRYPTION_KEY)
-
-
-def with_connection_capability(body: dict[str, Any]) -> dict[str, Any]:
-    """A claim body whose host can launch a member on an owner connection."""
-    attestation = dict(body["attestation"])
-    capabilities = list(attestation["runner_capabilities"])
-    if MODEL_CONNECTION_CAPABILITY not in capabilities:
-        capabilities.append(MODEL_CONNECTION_CAPABILITY)
-    attestation["runner_capabilities"] = capabilities
-    return {**body, "attestation": attestation}
 
 
 async def admit_owner(store: Storage, user_id: str) -> None:

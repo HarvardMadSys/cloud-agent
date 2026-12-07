@@ -19,7 +19,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.owners import CONNECTION_ID, connection_claim, connection_row
+from tests.support.owners import CONNECTION_ID, connection_row
 from tests.support.storage import AllCapabilities, EmptyAttachments
 
 from cloud_agent.accounts.directory import OwnerDirectoryError
@@ -176,9 +176,7 @@ async def claim():
     async def _drive(store: _ClaimStore, owners: _Owners | None = None):
         transport = ASGITransport(app=_app(store, owners))
         async with AsyncClient(transport=transport, base_url="http://test") as client:
-            return await client.post(
-                "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-            )
+            return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     return _drive
 
@@ -229,21 +227,6 @@ async def test_a_turn_whose_connection_was_deleted_ends_with_that_reason(claim, 
     assert response.json()["detail"]["error"]["reason"] == "not_found"
     assert store.failed == [_JOB]
     assert store.released == []
-
-
-async def test_a_host_that_cannot_launch_on_a_connection_gets_the_claim_back(monkeypatch):
-    """Not the owner's to fix: no attempt spent, no key read."""
-    store = _ClaimStore()
-    async with AsyncClient(
-        transport=ASGITransport(app=_app(store)), base_url="http://test"
-    ) as client:
-        response = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
-
-    assert response.status_code == 503, response.text
-    assert store.released == [(_JOB, _ATTEMPT)]
-    assert store.retry_delays == [30]
-    assert store.failed == []
-    assert store.connection_reads == []
 
 
 async def test_a_deployment_that_cannot_read_the_key_hands_the_claim_back(claim, monkeypatch):
@@ -467,7 +450,7 @@ async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, 
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
+        response = await client.post("/v1/agent/worker/claim", json=body)
     if compatibility == "ready":
         assert response.status_code == 200, response.text
         assert response.json()["environment"]["binding_id"] == "frozen-binding"
@@ -509,7 +492,7 @@ async def test_a_team_environment_its_owner_lost_fails_the_turn_before_any_crede
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
+        response = await client.post("/v1/agent/worker/claim", json=body)
 
     assert response.status_code == 403, response.text
     assert response.json()["detail"]["error"]["type"] == "team_environment_revoked"
@@ -518,8 +501,7 @@ async def test_a_team_environment_its_owner_lost_fails_the_turn_before_any_crede
     assert store.connection_reads == []
 
 
-@pytest.mark.parametrize("snapshot_capable", [False, True])
-async def test_a_snapshot_goes_only_to_a_runner_that_reads_it(monkeypatch, snapshot_capable):
+async def test_a_new_workspace_is_handed_its_environments_snapshot(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -551,27 +533,22 @@ async def test_a_snapshot_goes_only_to_a_runner_that_reads_it(monkeypatch, snaps
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
         AsyncMock(return_value=broker),
     )
-    capabilities = ["environment-snapshot-v1"] if snapshot_capable else []
     body = {
         "worker_id": "w1",
-        "attestation": {"runner_capabilities": capabilities, "sandbox_image_digest": image},
+        "attestation": {"runner_capabilities": [], "sandbox_image_digest": image},
     }
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
+        response = await client.post("/v1/agent/worker/claim", json=body)
     assert response.status_code == 200, response.text
     environment = response.json()["environment"]
     assert environment["update_script"] == "npm run generate"
     assert environment["setup_fingerprint"] == "f" * 64
-    if snapshot_capable:
-        assert response.json()["environment_snapshot"] == snapshot
-        store.environment_snapshots.snapshot_for_claim.assert_awaited_once_with(
-            user_id="user-owner", binding_id="frozen-binding", base_image=image
-        )
-    else:
-        assert response.json()["environment_snapshot"] is None
-        store.environment_snapshots.snapshot_for_claim.assert_not_awaited()
+    assert response.json()["environment_snapshot"] == snapshot
+    store.environment_snapshots.snapshot_for_claim.assert_awaited_once_with(
+        user_id="user-owner", binding_id="frozen-binding", base_image=image
+    )
 
 
 async def test_a_runner_reports_what_its_new_workspace_did_with_a_snapshot(monkeypatch):
@@ -688,7 +665,7 @@ async def test_an_ssh_claim_carries_the_groups_state(monkeypatch):
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
+        response = await client.post("/v1/agent/worker/claim", json=body)
     store.ssh_group_state.assert_awaited_once_with(thread_id="athr_1")
     assert response.status_code == 200, response.text
     access = response.json()["ssh_access"]
@@ -743,7 +720,7 @@ async def test_an_ssh_claim_survives_a_group_that_kept_many_forks(monkeypatch):
     async with AsyncClient(
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
-        response = await client.post("/v1/agent/worker/claim", json=connection_claim(body))
+        response = await client.post("/v1/agent/worker/claim", json=body)
 
     assert response.status_code == 200, response.text
     assert store.released == []
