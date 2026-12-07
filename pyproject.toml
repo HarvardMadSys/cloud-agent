@@ -40,6 +40,11 @@ dependencies = [
     "argon2-cffi>=23.1.0",
     "pillow>=12.3.0",
     "markdown-it-py>=4.0",
+    # Verifies the publish workflow's Sigstore attestation for a sandbox image
+    # before a compute Host is told to pull it
+    # (`cloud_agent/providers/compute/sandbox_provenance.py`). 4.6 is the
+    # release this was written and tested against.
+    "sigstore>=4.6.0",
 ]
 
 [tool.setuptools]

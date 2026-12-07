@@ -589,10 +589,14 @@ class AutomaticComputeSetup:
         control_hosts = await self.resolver.resolve(control.known_hosts_ref or "")
         reserved = await self._reserved_ports(endpoint.gateway_ip)
         reserved.update({endpoint.main_port, endpoint.mcp_port, endpoint.model_port})
-        # A release that was published has its sandbox image in the registry.
-        # Name it by the commit placeholder the bootstrap fills in, not by
-        # this commit's digest: stored profiles advance with each release and
-        # must pull that release's image, never this one's.
+        # A release that was published has its sandbox image in the registry,
+        # attested by the publish workflow; one nothing proves is not used, and
+        # the Host builds its own. Name it by the commit placeholder the
+        # bootstrap fills in, not by this commit's digest: stored profiles
+        # advance with each release and must pull that release's image, never
+        # this one's. Each deploy pins the tag to the digest proven for its own
+        # commit (`SshHostBootstrap._pinned_sandbox_image`), so no Host is
+        # handed the tag itself.
         published = (
             None
             if len(checkpoints) == request.slots
