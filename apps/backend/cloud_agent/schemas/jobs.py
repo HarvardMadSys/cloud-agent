@@ -47,12 +47,6 @@ from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 # must not be able to forge one.
 BASE_REF_METADATA_KEY = "_agent_base_ref"
 
-#: Reserved metadata mark for jobs the retired on-call service door created,
-#: which archived jobs still carry. Reserved in the same sense as the base ref:
-#: the creation path drops a caller-supplied copy, so an owner's job cannot
-#: claim to be one the platform dispatched.
-ONCALL_METADATA_KEY = "oncall"
-
 #: What a follow-up sends to clear an inherited effort. A plain null cannot
 #: mean this: null is what "no override, inherit" already sends, and the two
 #: have to be distinguishable or a thread that once chose an effort could never
@@ -75,9 +69,8 @@ _UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[
 
 
 # Unknown fields are still ignored here rather than refused, unlike a message's
-# body: the on-call relay posts this same model to its own door, and what it
-# sends has included a field this model never declared (``mcp_servers``), so
-# refusing unknown fields is a change to coordinate with that caller first.
+# body: refusing them would answer 422 to a client that sends a field this
+# model does not declare, an API change to make on its own.
 class AgentJobCreate(BaseModel):
     """Request body for creating an agent job."""
 

@@ -465,8 +465,6 @@ class PostgresEnvironmentSnapshotRepository:
             )
             if job is None:
                 return False
-            if not job["environment_binding_id"]:
-                return True
             if outcome == "used":
                 await conn.execute(
                     "UPDATE agent_environment_snapshots SET last_used_at=NOW(), use_count=use_count+1 "

@@ -194,10 +194,7 @@ describe('describeAuditEntry', () => {
     );
   });
 
-  it('says when someone read a user’s content, and reads an unknown action', () => {
-    expect(describeAuditEntry(entry('agent.run.event_content.read', { job_id: 'ajob_7f' }))).toBe(
-      "Viewed a step's content in turn ajob_7f",
-    );
+  it('reads a refused start and an unknown action', () => {
     expect(
       describeAuditEntry(entry('agent.profiling.start', { outcome: 'refused', reason: 'busy' })),
     ).toBe('Tried to turn measurements on (refused: busy)');

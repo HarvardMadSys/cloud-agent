@@ -151,10 +151,6 @@ _DECLARED: tuple[AuditAction, ...] = (
             "transfer_team",
             "setup_admin",
             "import",
-            # Written while accounts were invited to a connected inference
-            # service; rows remain, so they still read as what they were.
-            "provision_invite",
-            "provision_revoke",
         )
     ),
     # An account changing itself.
@@ -257,15 +253,6 @@ _DECLARED: tuple[AuditAction, ...] = (
         "sensitive_access",
         "database",
         fixed_target="backup",
-        kind="access",
-    ),
-    # Recorded by an admin route retired before this trail had a page; rows
-    # remain, so they still read as what they were.
-    AuditAction(
-        "agent.run.event_content.read",
-        "sensitive_access",
-        "run",
-        "job_id",
         kind="access",
     ),
 )

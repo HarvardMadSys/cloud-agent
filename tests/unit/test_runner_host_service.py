@@ -2005,7 +2005,6 @@ def _frozen(measurement_id: str = "msm_1", **overrides: Any) -> dict[str, Any]:
         "interaction_id": measurement_id,
         "profiling_run_id": "run-1",
         "operation": "attempt.startup",
-        "request_kind": "attempt.startup",
         "boundary_version": 1,
         "coverage_scope": "host_startup",
         "producer": "runner",
@@ -2014,9 +2013,8 @@ def _frozen(measurement_id: str = "msm_1", **overrides: Any) -> dict[str, Any]:
         "outcome": "dispatched",
         "collection_complete": True,
         "end_to_end_complete": False,
-        "startup_path": "new_group",
         "observed_at": datetime.now(UTC).isoformat(),
-        "facts": {"operation": "attempt.startup"},
+        "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
     }
     record.update(overrides)
     return record

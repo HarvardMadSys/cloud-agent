@@ -68,11 +68,9 @@ logger = get_logger(__name__)
 
 def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
     """The tunnel accounts automatic setup made for this setup; ``None`` for a manual one."""
-    automatic = row["configuration"].get("automatic_setup")
-    if automatic is None:
+    if row["configuration"].get("automatic_setup") is None:
         return None
-    endpoint = automatic.get("endpoint") or {}
-    return tunnel_leftovers(row["id"], model=endpoint.get("model_port") is not None)
+    return tunnel_leftovers(row["id"])
 
 
 #: The deploys that read a server's stored setup even once its machine was

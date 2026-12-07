@@ -21,7 +21,6 @@ from cloud_agent.mcp.models import (
     ExecutionLocation,
     LaunchSpec,
     McpConnection,
-    Mount,
     ThreadBinding,
     Transport,
 )
@@ -55,8 +54,8 @@ PLAYWRIGHT = SandboxMcpServer(
 # -- the launch policy --------------------------------------------------------------
 
 
-def _plan(command, *args, env=None, mounts=(), cwd=None):
-    spec = LaunchSpec(command=command, args=tuple(args), env=env or {}, mounts=mounts, cwd=cwd)
+def _plan(command, *args, env=None, cwd=None):
+    spec = LaunchSpec(command=command, args=tuple(args), env=env or {}, cwd=cwd)
     return build_launch_plan(spec, connection_id="c", location=ExecutionLocation.SANDBOX)
 
 
@@ -83,11 +82,9 @@ def test_anything_else_is_refused(command, args, kind):
     assert refused.value.kind == kind
 
 
-def test_a_sandbox_server_takes_keys_but_no_mount_or_working_directory():
+def test_a_sandbox_server_takes_keys_but_no_working_directory():
     keyed = _plan("npx", "pkg@1.0.0", env={"TOKEN": "secret://TOKEN", "HOME_URL": "${SITE}"})
     assert keyed.env == {"TOKEN": "secret://TOKEN", "HOME_URL": "${SITE}"}
-    with pytest.raises(LaunchPlanError):
-        _plan("npx", "pkg@1.0.0", mounts=(Mount(source="docs", target="/workspace/mcp/docs"),))
     with pytest.raises(LaunchPlanError):
         _plan("npx", "pkg@1.0.0", cwd="/workspace")
     assert _plan("npx", "pkg@1.0.0", env={"MODE": "plain"}).env == {"MODE": "plain"}

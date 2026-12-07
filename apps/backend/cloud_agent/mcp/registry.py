@@ -50,7 +50,6 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     McpConnection,
     McpServer,
-    Mount,
     OAuthProfile,
     ThreadBinding,
     ToolPolicy,
@@ -169,21 +168,11 @@ def _parse_launch(row: Mapping[str, Any]) -> LaunchSpec | None:
     raw = row.get("launch_spec")
     if not isinstance(raw, Mapping) or not raw.get("command"):
         return None
-    mounts = raw.get("mounts")
     return LaunchSpec(
         command=str(raw["command"]),
         args=tuple(str(arg) for arg in raw.get("args") or ()),
         env={str(key): str(value) for key, value in (raw.get("env") or {}).items()},
         cwd=_optional(raw.get("cwd")),
-        mounts=tuple(
-            Mount(
-                source=str(mount.get("source")),
-                target=str(mount.get("target")),
-                read_only=bool(mount.get("read_only", True)),
-            )
-            for mount in (mounts or [])
-            if isinstance(mount, Mapping) and mount.get("source") and mount.get("target")
-        ),
         pinned_package=_optional(raw.get("pinned_package")),
         pinned_version=_optional(raw.get("pinned_version")),
         sealed_env={
@@ -238,13 +227,6 @@ def binding_from_row(row: Mapping[str, Any]) -> ThreadBinding:
                     name=str(name),
                     policy=ToolPolicy(str(value.get("policy") or ToolPolicy.DENY)),
                     fingerprint=str(value.get("fingerprint") or ""),
-                )
-            else:
-                # A bare string is the shape an earlier writer used; read it
-                # rather than dropping the rule, which would silently turn an
-                # allowed tool into a refused one.
-                rules[str(name)] = ToolRule(
-                    name=str(name), policy=ToolPolicy(str(value)), fingerprint=""
                 )
     return ThreadBinding(
         thread_id=str(row["thread_id"]),

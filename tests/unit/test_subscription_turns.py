@@ -22,7 +22,7 @@ from cloud_agent.application.subscriptions import (
     subscription_offers,
     subscription_sources,
 )
-from cloud_agent.domain.errors import Refused, Unavailable
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.domain.subscriptions import (
     CATEGORY,
@@ -31,11 +31,7 @@ from cloud_agent.domain.subscriptions import (
     models_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
-from cloud_agent_shared.model_connections import (
-    HOST_MODEL_CONNECTION_CAPABILITIES,
-    ProtocolPlan,
-)
-from cloud_agent_shared.subscriptions import SUBSCRIPTION_CAPABILITY
+from cloud_agent_shared.model_connections import ProtocolPlan
 
 CLAUDE = "sub_claude-code"
 CODEX = "sub_codex"
@@ -246,26 +242,19 @@ def _claim_store() -> SimpleNamespace:
     )
 
 
-async def test_a_host_that_cannot_launch_on_a_sign_in_gets_the_claim_back(offer) -> None:
+async def test_a_claim_on_a_sign_in_is_handed_over(offer) -> None:
     offer({enabled_key("codex"): True})
     store = _claim_store()
-    with pytest.raises(Unavailable):
-        await claim_model_connection(store, _job(), list(HOST_MODEL_CONNECTION_CAPABILITIES))
-    store.attempt_commands.release_claim.assert_awaited_once()
-    store.attempt_commands.transition.assert_not_awaited()
-
-    access = await claim_model_connection(
-        store, _job(), [*HOST_MODEL_CONNECTION_CAPABILITIES, SUBSCRIPTION_CAPABILITY]
-    )
+    access = await claim_model_connection(store, _job(), [])
     assert access.subscription
+    store.attempt_commands.release_claim.assert_not_awaited()
+    store.attempt_commands.transition.assert_not_awaited()
 
 
 async def test_an_offer_turned_off_ends_the_next_claim() -> None:
     store = _claim_store()
     with pytest.raises(Refused):
-        await claim_model_connection(
-            store, _job(), [*HOST_MODEL_CONNECTION_CAPABILITIES, SUBSCRIPTION_CAPABILITY]
-        )
+        await claim_model_connection(store, _job(), [])
     store.attempt_commands.release_claim.assert_not_awaited()
     assert store.attempt_commands.transition.await_args.kwargs["detail"]
 

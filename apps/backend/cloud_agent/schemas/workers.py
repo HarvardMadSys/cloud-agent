@@ -246,14 +246,13 @@ class WorkerClaimResponse(BaseModel):
     #: runner would refuse as unknown (``environment_payload``).
     environment: dict[str, Any] | None = Field(None, repr=False)
     #: An installation snapshot a new workspace of this binding may start
-    #: from (``EnvironmentSnapshotRef``). Only for a host that can.
+    #: from (``EnvironmentSnapshotRef``).
     environment_snapshot: dict[str, Any] | None = None
     #: The sandbox group's whole SSH state, keys included; absent for a group
     #: whose chats never selected an SSH server.
     ssh_access: SshAccess | None = Field(None, repr=False)
     #: The owner's own model connection this turn runs on, key included. The
-    #: control plane hands a claim out only with one; only a host advertising
-    #: ``MODEL_CONNECTION_CAPABILITY`` is ever handed one.
+    #: control plane hands a claim out only with one.
     model_connection: ModelConnectionAccess | None = Field(None, repr=False)
 
     #: How many uploads this whole conversation holds, not just this turn.

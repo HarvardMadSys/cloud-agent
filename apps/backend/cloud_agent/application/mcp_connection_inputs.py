@@ -150,6 +150,8 @@ def validate_target(
         "args": list(spec.args),
         "env": dict(spec.env),
         "cwd": spec.cwd,
+        # Every stored launch has the key, and a launch sent back unchanged
+        # has to compare equal to it (edited_launch_spec).
         "mounts": [],
     }
     return None, rendered
