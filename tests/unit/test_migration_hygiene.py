@@ -51,14 +51,7 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {
-    "agent_attempt_ledger": (
-        "Copied the Gateway's per-attempt grants, which no residency has carried since the "
-        "Gateway went. Nothing in this release reads or writes it, but the control plane it "
-        "replaces still names it when it admits a turn, so a later revision drops it "
-        "(0135_drop_attempt_grant)."
-    ),
-}
+KNOWN_ORPHANS: dict[str, str] = {}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:

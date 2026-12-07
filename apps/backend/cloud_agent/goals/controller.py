@@ -562,7 +562,7 @@ async def _check_access(
     retained = turn.get("thread_sandbox")
     if isinstance(retained, dict) and (
         retained.get("context_status") == "lost"
-        or retained.get("state") in {"stopped_dirty", "lost"}
+        or retained.get("state") == "lost"
     ):
         return GoalAction(
             kind="pause",

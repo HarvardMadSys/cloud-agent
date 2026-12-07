@@ -848,7 +848,7 @@ async def insert_follow_up(
         thread_id,
     )
     if sandbox is not None and (
-        sandbox["context_status"] == "lost" or sandbox["state"] in {"stopped_dirty", "lost"}
+        sandbox["context_status"] == "lost" or sandbox["state"] == "lost"
     ):
         return {"error": "sandbox_context_lost"}
     if sandbox is None and parent["state"] == SUCCEEDED:

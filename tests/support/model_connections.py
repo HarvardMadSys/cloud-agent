@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.model_connections import model_connection_cipher, new_connection_id
+from cloud_agent.ports.accounts import ImportedIdentity
 from cloud_agent_shared.model_connections import MODEL_CONNECTION_CAPABILITY, PROTOCOLS
 
 if TYPE_CHECKING:
@@ -18,6 +19,10 @@ if TYPE_CHECKING:
 
     from cloud_agent.storage.assembly import Storage
 
+#: Owners for database tests. Only an admitted account saves a model
+#: connection (:func:`admit_owner`), and an account's id is a ULID.
+OWNER_ID = "01KA0000000000000000000001"
+OTHER_OWNER_ID = "01KA0000000000000000000002"
 #: The deployment key the helpers encrypt under; set it with :func:`use_test_cipher`.
 TEST_ENCRYPTION_KEY = "model-connection-test-encryption-key"
 #: A provider key that is plainly a test value.
@@ -54,6 +59,23 @@ def with_connection_capability(body: dict[str, Any]) -> dict[str, Any]:
     return {**body, "attestation": attestation}
 
 
+async def admit_owner(store: Storage, user_id: str) -> None:
+    """Make ``user_id`` an approved account, unless it is an account already.
+
+    Only an admitted account may save a model connection. Imported approved,
+    with a verified login name, in one transaction: nothing here signs in.
+    """
+    if await store.local_accounts.get_account(user_id) is not None:
+        return
+    assert await store.local_accounts.import_account(
+        account_id=user_id,
+        identities=[ImportedIdentity(kind="login_name", value=user_id.lower(), verified=True)],
+        password_hash=None,
+        user_name=None,
+        actor_id="operator:tests",
+    )
+
+
 async def verified_connection(
     store: Storage,
     user_id: str,
@@ -68,7 +90,9 @@ async def verified_connection(
 
     ``result`` defaults to every API supported. Like the verified-save API,
     the encrypted key and every listed model's facts enter the same insert.
+    ``user_id`` is admitted first if it is not an account yet.
     """
+    await admit_owner(store, user_id)
     checks = dict.fromkeys(models, result or ALL_SUPPORTED)
     row = await store.model_connections.create_model_connection(
         user_id=user_id,

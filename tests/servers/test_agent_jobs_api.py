@@ -3309,7 +3309,7 @@ async def test_follow_up_is_refused_when_retained_context_is_lost(
     store.jobs[job_id]["state"] = "failed"
     store.jobs[job_id]["thread_sandbox"] = {
         "sandbox_id": "asbx_1",
-        "state": "stopped_dirty",
+        "state": "stopped",
         "context_status": "lost",
     }
 

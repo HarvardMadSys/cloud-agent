@@ -136,7 +136,6 @@ class FakeHostPoolStore(AllCapabilities):
         now = datetime.now(UTC)
         row = {
             "host": host,
-            "last_worker_id": None,
             "first_seen_at": now,
             "last_seen_at": now,
             "status": HOST_ONLINE,

@@ -232,14 +232,9 @@ async def import_accounts(
 async def _run(args: argparse.Namespace) -> ImportReport:
     import asyncpg
 
-    from cloud_agent.accounts.config import (
-        check_local_configuration,
-        refuse_retired_configuration,
-    )
-    from cloud_agent.deployment.identity_namespace import ensure_local_namespace
+    from cloud_agent.accounts.config import check_local_configuration
     from cloud_agent.storage.assembly import Storage
 
-    refuse_retired_configuration()
     check_local_configuration()
     dsn = os.environ.get("AGENT_DATABASE_URL")
     if not dsn:
@@ -250,7 +245,6 @@ async def _run(args: argparse.Namespace) -> ImportReport:
         raise ImportRefused(f"Cannot read {args.file}: {exc.strerror}") from None
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=1)
     try:
-        await ensure_local_namespace(pool)
         return await import_accounts(Storage(pool).local_accounts, handle, apply=args.apply)
     finally:
         handle.close()

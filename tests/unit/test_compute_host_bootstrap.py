@@ -1350,25 +1350,6 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stale",
-    [
-        "AGENT_AUTH_MODE=local",
-        "AGENT_AUTH_MODE=gateway",
-        "AGENT_GATEWAY_URL=http://inference:8080",
-        "AGENT_TUNNEL_SSH_DESTINATION=tunnel@inference.example",
-        "AGENT_TUNNEL_SSH_KEY=/keys/inference",
-    ],
-)
-async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["stored-profile:pilot:environment"] += "\n" + stale
-    with pytest.raises(ProviderError, match="removed Gateway inference relay"):
-        await bootstrap._archive(profile, INTENT, None)
-    transport.run.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_path):
     """The model relay's tunnel is optional, but present it is held to the rule
     the other two are: its key and known_hosts are this profile's own files."""

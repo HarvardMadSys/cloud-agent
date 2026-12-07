@@ -195,7 +195,6 @@ class WorkerThreadSandbox(BaseModel):
         "running",
         "stopping",
         "stopped",
-        "stopped_dirty",
         "lost",
         "cold",
         "restoring",

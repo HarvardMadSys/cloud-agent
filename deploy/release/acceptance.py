@@ -22,9 +22,9 @@ exact commit. CI has no such host, and faking one would mean standing up a
 runner, a sandbox manager and an enrollment — at which point the check would be proving
 something about the fixture. So the deploy is expected to get *to* the fence and
 stop there, which is itself worth asserting: reaching it means the images
-pulled, Alembic migrated a real database from the control image, the identity
-namespace check ran, and both listeners answered `/healthz`. Everything before
-the fence is what this acceptance covers. The host end belongs to the staging
+pulled, Alembic migrated a real database from the control image, and both
+listeners answered `/healthz`. Everything before the fence is what this
+acceptance covers. The host end belongs to the staging
 handoff, where there is a host.
 
 One service is left over by that stop: `web` starts after the fence, so this
@@ -86,15 +86,9 @@ VARIANTS: dict[str, tuple[str, str]] = artifact_catalog.site_variants()
 
 #: What the deploy script prints on its way to the fence. Each line stands for a
 #: stage that has to have happened for the next one to mean anything, so they are
-#: asserted in order rather than as a set: the read-only account check comes
-#: before the migration, because a deployment that migrates first has already
-#: changed a Gateway-era archive by the time the check would refuse it.
+#: asserted in order rather than as a set.
 STAGES: tuple[tuple[str, str], ...] = (
     ("pulling release images", "the release's digests were pulled, not built"),
-    (
-        "checking that the Agent database is empty or holds Cloud Agent accounts",
-        "the read-only account namespace check ran before anything changed the database",
-    ),
     ("migrating deployment database", "Alembic ran from the control image"),
     ("control plane: ok", "the control plane answered /healthz"),
     ("MCP relay: ok", "the MCP relay answered /healthz"),

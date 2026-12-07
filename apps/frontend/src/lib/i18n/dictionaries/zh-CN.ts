@@ -202,7 +202,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.noneDescription': '只使用平台基础镜像和你的个人全局变量。',
   'environment.details': '这个任务将使用的配置',
   'environment.sourceGlobal': '全局',
-  'environment.sourceTask': '仅此任务',
   'environment.editGlobals': '编辑个人全局变量',
   'environment.done': '完成',
   'environment.workspaceTitle': '当前工作区环境',

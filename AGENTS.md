@@ -53,7 +53,6 @@ The code behind §6 and §7 (paths under `apps/backend/`):
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/deployment/identity_namespace.py` | Binds an empty database to the account system once, and refuses a Gateway-era one |
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
@@ -154,11 +153,9 @@ move out of HybridInference and are retired.
    transport credential an operator chooses to share (SMTP) is configuration,
    not identity.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
-   Gateway sign-in, admission, grant or catalog. They were removed
-   ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)), and
-   a configuration that names them is refused at startup. Signing in at a
-   model provider to get the owner's own key (`api/model_sign_in.py`) is none
-   of these, as long as it meets the four conditions in its
+   Gateway sign-in, admission, grant or catalog: they were removed. Signing in
+   at a model provider to get the owner's own key (`api/model_sign_in.py`) is
+   none of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
    a change that breaks one of them changes this rule. The one secret a
    deployment may send that provider with its requests

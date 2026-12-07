@@ -147,8 +147,7 @@ _PAGE_SQL = f"""
 #: Each container's state at the window start is its last recorded transition
 #: before it; every transition inside the window then starts a new span, and
 #: the last span runs to the window's end. The lifecycle trigger records these
-#: transitions; ``current_state_imported`` is the state the history began with.
-#: A container's transitions follow one another in the order of their ids, as
+#: transitions. A container's transitions follow one another in the order of their ids, as
 #: its row lock serializes them. Each is stamped with its transaction's start,
 #: so one that began before the transition it follows is stamped earlier; its
 #: span starts where that transition's did, and never runs backwards.
@@ -163,7 +162,7 @@ _RUNNING_TIME_SQL = """
         CROSS JOIN LATERAL (
             SELECT e.id, e.to_state FROM agent_sandbox_events e
             WHERE e.sandbox_id = o.id AND e.created_at < $2 AND e.to_state IS NOT NULL
-              AND e.event_type IN ('created', 'state_changed', 'current_state_imported')
+              AND e.event_type IN ('created', 'state_changed')
             ORDER BY e.id DESC
             LIMIT 1
         ) initial
@@ -172,7 +171,7 @@ _RUNNING_TIME_SQL = """
         FROM agent_sandbox_events e
         JOIN owned o ON o.id = e.sandbox_id
         WHERE e.created_at >= $2 AND e.created_at < $3 AND e.to_state IS NOT NULL
-          AND e.event_type IN ('created', 'state_changed', 'current_state_imported')
+          AND e.event_type IN ('created', 'state_changed')
     ),
     ordered AS (
         SELECT sandbox_id, seq, state,

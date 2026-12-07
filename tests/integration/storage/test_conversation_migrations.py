@@ -1164,6 +1164,8 @@ _AFTER_STANDING = {
     "ledger": True,
     "kept": _KEPT_COLUMNS,
 }
+#: At head, where ``0141_schema_baseline`` dropped the ledger and the kept columns.
+_HEAD_STANDING = {**_AFTER_STANDING, "ledger": False, "kept": set()}
 
 
 async def test_the_attempts_grant_and_the_ledgers_hints_go(job_store, job_pool) -> None:
@@ -1211,7 +1213,7 @@ async def test_the_attempts_grant_and_the_ledgers_hints_go(job_store, job_pool) 
 async def test_a_downgrade_puts_the_grant_and_the_hints_back(job_store, job_pool) -> None:
     config = db_config()
     _job, claim, _sandbox = await _reserve_shared_chat(job_store)
-    assert await _attempt_grant_standing(job_pool) == _AFTER_STANDING
+    assert await _attempt_grant_standing(job_pool) == _HEAD_STANDING
     downgrade_to(config, _ATTEMPT_GRANT_BEFORE)
     try:
         assert await _attempt_grant_standing(job_pool) == _BEFORE_STANDING

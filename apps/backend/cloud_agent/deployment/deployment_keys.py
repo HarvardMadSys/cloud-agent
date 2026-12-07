@@ -6,8 +6,8 @@ bundled database's password, the account system's key and the settings root
 key. The Compose ``keys`` service runs this module before anything else starts:
 
 * a value set in the environment (a deployment's ``.env`` or the deploying
-  process) is stored, so an existing deployment can delete those lines after
-  one start on this release. A settings root key is the exception: one that
+  process) is stored, so the environment need not keep it after one start.
+  A settings root key is the exception: one that
   differs from the stored root is refused, never stored over it, because the
   stored root may be the only copy of the key every saved secret needs;
 * a value already stored is kept;
@@ -50,7 +50,6 @@ from cloud_agent.deployment.key_files import (
     SETTINGS_ROOT,
     given as _given,
     read as _read,
-    retired_settings_root,
 )
 
 if TYPE_CHECKING:
@@ -151,11 +150,10 @@ def database_mismatch(environ: Mapping[str, str], url: str) -> str:
     The Postgres healthcheck, pgAdmin's bundled server and the documented
     backup, drain and undrain commands open the database ``AGENT_POSTGRES_DB``
     names, and a new installation's connection is generated from it. A
-    deployment that later moved to another database on the bundled server (the
-    independent-accounts cutover's new, empty one) and changed only
-    ``AGENT_DATABASE_URL`` left all of them on the database it moved from:
-    pgAdmin and ``psql`` show its old state, and the backup dumps it. The name
-    is reported, never the connection, which holds the password.
+    deployment that moves to another database on the bundled server and
+    changes only ``AGENT_DATABASE_URL`` leaves all of them on the database it
+    moved from: pgAdmin and ``psql`` show its old state, and the backup dumps
+    it. The name is reported, never the connection, which holds the password.
     """
     if not url or not bundled(url):
         return ""
@@ -172,8 +170,7 @@ def database_mismatch(environ: Mapping[str, str], url: str) -> str:
         f"{DATABASE_URL} uses the bundled database {used}, but AGENT_POSTGRES_DB is {named}: "
         f"the Postgres healthcheck, pgAdmin's bundled server and the documented backup open "
         f"{named}, not the database this deployment uses. Set AGENT_POSTGRES_DB={used} in the "
-        "deployment's environment (its .env); docs/developer/upgrade-notes.md"
-        "#the-bundled-database-is-the-one-agent_postgres_db-names has the steps."
+        "deployment's environment (its .env), then recreate the postgres service."
     )
 
 
@@ -274,10 +271,6 @@ def prepare(environ: Mapping[str, str], keys: Path, database: Path) -> Outcome:
         KeysRefused: A required key is missing where data may already depend
             on it, or the values given contradict each other.
     """
-    if moved := retired_settings_root(environ, keys):
-        # Checked before anything is stored or generated: a new settings root
-        # generated here would replace the one every saved secret needs.
-        raise KeysRefused(moved)
     outcome = Outcome()
     values = _collect(environ, keys, outcome)
     _complete_password(values, keys, outcome)

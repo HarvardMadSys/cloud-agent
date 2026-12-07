@@ -480,19 +480,14 @@ msgstr ""
 #: ../developer/operations.md:150
 msgid ""
 "`AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both "
-"listeners; back it up apart from the database. `AGENT_SESSION_SECRET` is "
-"no longer read as a root, and a start that still names it without the "
-"root key is refused: set `AGENT_SETTINGS_ENCRYPTION_KEY` to its **same "
-"value** and remove it. Changing the root key needs the stored settings "
-"re-encrypted and a coordinated listener rollout; replacing the "
-"environment value alone makes existing ciphertext unreadable. The API "
-"refuses to replace or reset an existing credential encryption key without"
-" a separate re-encryption procedure."
+"listeners; back it up apart from the database. Changing the root key "
+"needs the stored settings re-encrypted and a coordinated listener "
+"rollout; replacing the environment value alone makes existing ciphertext "
+"unreadable. The API refuses to replace or reset an existing credential "
+"encryption key without a separate re-encryption procedure."
 msgstr ""
 "两个监听进程都以 `AGENT_SETTINGS_ENCRYPTION_KEY` "
-"作为设置根密钥；请把它与数据库分开备份。`AGENT_SESSION_SECRET` "
-"不再被当作根密钥读取，仍然只提供它而没有根密钥的启动会被拒绝：把 `AGENT_SETTINGS_ENCRYPTION_KEY` "
-"设为它的**同一个值**，然后删除它。更换根密钥需要重新加密已存设置，并协调各监听进程的发布；只替换环境变量会让现有密文无法读取。没有单独的重新加密流程时，API"
+"作为设置根密钥；请把它与数据库分开备份。更换根密钥需要重新加密已存设置，并协调各监听进程的发布；只替换环境变量会让现有密文无法读取。没有单独的重新加密流程时，API"
 " 会拒绝替换或重置已有的凭据加密密钥。"
 
 #: ../developer/operations.md:159
@@ -1918,17 +1913,14 @@ msgstr ""
 "**一个端点**。`/v1/agent/mcp` 把任务的各个连接合并成一个目录，五个适配器都把它作为一个名为 `session` "
 "的条目接收。它只响应请求。"
 
-#: ../developer/operations.md:847
+#: ../developer/operations.md:845
 msgid ""
 "**Streamable HTTP only.** A remote server is reached over Streamable "
 "HTTP. A server that offers only the HTTP+SSE transport of MCP 2024-11-05 "
-"is refused with an error that asks for its Streamable HTTP address, and a"
-" connection saved on that transport fails the same way until it is added "
-"again."
+"is refused with an error that asks for its Streamable HTTP address."
 msgstr ""
 "**只用 Streamable HTTP**。远程服务器通过 Streamable HTTP 访问。只提供 MCP 2024-11-05 的 "
-"HTTP+SSE 传输的服务器会被拒绝，错误信息会要求提供它的 Streamable HTTP "
-"地址；按这种传输保存的连接也会以同样的方式失败，直到重新添加。"
+"HTTP+SSE 传输的服务器会被拒绝，错误信息会要求提供它的 Streamable HTTP 地址。"
 
 #: ../developer/operations.md:852
 msgid ""
@@ -5157,16 +5149,14 @@ msgstr ""
 "网络上的地址是一个内网地址，主机规则对每个组都会拒绝它。隧道使用 "
 "SSH，是为了让每个服务继续只监听回环地址；如果把它们绑定到共享网络上，限定范围的 MCP 令牌和主机凭据就会以明文出现在那里。"
 
-#: ../developer/operations.md:2364
+#: ../developer/operations.md:2361
 msgid ""
 "`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox "
 "manager, the two tunnels and two networks: the stack's own network and "
-"the route-less relay network. A host environment that still sets the "
-"removed inference tunnel (`AGENT_GATEWAY_URL`, `AGENT_GATEWAY_HOSTNAME`, "
-"`AGENT_TUNNEL_*`) is refused."
+"the route-less relay network."
 msgstr ""
 "`deploy/host/docker-compose.sandbox.yml` 包含 runner、Sandbox "
-"Manager、两条隧道和两个网络：服务组自己的网络，以及没有路由的中继网络。仍在设置已删除的推理隧道（`AGENT_GATEWAY_URL`、`AGENT_GATEWAY_HOSTNAME`、`AGENT_TUNNEL_*`）的主机环境会被拒绝。"
+"Manager、两条隧道和两个网络：服务组自己的网络，以及没有路由的中继网络。"
 
 #: ../developer/operations.md
 msgid ""

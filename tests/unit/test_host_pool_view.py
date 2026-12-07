@@ -18,7 +18,6 @@ from cloud_agent.domain.host_pool import HOST_ONLINE
         # backfills the protocol generation before this API starts.
         {
             "host": "legacy",
-            "last_worker_id": "w-1",
             "first_seen_at": datetime.now(UTC),
             "last_seen_at": datetime.now(UTC),
             "is_active": False,

@@ -127,7 +127,7 @@ class EnvironmentVariable(BaseModel):
     value: Annotated[str, Masked(when="secret")] = Field(repr=False)
     secret: bool = True
     phase: Phase = "both"
-    source: Literal["global", "environment", "override"] | None = None
+    source: Literal["global", "environment"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -333,9 +333,9 @@ def validate_effective(variables: list[EnvironmentVariable]) -> None:
 
 def merge_variables(*scopes: list[EnvironmentVariable]) -> list[EnvironmentVariable]:
     """Override complete definitions before filtering execution stages."""
-    sources = ("global", "environment", "override")
+    sources = ("global", "environment")
     merged = {
-        v.name: v.model_copy(update={"source": sources[min(index, 2)]})
+        v.name: v.model_copy(update={"source": sources[min(index, 1)]})
         for index, scope in enumerate(scopes)
         for v in scope
     }

@@ -66,20 +66,8 @@ Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent
 
 ## Enabling it
 
-A deployment needs its own, empty database. At startup the control plane binds
-an empty database to the account system (`agent_local_identity_namespace`). It
-refuses a database bound to a Gateway issuer, or one holding owner data
-without a binding (every Gateway-era database), and names the cutover
-runbook. Nothing skips this check or migrates Gateway owners.
-`python -m cloud_agent.deployment.identity_namespace --check` runs it
-read-only.
-
-Startup, and `deploy/control-plane/deploy.sh` before it pulls anything, also
-refuse every variable left from the Gateway integration: `AGENT_AUTH_MODE`,
-`GATEWAY_*`, `IDENTITY_*`, `AGENT_SESSION_REDIRECT_URI`, `AGENT_GATEWAY_URL`,
-`AGENT_WEB_GATEWAY_URL`, `AGENT_WEB_FEATURE_RAG` and the rest of
-`RETIRED_GATEWAY_VARIABLES` in `cloud_agent/accounts/config.py`. A host that
-still sets one is refused too.
+A deployment needs its own database, and every owner in it is one of its
+accounts.
 
 | Value | Purpose |
 | --- | --- |
@@ -256,10 +244,9 @@ most every 30 seconds. The token is checked once and never stored. The token
 and keys URLs are dialled under the address rules model connections are checked
 with, without following redirects. A HybridInference Gateway implements this
 contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
-`IDENTITY_ALLOWED_REDIRECTS` on the Gateway (this control plane still refuses
-every `IDENTITY_*` variable), and configure its console's `/authorize` page,
-its `/v1/identity/token` and `/v1/identity/jwks`, and its `IDENTITY_ISSUER`
-here.
+`IDENTITY_ALLOWED_REDIRECTS` on the Gateway, and configure its console's
+`/authorize` page, its `/v1/identity/token` and `/v1/identity/jwks`, and its
+`IDENTITY_ISSUER` here.
 
 A link is stored as the issuer and the subject together, so changing the
 issuer setting orphans every link: their owners sign in another way and link

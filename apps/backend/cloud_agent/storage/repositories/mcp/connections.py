@@ -176,7 +176,7 @@ class ConnectionsMixin(McpRepositoryBase):
         if (
             reuse_pending
             and location == "remote"
-            and transport in {"streamable-http", "http-sse"}
+            and transport == "streamable-http"
             and url is not None
             and launch_spec is None
             and auth_kind in {"none", "oauth"}

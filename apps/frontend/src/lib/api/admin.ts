@@ -155,7 +155,6 @@ export interface AgentHostCapacity {
 export interface AgentRunnerHost {
   host: string;
   active: boolean;
-  last_worker_id: string | null;
   first_seen_at: string;
   last_seen_at: string;
   /**

@@ -43,7 +43,6 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol
 from cloud_agent.mcp.jsonrpc import JsonRpcError
 from cloud_agent.mcp.models import (
-    HTTP_SSE_UNSUPPORTED,
     CapabilitySnapshot,
     McpConnection,
     Transport,
@@ -646,8 +645,6 @@ class McpHost:
         config = connection.config
         if config.transport is Transport.STDIO:
             raise SandboxProgram(connection.connection_id)
-        if config.transport is Transport.HTTP_SSE:
-            raise HostError(HTTP_SSE_UNSUPPORTED, kind="protocol_incompatible")
         if not config.url:
             raise HostError("this connection has no address", kind="unreachable")
 

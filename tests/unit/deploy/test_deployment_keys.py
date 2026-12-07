@@ -29,12 +29,7 @@ from cloud_agent.deployment.deployment_keys import (
     main,
     prepare,
 )
-from cloud_agent.deployment.key_files import (
-    SETTINGS_ROOT_MOVED,
-    RetiredSettingsRoot,
-    fill_environment,
-    refuse_retired_settings_root,
-)
+from cloud_agent.deployment.key_files import fill_environment
 
 REPO = Path(__file__).resolve().parents[3]
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -42,7 +37,6 @@ _URL = "AGENT_DATABASE_URL"
 _PASSWORD = "AGENT_POSTGRES_PASSWORD"
 _SESSION = "AGENT_LOCAL_SESSION_SECRET"
 _ROOT = "AGENT_SETTINGS_ENCRYPTION_KEY"
-_LEGACY = "AGENT_SESSION_SECRET"
 _GENERATED = (_PASSWORD, _URL, _SESSION, _ROOT)
 
 
@@ -168,36 +162,6 @@ def test_a_different_settings_root_is_refused_not_stored_over_the_kept_one(
     # The same root, or none, starts as before.
     assert prepare({root: environment[root]}, keys, database).stored == []
     assert prepare({}, keys, database).stored == []
-
-
-@pytest.mark.parametrize("stored", [False, True])
-@pytest.mark.parametrize("new", [True, False])
-def test_the_retired_settings_root_stops_the_start_with_what_to_do(
-    volumes: tuple[Path, Path], new: bool, stored: bool
-) -> None:
-    """Settings saved under AGENT_SESSION_SECRET need its value as the root key."""
-    keys, database = volumes
-    value = "retired-root-of-every-saved-setting-0123"
-    environment = {} if stored else {_LEGACY: value}
-    if stored:
-        (keys / _LEGACY).write_text(value)
-    if not new:
-        _existing_database(database)
-        environment |= {_URL: "postgresql://u:p@postgres/db", _SESSION: "s" * 40}
-    before = _stored(keys)
-
-    with pytest.raises(KeysRefused) as refused:
-        prepare(environment, keys, database)
-
-    assert str(refused.value) == SETTINGS_ROOT_MOVED
-    assert value not in str(refused.value)
-    # Nothing is stored or generated: a new root would lock every saved secret.
-    assert _stored(keys) == before
-    # The same value under the root key's name starts, and the retired name
-    # is then ignored.
-    outcome = prepare({**environment, _ROOT: value}, keys, database)
-    assert _stored(keys)[_ROOT] == value
-    assert _ROOT not in outcome.generated
 
 
 @pytest.mark.parametrize(
@@ -526,7 +490,7 @@ def test_a_process_fills_only_what_the_environment_leaves_unset(tmp_path: Path) 
     (keys / _URL).write_text("postgresql://stored@postgres/db")
     (keys / _ROOT).write_text("  stored root  ")
     (keys / _PASSWORD).write_text("the database user's alone")
-    environment = {_URL: "", _SESSION: "set-by-the-environment", _LEGACY: "   "}
+    environment = {_URL: "", _SESSION: "set-by-the-environment"}
 
     filled = fill_environment(environment, keys)
 
@@ -535,33 +499,9 @@ def test_a_process_fills_only_what_the_environment_leaves_unset(tmp_path: Path) 
         _URL: "postgresql://stored@postgres/db",
         _SESSION: "set-by-the-environment",
         _ROOT: "  stored root  ",
-        _LEGACY: "   ",
     }
     # Only the control plane's own keys; the database password is Postgres's.
     assert _PASSWORD not in environment
-
-
-def test_a_control_plane_start_refuses_the_retired_root_alone(tmp_path: Path) -> None:
-    """In the environment or the volume, never beside the root key."""
-    keys = tmp_path / "mounted keys"
-    keys.mkdir()
-    with pytest.raises(RetiredSettingsRoot, match=f"Set {_ROOT} to the same value"):
-        refuse_retired_settings_root({_LEGACY: "a-retired-root"}, keys)
-    (keys / _LEGACY).write_text("a-retired-root")
-    with pytest.raises(RetiredSettingsRoot):
-        refuse_retired_settings_root({}, keys)
-    refuse_retired_settings_root({_ROOT: "the-root-key"}, keys)
-    (keys / _ROOT).write_text("the-root-key")
-    refuse_retired_settings_root({}, keys)
-
-
-def test_a_volume_it_cannot_read_stops_a_start_without_the_root_key(tmp_path: Path) -> None:
-    """The retired root may be what it cannot read, so that start does not go on."""
-    keys = tmp_path / "mounted keys"
-    (keys / _LEGACY).mkdir(parents=True)
-    with pytest.raises(RetiredSettingsRoot, match="could not be read"):
-        refuse_retired_settings_root({}, keys)
-    refuse_retired_settings_root({_ROOT: "the-root-key"}, keys)
 
 
 def test_a_process_without_the_volume_or_its_files_changes_nothing(tmp_path: Path) -> None:

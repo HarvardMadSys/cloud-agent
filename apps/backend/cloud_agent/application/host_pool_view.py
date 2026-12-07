@@ -51,7 +51,6 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
     return AgentRunnerHost(
         host=row["host"],
         active=bool(row["is_active"]),
-        last_worker_id=row.get("last_worker_id"),
         first_seen_at=row["first_seen_at"],
         last_seen_at=last_seen,
         seconds_since_seen=max(0.0, (read_at - last_seen).total_seconds()),

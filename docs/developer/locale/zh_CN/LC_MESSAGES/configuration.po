@@ -175,22 +175,6 @@ msgid ""
 "warning: the control plane then reports the key as missing setup."
 msgstr "停止启动，并指出需要设置什么。缺少设置根密钥只记一条警告：控制平面随后会把这个密钥报告为尚未完成的设置。"
 
-#: ../developer/configuration.md:1
-msgid ""
-"`AGENT_SESSION_SECRET` given, in `.env` or the volume, without a settings"
-" root"
-msgstr "提供了 `AGENT_SESSION_SECRET`（在 `.env` 或卷中），但没有设置根密钥"
-
-#: ../developer/configuration.md:1
-msgid ""
-"Stops the start: it is no longer read as the settings root. Set "
-"`AGENT_SETTINGS_ENCRYPTION_KEY` to the same value, which reads every "
-"saved setting, then remove it. `deploy.sh` and the control plane refuse "
-"it too."
-msgstr ""
-"停止启动：它不再被当作设置根密钥读取。把 `AGENT_SETTINGS_ENCRYPTION_KEY` "
-"设为同一个值（这样所有已保存的设置都能读取），然后删除它。`deploy.sh` 和控制平面同样会拒绝它。"
-
 #: ../../ENVIRONMENT.md:60
 msgid ""
 "Each control-plane process fills these variables from their files when "
@@ -421,13 +405,8 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Postgres DSN of a database only Cloud Agent uses. A new deployment starts"
-" on an empty one. A database from before the independent-accounts release"
-" is refused and kept as an archive ([cutover](docs/developer/upgrade-"
-"notes.md#independent-accounts-cutover))."
-msgstr ""
-"只供 Cloud Agent 使用的数据库的 Postgres "
-"DSN。新部署从空数据库开始。独立账号版本之前的数据库会被拒绝，并作为归档保留（见[切换说明](docs/developer/upgrade-"
-"notes.md#independent-accounts-cutover)）。"
+" on an empty one."
+msgstr "只供 Cloud Agent 使用的数据库的 Postgres DSN。新部署从空数据库开始。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_POSTGRES_USER` / `AGENT_POSTGRES_DB` / `AGENT_POSTGRES_PASSWORD`"
@@ -715,107 +694,6 @@ msgid ""
 msgstr ""
 "*首次导入*。本 API 带前缀的公开基础 URL，例如 `https://agents.example.org/api`。OAuth "
 "回调（MCP 登录、计算节点注册）由它构造。"
-
-#: ../../ENVIRONMENT.md:219
-msgid "Retired Gateway variables"
-msgstr "已退役的 Gateway 变量"
-
-#: ../../ENVIRONMENT.md:221
-msgid ""
-"Cloud Agent no longer supports HybridInference Gateway sign-in, admission"
-" or inference. Each variable below is refused: the control plane stops at"
-" startup and names it, and `deploy/control-plane/deploy.sh` stops before "
-"pulling anything ([cutover](docs/developer/upgrade-notes.md#independent-"
-"accounts-cutover))."
-msgstr ""
-"Cloud Agent 不再支持 HybridInference "
-"网关的登录、准入和推理。下面每个变量都会被拒绝：控制平面启动时会停下并指出它，`deploy/control-plane/deploy.sh` "
-"会在拉取任何东西之前停止（见[切换说明](docs/developer/upgrade-notes.md#independent-"
-"accounts-cutover)）。"
-
-#: ../developer/configuration.md:1
-msgid "Status"
-msgstr "状态"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_BASE_URL`~~"
-msgstr "~~`GATEWAY_BASE_URL`~~"
-
-#: ../developer/configuration.md:1
-msgid "**removed**, refused"
-msgstr "**已移除**，会被拒绝"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_JWKS_URL`~~"
-msgstr "~~`GATEWAY_JWKS_URL`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_GRANT_DISPATCH_TOKEN`~~"
-msgstr "~~`GATEWAY_GRANT_DISPATCH_TOKEN`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_GRANT_BASE_PATH`~~"
-msgstr "~~`GATEWAY_GRANT_BASE_PATH`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_GRANT_BINDING_ID`~~"
-msgstr "~~`GATEWAY_GRANT_BINDING_ID`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_ISSUER`~~"
-msgstr "~~`GATEWAY_ISSUER`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`GATEWAY_AUTHORIZE_URL`~~"
-msgstr "~~`GATEWAY_AUTHORIZE_URL`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_SESSION_REDIRECT_URI`~~"
-msgstr "~~`AGENT_SESSION_REDIRECT_URI`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_GATEWAY_URL`~~"
-msgstr "~~`AGENT_GATEWAY_URL`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_AUTH_MODE`~~"
-msgstr "~~`AGENT_AUTH_MODE`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_GATEWAY_SSH_HOST`~~"
-msgstr "~~`AGENT_GATEWAY_SSH_HOST`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_WEB_GATEWAY_URL`~~"
-msgstr "~~`AGENT_WEB_GATEWAY_URL`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_WEB_FEATURE_RAG`~~"
-msgstr "~~`AGENT_WEB_FEATURE_RAG`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_ONCALL_DISPATCH_TOKEN`~~"
-msgstr "~~`AGENT_ONCALL_DISPATCH_TOKEN`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_ONCALL_USER_ID`~~"
-msgstr "~~`AGENT_ONCALL_USER_ID`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`IDENTITY_ISSUER`~~"
-msgstr "~~`IDENTITY_ISSUER`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`IDENTITY_JWT_PRIVATE_KEY`~~"
-msgstr "~~`IDENTITY_JWT_PRIVATE_KEY`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`IDENTITY_JWT_RETIRING_PUBLIC_KEYS`~~"
-msgstr "~~`IDENTITY_JWT_RETIRING_PUBLIC_KEYS`~~"
-
-#: ../developer/configuration.md:1
-msgid "~~`IDENTITY_ALLOWED_REDIRECTS`~~"
-msgstr "~~`IDENTITY_ALLOWED_REDIRECTS`~~"
 
 #: ../../ENVIRONMENT.md:248
 msgid "Own secrets"
@@ -2474,26 +2352,6 @@ msgid ""
 "Host-side target of that reverse forward, defaults `sandbox-manager` / "
 "`8092`."
 msgstr "这条反向转发在主机这一侧的目标，默认 `sandbox-manager` / `8092`。"
-
-#: ../developer/configuration.md:1
-msgid ""
-"~~`AGENT_TUNNEL_*`~~ (~~`AGENT_TUNNEL_SSH_DESTINATION`~~) "
-"(~~`AGENT_TUNNEL_SSH_PORT`~~) (~~`AGENT_TUNNEL_SSH_KEY`~~) "
-"(~~`AGENT_TUNNEL_SSH_KNOWN_HOSTS`~~) (~~`AGENT_TUNNEL_REMOTE_HOST`~~) "
-"(~~`AGENT_TUNNEL_REMOTE_PORT`~~) (~~`AGENT_TUNNEL_LISTEN_PORT`~~)"
-msgstr "~~`AGENT_TUNNEL_*`~~（~~`AGENT_TUNNEL_SSH_DESTINATION`~~）（~~`AGENT_TUNNEL_SSH_PORT`~~）（~~`AGENT_TUNNEL_SSH_KEY`~~）（~~`AGENT_TUNNEL_SSH_KNOWN_HOSTS`~~）（~~`AGENT_TUNNEL_REMOTE_HOST`~~）（~~`AGENT_TUNNEL_REMOTE_PORT`~~）（~~`AGENT_TUNNEL_LISTEN_PORT`~~）"
-
-#: ../developer/configuration.md:1
-msgid "**removed**, refused by the host: the inference tunnel is gone."
-msgstr "**已移除**，主机会拒绝：推理隧道已不存在。"
-
-#: ../developer/configuration.md:1
-msgid "~~`AGENT_GATEWAY_HOSTNAME`~~"
-msgstr "~~`AGENT_GATEWAY_HOSTNAME`~~"
-
-#: ../developer/configuration.md:1
-msgid "**removed**, refused by the host."
-msgstr "**已移除**，主机会拒绝。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`"

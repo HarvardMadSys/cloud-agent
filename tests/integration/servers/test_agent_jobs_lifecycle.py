@@ -25,6 +25,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 from tests.support.model_connections import (
+    OWNER_ID,
     use_test_cipher,
     verified_connection,
     with_connection_capability,
@@ -52,7 +53,7 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_OWNER = "user-owner"
+_OWNER = OWNER_ID
 _TEST_MODEL = "glm-5.1"
 
 
