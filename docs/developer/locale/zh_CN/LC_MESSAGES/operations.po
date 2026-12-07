@@ -6737,12 +6737,13 @@ msgstr ""
 #: ../developer/operations.md:3119
 msgid ""
 "The key is verified and the connection saved, as in step 4 above. If no "
-"model verifies, or verification times out, nothing is saved. The claim is"
-" given back however the setup ends, and lapses after ten minutes if the "
-"control plane stopped in the middle."
+"model verifies, or verification times out, nothing is saved. The whole "
+"setup ends within seven minutes, inside its claim. The claim is given "
+"back however the setup ends, only by the setup that holds it, and lapses "
+"after ten minutes if the control plane stopped in the middle."
 msgstr ""
 "随后像上面第 4 "
-"步那样验证密钥并保存连接。如果没有一个模型通过验证，或者验证超时，什么都不保存。无论设置以何种方式结束，占用都会释放；如果控制平面中途停止，占用会在十分钟后失效。"
+"步那样验证密钥并保存连接。如果没有一个模型通过验证，或者验证超时，什么都不保存。整个设置会在七分钟内结束，始终处于占用期内。无论设置以何种方式结束，占用都会释放，且只由持有它的那次设置释放；如果控制平面中途停止，占用会在十分钟后失效。"
 
 #: ../developer/operations.md:3124
 msgid ""

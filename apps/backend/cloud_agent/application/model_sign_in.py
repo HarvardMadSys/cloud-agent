@@ -33,6 +33,7 @@ the trip is what is configured.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -93,6 +94,10 @@ STATE_PROVIDER = "model-sign-in"
 #: The verifier's own encryption domain under the user-credential key.
 _VERIFIER_DOMAIN = b"cloud-agent/model-sign-in-verifier/v1"
 _EXCHANGE_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+#: How long one request to the provider may take in all, its answer read.
+#: httpx bounds each wait, not the whole: without this, a provider answering a
+#: byte at a time could hold the request open as long as it liked.
+_REQUEST_SECONDS = 60.0
 #: A key exchange answers one short JSON object.
 _MAX_EXCHANGE_BYTES = 64 * 1024
 _MAX_CODE_CHARS = 2048
@@ -103,10 +108,15 @@ _MAX_CODE_CHARS = 2048
 #: that allowance for every owner. One or two is what a real sign-in takes.
 STARTS_PER_HOUR = 5
 _HOUR_SECONDS = 3600
-#: How long one setup at a provider that makes accounts holds the owner's
-#: claim at most: the key request and a save's verification
-#: (``SAVE_TIMEOUT_S``) fit well within it. A setup gives it back when done;
-#: this bounds only a process that stopped in the middle.
+#: How long one setup at a provider that makes accounts may take in all: the
+#: key request (:data:`_REQUEST_SECONDS`) and a save's verification
+#: (``SAVE_TIMEOUT_S``) fit within it, with room for the database.
+SETUP_SECONDS = 420
+#: How long a setup holds the owner's claim at most. Longer than
+#: :data:`SETUP_SECONDS`, so that a setup always ends while it holds its claim
+#: and no second one is issued a key while the first can still save one. A
+#: setup gives the claim back when done; this bounds only a process that
+#: stopped in the middle.
 SETUP_CLAIM_SECONDS = 600
 
 
@@ -418,33 +428,32 @@ async def _post(
     """One JSON POST to the provider's account side: its status and decoded answer.
 
     Dialled to the address the egress policy checked, with no redirect followed,
-    bounded in time and with the answer read up to a bound. An answer that is
-    not JSON decodes to ``None``.
+    over within :data:`_REQUEST_SECONDS` in all and with the answer read up to
+    a bound. An answer that is not JSON decodes to ``None``.
     """
     try:
-        await guard_base_url(url, resolve=resolve)
-    except CheckStop:
-        raise _NoAnswer from None
-    try:
-        async with (
-            httpx.AsyncClient(
-                transport=transport or pinned_transport(),
-                follow_redirects=False,
-                trust_env=False,
-                timeout=_EXCHANGE_TIMEOUT,
-                headers={**IDENTITY_ENCODING_HEADERS, **headers},
-            ) as client,
-            client.stream("POST", url, json=body) as response,
-        ):
-            status = response.status_code
-            chunks: list[bytes] = []
-            total = 0
-            async for chunk in iter_response_bytes(response):
-                total += len(chunk)
-                if total > _MAX_EXCHANGE_BYTES:
-                    raise _NoAnswer
-                chunks.append(chunk)
-    except (httpx.HTTPError, OSError):
+        async with asyncio.timeout(_REQUEST_SECONDS):
+            await guard_base_url(url, resolve=resolve)
+            async with (
+                httpx.AsyncClient(
+                    transport=transport or pinned_transport(),
+                    follow_redirects=False,
+                    trust_env=False,
+                    timeout=_EXCHANGE_TIMEOUT,
+                    headers={**IDENTITY_ENCODING_HEADERS, **headers},
+                ) as client,
+                client.stream("POST", url, json=body) as response,
+            ):
+                status = response.status_code
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in iter_response_bytes(response):
+                    total += len(chunk)
+                    if total > _MAX_EXCHANGE_BYTES:
+                        raise _NoAnswer
+                    chunks.append(chunk)
+    # The whole request outlasting _REQUEST_SECONDS raises TimeoutError, an OSError.
+    except (CheckStop, httpx.HTTPError, OSError):
         raise _NoAnswer from None
     try:
         return status, json.loads(b"".join(chunks))
@@ -577,7 +586,8 @@ async def create_account(
     checks, which are reserved. The provider is sent this deployment's host,
     the secret and the owner's handle, made on the first setup and the same
     after, so that it comes back to the account it made; never an email or an
-    account id. Raises as :func:`finish_sign_in` does.
+    account id. The setup ends within :data:`SETUP_SECONDS`, before its claim
+    does, and gives back only its own claim. Raises as :func:`finish_sign_in` does.
     """
     provider = _ready()
     if not provider.creates_account:
@@ -586,35 +596,39 @@ async def create_account(
             "model_sign_in_unavailable",
             f"Here you sign in at {provider.name} for a key. Start again from the Models page.",
         )
-    handle = await store.model_connections.claim_model_account(
+    claim = await store.model_connections.claim_model_account(
         user_id=user_id, handle=new_account_handle(), seconds=SETUP_CLAIM_SECONDS
     )
-    if handle is None:
+    if claim is None:
         raise _setup_running()
     try:
-        rows = await store.model_connections.list_model_connections(user_id=user_id)
-        existing = connected_to(provider, rows)
-        if existing is not None:
-            raise _already_connected(provider, existing)
-        name = _unique_name(provider.name, rows)
-        models = _free_models(provider, rows)
-        if not await store.model_connections.reserve_model_connection_checks(
-            user_id=user_id, count=len(models), limit=CHECKS_PER_HOUR, seconds=3600
-        ):
-            raise CheckLimitReached
-        key = await request_account_key(
-            provider, handle=handle, resolve=resolve, transport=transport
-        )
-        logger.info("agent_model_account_issued", extra={"event": "agent_model_account_issued"})
-        return await _save_verified(
-            store, provider, user_id=user_id, name=name, models=models, key=key
-        )
+        async with asyncio.timeout(SETUP_SECONDS):
+            rows = await store.model_connections.list_model_connections(user_id=user_id)
+            existing = connected_to(provider, rows)
+            if existing is not None:
+                raise _already_connected(provider, existing)
+            name = _unique_name(provider.name, rows)
+            models = _free_models(provider, rows)
+            if not await store.model_connections.reserve_model_connection_checks(
+                user_id=user_id, count=len(models), limit=CHECKS_PER_HOUR, seconds=3600
+            ):
+                raise CheckLimitReached
+            key = await request_account_key(
+                provider, handle=claim.handle, resolve=resolve, transport=transport
+            )
+            logger.info("agent_model_account_issued", extra={"event": "agent_model_account_issued"})
+            return await _save_verified(
+                store, provider, user_id=user_id, name=name, models=models, key=key
+            )
+    except TimeoutError:
+        raise _account_unavailable(provider) from None
     finally:
-        await store.model_connections.release_model_account(user_id=user_id)
+        await store.model_connections.release_model_account(user_id=user_id, until=claim.until)
 
 
 __all__ = [
     "SETUP_CLAIM_SECONDS",
+    "SETUP_SECONDS",
     "STARTS_PER_HOUR",
     "STATE_PROVIDER",
     "SignInLimitReached",

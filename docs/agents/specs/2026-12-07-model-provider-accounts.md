@@ -52,7 +52,8 @@ owner can fix.
   as soon as the owner sets up again.
 - The URL must be on the inference Base URL's origin, the only place the secret goes. Otherwise,
   or without the secret, nothing is offered. The call is made as the key exchange's is: public
-  HTTPS only, pinned, no redirects, bounded in time and size.
+  HTTPS only, pinned, no redirects, bounded in size, and over within a minute in all however the
+  provider paces its answer.
 
 ## Cloud Agent
 
@@ -68,6 +69,10 @@ owner can fix.
    hourly checks, reserved.
 4. The request above, then verification and save as for a sign-in. The claim is given back
    however the setup ends.
+5. The whole setup ends within seven minutes (`SETUP_SECONDS`), before its claim does: the
+   request takes a minute at most and verification four, so no setup still running can be issued
+   a key after a second one took over. The claim carries its own end, and the release names it,
+   so a setup gives back only its own claim and never a later one's.
 
 The offer (`ModelSignInOffer.creates_account`) tells the web app to show **Set up models**
 instead of **Create or link a *provider* account**. Neither the button nor its text names the

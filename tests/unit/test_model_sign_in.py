@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
+
 import httpx
 import pytest
 
 from cloud_agent import settings
 from cloud_agent.application import model_sign_in as flow
+from cloud_agent.application.model_connection_save import SAVE_TIMEOUT_S
 from cloud_agent.domain.errors import Unavailable
 from cloud_agent.domain.model_sign_in import (
     MODEL_SIGN_IN_SETTINGS,
@@ -77,7 +80,8 @@ _ONE_CLICK = {
     "model_sign_in.base_url": "https://API.provider.example/v1/",
     "model_sign_in.models": "model-a, model-b",
     "model_sign_in.account_url": "https://api.provider.example/v1/auth/accounts",
-    "model_sign_in.secret": "application-secret-0123456789abcdef-0123",
+    # Drawn per run: a fixed value here would read as a committed credential.
+    "model_sign_in.secret": secrets.token_urlsafe(32),
 }
 
 
@@ -181,3 +185,11 @@ async def test_the_key_exchange_posts_json_and_follows_no_redirect():
     assert request.method == "POST"
     assert request.headers["content-type"] == "application/json"
     assert str(request.url) == "https://console.provider.example/v1/auth/keys"
+
+
+def test_a_setup_ends_before_its_claim_and_its_steps_fit_within_it():
+    # The key request and the verification are each bounded in all; the setup
+    # around them is bounded too, and ends before the claim that keeps a second
+    # setup from being issued a key meanwhile.
+    assert flow._REQUEST_SECONDS + SAVE_TIMEOUT_S < flow.SETUP_SECONDS
+    assert flow.SETUP_SECONDS < flow.SETUP_CLAIM_SECONDS

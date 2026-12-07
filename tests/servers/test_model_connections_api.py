@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -49,6 +49,7 @@ from cloud_agent.application.model_connections import (
 )
 from cloud_agent.application.pending_messages import prepare_message
 from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 PATH = "/v1/agent/model-connections"
@@ -73,9 +74,9 @@ class FakeModelConnections:
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
         #: Per owner: the handle a provider that makes accounts knows them by,
-        #: and whether a setup holds their claim.
+        #: and when the claim a setup holds ends.
         self.handles: dict[str, str] = {}
-        self.claimed: set[str] = set()
+        self.claimed: dict[str, datetime] = {}
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -177,11 +178,13 @@ class FakeModelConnections:
     async def claim_model_account(self, *, user_id, handle, seconds):
         if user_id in self.claimed:
             return None
-        self.claimed.add(user_id)
-        return self.handles.setdefault(user_id, handle)
+        until = datetime.now(UTC) + timedelta(seconds=seconds)
+        self.claimed[user_id] = until
+        return ModelAccountClaim(handle=self.handles.setdefault(user_id, handle), until=until)
 
-    async def release_model_account(self, *, user_id):
-        self.claimed.discard(user_id)
+    async def release_model_account(self, *, user_id, until):
+        if self.claimed.get(user_id) == until:
+            del self.claimed[user_id]
 
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext

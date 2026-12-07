@@ -13,7 +13,10 @@ configured.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -38,7 +41,8 @@ from cloud_agent.domain.errors import Unavailable
 
 ACCOUNT = "/v1/agent/model-sign-in/account"
 _ISSUED_KEY = "pk-issued-for-the-made-account-0123456789"
-_SECRET = "application-secret-0123456789abcdef-0123"
+#: Drawn per run: a fixed value here would read as a committed credential.
+_SECRET = secrets.token_urlsafe(32)
 _WEB = "https://agents.example.org"
 _PROVIDER = {
     "model_sign_in.name": "Example Inference",
@@ -175,7 +179,7 @@ async def test_one_click_sends_the_secret_and_a_random_handle_and_saves_a_verifi
     stored = store.model_connections.rows[view["id"]]
     assert model_connection_cipher().decrypt(stored["api_key_ciphertext"]) == _ISSUED_KEY
     assert store.model_connections.handles == {"owner-1": handle}
-    assert store.model_connections.claimed == set()
+    assert store.model_connections.claimed == {}
 
     # Set up now: the Models page offers nothing more, and a second click refuses.
     async with await _client(_app(store)) as client:
@@ -209,7 +213,8 @@ async def test_an_owner_is_always_the_same_handle_and_two_owners_are_two(endpoin
 
 async def test_a_setup_already_running_refuses_before_anything_is_asked_or_reserved(endpoint):
     store = _Store()
-    store.model_connections.claimed.add("owner-1")
+    running = datetime.now(UTC) + timedelta(minutes=5)
+    store.model_connections.claimed["owner-1"] = running
 
     response = await _set_up(store)
 
@@ -218,7 +223,73 @@ async def test_a_setup_already_running_refuses_before_anything_is_asked_or_reser
     assert endpoint.requests == []
     assert store.model_connections.checks == []
     # The running setup's claim is its own to give back.
-    assert store.model_connections.claimed == {"owner-1"}
+    assert store.model_connections.claimed == {"owner-1": running}
+
+
+async def test_a_setup_gives_back_only_its_own_claim(monkeypatch, endpoint):
+    store = _Store()
+    later = datetime.now(UTC) + timedelta(minutes=20)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        # While this setup waited on the provider, its claim ran out and a
+        # second setup took the owner's claim.
+        store.model_connections.claimed["owner-1"] = later
+        return httpx.Response(200, json={"key": _ISSUED_KEY})
+
+    monkeypatch.setattr(endpoint, "handler", answer)
+
+    response = await _set_up(store)
+
+    assert response.status_code == 201, response.text
+    assert store.model_connections.claimed == {"owner-1": later}
+
+
+class _Trickle(httpx.AsyncByteStream):
+    """An answer that sends a byte every few milliseconds and never ends."""
+
+    async def __aiter__(self):
+        while True:
+            yield b" "
+            await asyncio.sleep(0.01)
+
+
+async def test_a_provider_that_trickles_its_answer_is_given_up_on_as_a_whole(
+    monkeypatch, endpoint, verifier
+):
+    # httpx bounds each wait, and a byte every 10 ms never trips that: only the
+    # request's bound in all does.
+    monkeypatch.setattr(flow, "_REQUEST_SECONDS", 0.2)
+    monkeypatch.setattr(endpoint, "handler", lambda request: httpx.Response(200, stream=_Trickle()))
+    store = _Store()
+
+    response = await _set_up(store)
+
+    assert response.status_code == 503
+    assert _error(response) == "model_sign_in_unavailable_upstream"
+    assert store.model_connections.rows == {}
+    assert verifier.calls == []
+    assert store.model_connections.claimed == {}
+
+
+async def test_a_setup_that_outlasts_its_time_saves_nothing_and_gives_the_claim_back(
+    monkeypatch, endpoint
+):
+    monkeypatch.setattr(flow, "SETUP_SECONDS", 0.2)
+
+    async def stalls(**_kwargs: Any) -> dict[str, dict[str, Any]]:
+        await asyncio.sleep(30)
+        raise AssertionError("the setup's time ran out first")
+
+    monkeypatch.setattr(flow, "verify_endpoint", stalls)
+    store = _Store()
+
+    response = await _set_up(store)
+
+    assert response.status_code == 503
+    assert _error(response) == "model_sign_in_unavailable_upstream"
+    assert len(endpoint.requests) == 1
+    assert store.model_connections.rows == {}
+    assert store.model_connections.claimed == {}
 
 
 @pytest.mark.parametrize(
@@ -245,7 +316,7 @@ async def test_an_answer_without_a_usable_key_saves_nothing_and_gives_the_claim_
     assert "Nothing was saved" in response.json()["detail"]["error"]["message"]
     assert store.model_connections.rows == {}
     assert verifier.calls == []
-    assert store.model_connections.claimed == set()
+    assert store.model_connections.claimed == {}
 
 
 async def test_a_key_no_model_verifies_with_saves_nothing_and_gives_the_claim_back(verifier):
@@ -261,7 +332,7 @@ async def test_a_key_no_model_verifies_with_saves_nothing_and_gives_the_claim_ba
     # The owner never sees the provider's account, so nothing points them there.
     assert "provider" not in error["message"]
     assert store.model_connections.rows == {}
-    assert store.model_connections.claimed == set()
+    assert store.model_connections.claimed == {}
 
 
 async def test_the_hourly_check_limit_refuses_before_a_key_is_asked_for(endpoint):
@@ -273,7 +344,7 @@ async def test_the_hourly_check_limit_refuses_before_a_key_is_asked_for(endpoint
     assert response.status_code == 429
     assert _error(response) == "model_connection_check_limit"
     assert endpoint.requests == []
-    assert store.model_connections.claimed == set()
+    assert store.model_connections.claimed == {}
 
 
 async def test_models_on_another_connection_are_left_to_it(endpoint):

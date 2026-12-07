@@ -212,13 +212,36 @@ async def test_an_owners_handle_is_stored_once_and_one_setup_holds_the_claim(job
     held = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
     other = await connections.claim_model_account(user_id="user-2", handle=_HANDLE_B, seconds=600)
 
-    assert first == _HANDLE_A
+    assert first is not None and first.handle == _HANDLE_A
     assert held is None, "a second setup waits for the first"
-    assert other == _HANDLE_B, "owners' claims are their own"
+    assert other is not None and other.handle == _HANDLE_B, "owners' claims are their own"
 
-    await connections.release_model_account(user_id="user-1")
+    await connections.release_model_account(user_id="user-1", until=first.until)
     again = await connections.claim_model_account(user_id="user-1", handle="c" * 43, seconds=600)
-    assert again == _HANDLE_A, "the handle made first is the owner's for good"
+    assert again is not None
+    assert again.handle == _HANDLE_A, "the handle made first is the owner's for good"
+
+
+async def test_a_setup_gives_back_only_its_own_claim(job_pool, job_store):
+    connections = job_store.model_connections
+    first = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_A, seconds=600)
+    assert first is not None
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_model_account_handles SET claimed_until = NOW() - interval '1 second'"
+        )
+    second = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
+    assert second is not None and second.until != first.until
+
+    # The first setup outlived its claim: giving it back leaves the second's.
+    await connections.release_model_account(user_id="user-1", until=first.until)
+    assert (
+        await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
+        is None
+    )
+
+    await connections.release_model_account(user_id="user-1", until=second.until)
+    assert await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
 
 
 async def test_a_claim_left_by_a_stopped_setup_expires(job_pool, job_store):
@@ -229,10 +252,8 @@ async def test_a_claim_left_by_a_stopped_setup_expires(job_pool, job_store):
             "UPDATE agent_model_account_handles SET claimed_until = NOW() - interval '1 second'"
         )
 
-    assert (
-        await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
-        == _HANDLE_A
-    )
+    taken = await connections.claim_model_account(user_id="user-1", handle=_HANDLE_B, seconds=600)
+    assert taken is not None and taken.handle == _HANDLE_A
 
 
 async def test_only_a_handle_that_says_nothing_but_random_characters_is_stored(job_pool):

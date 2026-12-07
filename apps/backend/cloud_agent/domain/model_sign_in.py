@@ -52,6 +52,7 @@ from cloud_agent.setting_definition import MINIMUM_CREDENTIAL_BYTES, Setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from datetime import datetime
 
 CATEGORY = "Model sign-in"
 #: The web app's page the provider sends the browser back to, under the web
@@ -235,6 +236,21 @@ class SignInProvider:
         return bool(self.account_url)
 
 
+@dataclass(frozen=True)
+class ModelAccountClaim:
+    """One setup's hold on an owner's account setup at a provider that makes accounts.
+
+    ``handle`` stands for the owner at the provider. ``until`` is when the hold
+    ends, and also what tells it apart: a later setup can take the owner's
+    claim only after this one ended, so its ``until`` is a later one. Giving a
+    claim back names its ``until``, so a setup that outlived its own claim
+    leaves the next setup's in place.
+    """
+
+    handle: str
+    until: datetime
+
+
 def _plain_https(url: str) -> bool:
     parts = urlsplit(url)
     return (
@@ -311,6 +327,7 @@ __all__ = [
     "KEY_BASE_URL",
     "KEY_SECRET",
     "MODEL_SIGN_IN_SETTINGS",
+    "ModelAccountClaim",
     "SignInProvider",
     "configured_provider",
     "split_models",

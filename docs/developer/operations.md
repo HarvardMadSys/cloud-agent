@@ -3109,9 +3109,10 @@ saves is named after the provider, as a sign-in's is.
    owner is sent: no email, name or account id. The call follows the same
    address rules as verification.
 3. The key is verified and the connection saved, as in step 4 above. If no
-   model verifies, or verification times out, nothing is saved. The claim is
-   given back however the setup ends, and lapses after ten minutes if the
-   control plane stopped in the middle.
+   model verifies, or verification times out, nothing is saved. The whole
+   setup ends within seven minutes, inside its claim. The claim is given back
+   however the setup ends, only by the setup that holds it, and lapses after
+   ten minutes if the control plane stopped in the middle.
 
 To turn it on, set **Account creation URL** in the same section, and the
 **Application secret**. The URL must be on the inference Base URL's origin,
