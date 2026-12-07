@@ -847,9 +847,7 @@ async def insert_follow_up(
         """,
         thread_id,
     )
-    if sandbox is not None and (
-        sandbox["context_status"] == "lost" or sandbox["state"] == "lost"
-    ):
+    if sandbox is not None and (sandbox["context_status"] == "lost" or sandbox["state"] == "lost"):
         return {"error": "sandbox_context_lost"}
     if sandbox is None and parent["state"] == SUCCEEDED:
         # A successful native turn must have settled inside its group.

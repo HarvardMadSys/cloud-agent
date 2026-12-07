@@ -30,7 +30,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.db import db_config
 from tests.support.local_accounts import pool as pool
 from tests.support.model_connections import (
-    OWNER_ID,
+    OWNER_ID as _OWNER,
     use_test_cipher,
     verified_connection,
     with_connection_capability,
@@ -60,7 +60,6 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_OWNER = OWNER_ID
 _HOST = "runner-test"
 #: The sandbox image the test host runs and attests to on every claim.
 _IMAGE_DIGEST = "sha256:queue-test-image"

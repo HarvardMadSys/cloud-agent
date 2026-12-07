@@ -6,10 +6,10 @@ bundled database's password, the account system's key and the settings root
 key. The Compose ``keys`` service runs this module before anything else starts:
 
 * a value set in the environment (a deployment's ``.env`` or the deploying
-  process) is stored, so the environment need not keep it after one start.
-  A settings root key is the exception: one that
-  differs from the stored root is refused, never stored over it, because the
-  stored root may be the only copy of the key every saved secret needs;
+  process) is stored, so the environment need not keep it after one start. A
+  settings root key is the exception: one that differs from the stored root
+  is refused, never stored over it, because the stored root may be the only
+  copy of the key every saved secret needs;
 * a value already stored is kept;
 * a missing value is generated only on a provably new installation: the
   database is the bundled one and its volume holds no database yet. Anywhere
@@ -170,7 +170,8 @@ def database_mismatch(environ: Mapping[str, str], url: str) -> str:
         f"{DATABASE_URL} uses the bundled database {used}, but AGENT_POSTGRES_DB is {named}: "
         f"the Postgres healthcheck, pgAdmin's bundled server and the documented backup open "
         f"{named}, not the database this deployment uses. Set AGENT_POSTGRES_DB={used} in the "
-        "deployment's environment (its .env), then recreate the postgres service."
+        "deployment's environment (its .env) and deploy, set pgAdmin's bundled server's "
+        f"maintenance database to {used}, and take a new backup: every earlier one is of {named}."
     )
 
 

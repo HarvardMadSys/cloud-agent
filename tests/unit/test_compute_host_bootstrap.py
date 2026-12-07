@@ -1298,7 +1298,7 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
         "AGENT_COMPUTE_SECRET_KEY",
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         "AGENT_CONTROL_TOKEN_SECRET",
-        "AGENT_SESSION_SECRET",
+        "AGENT_SETTINGS_ENCRYPTION_KEY",
         "AGENT_LOCAL_SESSION_SECRET",
         "AGENT_SMTP_PASSWORD",
     ],

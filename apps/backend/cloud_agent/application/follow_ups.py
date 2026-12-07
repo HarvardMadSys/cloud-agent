@@ -153,8 +153,7 @@ async def prepare_follow_up(
         raise session_archived_error()
     retained = parent.get("thread_sandbox")
     if isinstance(retained, dict) and (
-        retained.get("context_status") == "lost"
-        or retained.get("state") == "lost"
+        retained.get("context_status") == "lost" or retained.get("state") == "lost"
     ):
         raise sandbox_context_lost_error()
     # The harness is fixed per thread: continuity is the harness
