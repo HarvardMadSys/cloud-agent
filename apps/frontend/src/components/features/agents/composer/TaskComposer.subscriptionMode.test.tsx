@@ -239,6 +239,23 @@ describe('TaskComposer own-subscription mode', () => {
     expect(screen.getByLabelText('Model')).toHaveAccessibleDescription('grok-4.7 · your Grok plan');
   });
 
+  it('asks for a connection in the default mode while only a plan could run', async () => {
+    // `/config` counts no plan toward a connection: the default mode needs one.
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({
+        model_connections: [],
+        default_model: null,
+        default_model_connection_id: null,
+        model_connection_required: true,
+      }),
+    );
+    render(<TaskComposer />);
+    expect(await screen.findByText('Connect your model to start a task')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: USE }));
+    expect(screen.queryByText('Connect your model to start a task')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Your own subscription' })).toBeVisible();
+  });
+
   it('offers no way in where no agent runs on a plan', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(
       config({

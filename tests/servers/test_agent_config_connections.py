@@ -107,6 +107,9 @@ async def test_grok_build_is_offered_only_while_its_owners_sign_in_is(monkeypatc
         "grok-4.6": ["grok"],
         "grok-4.5": ["grok"],
     }
+    # A plan runs only in the composer's own-subscription mode, so the other
+    # mode still says how to set up a connection.
+    assert body["model_connection_required"] is True
 
     # An agent a connection also runs is never sign-in only, even offered on a plan.
     settings.apply_settings(

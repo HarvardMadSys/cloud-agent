@@ -207,11 +207,12 @@ async def get_agent_config(
         # verified for some Agent; the composer then offers the way to set one
         # up instead of an empty picker that looks like an outage.
         # A connection the deployment provides counts too: with one, an
-        # owner runs a task without setting anything up.
+        # owner runs a task without setting anything up. The owner's own
+        # subscription does not: the composer lists it in a mode of its own,
+        # and the mode that runs on connections still needs one.
         model_connection_required=not (
             any(option.model_runtimes for option in options)
             or any(source.model_runtimes for source in sources)
-            or any(source.model_runtimes for source in subscribed)
         ),
         # A disabled connection that could run is one Enable away: the composer
         # says so instead of asking for a connection the owner already has.

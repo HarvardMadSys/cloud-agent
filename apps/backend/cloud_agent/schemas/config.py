@@ -142,7 +142,8 @@ class AgentConfigResponse(BaseModel):
         description=(
             "True while neither one of this owner's enabled model connections nor a "
             "connection the deployment provides has a model this owner can run: "
-            "nothing can run until one is set up."
+            "nothing can run on a connection until one is set up. An agent on the "
+            "owner's own subscription (`subscription_sources`) does not count."
         ),
     )
     disabled_model_connections: int = Field(

@@ -3180,7 +3180,8 @@ Below the composer, **Run on your own subscription** switches to it, and a box
 above the composer then says that the agent runs on the owner's plan and signs
 in from the chat's **Terminal** tab, with **Use a model connection instead** to
 switch back. The other mode lists no plan model and none of the agents only a
-plan runs (Grok Build, Muse Code and Antigravity). New task opens in the mode
+plan runs (Grok Build, Muse Code and Antigravity), and still asks an owner with
+no model connection to set one up. New task opens in the mode
 the owner's default model runs in, and a follow-up offers only models of the
 kind its chat runs on. The subscription mode lists the offered models as
 *model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
