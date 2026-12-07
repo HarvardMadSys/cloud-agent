@@ -66,10 +66,22 @@ async def _anonymous_token(client: httpx.AsyncClient, challenge: str) -> str:
     realm = fields.pop("realm", "")
     if not realm.startswith("https://"):
         raise ProvenanceRefused("The registry asks for credentials somewhere other than HTTPS")
-    token = await client.get(realm, params=fields)
-    token.raise_for_status()
-    body = token.json()
-    bearer = body.get("token") or body.get("access_token")
+    try:
+        token = await client.get(realm, params=fields)
+    except httpx.InvalidURL:
+        raise ProvenanceRefused("The registry asks for credentials at no valid address") from None
+    if token.status_code != 200:
+        raise ProvenanceRefused(
+            f"The registry gave no anonymous token ({token.status_code})",
+            retryable=token.status_code == 429 or token.status_code >= 500,
+        )
+    try:
+        body = token.json()
+    except ValueError:
+        body = None
+    # An answer that is not the documented object is refused, not retried:
+    # asking again would get the same one.
+    bearer = (body.get("token") or body.get("access_token")) if isinstance(body, dict) else None
     if not isinstance(bearer, str) or not bearer:
         raise ProvenanceRefused("The registry offers no anonymous access to the image")
     return bearer
@@ -93,7 +105,7 @@ async def _registry_digest(
                 response = await client.head(
                     url, headers={"Accept": _ACCEPT, "Authorization": f"Bearer {bearer}"}
                 )
-    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+    except httpx.HTTPError as exc:
         logger.warning(
             "published sandbox image lookup failed",
             extra={

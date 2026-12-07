@@ -26,7 +26,11 @@ import asyncio
 import json
 import logging
 import re
+import threading
+import time
 from collections import OrderedDict
+from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Final
 
 import httpx
@@ -56,11 +60,23 @@ _STATEMENT_TYPE: Final = "https://in-toto.io/Statement/v1"
 _PREDICATE_TYPE: Final = "https://slsa.dev/provenance/v1"
 #: Attestations read for one digest: one per publish run that attested it.
 _PAGE: Final = 100
-#: A bundle is a few kilobytes. This bounds what decompressing one allocates.
+#: A bundle is a few kilobytes. This bounds what reading one, and then
+#: decompressing it, holds in memory.
 _BUNDLE_LIMIT: Final = 1 << 20
 #: Proven (digest, commit) pairs remembered, so the Hosts of one release cost
 #: GitHub one lookup between them, not one each.
 _REMEMBERED: Final = 64
+#: Seconds a trusted root loaded over TUF is used before TUF is asked again.
+#: Short, so a key Sigstore rotates in is trusted here within minutes; long
+#: enough that the checks of one rollout, and their retries, share one refresh.
+TRUSTED_ROOT_TTL_S: Final = 600.0
+#: Ways a bundle's fetch can fail that a later attempt would fail the same way.
+_SETTLED_FETCH_ERRORS: Final = (
+    httpx.UnsupportedProtocol,
+    httpx.TooManyRedirects,
+    httpx.DecodingError,
+    httpx.InvalidURL,
+)
 _DIGEST_RE: Final = re.compile(r"sha256:[0-9a-f]{64}")
 _COMMIT_RE: Final = re.compile(r"[0-9a-f]{40}")
 _REASON_LIMIT: Final = 600
@@ -114,6 +130,22 @@ def names_digest(payload_type: str, payload: bytes, digest: str) -> bool:
         and subject["digest"].get(algorithm) == value
         for subject in statement["subject"]
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _Fetched:
+    """One listed attestation's bundle as it was read, not yet decoded; or why it was not."""
+
+    data: bytes | None = None
+    #: Read from a ``bundle_url``, which GitHub serves Snappy-compressed.
+    compressed: bool = False
+    failure: str = ""
+    #: The failure may not repeat: the bundle's host answered 429 or 5xx, or
+    #: could not be reached.
+    transient: bool = False
+
+
+_UNREADABLE: Final = _Fetched(failure="an attestation's bundle could not be read")
 
 
 def _varint(data: bytes) -> tuple[int, int]:
@@ -180,19 +212,77 @@ def unsnappy(data: bytes, *, limit: int = _BUNDLE_LIMIT) -> bytes:
     return bytes(output)
 
 
+def _listed(response: httpx.Response, digest: str) -> list[object]:
+    """The attestations GitHub's answer lists for ``digest``. Refuses when it lists none."""
+    if response.status_code == 404:
+        raise ProvenanceRefused(f"{SIGNER_REPOSITORY} keeps no provenance attestation for {digest}")
+    if response.status_code != 200:
+        # 403 included: it is how GitHub says the anonymous allowance is spent.
+        raise ProvenanceRefused(
+            f"GitHub answered {response.status_code} for {digest}'s attestations",
+            retryable=True,
+        )
+    try:
+        answer = response.json()
+    except ValueError:
+        answer = None
+    listed = answer.get("attestations") if isinstance(answer, dict) else None
+    if not isinstance(listed, list):
+        # Not GitHub's documented answer. Asking again would get the same one.
+        raise ProvenanceRefused(
+            f"GitHub's answer for {digest}'s attestations is not the list its API documents"
+        )
+    if not listed:
+        raise ProvenanceRefused(f"{SIGNER_REPOSITORY} keeps no provenance attestation for {digest}")
+    return listed
+
+
+def _refusal(
+    verifier: Verifier, expected: policy.VerificationPolicy, fetched: _Fetched, digest: str
+) -> str | None:
+    """Why one bundle proves nothing about ``digest``; ``None`` when it proves it."""
+    if fetched.data is None:
+        return fetched.failure
+    try:
+        raw = unsnappy(fetched.data) if fetched.compressed else fetched.data
+    except ValueError as exc:
+        return f"an attestation's bundle could not be read ({exc})"
+    try:
+        payload_type, payload = verifier.verify_dsse(Bundle.from_json(raw), expected)
+    except Exception as exc:
+        # A refusal, never a reason to look elsewhere: whatever went wrong,
+        # this bundle proves nothing.
+        return str(exc) or type(exc).__name__
+    if names_digest(payload_type, payload, digest):
+        return None
+    return "its statement is not a provenance statement about this digest"
+
+
 class SandboxProvenance:
-    """Checks a sandbox digest's attestations, and remembers the pairs it proved."""
+    """Checks a sandbox digest's attestations, and remembers the pairs it proved.
+
+    Callers that ask about the same pair while it is being checked wait for
+    that check instead of starting their own, so the Hosts of a release
+    deploying at once cost GitHub one lookup, as they do one after another.
+    """
 
     def __init__(
         self,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         verifier: Callable[[], Verifier] = Verifier.production,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._transport = transport
-        # Sigstore's production trusted root, refreshed over TUF on every
-        # verification: the keys it names rotate, and a stale copy refuses.
-        self._verifier = verifier
+        # Sigstore's production trusted root, refreshed over TUF at most every
+        # TRUSTED_ROOT_TTL_S: the keys it names rotate, and a stale copy
+        # refuses what a new one signed.
+        self._load_root = verifier
+        self._clock = clock
+        self._root: tuple[float, Verifier] | None = None
+        # Checks verify in worker threads; one of them at a time loads the root.
+        self._root_lock = threading.Lock()
+        self._checking: dict[tuple[str, str], asyncio.Task[None]] = {}
         self._proven: OrderedDict[tuple[str, str], None] = OrderedDict()
 
     async def verify(self, digest: str, commit: str) -> None:
@@ -208,16 +298,36 @@ class SandboxProvenance:
         if key in self._proven:
             self._proven.move_to_end(key)
             return
+        loop = asyncio.get_running_loop()
+        check = self._checking.get(key)
+        # A check is awaited on the loop that started it. Another loop, such
+        # as a test's own, starts its own.
+        if check is None or check.get_loop() is not loop:
+            check = loop.create_task(self._check(digest, commit))
+            self._checking[key] = check
+            check.add_done_callback(partial(self._forget, key))
+        # Shielded: a caller that goes away does not cancel the check the
+        # others are waiting for.
+        await asyncio.shield(check)
+
+    def _forget(self, key: tuple[str, str], check: asyncio.Task[None]) -> None:
+        if self._checking.get(key) is check:
+            del self._checking[key]
+        if not check.cancelled():
+            # Retrieved here too: every caller may have gone before it ended.
+            check.exception()
+
+    async def _check(self, digest: str, commit: str) -> None:
         bundles = await self._bundles(digest)
-        # Blocking: the trusted root's refresh is network I/O, and verification
-        # is CPU work the event loop must not wait on.
+        # Blocking: refreshing the trusted root is network I/O, and decoding
+        # and verifying bundles is CPU work the event loop must not wait on.
         await asyncio.to_thread(self._verify_bundles, bundles, digest, commit)
-        self._proven[key] = None
+        self._proven[(digest, commit)] = None
         while len(self._proven) > _REMEMBERED:
             self._proven.popitem(last=False)
 
-    async def _bundles(self, digest: str) -> list[bytes | None]:
-        """Every provenance bundle GitHub keeps for ``digest``; ``None`` for an unreadable one."""
+    async def _bundles(self, digest: str) -> list[_Fetched]:
+        """Every provenance bundle GitHub keeps for ``digest``, read but not yet decoded."""
         try:
             async with httpx.AsyncClient(timeout=15.0, transport=self._transport) as client:
                 response = await client.get(
@@ -228,75 +338,86 @@ class SandboxProvenance:
                         "X-GitHub-Api-Version": "2022-11-28",
                     },
                 )
-                if response.status_code == 404:
-                    raise ProvenanceRefused(
-                        f"{SIGNER_REPOSITORY} keeps no provenance attestation for {digest}"
-                    )
-                if response.status_code != 200:
-                    raise ProvenanceRefused(
-                        f"GitHub answered {response.status_code} for {digest}'s attestations",
-                        retryable=True,
-                    )
-                listed = response.json().get("attestations")
-                if not isinstance(listed, list) or not listed:
-                    raise ProvenanceRefused(
-                        f"{SIGNER_REPOSITORY} keeps no provenance attestation for {digest}"
-                    )
+                listed = _listed(response, digest)
                 return [await self._bundle(client, item) for item in listed[:_PAGE]]
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        except httpx.HTTPError as exc:
             raise ProvenanceRefused(
                 f"{digest}'s attestations could not be read from GitHub ({type(exc).__name__})",
                 retryable=True,
             ) from None
 
     @staticmethod
-    async def _bundle(client: httpx.AsyncClient, item: object) -> bytes | None:
-        """One attestation's bundle: given inline, or at its own address, compressed."""
+    async def _bundle(client: httpx.AsyncClient, item: object) -> _Fetched:
+        """One attestation's bundle: given inline, or at its own address, compressed.
+
+        A bundle that cannot be fetched is one reason among the others', not
+        the end of the check: another attestation may still prove the digest.
+        """
         if not isinstance(item, dict):
-            return None
+            return _UNREADABLE
         inline = item.get("bundle")
         if isinstance(inline, dict):
-            return json.dumps(inline).encode()
+            return _Fetched(json.dumps(inline).encode())
         url = item.get("bundle_url")
         if not isinstance(url, str) or not url.startswith("https://"):
-            return None
-        # Redirects are followed, as `gh attestation verify` follows them: what
-        # a bundle says is verified, not where it is kept.
-        response = await client.get(url, follow_redirects=True)
-        if response.status_code != 200:
-            raise ProvenanceRefused(
-                f"An attestation bundle answered {response.status_code}", retryable=True
+            return _UNREADABLE
+        try:
+            # Redirects are followed, as `gh attestation verify` follows them:
+            # what a bundle says is verified, not where it is kept. Unencoded,
+            # so the bytes counted are the bytes held.
+            async with client.stream(
+                "GET", url, follow_redirects=True, headers={"Accept-Encoding": "identity"}
+            ) as response:
+                status = response.status_code
+                if status != 200:
+                    return _Fetched(
+                        failure=f"an attestation's bundle answered {status}",
+                        transient=status == 429 or status >= 500,
+                    )
+                data = bytearray()
+                async for chunk in response.aiter_bytes():
+                    data += chunk
+                    if len(data) > _BUNDLE_LIMIT:
+                        return _Fetched(failure="an attestation's bundle is too large to be one")
+        except _SETTLED_FETCH_ERRORS as exc:
+            return _Fetched(
+                failure=f"an attestation's bundle could not be read ({type(exc).__name__})"
             )
-        try:
-            return unsnappy(response.content)
-        except ValueError:
-            return None
+        except httpx.TransportError as exc:
+            return _Fetched(
+                failure=f"an attestation's bundle could not be fetched ({type(exc).__name__})",
+                transient=True,
+            )
+        return _Fetched(bytes(data), compressed=True)
 
-    def _verify_bundles(self, bundles: list[bytes | None], digest: str, commit: str) -> None:
-        """Accept if any bundle verifies under :func:`signer_policy` and names ``digest``."""
-        try:
-            verifier = self._verifier()
-        except Exception as exc:
-            raise ProvenanceRefused(
-                f"Sigstore's trusted root could not be loaded ({type(exc).__name__})",
-                retryable=True,
-            ) from None
+    def _verifier(self) -> Verifier:
+        """A verifier trusting the root loaded within :data:`TRUSTED_ROOT_TTL_S`, or a fresh one."""
+        with self._root_lock:
+            now = self._clock()
+            if self._root is None or now - self._root[0] >= TRUSTED_ROOT_TTL_S:
+                try:
+                    self._root = (now, self._load_root())
+                except Exception as exc:
+                    raise ProvenanceRefused(
+                        f"Sigstore's trusted root could not be loaded ({type(exc).__name__})",
+                        retryable=True,
+                    ) from None
+            return self._root[1]
+
+    def _verify_bundles(self, bundles: list[_Fetched], digest: str, commit: str) -> None:
+        """Accept if any bundle verifies under :func:`signer_policy` and names ``digest``.
+
+        A refusal is retryable only when a bundle could not be fetched for a
+        reason that may pass: that bundle might have been the proof.
+        """
+        verifier = self._verifier()
         expected = signer_policy(commit)
         reasons: list[str] = []
-        for raw in bundles:
-            if raw is None:
-                reasons.append("an attestation's bundle could not be read")
-                continue
-            try:
-                payload_type, payload = verifier.verify_dsse(Bundle.from_json(raw), expected)
-            except Exception as exc:
-                # A refusal, never a reason to look elsewhere: whatever went
-                # wrong, this bundle proves nothing.
-                reasons.append(str(exc) or type(exc).__name__)
-                continue
-            if names_digest(payload_type, payload, digest):
+        for fetched in bundles:
+            reason = _refusal(verifier, expected, fetched, digest)
+            if reason is None:
                 return
-            reasons.append("its statement is not a provenance statement about this digest")
+            reasons.append(reason)
         logger.warning(
             "sandbox image provenance refused",
             extra={
@@ -308,7 +429,8 @@ class SandboxProvenance:
         )
         raise ProvenanceRefused(
             f"No attestation from {SIGNER_WORKFLOW} proves {digest} was built from {commit}: "
-            + "; ".join(reasons)
+            + "; ".join(reasons),
+            retryable=any(fetched.transient for fetched in bundles),
         )
 
 
@@ -317,6 +439,7 @@ __all__ = [
     "SIGNER_REPOSITORY",
     "SIGNER_REPOSITORY_ID",
     "SIGNER_WORKFLOW",
+    "TRUSTED_ROOT_TTL_S",
     "ProvenanceRefused",
     "SandboxProvenance",
     "names_digest",

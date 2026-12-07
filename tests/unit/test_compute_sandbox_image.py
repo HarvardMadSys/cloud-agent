@@ -46,9 +46,17 @@ def sigstore() -> Sigstore:
 
 
 def _registry(
-    *, tag: str = _TAG, tag_status: int = 200, digest: str = _DIGEST
+    *,
+    tag: str = _TAG,
+    tag_status: int = 200,
+    digest: str = _DIGEST,
+    realm: str = "https://ghcr.io/token",
+    token: dict[str, Any] | None = None,
 ) -> tuple[Callable[[httpx.Request], httpx.Response], list[httpx.Request]]:
-    """A registry that challenges anonymous readers, like GHCR."""
+    """A registry that challenges anonymous readers, like GHCR.
+
+    ``token`` is how it answers a request for an anonymous token.
+    """
     seen: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -57,13 +65,13 @@ def _registry(
             assert (
                 request.url.params["scope"] == "repository:harvardmadsys/cloud-agent-sandbox:pull"
             )
-            return httpx.Response(200, json={"token": "anonymous"})
+            return httpx.Response(**(token or {"status_code": 200, "json": {"token": "anonymous"}}))
         assert request.url.path == (f"/v2/harvardmadsys/cloud-agent-sandbox/manifests/{tag}")
         if request.headers.get("authorization") != "Bearer anonymous":
             return httpx.Response(
                 401,
                 headers={
-                    "www-authenticate": 'Bearer realm="https://ghcr.io/token",'
+                    "www-authenticate": f'Bearer realm="{realm}",'
                     'service="ghcr.io",'
                     'scope="repository:harvardmadsys/cloud-agent-sandbox:pull"'
                 },
@@ -281,6 +289,35 @@ async def test_a_tag_naming_an_unproven_image_is_refused_not_passed_on(
     ],
 )
 async def test_a_tag_the_registry_cannot_resolve_is_refused(registry, retryable):
+    handle, _ = _registry(**registry)
+
+    with pytest.raises(ProvenanceRefused) as refused:
+        await pin_sandbox_image(
+            f"{DEFAULT_SANDBOX_IMAGE_REPOSITORY}:{_TAG}",
+            _COMMIT,
+            transport=httpx.MockTransport(handle),
+            provenance=_nothing_asked(),
+        )
+
+    assert refused.value.retryable is retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("registry", "retryable"),
+    [
+        ({"token": {"status_code": 503}}, True),
+        ({"token": {"status_code": 429}}, True),
+        ({"token": {"status_code": 401}}, False),
+        ({"token": {"status_code": 403}}, False),
+        # An answer that is not the documented one is the same answer next time.
+        ({"token": {"status_code": 200, "content": b"not json"}}, False),
+        ({"token": {"status_code": 200, "json": ["anonymous"]}}, False),
+        ({"token": {"status_code": 200, "json": {}}}, False),
+        ({"realm": "https://[::1/token"}, False),
+    ],
+)
+async def test_a_registry_that_gives_no_anonymous_token_refuses_the_deploy(registry, retryable):
     handle, _ = _registry(**registry)
 
     with pytest.raises(ProvenanceRefused) as refused:

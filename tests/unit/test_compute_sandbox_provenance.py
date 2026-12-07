@@ -9,10 +9,13 @@ hold is refused by the same code that refuses one in production.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
+import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -28,16 +31,22 @@ from tests.support.sigstore_signing import (
     snappy_literals,
 )
 
+from cloud_agent.providers.compute import sandbox_provenance
 from cloud_agent.providers.compute.sandbox_provenance import (
+    _BUNDLE_LIMIT,
     SIGNER_REF,
     SIGNER_REPOSITORY,
     SIGNER_REPOSITORY_ID,
     SIGNER_WORKFLOW,
+    TRUSTED_ROOT_TTL_S,
     ProvenanceRefused,
     SandboxProvenance,
     names_digest,
     unsnappy,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _COMMIT = "c" * 40
@@ -62,6 +71,49 @@ def _attested(sigstore: Sigstore, digest: str = _DIGEST, commit: str = _COMMIT, 
     return sigstore.bundle(provenance_statement(digest), publish_claims(commit, **claims))
 
 
+def _github(
+    items: list[object], bundles: Callable[[httpx.Request], httpx.Response]
+) -> tuple[httpx.MockTransport, list[httpx.Request]]:
+    """GitHub answering any listing with ``items``; ``bundles`` answers for the bundle host."""
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.scheme not in ("http", "https"):
+            # As httpx's own transport refuses it.
+            raise httpx.UnsupportedProtocol("unsupported protocol", request=request)
+        if request.url.host == BUNDLE_HOST:
+            return bundles(request)
+        return httpx.Response(200, json={"attestations": items})
+
+    return httpx.MockTransport(handle), seen
+
+
+def _counted(load: Callable[[], Verifier], loads: list[None]) -> Callable[[], Verifier]:
+    def counted() -> Verifier:
+        loads.append(None)
+        return load()
+
+    return counted
+
+
+def _bundle_host(behaviour: str) -> Callable[[httpx.Request], httpx.Response]:
+    """A bundle host that answers with ``behaviour``: an HTTP status, or a failure by name."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if behaviour == "unreachable":
+            raise httpx.ConnectError("no route", request=request)
+        if behaviour == "too slow":
+            raise httpx.ReadTimeout("timed out", request=request)
+        if behaviour == "redirects out of https":
+            return httpx.Response(302, headers={"location": f"ftp://{BUNDLE_HOST}/bundle"})
+        if behaviour == "redirects in circles":
+            return httpx.Response(302, headers={"location": str(request.url)})
+        return httpx.Response(int(behaviour))
+
+    return answer
+
+
 # ------------------------------------------------------------------ accepted
 
 
@@ -76,6 +128,8 @@ async def test_the_publish_workflow_on_dev_proves_the_digest_it_built(sigstore, 
     assert listing.url.params["predicate_type"] == "provenance"
     assert listing.headers["x-github-api-version"] == "2022-11-28"
     assert fetched.url.host == BUNDLE_HOST
+    # Unencoded: the bytes the size limit counts are the bytes held.
+    assert fetched.headers["accept-encoding"] == "identity"
 
 
 @pytest.mark.asyncio
@@ -117,6 +171,20 @@ async def test_one_attestation_that_holds_is_enough(sigstore, tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("behaviour", ["404", "503", "unreachable"])
+async def test_a_bundle_that_cannot_be_fetched_does_not_hide_one_that_proves(
+    sigstore, tmp_path, behaviour
+):
+    transport, _ = _github(
+        [{"bundle_url": f"https://{BUNDLE_HOST}/gone"}, {"bundle": _attested(sigstore)}],
+        _bundle_host(behaviour),
+    )
+    provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
+
+    await provenance.verify(_DIGEST, _COMMIT)
+
+
+@pytest.mark.asyncio
 async def test_a_proven_digest_is_not_looked_up_again(sigstore, tmp_path):
     """The Hosts of one release cost GitHub's anonymous allowance one lookup."""
     provenance, seen = _provenance(sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]})
@@ -130,6 +198,112 @@ async def test_a_proven_digest_is_not_looked_up_again(sigstore, tmp_path):
     with pytest.raises(ProvenanceRefused):
         await provenance.verify(_DIGEST, _OTHER_COMMIT)
     assert len(seen) > asked
+
+
+@pytest.mark.asyncio
+async def test_hosts_deploying_at_once_share_one_lookup(sigstore, tmp_path):
+    """A release's Hosts deploying together cost what they cost one after another."""
+    loads: list[None] = []
+    transport, seen = attestation_service({_DIGEST: [_attested(sigstore)]})
+    provenance = SandboxProvenance(
+        transport=transport, verifier=_counted(sigstore.verifier(tmp_path), loads)
+    )
+
+    await asyncio.gather(*(provenance.verify(_DIGEST, _COMMIT) for _ in range(5)))
+
+    assert len(seen) == 2  # the listing, and its one bundle
+    assert len(loads) == 1
+
+
+@pytest.mark.asyncio
+async def test_callers_waiting_together_are_answered_for_their_own_commit(sigstore, tmp_path):
+    """A check in flight for one commit answers nobody asking about another."""
+    provenance, _ = _provenance(sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]})
+
+    proven, refused = await asyncio.gather(
+        provenance.verify(_DIGEST, _COMMIT),
+        provenance.verify(_DIGEST, _OTHER_COMMIT),
+        return_exceptions=True,
+    )
+
+    assert proven is None
+    assert isinstance(refused, ProvenanceRefused)
+
+
+@pytest.mark.asyncio
+async def test_a_caller_that_gives_up_does_not_stop_the_check_others_wait_for(sigstore, tmp_path):
+    load = sigstore.verifier(tmp_path)
+    loading, loaded = threading.Event(), threading.Event()
+
+    def slow_root() -> Verifier:
+        loading.set()
+        loaded.wait(30)
+        return load()
+
+    transport, seen = attestation_service({_DIGEST: [_attested(sigstore)]})
+    provenance = SandboxProvenance(transport=transport, verifier=slow_root)
+    leaving = asyncio.create_task(provenance.verify(_DIGEST, _COMMIT))
+    staying = asyncio.create_task(provenance.verify(_DIGEST, _COMMIT))
+    assert await asyncio.to_thread(loading.wait, 30)
+
+    leaving.cancel()
+    loaded.set()
+
+    await staying
+    with pytest.raises(asyncio.CancelledError):
+        await leaving
+    asked = len(seen)
+    await provenance.verify(_DIGEST, _COMMIT)
+    assert len(seen) == asked
+
+
+@pytest.mark.asyncio
+async def test_the_trusted_root_is_loaded_again_once_it_is_old(sigstore, tmp_path):
+    """Checks share a trusted root for a while; after that, TUF is asked for the current one."""
+    loads: list[None] = []
+    now = [1000.0]
+    attestations = {
+        _DIGEST: [_attested(sigstore), _attested(sigstore, commit=_OTHER_COMMIT)],
+        _OTHER_DIGEST: [_attested(sigstore, digest=_OTHER_DIGEST)],
+    }
+    transport, _ = attestation_service(attestations)
+    provenance = SandboxProvenance(
+        transport=transport,
+        verifier=_counted(sigstore.verifier(tmp_path), loads),
+        clock=lambda: now[0],
+    )
+
+    await provenance.verify(_DIGEST, _COMMIT)
+    now[0] += TRUSTED_ROOT_TTL_S - 1
+    await provenance.verify(_OTHER_DIGEST, _COMMIT)
+    assert len(loads) == 1
+
+    now[0] += 1
+    await provenance.verify(_DIGEST, _OTHER_COMMIT)
+    assert len(loads) == 2
+
+
+@pytest.mark.asyncio
+async def test_bundles_are_decoded_where_no_event_loop_waits_on_them(
+    sigstore, tmp_path, monkeypatch
+):
+    decoded_on_a_loop: list[bool] = []
+
+    def decode(data: bytes, **limits: int) -> bytes:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            decoded_on_a_loop.append(False)
+        else:
+            decoded_on_a_loop.append(True)
+        return unsnappy(data, **limits)
+
+    monkeypatch.setattr(sandbox_provenance, "unsnappy", decode)
+    provenance, _ = _provenance(sigstore, tmp_path, {_DIGEST: [_attested(sigstore)]})
+
+    await provenance.verify(_DIGEST, _COMMIT)
+
+    assert decoded_on_a_loop == [False]
 
 
 # ------------------------------------------------------------------- refused
@@ -272,22 +446,97 @@ async def test_github_out_of_reach_is_refused_for_now(sigstore, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_a_bundle_that_cannot_be_fetched_is_refused_for_now(sigstore, tmp_path):
-    listing = {"attestations": [{"bundle_url": f"https://{BUNDLE_HOST}/gone"}]}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.host == BUNDLE_HOST:
-            return httpx.Response(503)
-        return httpx.Response(200, json=listing)
-
-    provenance = SandboxProvenance(
-        transport=httpx.MockTransport(handle), verifier=sigstore.verifier(tmp_path)
-    )
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"content": b"not json"},
+        {"json": []},
+        {"json": {}},
+        {"json": {"attestations": "none"}},
+        {"json": {"attestations": []}},
+    ],
+)
+async def test_an_answer_listing_no_attestation_is_refused_and_not_worth_retrying(
+    sigstore, tmp_path, answer
+):
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, **answer))
+    provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
 
     with pytest.raises(ProvenanceRefused) as refused:
         await provenance.verify(_DIGEST, _COMMIT)
 
-    assert refused.value.retryable
+    assert not refused.value.retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("behaviour", "retryable", "reason"),
+    [
+        ("503", True, "answered 503"),
+        ("429", True, "answered 429"),
+        ("unreachable", True, "ConnectError"),
+        ("too slow", True, "ReadTimeout"),
+        ("404", False, "answered 404"),
+        ("410", False, "answered 410"),
+        ("403", False, "answered 403"),
+        ("redirects out of https", False, "UnsupportedProtocol"),
+        ("redirects in circles", False, "TooManyRedirects"),
+    ],
+)
+async def test_a_bundle_that_cannot_be_fetched_is_refused_for_now_only_if_that_may_pass(
+    sigstore, tmp_path, behaviour, retryable, reason
+):
+    transport, _ = _github([{"bundle_url": f"https://{BUNDLE_HOST}/gone"}], _bundle_host(behaviour))
+    provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
+
+    with pytest.raises(ProvenanceRefused, match=reason) as refused:
+        await provenance.verify(_DIGEST, _COMMIT)
+
+    assert refused.value.retryable is retryable
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("behaviour", "retryable"), [("503", True), ("404", False)])
+async def test_a_refusal_is_for_now_while_a_bundle_it_could_not_fetch_might_prove(
+    sigstore, tmp_path, behaviour, retryable
+):
+    """The bundles that were read refuse, but the one that was not might have been the proof."""
+    transport, _ = _github(
+        [
+            {"bundle": _attested(sigstore, commit=_OTHER_COMMIT)},
+            {"bundle_url": f"https://{BUNDLE_HOST}/gone"},
+        ],
+        _bundle_host(behaviour),
+    )
+    provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
+
+    with pytest.raises(ProvenanceRefused) as refused:
+        await provenance.verify(_DIGEST, _COMMIT)
+
+    assert refused.value.retryable is retryable
+
+
+@pytest.mark.asyncio
+async def test_a_bundle_is_read_no_further_than_any_bundle_could_be(sigstore, tmp_path):
+    chunk = 1 << 16
+    sent: list[None] = []
+
+    async def oversized():
+        for _ in range(4 * _BUNDLE_LIMIT // chunk):
+            sent.append(None)
+            yield b"\x00" * chunk
+
+    transport, _ = _github(
+        [{"bundle_url": f"https://{BUNDLE_HOST}/oversized"}],
+        lambda request: httpx.Response(200, content=oversized()),
+    )
+    provenance = SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path))
+
+    with pytest.raises(ProvenanceRefused, match="too large") as refused:
+        await provenance.verify(_DIGEST, _COMMIT)
+
+    assert not refused.value.retryable
+    assert len(sent) <= _BUNDLE_LIMIT // chunk + 1
 
 
 @pytest.mark.asyncio
@@ -318,16 +567,24 @@ async def test_an_attestation_whose_bundle_cannot_be_read_proves_nothing(sigstor
 
 @pytest.mark.asyncio
 async def test_sigstore_s_trusted_root_out_of_reach_is_refused_for_now(sigstore, tmp_path):
-    def unreachable() -> Verifier:
-        raise OSError("tuf-repo-cdn.sigstore.dev is unreachable")
+    load = sigstore.verifier(tmp_path)
+    reachable = [False]
+
+    def root() -> Verifier:
+        if not reachable[0]:
+            raise OSError("tuf-repo-cdn.sigstore.dev is unreachable")
+        return load()
 
     transport, _ = attestation_service({_DIGEST: [_attested(sigstore)]})
-    provenance = SandboxProvenance(transport=transport, verifier=unreachable)
+    provenance = SandboxProvenance(transport=transport, verifier=root, clock=lambda: 0.0)
 
     with pytest.raises(ProvenanceRefused, match="trusted root") as refused:
         await provenance.verify(_DIGEST, _COMMIT)
 
     assert refused.value.retryable
+    # Not remembered: the next check asks TUF again, however soon it comes.
+    reachable[0] = True
+    await provenance.verify(_DIGEST, _COMMIT)
 
 
 @pytest.mark.asyncio
@@ -335,10 +592,18 @@ async def test_a_refusal_is_not_remembered(sigstore, tmp_path):
     """Only proofs are kept: an image refused once is asked about again."""
     attestations: dict = {}
     provenance, seen = _provenance(sigstore, tmp_path, attestations)
+    # Shared by the callers that were waiting for it, and by nobody after.
+    refusals = await asyncio.gather(
+        provenance.verify(_DIGEST, _COMMIT),
+        provenance.verify(_DIGEST, _COMMIT),
+        return_exceptions=True,
+    )
+    assert all(isinstance(refusal, ProvenanceRefused) for refusal in refusals)
+    assert len(seen) == 1
     for _ in range(2):
         with pytest.raises(ProvenanceRefused):
             await provenance.verify(_DIGEST, _COMMIT)
-    assert len(seen) == 2
+    assert len(seen) == 3
 
     attestations[_DIGEST] = [_attested(sigstore)]
 
@@ -360,7 +625,8 @@ async def test_nothing_is_asked_about_a_malformed_digest_or_commit(digest, commi
         await provenance.verify(digest, commit)
 
 
-def test_by_default_only_sigstore_s_public_good_instance_is_trusted(
+@pytest.mark.asyncio
+async def test_by_default_only_sigstore_s_public_good_instance_is_trusted(
     sigstore, tmp_path, monkeypatch
 ):
     """Production verifies against the public-good trusted root, refreshed over TUF.
@@ -370,11 +636,14 @@ def test_by_default_only_sigstore_s_public_good_instance_is_trusted(
     """
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    assert SandboxProvenance()._verifier == Verifier.production
-    production = SandboxProvenance(verifier=lambda: Verifier.production(offline=True))
+    assert SandboxProvenance()._load_root == Verifier.production
+    transport, _ = attestation_service({_DIGEST: [_attested(sigstore)]}, inline=True)
+    production = SandboxProvenance(
+        transport=transport, verifier=lambda: Verifier.production(offline=True)
+    )
 
     with pytest.raises(ProvenanceRefused, match="certificate chain"):
-        production._verify_bundles([json.dumps(_attested(sigstore)).encode()], _DIGEST, _COMMIT)
+        await production.verify(_DIGEST, _COMMIT)
 
 
 def test_the_signer_is_the_attesting_step_of_this_repository_s_publish_workflow():
