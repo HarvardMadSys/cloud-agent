@@ -39,6 +39,22 @@ for its table's lock, so a long transaction fails the revision, which can be
 applied again, rather than stalling heartbeats. The downgrade puts every table,
 column and constraint back, empty.
 
+### What `0141_schema_baseline` kept is dropped
+
+`0142_drop_retired_schema` drops what `0141_schema_baseline` kept for the
+control plane it replaced: `agent_runner_hosts.last_worker_id`, the Gateway
+grant columns of memberships, `agent_environment_bindings.overrides` and both
+identity namespace tables. No control plane since the release that brought
+`0141` reads them, so one running that release or a later one serves on this
+revision until its replacement does.
+
+A deployment that skipped that release runs a control plane that still reads
+them: stop its writers before applying this revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. Every statement changes only the catalog and waits at most five
+seconds for its table's lock. The downgrade puts every column and table back,
+empty.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:
