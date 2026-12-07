@@ -2236,7 +2236,7 @@ describe('JobDetail', () => {
     const turn = screen.getByLabelText('Turn 1');
     const showCall = within(turn).getByRole('button', { name: 'Show tool call' });
     expect(showCall).toHaveAttribute('aria-expanded', 'false');
-    expect(within(turn).getByText('Read: src/router.py')).toBeVisible();
+    expect(within(turn).getByTitle(/^Read: src\/router\.py · /)).toBeVisible();
     expect(within(turn).queryByText('src/router.py', { selector: 'pre' })).not.toBeInTheDocument();
     expect(within(turn).queryByText('router source')).not.toBeInTheDocument();
     fireEvent.click(showCall);
@@ -2364,7 +2364,7 @@ describe('JobDetail', () => {
 
     const showCall = screen.getByRole('button', { name: 'Show tool call' });
     expect(showCall).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByText('Bash: pytest -q')).toBeVisible();
+    expect(screen.getByText('pytest -q')).toBeVisible();
     expect(screen.getByTitle('Bash: pytest -q · Result received')).toBeVisible();
     const call = document.getElementById(showCall.getAttribute('aria-controls')!);
     expect(call).toBeEmptyDOMElement();

@@ -13,10 +13,9 @@ import { Markdown } from '@/components/ui/Markdown';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent } from '../types';
-import { Chevron } from './activityIcons';
-import type { OverviewSubagent } from './activityOverview';
+import { Chevron, ToolIcon } from './activityIcons';
+import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
 import { EventList, EventRow, type InspectTranscriptEvent } from './ChatMessages';
-import { subagentReturn, subagentStatus } from './SubagentConversation';
 import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -87,6 +86,7 @@ function SubagentBox({
   // transcript did not record one, as in the subagent's own conversation.
   const answered = events.some((event) => event.kind === 'message');
   const returned = answered ? undefined : subagentReturn(agent);
+  const calls = events.filter((event) => event.kind === 'tool_use').length;
   const body = useFollowEnd(events, returned);
   const titleId = useId();
   // An article, not a region: a box is one item of the pane's list, and the
@@ -102,6 +102,7 @@ function SubagentBox({
       }`}
     >
       <header className="flex min-w-0 items-start gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10">
+        <ToolIcon kind="subagent" className="mt-px text-violet-600 dark:text-violet-400" />
         <div className="min-w-0 flex-1">
           <h3
             id={titleId}
@@ -112,6 +113,11 @@ function SubagentBox({
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
             {status ? <Status value={status} /> : null}
             {duration ? <span className="tabular-nums">{duration}</span> : null}
+            {calls ? (
+              <span className="tabular-nums">
+                {t(calls === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count: calls })}
+              </span>
+            ) : null}
             {[activity.agentType, activity.model].map((value) =>
               value ? <span key={value}>{value}</span> : null,
             )}

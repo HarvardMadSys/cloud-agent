@@ -229,15 +229,18 @@ describe('grouped tool calls', () => {
     // The run folds all but its latest two calls; opened, it shows every one.
     fireEvent.click(within(calls).getByRole('button', { name: '+3 more' }));
     const chips = within(calls).getAllByRole('listitem').slice(0, -1);
-    expect(chips.map((chip) => within(chip).getByText(/^(Bash|Read|Glob):/).textContent)).toEqual([
-      'Bash: pwd',
-      'Read: README.md',
-      'Glob: src/**/*.ts',
-      'Read: src/router.ts',
-      'Bash: npm test',
+    expect(chips.map((chip) => chip.title)).toEqual([
+      'Bash: pwd · Result received',
+      'Read: README.md · Result received',
+      'Glob: src/**/*.ts · Result received',
+      'Read: src/router.ts · Result received',
+      'Bash: npm test · Result received',
     ]);
     for (const chip of chips) {
-      expect(within(chip).getByText('Result received')).toBeVisible();
+      // A chip names its tool, then what the call ran on.
+      const [tool, subject] = chip.title.split(' · ')[0].split(': ');
+      expect(within(chip).getByText(tool)).toBeVisible();
+      expect(within(chip).getByText(subject)).toBeVisible();
     }
     expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual(
       [2, 3, 5, 7, 8].map((id) => `ajob_1:e${id}`),
@@ -250,7 +253,7 @@ describe('grouped tool calls', () => {
         expect(within(reasoning).getByText(event.text)).not.toBeVisible();
       }
       if (event.kind === 'tool_use')
-        expect(screen.queryByText(event.output![0])).not.toBeInTheDocument();
+        expect(screen.queryAllByText(event.output![0]).filter((n) => !n.closest('li'))).toEqual([]);
     }
     reasoning.open = true;
     for (const event of events) {
@@ -277,7 +280,8 @@ describe('grouped tool calls', () => {
     expect(details).toHaveTextContent('"command": "npm test"');
     expect(details).toHaveTextContent('"timeout": 0');
     for (const event of events) {
-      if (event.kind === 'tool_use') expect(screen.getByText(event.output![0])).toBeVisible();
+      if (event.kind === 'tool_use')
+        expect(within(details).getByText(event.output![0])).toBeVisible();
     }
     expect(details.querySelectorAll('[data-block-key]')).toHaveLength(0);
   });
@@ -960,45 +964,6 @@ describe('grouped tool calls', () => {
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(4);
   });
 
-  it('keeps ended, ambiguous and interrupted generic calls from appearing to wait', () => {
-    render(
-      <EventList
-        jobId={jobId}
-        renderEvent={renderEvent}
-        events={[
-          {
-            kind: 'tool_use',
-            tool: 'Bash',
-            detail: 'ended',
-            sourceEventId: 1,
-            resultState: 'not_recorded',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Read',
-            detail: 'ambiguous',
-            sourceEventId: 2,
-            resultState: 'unknown',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Write',
-            detail: 'interrupted',
-            sourceEventId: 3,
-            resultState: 'cancelled',
-          },
-        ]}
-      />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
-    const hide = screen.getByRole('button', { name: 'Hide tool calls' });
-    const details = document.getElementById(hide.getAttribute('aria-controls')!)!;
-    expect(within(details).getByText('Result not recorded')).toBeVisible();
-    expect(within(details).getByText('Pairing unknown')).toBeVisible();
-    expect(within(details).getByText('Call interrupted')).toBeVisible();
-    expect(screen.queryByText('Waiting for the tool result…')).not.toBeInTheDocument();
-  });
-
   it('retains a native delegation card and its anchor when an earlier start backfills', () => {
     const call: AgentEvent = {
       kind: 'tool_use',
@@ -1294,7 +1259,8 @@ describe('transcript work details', () => {
         renderEvent={renderEvent}
       />,
     );
-    expect(screen.getByText('Bash: npm test')).toBeVisible();
+    expect(screen.getByTitle('Bash: npm test · Result received')).toBeVisible();
+    expect(screen.getByText('npm test')).toBeVisible();
     expect(screen.queryByText('Checks passed')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
     rerender(

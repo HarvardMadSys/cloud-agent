@@ -54,12 +54,15 @@ function chips(): HTMLElement[] {
   return within(list()).getAllByRole('listitem');
 }
 
-/** What each chip says: the file a call read, the subagent it started, or a fold. */
+/**
+ * What each chip says: the file a call read, the subagent it started, or a
+ * fold. A chip reads its tool's name, then what the call ran on.
+ */
 function chipText(): string[] {
   return chips().map((chip) =>
     chip
-      .textContent!.replace(/^Read: (file \d+).*$/, '$1')
-      .replace(/^Agent: (.+)Result received$/, 'agent: $1'),
+      .textContent!.replace(/^Read (file \d+).*$/, '$1')
+      .replace(/^Agent (.+)Result received$/, 'agent: $1'),
   );
 }
 
@@ -236,10 +239,11 @@ describe('the chips of a run', () => {
     );
 
     expect(chipText()).toEqual([
-      expect.stringMatching(/^spawn_agent: /),
+      expect.stringMatching(/^spawn_agent /),
       '+2 more',
       expect.stringMatching(/^wait/),
-      expect.stringMatching(/^mcp__tracker__task: File it/),
+      // An MCP tool goes by its own name, after the server it belongs to.
+      expect.stringMatching(/^tracker · task File it/),
     ]);
   });
 
@@ -271,14 +275,14 @@ describe('the chips of a run', () => {
     const props = { jobId, renderEvent };
     const { rerender } = render(<EventList {...props} events={[...calls(11), waiting(12)]} />);
     const fold = chips()[0];
-    expect(chips().at(-1)).toHaveTextContent(/^Read: file 12Waiting for result$/);
+    expect(chips().at(-1)).toHaveTextContent(/^Read file 12Waiting for result$/);
 
     rerender(<EventList {...props} events={[...calls(12), waiting(13)]} />);
 
     expect(chipText()).toEqual(['+11 more', ...files([12, 13])]);
     // The fold stays the same element as it counts one more.
     expect(chips()[0]).toBe(fold);
-    expect(chips().at(-1)).toHaveTextContent(/^Read: file 13Waiting for result$/);
+    expect(chips().at(-1)).toHaveTextContent(/^Read file 13Waiting for result$/);
     expect(anchors(ids(13))).toEqual(ids(13).map(() => 1));
   });
 

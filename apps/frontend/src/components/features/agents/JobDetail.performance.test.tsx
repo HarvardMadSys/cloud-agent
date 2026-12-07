@@ -356,7 +356,7 @@ describe('job page rendering work', () => {
       view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} />);
     }
 
-    expect(screen.getByText('Bash: npm test -- streamed-2')).toBeInTheDocument();
+    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
     expect(drawn.currentTurn).toBeGreaterThan(0);
     expect(drawn).toMatchObject({ workspace: 0, links: 0, storedSubagentLookups: 0 });
     // The retained panels still answer, with the stream's latest state.
@@ -379,7 +379,7 @@ describe('job page rendering work', () => {
       view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} events={stored} />);
     }
 
-    expect(screen.getByText('Bash: npm test -- streamed-2')).toBeInTheDocument();
+    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
     expect([...drawn.toolChips].every((event) => streamed.includes(event as AgentEvent))).toBe(
       true,
     );

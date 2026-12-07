@@ -2,38 +2,13 @@
 
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
-import type { OverviewSubagent } from './activityOverview';
+import { subagentReturn, subagentStatus, type OverviewSubagent } from './activityOverview';
 import { EventList, EventRow, UserMessage, type InspectTranscriptEvent } from './ChatMessages';
-import type { DelegationReply } from './toolActivity';
+import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from './TurnFooter';
 import type { AgentEvent } from '../types';
-
-/** The recorded state of a delegated agent; never inferred from its transcript. */
-export function subagentStatus(agent: OverviewSubagent): string | undefined {
-  const state = agent.activity.states.at(-1)?.status;
-  if (state) return state;
-  const reply = agent.reply;
-  if (reply?.state === 'received') return reply.status ?? 'completed';
-  if (reply?.state === 'waiting') return 'running';
-  if (reply?.state === 'failed' || reply?.state === 'cancelled') return reply.state;
-  return undefined;
-}
-
-/**
- * What a delegated agent returned to the main agent: its delegation's reply,
- * or else, as Codex reports a finished agent's answer or its error, the
- * message of its last state that has one.
- */
-export function subagentReturn(agent: OverviewSubagent): DelegationReply | undefined {
-  const stateAnswer = agent.activity.states.findLast((state) => state.message);
-  if (agent.reply || !stateAnswer) return agent.reply;
-  return {
-    state: stateAnswer.status === 'errored' ? 'failed' : 'received',
-    text: stateAnswer.message,
-  };
-}
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const END_EPSILON_PX = 2;
@@ -92,7 +67,14 @@ export function SubagentConversation({
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
   const duration = formatDuration(agent.sourceEvent.durationMs);
-  const meta = [activity.agentType, activity.model].filter((value): value is string => !!value);
+  const calls = events.filter((event) => event.kind === 'tool_use').length;
+  const meta = [
+    activity.agentType,
+    activity.model,
+    calls
+      ? t(calls === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count: calls })
+      : undefined,
+  ].filter((value): value is string => !!value);
   const answered = events.some((event) => event.kind === 'message');
   const returned = subagentReturn(agent);
 
@@ -108,7 +90,8 @@ export function SubagentConversation({
           {t('subagent.back')}
         </button>
         <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-violet-700 dark:text-violet-300">
+            <ToolIcon kind="subagent" className="text-violet-600 dark:text-violet-400" />
             {t('subagent.badge')}
           </span>
           <h2 className="min-w-0 break-words text-sm font-semibold text-gray-900 dark:text-gray-100">

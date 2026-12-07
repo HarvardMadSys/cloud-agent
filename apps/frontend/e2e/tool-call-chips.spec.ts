@@ -8,27 +8,28 @@ import { expect, test } from './network-change';
 // A turn that starts three subagents and then does its own work: one run of
 // twelve calls, as Claude Code records them. The run keeps the three calls
 // that start subagents and its latest two in view, and folds the seven between.
-const CALLS: { name: string; input: Record<string, unknown>; chip: string }[] = [
+// A chip shows the tool's name and what the call was about, its subject.
+const CALLS: { name: string; input: Record<string, unknown>; subject: string }[] = [
   ...['Review the backend changes', 'Review the frontend changes', 'Check the documentation'].map(
     (description) => ({
       name: 'Agent',
       input: { description, prompt: `${description}.`, run_in_background: true },
-      chip: `Agent: ${description}`,
+      subject: description,
     }),
   ),
   ...[
     'apps/frontend/src/components/features/agents/conversation/ChatMessages.tsx',
     'apps/frontend/src/components/features/agents/conversation/transcriptGeometry.ts',
-  ].map((path) => ({ name: 'Read', input: { file_path: path }, chip: `Read: ${path}` })),
+  ].map((path) => ({ name: 'Read', input: { file_path: path }, subject: path })),
   {
     name: 'Grep',
     input: { pattern: 'flex-nowrap', path: 'apps/frontend/src' },
-    chip: 'Grep: flex-nowrap in apps/frontend/src',
+    subject: 'flex-nowrap in apps/frontend/src',
   },
   {
     name: 'Edit',
     input: { file_path: 'apps/frontend/e2e/service.mjs' },
-    chip: 'Edit: apps/frontend/e2e/service.mjs',
+    subject: 'apps/frontend/e2e/service.mjs',
   },
   ...[
     'npx vitest run src/components/features/agents/conversation',
@@ -36,11 +37,26 @@ const CALLS: { name: string; input: Record<string, unknown>; chip: string }[] = 
     'npm run lint',
     'npm run type-check',
     'npm run format:check',
-  ].map((command) => ({ name: 'Bash', input: { command }, chip: `Bash: ${command}` })),
+  ].map((command) => ({ name: 'Bash', input: { command }, subject: command })),
 ];
 
-function storedEvents(jobId: string) {
-  return CALLS.map(({ name, input }, index) => ({
+/** How a call is summed up in its chip's tooltip and its inspect button's name. */
+function summary({ name, subject }: (typeof CALLS)[number]) {
+  return `${name}: ${subject}`;
+}
+
+/** The chip names the call's tool and subject, and its tooltip adds that a result came back. */
+async function expectChip(chip: Locator, call: (typeof CALLS)[number]) {
+  await expect(chip).toContainText(`${call.name} ${call.subject}`);
+  await expect(chip).toHaveAttribute('title', `${summary(call)} · Result received`);
+}
+
+/** The calls as stored, from `call_1`; one with a `parent` was made by that call's subagent. */
+function storedEvents(
+  jobId: string,
+  calls: { name: string; input: Record<string, unknown>; parent?: string }[] = CALLS,
+) {
+  return calls.map(({ name, input, parent }, index) => ({
     id: index + 1,
     attempt_id: 1,
     seq: index + 1,
@@ -51,6 +67,7 @@ function storedEvents(jobId: string) {
       input,
       output: 'ok',
       native_tool_status: 'completed',
+      ...(parent ? { parent_tool_use_id: parent } : {}),
     },
     created_at: '2026-10-17T00:00:00Z',
     job_id: jobId,
@@ -139,7 +156,7 @@ for (const { screen, wide, use } of SCREENS) {
       await expectEveryChipShown(page, calls, 6);
       const chips = calls.getByRole('listitem');
       for (const [index, call] of [...CALLS.slice(0, 3), ...CALLS.slice(-2)].entries()) {
-        await expect(chips.nth(index < 3 ? index : index + 1)).toContainText(call.chip);
+        await expectChip(chips.nth(index < 3 ? index : index + 1), call);
       }
       await expect(chips.nth(3)).toHaveText('+7 more');
       await expectEveryAnchor(calls);
@@ -149,7 +166,7 @@ for (const { screen, wide, use } of SCREENS) {
       // All twelve, in order, and the way back.
       await expectEveryChipShown(page, calls, CALLS.length + 1);
       for (const [index, call] of CALLS.entries()) {
-        await expect(chips.nth(index)).toContainText(call.chip);
+        await expectChip(chips.nth(index), call);
       }
       await expect(chips.last()).toHaveText('Show fewer');
       await expectEveryAnchor(calls);
@@ -165,7 +182,7 @@ for (const { screen, wide, use } of SCREENS) {
       await page.keyboard.press('Enter');
       // Focus moves into the first chip the fold revealed, the fourth call.
       await expect(
-        calls.getByRole('button', { name: `Inspect ${CALLS[3].chip}`, exact: true }),
+        calls.getByRole('button', { name: `Inspect ${summary(CALLS[3])}`, exact: true }),
       ).toBeFocused();
 
       await calls.getByRole('button', { name: 'Show fewer' }).focus();
@@ -186,4 +203,33 @@ test('on a phone the toggle for the calls’ details sits below the chips', asyn
   // Beside the chips it left them 240px; below them they have the column.
   expect(button.y).toBeGreaterThanOrEqual(list.y + list.height);
   expect(list.width).toBeGreaterThan(340);
+});
+
+test('on a phone a subagent’s calls sit under the call that started it', async ({
+  page,
+  request,
+}) => {
+  // The call that starts the first subagent, then four calls that subagent made.
+  const calls = [CALLS[0], ...CALLS.slice(3, 7).map((call) => ({ ...call, parent: 'call_1' }))];
+  const config = { threadEvents: { source: storedEvents('source', calls) } };
+  expect((await request.post('/__fixture/config', { data: config })).ok()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/source');
+  await page.getByRole('button', { name: 'Close tasks and subagents' }).click();
+
+  const subagent = page.getByRole('group', { name: `Subagent: ${CALLS[0].subject}` });
+  await expect(subagent.locator('[data-block-key]').first()).toContainText('4 calls');
+  // Indented under its start, its run still keeps every chip in the window:
+  // a chip that counts the two folded calls, and the latest two.
+  const run = subagent.getByRole('list', { name: 'Tool calls' });
+  await expectEveryChipShown(page, run, 3);
+  for (const [index, call] of calls.slice(-2).entries()) {
+    await expectChip(run.getByRole('listitem').nth(index + 1), call);
+  }
+  await expect(subagent.locator('[data-block-key]')).toHaveCount(calls.length);
+  const group = await subagent.boundingBox();
+  if (!group) throw new Error('Not laid out: the subagent');
+  expect(group.x + group.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  // The main agent has no run of its own left.
+  await expect(page.getByRole('list', { name: 'Tool calls' })).toHaveCount(1);
 });
