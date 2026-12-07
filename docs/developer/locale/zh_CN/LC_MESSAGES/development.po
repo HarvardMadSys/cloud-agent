@@ -898,18 +898,20 @@ msgstr ""
 " `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
 "会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
 
-#: ../developer/development.md:356
+#: ../developer/development.md:369
 msgid ""
 "Schema changes are explicit Alembic revisions on the chain that starts at"
-" `apps/backend/migrations/versions/0001_schema_baseline.py` ([why it "
-"starts there](../../AGENTS.md#2-repo-map)). Service startup never creates"
-" or alters the schema, and there is no SQLAlchemy model metadata to "
-"autogenerate from."
+" `apps/backend/migrations/versions/0141_schema_baseline.py` ([why it "
+"starts there](../../AGENTS.md#2-repo-map)). The baseline and its parts "
+"under `versions/baseline/` are never edited: a change to the schema is a "
+"new revision. Service startup never creates or alters the schema, and "
+"there is no SQLAlchemy model metadata to autogenerate from."
 msgstr ""
 "schema 改动是显式的 Alembic 修订，接在从 "
-"`apps/backend/migrations/versions/0001_schema_baseline.py` "
-"开始的链上（[为什么从这里开始](../../AGENTS.md#2-repo-map)）。服务启动时从不创建或修改 "
-"schema，也没有可用于自动生成的 SQLAlchemy 模型元数据。"
+"`apps/backend/migrations/versions/0141_schema_baseline.py` "
+"开始的链上（[为什么从这里开始](../../AGENTS.md#2-repo-map)）。基线及其位于 `versions/baseline/`"
+" 下的各个部分从不修改：schema 的改动总是一个新的修订。服务启动时从不创建或修改 schema，也没有可用于自动生成的 SQLAlchemy"
+" 模型元数据。"
 
 #: ../developer/development.md:362
 msgid "Update the guide that owns a changed configuration, command or behavior:"

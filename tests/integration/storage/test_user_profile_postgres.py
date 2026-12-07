@@ -6,8 +6,6 @@ import asyncio
 
 import asyncpg
 import pytest
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 from tests.unit.test_user_profile import data_url, picture
 
 from cloud_agent.profile.user_profile import ProfileConflict, sanitize_profile_image
@@ -61,31 +59,3 @@ async def test_profiles_are_persistent_owner_scoped_and_revision_checked(job_sto
             await conn.execute(
                 "UPDATE agent_user_profiles SET first_name = repeat('x', 101) WHERE user_id = 'alice'"
             )
-
-
-async def test_profile_migration_round_trip_preserves_unrelated_owner_data(job_store, job_pool):
-    config = db_config()
-    try:
-        # The owner's memory row of that time; 0071 later drops its table, so
-        # the round trip stays between 0062 and 0063.
-        downgrade_to(config, "0062_native_session_locator")
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO agent_user_memories (user_id, portrait) "
-                "VALUES ('profile-migration-owner', '{}'::jsonb)"
-            )
-        for _ in range(2):
-            downgrade_to(config, "0062_native_session_locator")
-            async with job_pool.acquire() as conn:
-                assert await conn.fetchval("SELECT to_regclass('agent_user_profiles')") is None
-            apply_migrations(config, "0063_user_profiles")
-            assert await job_store.user_profile.get_user_profile("alice") == ProfileView()
-            async with job_pool.acquire() as conn:
-                assert (
-                    await conn.fetchval(
-                        "SELECT count(*) FROM agent_user_memories WHERE user_id = 'profile-migration-owner'"
-                    )
-                    == 1
-                )
-    finally:
-        apply_migrations(config)

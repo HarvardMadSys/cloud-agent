@@ -1,11 +1,11 @@
 """Every revision can be rolled back one step and applied again.
 
 A rollback is a recovery path only if the revision it undid can be applied
-again afterwards. ``0020`` could not be: its upgrade dropped a constraint by a
-name its own ``downgrade`` never re-created, so ``upgrade -> downgrade ->
-upgrade`` failed even on an empty database, and no test went back up. Walking
-the whole chain one step at a time is the check that finds that, and it is
-cheap enough to run for every revision.
+again afterwards. One whose upgrade drops a constraint by a name its own
+``downgrade`` never re-creates fails ``upgrade -> downgrade -> upgrade`` even
+on an empty database. Walking the whole chain one step at a time is the
+check that finds that, and it is cheap enough to run for every revision. The
+baseline's step down is to an empty database.
 """
 
 from __future__ import annotations
@@ -45,10 +45,6 @@ async def test_every_revision_rolls_back_one_step_and_applies_again() -> None:
             name = revision.revision
             parent = revision.down_revision
             apply_migrations(config, name)
-            if isinstance(parent, tuple):
-                # A merge: one step down is ambiguous, and each parent it
-                # joins has already been walked on its own.
-                continue
             try:
                 downgrade_to(config, "base" if parent is None else parent)
                 apply_migrations(config, name)

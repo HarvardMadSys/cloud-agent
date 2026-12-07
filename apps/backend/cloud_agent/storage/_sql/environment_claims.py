@@ -9,7 +9,7 @@ announced (``cloud_agent.workers.work_signal``) and at least once a minute, or
 every five seconds while it has no wait's answer to say what was announced,
 and the maintenance pass repeats the queued scan every thirty. The empty-queue case is
 therefore the common one, and it must cost one round trip and take no lock:
-migration ``0091`` adds the partial index the scan reads, and the pre-check
+a partial index serves the scan, and the pre-check
 below answers an empty queue before the transaction that locks the host row,
 which conflicts with that same host's heartbeat (issue #775). The locked path
 still re-checks the queued filter itself, so the pre-check is an optimization

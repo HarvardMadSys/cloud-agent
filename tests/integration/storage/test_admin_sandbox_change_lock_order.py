@@ -1,12 +1,12 @@
 """The admin inventory's change marker, taken after its group as every writer takes it.
 
-Migration 0097's triggers mark a changed group in ``agent_admin_sandbox_changes``.
+The schema's triggers mark a changed group in ``agent_admin_sandbox_changes``.
 A write to the group holds the group's row when its trigger marks it. A
 membership write marked the group straight after the membership, before the
 group, and settling a turn writes its membership and only then its group. So a
 settlement held the marker while it waited for the group, and a writer holding
-the group waited for the marker: Postgres aborted one of them. Migration 0102
-has the membership trigger take the group first.
+the group waited for the marker: Postgres aborted one of them. The membership
+trigger now takes the group first.
 """
 
 from __future__ import annotations

@@ -11,6 +11,7 @@ leaves no session behind, and first-run setup succeeding exactly once.
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
@@ -19,14 +20,12 @@ from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
-    db_config,
     finish_termination as _stopped,
     make_account,
     pool as pool,
     storage as storage,
     termination_open as _termination_open,
 )
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -39,7 +38,9 @@ from cloud_agent.domain.accounts import (
 )
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.storage._sql.accounts import local_access_ended
-from cloud_agent.storage.assembly import Storage
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -70,87 +71,6 @@ async def _hash(storage: Storage, account_id: str) -> str:
     stored = await storage.local_accounts.stored_password_hash(account_id)
     assert stored is not None
     return stored
-
-
-# ── The migration keeps every account ────────────────────────────────────
-
-
-async def test_the_migration_carries_accounts_over_and_refuses_a_lossy_downgrade(pool):
-    database = db_config()
-    async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_local_accounts")
-    downgrade_to(database, "0108_local_accounts")
-    try:
-        async with pool.acquire() as conn:
-            for account_id, email, verified in (
-                (_ULID_A, "Kept@Example.edu", True),
-                (_ULID_B, "pending@example.edu", False),
-            ):
-                await conn.execute("INSERT INTO agent_local_accounts (id) VALUES ($1)", account_id)
-                await conn.execute(
-                    "INSERT INTO agent_local_password_logins "
-                    "(account_id, email, email_normalized, password_hash, email_verified_at) "
-                    "VALUES ($1, $2, lower($2), '$argon2id$kept', "
-                    "CASE WHEN $3 THEN NOW() END)",
-                    account_id,
-                    email,
-                    verified,
-                )
-                await conn.execute(
-                    "INSERT INTO agent_local_admissions (account_id, status, submitted_at, "
-                    "reviewed_at) VALUES ($1, 'approved', NOW(), NOW())",
-                    account_id,
-                )
-        apply_migrations(database)
-        accounts = Storage(pool).local_accounts
-        kept = await accounts.get_account(_ULID_A)
-        waiting = await accounts.get_account(_ULID_B)
-        assert kept is not None and waiting is not None
-        assert (kept.email, kept.identity_verified, kept.has_password) == (
-            "Kept@Example.edu",
-            True,
-            True,
-        )
-        assert permissions_for(kept) == ["agent.use"]
-        # 0107 verified an email only by its link, so a carried-over one is proven.
-        assert (kept.email_proven, waiting.email_proven) == (True, False)
-        async with pool.acquire() as conn:
-            sources = await conn.fetch(
-                "SELECT account_id, verified_by FROM agent_local_login_identities "
-                "ORDER BY account_id"
-            )
-        assert [(r["account_id"], r["verified_by"]) for r in sources] == [
-            (_ULID_A, "link"),
-            (_ULID_B, None),
-        ]
-        # An approved row whose email never verified still holds nothing.
-        assert (waiting.identity_verified, permissions_for(waiting)) == (False, [])
-        assert await accounts.stored_password_hash(_ULID_A) == "$argon2id$kept"
-
-        # A phone identity has nowhere to go in the old table: refused, not dropped.
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO agent_local_login_identities "
-                "(account_id, kind, value, value_normalized, verified_at, verified_by) "
-                "VALUES ($1, 'phone', '+8613800138000', '+8613800138000', NOW(), 'code')",
-                _ULID_A,
-            )
-        with pytest.raises(Exception, match="refusing to downgrade"):
-            downgrade_to(database, "0108_local_accounts")
-        async with pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_local_login_identities WHERE kind = 'phone'")
-        downgrade_to(database, "0108_local_accounts")
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT account_id, email, password_hash, email_verified_at IS NOT NULL AS v "
-                "FROM agent_local_password_logins ORDER BY account_id"
-            )
-        assert [(r["account_id"], r["email"], r["password_hash"], r["v"]) for r in rows] == [
-            (_ULID_A, "Kept@Example.edu", "$argon2id$kept", True),
-            (_ULID_B, "pending@example.edu", "$argon2id$kept", False),
-        ]
-    finally:
-        apply_migrations(database)
 
 
 # ── One access rule, fail closed ─────────────────────────────────────────

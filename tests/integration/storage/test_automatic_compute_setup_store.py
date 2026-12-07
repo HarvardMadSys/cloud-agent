@@ -7,15 +7,11 @@ import hashlib
 import json
 
 import pytest
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0042_sandbox_archive_settings"
-_THIS = "0043_automatic_compute_setup"
 _REQUEST = "prepare-hosts"
 _FINGERPRINT = "a" * 64
 _SOURCE = b"reviewed release source fixture"
@@ -205,46 +201,3 @@ async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(
         "ready"
     ] is True
     assert await repo.get_deployment_profile(second_id) == second
-
-
-async def test_additive_migration_round_trip_preserves_existing_profiles(
-    host_pool_db, host_pool_store
-):
-    """Upgrade the deployed previous schema over custom data, then remove only the index."""
-    repo = host_pool_store.compute_resources
-    custom = await _save_profile(repo, "existing-custom", request_id=None)
-    config = db_config()
-    try:
-        downgrade_to(config, _BEFORE)
-        async with host_pool_db.acquire() as conn:
-            assert (
-                await conn.fetchval("SELECT to_regclass('idx_compute_automatic_setup_slot')")
-                is None
-            )
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-
-        apply_migrations(config, _THIS)
-        async with host_pool_db.acquire() as conn:
-            assert await conn.fetchval("SELECT version_num FROM alembic_version") == _THIS
-            assert (
-                await conn.fetchval("SELECT to_regclass('idx_compute_automatic_setup_slot')")
-                is not None
-            )
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-        generated = await _save_profile(repo, "generated")
-        with pytest.raises(ValueError, match=r"^deployment_profile_exists$"):
-            await _save_profile(repo, "duplicate-slot")
-
-        downgrade_to(config, _BEFORE)
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-        assert await repo.get_deployment_profile(generated["id"]) == generated
-        # The downgrade really removed the slot constraint without deleting data.
-        duplicate = await _save_profile(repo, "duplicate-slot")
-        async with host_pool_db.acquire() as conn:
-            await conn.execute(
-                "DELETE FROM agent_compute_deployment_profiles WHERE id=$1", duplicate["id"]
-            )
-    finally:
-        apply_migrations(config)
-    assert await repo.get_deployment_profile(custom["id"]) == custom
-    assert await repo.get_deployment_profile(generated["id"]) == generated

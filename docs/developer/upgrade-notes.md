@@ -17,27 +17,16 @@ describes. After migrating, start the main control-plane listener with its
 complete existing environment, so it imports newly registered settings once
 ([Admin Settings](operations.md#admin-settings)).
 
-### The schema kept for the previous release is dropped
+### One baseline replaces the revisions before `0141_schema_baseline`
 
-`0141_schema_baseline` drops what earlier revisions kept only for older control
-planes: `agent_attempt_ledger`, the Gateway grant columns of Forks,
-`agent_threads.mcp_servers`, `agent_mcp_connections.server` and
-`agent_runner_hosts.settings_late_imported`. Two `CHECK`s lose a value nothing
-writes (`http-sse` as an MCP transport, `stopped_dirty` as a sandbox state),
-and the revision fails on a row that holds one. It also recomputes
-`agent_admin_audit_log.actor_type` without two retired script actors and
-deletes the unused `ledger_idle_s` setting.
-
-The control plane being replaced reads none of them, so it serves on this
-revision until its replacement does. What it still reads stays for the next
-revision: `agent_runner_hosts.last_worker_id`, the Gateway grant columns of
-memberships, `agent_environment_bindings.overrides` and both identity namespace
-tables. So does `migration` as a sandbox event source, which `0046` records for
-the groups a database already holds. Only the audit log is rewritten; every
-other statement changes only the catalog, and each waits at most five seconds
-for its table's lock, so a long transaction fails the revision, which can be
-applied again, rather than stalling heartbeats. The downgrade puts every table,
-column and constraint back, empty.
+`0141_schema_baseline` is now the first revision: the revisions before it are
+gone from the repository, and git history keeps them. It creates exactly the
+schema they left at that revision, under the same id, so a database at
+`0141_schema_baseline` or later upgrades from there and nothing is run again.
+This release cannot upgrade a database at an earlier revision, which Alembic
+cannot locate: upgrade it with the release before this one first, then with
+this one. Below the baseline lies an empty database, so its downgrade drops the
+whole schema.
 
 ### What `0141_schema_baseline` kept is dropped
 
@@ -54,6 +43,18 @@ them: stop its writers before applying this revision, as
 describes. Every statement changes only the catalog and waits at most five
 seconds for its table's lock. The downgrade puts every column and table back,
 empty.
+
+### `migration` is no longer a sandbox event source
+
+`0143_drop_migration_event_source` narrows the `CHECK` on
+`agent_sandbox_events.source` to `system`, `admin` and `host`, and fails on a
+row that names `migration`. Only a revision the baseline replaced wrote one, for
+each sandbox group a database already held when that revision ran, so a
+database that held none then holds none now. The control plane being replaced
+writes no such row, so it serves on this revision until its replacement does.
+Validating the new `CHECK` reads the table once while holding its lock, which
+the revision waits at most five seconds for. The downgrade accepts `migration`
+again.
 
 ## When a change needs a note here
 

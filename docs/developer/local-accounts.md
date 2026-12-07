@@ -604,11 +604,12 @@ and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_c
 
 ## Data model and tests
 
-The account tables are `agent_local_*`: `0108_local_accounts` creates them,
-and `0109_local_account_parity` splits sign-in identities from passwords and
-adds the rest. An account's ID is a ULID that never changes. Everything the
-account owns names it by that ID (`user_id`), never by an email, phone or
-role.
+The account tables are `agent_local_*`, created by the schema baseline
+(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in identities
+(`agent_local_login_identities`) are kept apart from passwords
+(`agent_local_password_credentials`). An account's ID is a ULID that never
+changes. Everything the account owns names it by that ID (`user_id`), never by
+an email, phone or role.
 
 The rules, credentials, mail and parity features have unit tests
 (`tests/unit/test_local_account_*.py`,

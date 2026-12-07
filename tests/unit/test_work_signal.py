@@ -210,7 +210,7 @@ async def test_a_turn_only_the_woken_host_could_take_leaves_it_answering_for_the
 
 
 async def test_a_payload_names_the_turn_any_host_may_take():
-    """``0129``: ``:`` and the job's id; a host name cannot start with ``:``."""
+    """``:`` and the job's id; a host name cannot start with ``:``."""
     signal = WorkSignal()
     parked = await _park(signal, ["runner-a", "runner-b"])
 

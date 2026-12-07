@@ -41,12 +41,14 @@ implementation package imports the other (shared facts live in
 callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
-`apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision builds on it: most add to the schema, and a few drop what no code
-reads any more. The baseline replaced the first chain of revisions before the
-service took real traffic: that chain carried the gateway's schema and
-compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design.
+`apps/backend/migrations/versions/0141_schema_baseline.py`, which runs the
+statements of its parts under `versions/baseline/`, one part per domain. Every
+later revision builds on it. The baseline replaced the revisions before it
+while the service was unreleased: it creates exactly the schema they left,
+under the id of the last of them, so a database already there upgrades from it
+unchanged. Neither the baseline nor its parts are ever edited: a change to the
+schema is a new revision. The baseline's docstring records the design, and git
+history keeps the revisions it replaced.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 

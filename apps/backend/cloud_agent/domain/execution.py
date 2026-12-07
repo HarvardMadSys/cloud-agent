@@ -38,8 +38,7 @@ INITIAL_STATE = QUEUED
 #: For each state, the states the store's writes can move a turn to from it.
 #: It is what the statements do today: ``tests/unit/test_job_state_transitions.py``
 #: names every statement that writes ``agent_jobs.state`` and requires this
-#: table to be exactly the union of what they can do. ``waiting`` is not here:
-#: ``0005_queued_follow_ups`` retired it, and the schema no longer accepts it.
+#: table to be exactly the union of what they can do.
 JOB_STATE_TRANSITIONS: Mapping[str, frozenset[str]] = {
     QUEUED: frozenset({RUNNING, FAILED, CANCELLED}),
     RUNNING: frozenset({QUEUED, SUCCEEDED, FAILED, CANCELLED}),

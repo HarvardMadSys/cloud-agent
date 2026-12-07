@@ -1,6 +1,6 @@
 """Owner-scoped context reads: one conversation, and every conversation in a range.
 
-Attempt profiles (``agent_attempt_context_profiles``, migration 0107) are a
+Attempt profiles (``agent_attempt_context_profiles``) are a
 derived cache of the event ledger. A read compares each attempt's newest
 ledger sequence and the reducer version with its stored profile and derives
 the stale ones from bounded, ordered event pages of the projection in

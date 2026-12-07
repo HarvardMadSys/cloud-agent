@@ -2,8 +2,8 @@
 
 ``apply_migrations`` runs Alembic exactly as a deploy does: a fresh database
 plus ``upgrade head`` must leave every store test passing, with no
-application-startup DDL anywhere. ``downgrade_to`` exists for round-trip
-tests of the (single) baseline revision.
+application-startup DDL anywhere. ``downgrade_to`` exists for the round-trip
+test, which steps each revision down to its parent and up again.
 """
 
 from __future__ import annotations

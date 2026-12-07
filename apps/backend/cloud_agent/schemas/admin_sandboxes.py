@@ -304,7 +304,7 @@ class AdminSandboxTrajectoryEvent(BaseModel):
     event_type: str
     from_state: str | None = None
     to_state: str | None = None
-    source: Literal["system", "admin", "host", "migration"]
+    source: Literal["system", "admin", "host"]
     actor_id: str | None = None
     details: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
