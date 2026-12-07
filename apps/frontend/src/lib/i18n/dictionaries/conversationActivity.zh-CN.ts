@@ -106,6 +106,8 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'subagent.activity': '子 Agent 活动',
   'subagent.switch': '切换到子 Agent',
   'subagent.empty': '此子 Agent 还没有记录任何活动。',
+  'subagent.calls.one': '1 次调用',
+  'subagent.calls.other': '{count} 次调用',
 
   'subagentPane.region': '子 Agent',
   'subagentPane.title': '子 Agent',

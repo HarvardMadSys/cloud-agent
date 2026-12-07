@@ -114,6 +114,9 @@ export const conversationActivityEn = {
   'subagent.activity': 'Subagent activity',
   'subagent.switch': 'Switch to subagent',
   'subagent.empty': 'No activity has been recorded for this subagent.',
+  // How many calls a subagent made, beside the call that started it in Chat.
+  'subagent.calls.one': '1 call',
+  'subagent.calls.other': '{count} calls',
 
   // The pane beside Chat that holds the shown turn's subagents, one box each.
   'subagentPane.region': 'Subagents',

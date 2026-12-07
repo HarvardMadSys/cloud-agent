@@ -211,8 +211,11 @@ describe('conversation work details', () => {
       'aria-checked',
       'true',
     );
-    expect(activity.getByText('Read: src/main.ts')).toBeVisible();
-    expect(activity.getByText('Bash: npm test')).toBeVisible();
+    // Each chip names its tool, then what the call ran on.
+    expect(activity.getByTitle(/^Read: src\/main\.ts · /)).toBeVisible();
+    expect(activity.getByText('src/main.ts')).toBeVisible();
+    expect(activity.getByTitle(/^Bash: npm test · /)).toBeVisible();
+    expect(activity.getByText('npm test')).toBeVisible();
     expect(activity.queryByText('Checks passed')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Compact' }));

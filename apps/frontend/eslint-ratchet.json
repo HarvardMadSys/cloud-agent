@@ -172,10 +172,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
-        "src/components/features/agents/conversation/ChatMessages.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -434,17 +431,6 @@
           "error",
           {
             "max": 989
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/conversation/ChatMessages.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1002
           }
         ]
       }

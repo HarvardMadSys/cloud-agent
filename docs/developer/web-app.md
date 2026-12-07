@@ -206,14 +206,34 @@ counting chip opens them in place, and **Show fewer** folds them again; the
 anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
 own calls fold the same way, in its conversation and in its box.
 
+A chip starts with an icon for the kind of call: a read, a search, a command,
+an edit, the web, a subagent, a task list, an MCP tool or anything else. It
+names the tool in bold and then, muted, what the call was about: the command,
+the file, the query or address, or the task in progress; an MCP tool shows as
+`server · tool`. A call that took a second or more shows how long. A received
+result draws no mark, since receiving one does not mean the call worked. A
+failed or interrupted call, or one whose result could not be paired with it,
+says so in words on a tinted chip; a call still waiting shows a spinner, and
+one with no recorded result a dashed circle. A call that starts a subagent is
+violet (`ToolCallChip.tsx`).
+
+When Chat shows a subagent's own calls, it draws them under the call that
+started the subagent rather than among the main agent's calls: a violet header
+names the subagent's task, its type, how many calls it made, how long its
+starting call took and the subagent's recorded status, or the starting call's
+mark when no status is recorded. Its calls follow behind a violet rule and fold
+like any run; in the **Detailed** view the header is the starting call's card
+(`SubagentCall.tsx`). A subagent with no calls in Chat, such as one that failed
+before making any, keeps its starting call as a chip in the run.
+
 ### The subagent pane
 
 From 1024px wide, a turn with subagents opens the **Subagents** pane beside
 Chat, with one box for each subagent of the shown turn and attempt; the
 header's toggle counts them. A box shows the subagent's title, status,
-duration, type and model, the instructions it was given, and its own
-transcript: reasoning, messages and calls. Each box scrolls on its own and
-follows its newest record while the reader is at its end. While the pane
+duration, number of calls, type and model, the instructions it was given, and
+its own transcript: reasoning, messages and calls. Each box scrolls on its own
+and follows its newest record while the reader is at its end. While the pane
 shows, Chat leaves the subagents' own calls to it, keeping the calls that
 started them, and the **Tasks and subagents** window shows only the task list.
 A box's arrow opens the subagent's conversation in Chat, and the box shows
