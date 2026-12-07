@@ -105,6 +105,9 @@ class ModelSignInOffer(BaseModel):
 
     name: str
     base_url: str
+    #: The provider makes the owner's account itself: setting up is one click
+    #: here (``POST /v1/agent/model-sign-in/account``), with no trip to its page.
+    creates_account: bool = False
 
 
 class AgentConfigResponse(BaseModel):

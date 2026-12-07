@@ -163,6 +163,12 @@ move out of HybridInference and are retired.
    deployment may send that provider with its requests
    (`application/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+   A provider that makes the owner's account itself, in one click
+   (`model_sign_in.account_url`), is also sent one random handle per owner,
+   made for this alone and the same on every setup, so that it comes back to
+   the account it made. It is never matched to anything else there, and says
+   nothing about who the owner is here
+   ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
    Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
    which a Gateway's identity service may be, is allowed while it meets the
    three conditions in its
@@ -418,7 +424,9 @@ it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
 calls to that origin carry the secret too, all but one listing of the read
-below. It goes to that origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
+below, and so does the request that has the provider make an owner's account
+(`model_sign_in.account_url`, which must be on that origin). It goes to that
+origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model

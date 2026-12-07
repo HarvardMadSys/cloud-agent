@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import asyncpg
 
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
+from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -20,6 +21,7 @@ from cloud_agent.storage.repositories.operator_models import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
 
 _COLUMNS = (
     "id, user_id, name, base_url, models, api_key_ciphertext, "
@@ -258,6 +260,51 @@ class PostgresModelConnectionRepository:
                 count,
             )
         return True
+
+    async def claim_model_account(
+        self, *, user_id: str, handle: str, seconds: int
+    ) -> ModelAccountClaim | None:
+        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
+
+        One statement: the first claim inserts the owner's row with ``handle``,
+        and a later one takes the stored row only when no claim on it is still
+        running, so two setups at once cannot both hold it. The claim carries
+        the stored handle and its own end, which a later claim, taken only
+        after it, cannot share.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO agent_model_account_handles AS held (user_id, handle, claimed_until)
+                VALUES ($1, $2, NOW() + make_interval(secs => $3))
+                ON CONFLICT (user_id) DO UPDATE
+                    SET claimed_until = EXCLUDED.claimed_until
+                    WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
+                RETURNING held.handle, held.claimed_until
+                """,
+                user_id,
+                handle,
+                seconds,
+            )
+        if row is None:
+            return None
+        return ModelAccountClaim(handle=row["handle"], until=row["claimed_until"])
+
+    async def release_model_account(self, *, user_id: str, until: datetime) -> None:
+        """Give back the owner's claim that ends at ``until``; the handle stays.
+
+        A claim with another end was taken after this one expired, by a setup
+        still running, and stays.
+        """
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_model_account_handles SET claimed_until = NULL
+                WHERE user_id = $1 AND claimed_until = $2
+                """,
+                user_id,
+                until,
+            )
 
     async def commit_verified_update(
         self,

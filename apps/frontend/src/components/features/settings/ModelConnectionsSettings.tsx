@@ -194,7 +194,11 @@ function Connections() {
       {data && !available ? (
         <p className="mt-3 text-sm text-muted">{t('connections.unavailable')}</p>
       ) : null}
-      <ModelSignInCard list={data} editing={editing !== null} />
+      <ModelSignInCard
+        list={data}
+        editing={editing !== null}
+        onChanged={() => setReload((value) => value + 1)}
+      />
       {available && !editing ? (
         <button
           type="button"
