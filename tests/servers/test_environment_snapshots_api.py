@@ -186,10 +186,8 @@ async def test_a_prebuild_whose_snapshot_was_deleted_is_ended_at_its_claim(monke
         monkeypatch, {**_RUN, "purpose": "prebuild", "snapshot_id": "5" * 32}, snapshots
     )
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
-        # A host of the release before still names its snapshot capability.
         response = await http.post(
-            "/v1/agent/worker/environment-runs/claim",
-            json={"capabilities": ["environment-snapshot-v1"], "attestation": {}},
+            "/v1/agent/worker/environment-runs/claim", json={"attestation": {}}
         )
     assert response.status_code == 200 and response.json() is None
     store.environments.fail_environment_preflight.assert_awaited_once_with(

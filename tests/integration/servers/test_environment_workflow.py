@@ -65,7 +65,7 @@ async def test_environment_create_test_bind_rotate_reuse_and_archive_via_http(ap
     attestation = _claim_body("test-worker")["attestation"]
     response = await http.post(
         "/v1/agent/worker/environment-runs/claim",
-        json={"capabilities": [], "attestation": attestation},
+        json={"attestation": attestation},
     )
     assert response.status_code == 200, response.text
     leased = response.json()

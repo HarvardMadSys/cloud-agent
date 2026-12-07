@@ -10122,14 +10122,6 @@
             "additionalProperties": true,
             "title": "Attestation",
             "type": "object"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Capabilities",
-            "type": "array"
           }
         },
         "title": "ClaimTestInput",
