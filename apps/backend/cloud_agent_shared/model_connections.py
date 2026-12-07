@@ -42,30 +42,13 @@ from cloud_agent_shared.subscriptions import (
     subscription_runtime,
 )
 
-#: A host advertises this when its runner and sandbox manager can launch a
-#: member on an owner connection: the exact Base URL instead of the host-local
-#: Gateway relay, and the connection's identity in the process-fixed launch.
-#: A host without it must never claim such a turn, or it would run the turn's
-#: model id against the Gateway.
-MODEL_CONNECTION_CAPABILITY = "model-connections-v1"
-#: A host advertises this when it can also run a *translated* plan: install
-#: the protocol compatibility helper and launch the member's CLI behind it. A
-#: host with only ``model-connections-v1`` gets such a claim back.
-MODEL_PROTOCOL_COMPAT_CAPABILITY = "model-protocol-translation-v1"
-#: What a host running this release advertises for owner connections.
-HOST_MODEL_CONNECTION_CAPABILITIES = (MODEL_CONNECTION_CAPABILITY, MODEL_PROTOCOL_COMPAT_CAPABILITY)
 #: A host advertises this when its sandboxes reach the control plane's model
-#: relay (``AGENT_SANDBOX_MODEL_RELAY_URL`` names it on every group bridge) and
+#: relay (``AGENT_SANDBOX_MODEL_RELAY_URL`` names it on every group bridge), so
 #: its runner can launch a member on a *relayed* connection: one the deployment
-#: provides, whose key never leaves the control plane. A host without it gets
-#: such a claim back.
+#: provides, or an owner's whose requests must carry a secret the sandbox may
+#: not hold (``application.model_sign_in_secret``). Either way the key never
+#: leaves the control plane. A host without it gets such a claim back.
 MODEL_RELAY_CAPABILITY = "model-relay-v1"
-#: A host advertises this when it can also launch a member on an *owner's*
-#: connection through the model relay: one the control plane keeps the key of
-#: because requests to its provider must carry a secret the sandbox may not
-#: hold (``application.model_sign_in_secret``). A host of the release before
-#: refuses a relayed owner connection outright, so it gets such a claim back.
-MODEL_RELAY_OWNER_CAPABILITY = "model-relay-owner-v1"
 #: Where a host's sandboxes reach the model relay; its presence is what makes
 #: the host advertise :data:`MODEL_RELAY_CAPABILITY`.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
@@ -387,16 +370,12 @@ __all__ = [
     "CONNECTION_ID",
     "CONNECTION_ID_PATTERN",
     "DIRECT",
-    "HOST_MODEL_CONNECTION_CAPABILITIES",
     "LOCAL_TOKEN",
     "MAX_API_KEY_CHARS",
     "MAX_BASE_URL_CHARS",
     "MAX_MODELS",
-    "MODEL_CONNECTION_CAPABILITY",
     "MODEL_ID",
-    "MODEL_PROTOCOL_COMPAT_CAPABILITY",
     "MODEL_RELAY_CAPABILITY",
-    "MODEL_RELAY_OWNER_CAPABILITY",
     "MODEL_RELAY_URL_ENV",
     "MODEL_SOURCE_ID_PATTERN",
     "OPERATOR_CONNECTION_ID",

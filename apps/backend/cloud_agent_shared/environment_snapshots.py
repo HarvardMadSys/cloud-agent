@@ -20,11 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 from cloud_agent_shared.sandbox_restore import pullable_image
 
-#: A host can build environment snapshots and create a workspace from one. A
-#: prebuild is handed only to a replica that attests it, and a claim names a
-#: snapshot only to one.
-ENVIRONMENT_SNAPSHOT_CAPABILITY: Final = "environment-snapshot-v1"
-
 #: A snapshot is not handed out once it is this old: dependencies drift, and
 #: the bucket's lifecycle rule (30 days) must never remove one still in use.
 SNAPSHOT_MAX_AGE_DAYS: Final = 25
@@ -175,7 +170,6 @@ class EnvironmentSnapshotRef(BaseModel):
 
 
 __all__ = [
-    "ENVIRONMENT_SNAPSHOT_CAPABILITY",
     "LOCKFILE_NAMES",
     "MAX_LOCKFILES",
     "SETUP_MARKER_NAME",

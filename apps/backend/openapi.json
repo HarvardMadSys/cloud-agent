@@ -10116,20 +10116,12 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "What the claiming host process can do, and its attestation.",
+        "description": "The claiming host process's attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
             "title": "Attestation",
             "type": "object"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Capabilities",
-            "type": "array"
           }
         },
         "title": "ClaimTestInput",
