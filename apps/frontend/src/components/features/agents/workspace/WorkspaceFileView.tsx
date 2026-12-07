@@ -6,7 +6,7 @@ import { useT } from '@/components/providers';
 import type { AgentJobFileApi } from '@/lib/api/agents';
 import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
 
-import { basename, LargeFilePreview } from './WorkspaceImage';
+import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
 
 /** Rows rendered at once; the API already caps a preview at 512 KB. */
@@ -177,16 +177,11 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
   return failed ? (
     <PaneMessage>{t('workspaceFiles.imageFailed')}</PaneMessage>
   ) : (
-    <div className="flex min-h-0 items-center justify-center p-4">
-      {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt={t('workspaceFiles.previewAlt', { name: basename(path) })}
-        onError={() => setFailed(true)}
-        className="max-h-[28rem] max-w-full rounded object-contain"
-      />
-    </div>
+    <FittedImage
+      src={url}
+      alt={t('workspaceFiles.previewAlt', { name: basename(path) })}
+      onError={() => setFailed(true)}
+    />
   );
 }
 
@@ -295,6 +290,16 @@ function MarkdownPreview({
   );
 }
 
+/**
+ * Whether `FileBody` shows a picture, or a message in place of the contents,
+ * rather than text. It keeps in step with the cases `FileBody` takes first.
+ */
+function fillsPane(file: AgentJobFileApi, assets: FileAssets): boolean {
+  return (
+    (file.truncated && file.content == null) || Boolean(assets?.preview) || Boolean(file.binary)
+  );
+}
+
 function FileBody({
   jobId,
   file,
@@ -367,7 +372,10 @@ export function FileView({
   const assets = useFileAssets(file);
   const markdown = !file.binary && file.content != null && isMarkdownPath(file.path);
   return (
-    <>
+    // Text scrolls under the file's details, which stay in view. A picture, or
+    // a message in its place, fills the rest of the pane below them instead,
+    // so a picture grows with the pane, full screen included.
+    <div className={fillsPane(file, assets) ? 'flex h-full flex-col' : undefined}>
       <FileMeta
         file={file}
         assets={assets}
@@ -383,6 +391,6 @@ export function FileView({
         markdownView={markdown ? markdownView : null}
         onOpenFile={onOpenFile}
       />
-    </>
+    </div>
   );
 }
