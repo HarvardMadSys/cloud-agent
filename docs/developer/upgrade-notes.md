@@ -19,25 +19,25 @@ complete existing environment, so it imports newly registered settings once
 
 ### The schema kept for the previous release is dropped
 
-`0141_schema_baseline` drops what earlier revisions kept only for the control
-plane being replaced: `agent_attempt_ledger`, both identity namespace tables,
-the Gateway grant columns of memberships and Forks,
-`agent_threads.mcp_servers`, `agent_mcp_connections.server`,
-`settings_late_imported` and `last_worker_id` of `agent_runner_hosts`, and
-`agent_environment_bindings.overrides`. Three `CHECK`s lose a value nothing
-writes (`http-sse` as an MCP transport, `stopped_dirty` as a sandbox state,
-`migration` as a sandbox event source), and the revision fails on a row that
-holds one. It also recomputes `agent_admin_audit_log.actor_type` without two
-retired script actors and deletes the unused `ledger_idle_s` setting.
+`0141_schema_baseline` drops what earlier revisions kept only for older control
+planes: `agent_attempt_ledger`, the Gateway grant columns of Forks,
+`agent_threads.mcp_servers`, `agent_mcp_connections.server` and
+`agent_runner_hosts.settings_late_imported`. Two `CHECK`s lose a value nothing
+writes (`http-sse` as an MCP transport, `stopped_dirty` as a sandbox state),
+and the revision fails on a row that holds one. It also recomputes
+`agent_admin_audit_log.actor_type` without two retired script actors and
+deletes the unused `ledger_idle_s` setting.
 
-Until its replacement serves, the control plane being replaced cannot mint a
-residency or save a model connection: a turn whose claim fails stays queued for
-the next claim. Apply it with the writers stopped, or accept that for the
-length of the deployment. Only the audit log is rewritten; every other
-statement changes only the catalog, and each waits at most five seconds for its
-table's lock, so a long transaction fails the revision, which can be applied
-again, rather than stalling heartbeats. The downgrade puts every table, column
-and constraint back, empty.
+The control plane being replaced reads none of them, so it serves on this
+revision until its replacement does. What it still reads stays for the next
+revision: `agent_runner_hosts.last_worker_id`, the Gateway grant columns of
+memberships, `agent_environment_bindings.overrides` and both identity namespace
+tables. So does `migration` as a sandbox event source, which `0046` records for
+the groups a database already holds. Only the audit log is rewritten; every
+other statement changes only the catalog, and each waits at most five seconds
+for its table's lock, so a long transaction fails the revision, which can be
+applied again, rather than stalling heartbeats. The downgrade puts every table,
+column and constraint back, empty.
 
 ## When a change needs a note here
 

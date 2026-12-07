@@ -2,47 +2,45 @@
 
 The service has not been released (AGENTS.md §4), and every database that runs
 it, deployed or built by the tests and local stacks, is at the previous
-revision. Earlier revisions kept these only for the release being replaced;
-this one neither reads nor writes any of them:
+revision. Earlier revisions kept these only for control planes older than the
+one this release replaces, and neither of the two reads or writes any of them:
 
 - ``agent_attempt_ledger``, the copy of each attempt's Gateway grant
   (``0135_drop_attempt_grant``);
-- ``agent_identity_namespace`` and ``agent_local_identity_namespace``, which
-  refused a Gateway-era database and bound an empty one to the account system;
-- the Gateway grant of a membership's residency (``residency_grant_id``,
-  ``residency_binding_id``) and the grants a Fork's rotation replaced
-  (``previous_source_grant_id``, ``previous_target_grant_id``);
+- the grants a Fork's rotation replaced (``previous_source_grant_id``,
+  ``previous_target_grant_id``);
 - ``agent_threads.mcp_servers`` with its ``CHECK``, and
   ``agent_mcp_connections.server``: the provider-name MCP columns an API from
   before per-user connections read;
-- ``agent_runner_hosts.settings_late_imported`` (``0134``), and
-  ``last_worker_id``, which no host has reported since hosts stopped joining
-  by polling;
-- ``agent_environment_bindings.overrides``, the task-only variables a
-  workspace kept after they were removed; no binding holds any;
-- ``http-sse`` from the MCP transports, ``stopped_dirty`` from the sandbox
-  states and ``migration`` from the sandbox event sources (``0046``'s one-time
-  import): nothing writes any of them, and no row holds one;
+- ``agent_runner_hosts.settings_late_imported`` (``0134``);
+- ``http-sse`` from the MCP transports and ``stopped_dirty`` from the sandbox
+  states: nothing writes either, and no row holds one;
 - two actor ids of the retired production database's operations scripts from
   ``agent_admin_audit_log.actor_type``, which is computed again for every row;
 - ``ledger_idle_s``, a setting nothing reads, from ``agent_settings``.
 
-The id is the baseline's. The change after this one replaces the chain with a
-single revision under this id that builds the schema this one leaves, so a
-database at this revision is already at that baseline.
+The rest stays for the next revision. Four are unused by this release but not
+by the control plane it replaces, which serves on this schema until its
+replacement starts: ``agent_runner_hosts.last_worker_id`` (in every host
+projection, the heartbeat's included), the membership's ``residency_grant_id``
+and ``residency_binding_id`` (cleared at every residency mint),
+``agent_environment_bindings.overrides`` (read with every binding) and the two
+identity namespace tables (read at startup and when a model connection is
+saved). And ``migration`` stays a sandbox event source: ``0046``'s one-time
+import records one for every group a database already holds, and the events
+are append-only, so a database this chain upgrades keeps them.
 
-A deploy migrates while the previous control plane still serves. Until its
-replacement starts, that control plane fails to mint a residency (it clears
-the grant columns) or to save a model connection (it reads the account
-namespace); a turn whose claim fails stays queued for the next one. No earlier
-release is supported before the first one, so nothing here bridges that.
+The id is the baseline's. The next change replaces the chain up to here with
+one revision under this id, which builds the schema this one leaves, and drops
+the rest in a revision after it, where no ``0046`` is left to write one. A
+database at this revision is then already at the baseline.
 
 Each statement changes the catalog under its table's ``ACCESS EXCLUSIVE``
-lock; only ``actor_type`` rewrites its table, the audit log. Memberships,
-sandboxes and hosts are written on every heartbeat, so the revision waits at
-most ``lock_timeout`` (five seconds) for each lock: a long transaction holding
-one fails the migration, which rolls back with nothing changed and can be
-applied again, instead of stalling every heartbeat behind it.
+lock; only ``actor_type`` rewrites its table, the audit log. Hosts and
+sandboxes are written on every heartbeat, so the revision waits at most
+``lock_timeout`` (five seconds) for each lock: a long transaction holding one
+fails the migration, which rolls back with nothing changed and can be applied
+again, instead of stalling every heartbeat behind it.
 
 The downgrade puts every column, constraint and table back, empty. The setting
 is not restored: nothing read it.
@@ -109,15 +107,9 @@ def _replace_actor_type(expression: str) -> None:
 
 
 def upgrade() -> None:
-    """Drop the tables, columns and values kept for the release before this one."""
+    """Drop the tables, columns and values neither this release nor the last one uses."""
     op.execute(_LOCK_TIMEOUT_SQL)
     op.execute("DROP TABLE agent_attempt_ledger")
-    op.execute("DROP TABLE agent_identity_namespace")
-    op.execute("DROP TABLE agent_local_identity_namespace")
-    op.execute(
-        "ALTER TABLE agent_thread_sandbox_memberships "
-        "DROP COLUMN residency_grant_id, DROP COLUMN residency_binding_id"
-    )
     op.execute(
         "ALTER TABLE agent_session_forks "
         "DROP COLUMN previous_source_grant_id, DROP COLUMN previous_target_grant_id"
@@ -135,19 +127,7 @@ def upgrade() -> None:
                 CHECK (transport IN ('streamable-http', 'stdio'))
         """
     )
-    op.execute(
-        "ALTER TABLE agent_runner_hosts "
-        "DROP COLUMN settings_late_imported, DROP COLUMN last_worker_id"
-    )
-    op.execute("ALTER TABLE agent_environment_bindings DROP COLUMN overrides")
-    op.execute(
-        """
-        ALTER TABLE agent_sandbox_events
-            DROP CONSTRAINT agent_sandbox_events_source_check,
-            ADD CONSTRAINT agent_sandbox_events_source_check
-                CHECK (source IN ('system', 'admin', 'host'))
-        """
-    )
+    op.execute("ALTER TABLE agent_runner_hosts DROP COLUMN settings_late_imported")
     op.execute(
         f"""
         ALTER TABLE agent_sandboxes
@@ -177,21 +157,8 @@ def downgrade() -> None:
         """
     )
     op.execute(
-        """
-        ALTER TABLE agent_sandbox_events
-            DROP CONSTRAINT agent_sandbox_events_source_check,
-            ADD CONSTRAINT agent_sandbox_events_source_check
-                CHECK (source IN ('system', 'admin', 'host', 'migration'))
-        """
-    )
-    op.execute(
-        "ALTER TABLE agent_environment_bindings "
-        "ADD COLUMN overrides JSONB DEFAULT '[]'::jsonb NOT NULL"
-    )
-    op.execute(
         "ALTER TABLE agent_runner_hosts "
-        "ADD COLUMN settings_late_imported TEXT[] DEFAULT '{}'::text[] NOT NULL, "
-        "ADD COLUMN last_worker_id TEXT"
+        "ADD COLUMN settings_late_imported TEXT[] DEFAULT '{}'::text[] NOT NULL"
     )
     op.execute(
         """
@@ -213,33 +180,6 @@ def downgrade() -> None:
     op.execute(
         "ALTER TABLE agent_session_forks "
         "ADD COLUMN previous_source_grant_id TEXT, ADD COLUMN previous_target_grant_id TEXT"
-    )
-    op.execute(
-        "ALTER TABLE agent_thread_sandbox_memberships "
-        "ADD COLUMN residency_grant_id TEXT, ADD COLUMN residency_binding_id TEXT"
-    )
-    op.execute(
-        """
-        CREATE TABLE agent_local_identity_namespace (
-            singleton BOOLEAN DEFAULT true NOT NULL,
-            created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-            CONSTRAINT agent_local_identity_namespace_singleton_check CHECK (singleton),
-            CONSTRAINT agent_local_identity_namespace_pkey PRIMARY KEY (singleton)
-        )
-        """
-    )
-    op.execute(
-        """
-        CREATE TABLE agent_identity_namespace (
-            singleton BOOLEAN DEFAULT true NOT NULL,
-            gateway_issuer TEXT NOT NULL,
-            created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
-            CONSTRAINT agent_identity_namespace_gateway_issuer_check
-                CHECK (length(gateway_issuer) > 0),
-            CONSTRAINT agent_identity_namespace_singleton_check CHECK (singleton),
-            CONSTRAINT agent_identity_namespace_pkey PRIMARY KEY (singleton)
-        )
-        """
     )
     op.execute(
         """

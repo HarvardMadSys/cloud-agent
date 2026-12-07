@@ -2963,7 +2963,8 @@
             "enum": [
               "system",
               "admin",
-              "host"
+              "host",
+              "migration"
             ],
             "title": "Source",
             "type": "string"
