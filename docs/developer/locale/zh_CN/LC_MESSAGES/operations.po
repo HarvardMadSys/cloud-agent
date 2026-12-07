@@ -4266,14 +4266,9 @@ msgid ""
 "files, stored like a checkpoint."
 msgstr "环境带有安装脚本的新任务，可以从保存的安装结果启动：即安装完成后的容器，不含仓库文件，像检查点一样保存。"
 
-#: ../developer/operations.md:1867
-msgid ""
-"**Requirements.** Archives and **Save restorable checkpoints** must be "
-"on, and prebuilds go only to hosts that advertise `environment-"
-"snapshot-v1`."
-msgstr ""
-"**前提**。必须开启归档和 **Save restorable checkpoints**，预构建只分配给声明了 `environment-"
-"snapshot-v1` 的主机。"
+#: ../developer/operations.md:1864
+msgid "**Requirements.** Archives and **Save restorable checkpoints** must be on."
+msgstr "**前提**。必须开启归档和 **Save restorable checkpoints**。"
 
 #: ../developer/operations.md:1869
 msgid ""
@@ -6328,15 +6323,6 @@ msgstr ""
 "列出服务商的模型，使用刚输入的密钥或已保存的密钥（已保存的密钥只能用于保存时的 Base URL；否则返回 `422 "
 "model_connection_key_required`）。它占用一次每小时检查，不写入任何内容。"
 
-#: ../developer/operations.md:2923
-msgid ""
-"**Hosts.** Runners advertise `model-connections-v1`, and `model-protocol-"
-"translation-v1` when they can run a translated member; a runner without "
-"what a turn needs hands it back without spending an attempt."
-msgstr ""
-"**主机**。runner 声明 `model-connections-v1`，能运行经转换的成员时还声明 `model-protocol-"
-"translation-v1`；缺少某一轮所需能力的 runner 会把它退回，不消耗 attempt。"
-
 #: ../developer/operations.md:2926
 msgid ""
 "**What a turn does.** The claim carries the Base URL, protocol, "
@@ -6631,13 +6617,13 @@ msgstr "这个密钥只发往那台主机，不发往别处。"
 msgid "Before you set it:"
 msgstr "设置之前："
 
-#: ../developer/operations.md:3065
+#: ../developer/operations.md:3057
 msgid ""
-"Upgrade every server that has a model relay. Only a server advertising "
-"`model-relay-owner-v1` runs such a task, and a task waits until one is "
-"free. A deployment with no model relay should leave the secret empty."
+"Make sure a server has the model relay. Only a server advertising `model-"
+"relay-v1` runs such a task, and a task waits until one is free. A "
+"deployment with no model relay should leave the secret empty."
 msgstr ""
-"升级每一台带模型中继的服务器。只有通告 `model-relay-owner-v1` "
+"确保有一台服务器带模型中继。只有通告 `model-relay-v1` "
 "的服务器才会运行这类任务，任务会一直等到有这样的服务器空闲。没有模型中继的部署应当把密钥留空。"
 
 #: ../developer/operations.md:3068
@@ -7242,17 +7228,14 @@ msgstr ""
 "`AGENT_MODEL_TUNNEL_*`。这样的主机会声明 `model-"
 "relay-v1`；只有这些主机会接到使用部署提供模型的轮次，没有这样的主机时管理页面会发出警告。"
 
-#: ../developer/operations.md:3378
+#: ../developer/operations.md:3370
 msgid ""
-"Make sure at least one host advertises the model relay. Give a server set"
-" up before the model tunnel existed a new setup under **Admin → "
-"Servers**. A host that **Add server** did not set up needs a `model-"
-"tunnel` key of its own (`AGENT_MODEL_TUNNEL_*`) on its own account, "
-"allowed that one forward, and `AGENT_SANDBOX_MODEL_RELAY_URL=http"
-"://agent-models:8000`:"
+"Make sure at least one host advertises the model relay. A host that **Add"
+" server** did not set up needs a `model-tunnel` key of its own "
+"(`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, "
+"and `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:"
 msgstr ""
-"确保至少有一台主机声明了模型中继。在模型隧道出现之前配置的服务器，需要在 **Admin → Servers** 下重新配置。不是由 **Add "
-"server** 配置的主机，需要一把它自己的 `model-tunnel` "
+"确保至少有一台主机声明了模型中继。不是由 **Add server** 配置的主机，需要一把它自己的 `model-tunnel` "
 "密钥（`AGENT_MODEL_TUNNEL_*`），对应一个只允许这一项转发的独立账号，以及 "
 "`AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`："
 
