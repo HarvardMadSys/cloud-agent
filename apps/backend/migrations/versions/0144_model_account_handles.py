@@ -17,16 +17,16 @@ One new table and nothing else. The control plane being replaced never reads
 or writes it. The downgrade drops it: the provider's accounts stay, and an
 owner who sets up again afterwards is given a new account there.
 
-Revision ID: 0141_model_account_handles
-Revises: 0140_provider_sign_in
+Revision ID: 0144_model_account_handles
+Revises: 0143_drop_migration_event_source
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0141_model_account_handles"
-down_revision = "0140_provider_sign_in"
+revision = "0144_model_account_handles"
+down_revision = "0143_drop_migration_event_source"
 branch_labels = None
 depends_on = None
 
