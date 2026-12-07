@@ -32,9 +32,8 @@ class ControlPlaneEndpoint(ComputeValue):
 
     main_port: int = Field(ge=1, le=65535, strict=True)
     mcp_port: int = Field(ge=1, le=65535, strict=True)
-    #: The model relay's published port. ``None`` in a setup saved before
-    #: server setup gave Hosts the model relay's tunnel.
-    model_port: int | None = Field(default=None, ge=1, le=65535, strict=True)
+    #: The model relay's published port.
+    model_port: int = Field(ge=1, le=65535, strict=True)
     gateway_ip: str
     machine_identity: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -70,14 +69,12 @@ TUNNEL_POLICY_DIRECTORY = "/etc/ssh/sshd_config.d"
 TUNNEL_POLICY_PREFIX = "00-cloud-agent-tunnels-"
 
 
-def tunnel_leftovers(setup_id: str, *, model: bool) -> dict[str, list[str]]:
+def tunnel_leftovers(setup_id: str) -> dict[str, list[str]]:
     """What automatic setup created on the control-plane machine for one setup.
 
-    The accounts, and one sshd policy file for each. ``model`` says whether
-    the setup was given the model relay's tunnel, and with it a third account.
+    The accounts, one for each tunnel, and one sshd policy file for each.
     """
-    roles = ("control", "mcp", "model") if model else ("control", "mcp")
-    accounts = [tunnel_username(setup_id, role) for role in roles]
+    accounts = [tunnel_username(setup_id, role) for role in ("control", "mcp", "model")]
     return {
         "accounts": accounts,
         "ssh_policy_files": [
@@ -175,23 +172,11 @@ class SshTunnelSetup:
         endpoint: ControlPlaneEndpoint,
         reverse_port: int,
         setup_id: str,
-        model_public_key: str | None = None,
+        model_public_key: str,
     ) -> None:
-        """Authorize separate MCP/main/model keys and this Host's single reverse listener.
-
-        ``model_public_key`` is ``None`` for a setup saved before Hosts were
-        given the model relay's tunnel; that setup's Hosts keep running
-        without it.
-        """
-        keys = [mcp_public_key, control_public_key]
-        ports = [endpoint.main_port, endpoint.mcp_port]
-        if model_public_key is not None:
-            if endpoint.model_port is None:
-                raise ProviderError(
-                    "setup_configuration", "A model tunnel key needs the model relay's port"
-                )
-            keys.append(model_public_key)
-            ports.append(endpoint.model_port)
+        """Authorize separate MCP/main/model keys and this Host's single reverse listener."""
+        keys = [mcp_public_key, control_public_key, model_public_key]
+        ports = [endpoint.main_port, endpoint.mcp_port, endpoint.model_port]
         for key in keys:
             _validate_identity(setup_id, key)
         _validate_port(reverse_port)
@@ -214,10 +199,9 @@ class SshTunnelSetup:
             "setup_id": setup_id,
             "mcp_username": tunnel_username(setup_id, "mcp"),
             "control_username": tunnel_username(setup_id, "control"),
+            "model_key": model_public_key,
+            "model_username": tunnel_username(setup_id, "model"),
         }
-        if model_public_key is not None:
-            params["model_key"] = model_public_key
-            params["model_username"] = tunnel_username(setup_id, "model")
         await self._run(connection, params)
 
 
@@ -619,9 +603,8 @@ def entries(params):
     keys = [
         prefix + 'permitopen="127.0.0.1:' + str(endpoint['mcp_port']) + '" ' + params['mcp_key'] + tag + 'mcp',
         prefix + 'permitopen="127.0.0.1:' + str(endpoint['main_port']) + '",permitlisten="' + endpoint['gateway_ip'] + ':' + str(params['reverse_port']) + '" ' + params['control_key'] + tag + 'control',
+        prefix + 'permitopen="127.0.0.1:' + str(endpoint['model_port']) + '" ' + params['model_key'] + tag + 'model',
     ]
-    if params.get('model_key'):
-        keys.append(prefix + 'permitopen="127.0.0.1:' + str(endpoint['model_port']) + '" ' + params['model_key'] + tag + 'model')
     return keys
 
 def provision_account(username, entry, port, reverse=None):
@@ -649,8 +632,7 @@ def provision(params):
     provision_account(params['mcp_username'], expected[0], endpoint['mcp_port'])
     reverse = endpoint['gateway_ip'] + ':' + str(params['reverse_port'])
     provision_account(params['control_username'], expected[1], endpoint['main_port'], reverse)
-    if params.get('model_key'):
-        provision_account(params['model_username'], expected[2], endpoint['model_port'])
+    provision_account(params['model_username'], expected[2], endpoint['model_port'])
 
 def main():
     try:
@@ -667,8 +649,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 listening(params['endpoint']['main_port'])
                 listening(params['endpoint']['mcp_port'])
-                if params.get('model_key'):
-                    listening(params['endpoint']['model_port'])
+                listening(params['endpoint']['model_port'])
                 provision(params)
             result = {'ok': True}
         else:

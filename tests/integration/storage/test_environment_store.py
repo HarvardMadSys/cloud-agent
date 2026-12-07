@@ -14,7 +14,6 @@ from tests.support.follow_ups import append_follow_up
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_shared.environment import EnvironmentVariable
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -86,7 +85,7 @@ async def test_catalogue_bulk_reads_match_individual_environments(
 
 
 async def test_new_messages_keep_bound_versions_after_rotation_and_global_edit(
-    job_store, job_pool, monkeypatch
+    job_store, monkeypatch
 ):
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     await _save(
@@ -99,18 +98,6 @@ async def test_new_messages_keep_bound_versions_after_rotation_and_global_edit(
     env = await _save(job_store, variables=[{"name": "TOKEN", "value": "private-one"}])
     job = await _job(job_store, env)
     binding = job["environment_binding_id"]
-    # Task-only variables are no longer accepted; a workspace bound before
-    # their removal still has its own, and keeps them.
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_environment_bindings SET overrides=$2::jsonb WHERE id=$1",
-            binding,
-            json.dumps(
-                job_store.environments._environment_encode(
-                    [EnvironmentVariable(name="TASK_ONLY", value="override-one")]
-                )
-            ),
-        )
     await _save(
         job_store,
         environment_id=env["id"],
@@ -127,11 +114,7 @@ async def test_new_messages_keep_bound_versions_after_rotation_and_global_edit(
     )
     old = await job_store.environments.get_environment_binding("alice", binding)
     assert old.setup_script == "install"
-    assert old.values("runtime") == {
-        "GLOBAL": "global-one",
-        "TOKEN": "private-one",
-        "TASK_ONLY": "override-one",
-    }
+    assert old.values("runtime") == {"GLOBAL": "global-one", "TOKEN": "private-one"}
     new = await _job(job_store, await job_store.environments.get_environment("alice", env["id"]))
     assert (
         await job_store.environments.get_environment_binding("alice", new["environment_binding_id"])
@@ -867,73 +850,3 @@ async def test_environment_binding_indexes_cover_reverse_reference_cleanup(job_p
         "agent_environment_action_binding",
         "agent_environment_preparation_binding",
     } <= names
-
-
-async def test_downgrade_allows_unused_empty_binding_but_guards_execution(
-    job_store, job_pool, monkeypatch
-):
-    import runpy
-    from pathlib import Path
-    from types import SimpleNamespace
-
-    import asyncpg
-
-    migration = runpy.run_path(
-        str(
-            Path(__file__).resolve().parents[3]
-            / "apps/backend/migrations/versions/0065_environments.py"
-        )
-    )
-    statements = []
-    migration["downgrade"].__globals__["op"] = SimpleNamespace(execute=statements.append)
-    migration["downgrade"]()
-    sql = statements[0]
-    empty = await job_store.conversation_commands.create_job(
-        user_id="alice",
-        repo="org/repo",
-        task_prompt="plain",
-        runtime="codex",
-        model="test",
-        environment_selection={},
-    )
-    assert empty["environment_binding_id"]
-    async with job_pool.acquire() as conn:
-        transaction = conn.transaction()
-        await transaction.start()
-        try:
-            await conn.execute(sql)
-            assert not await conn.fetchval(
-                "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_name='agent_threads' AND column_name='environment_binding_id')"
-            )
-        finally:
-            await transaction.rollback()
-    # Even a verify-only test has a live container obligation and blocks removal.
-    env = await _save(job_store, script="")
-    run = await job_store.environments.create_environment_run(
-        "alice",
-        repo="org/repo",
-        base_sha="a" * 40,
-        selection={"environment_id": env["id"], "environment_id_provided": True},
-        key=None,
-    )
-    async with job_pool.acquire() as conn:
-        transaction = conn.transaction()
-        await transaction.start()
-        try:
-            with pytest.raises(asyncpg.PostgresError, match="drained"):
-                await conn.execute(sql)
-        finally:
-            await transaction.rollback()
-    await job_store.environments.cancel_environment_run("alice", run["id"])
-    configured = await _save(
-        job_store, environment_id=env["id"], revision=env["revision"], script="install"
-    )
-    await _job(job_store, configured)
-    async with job_pool.acquire() as conn:
-        transaction = conn.transaction()
-        await transaction.start()
-        try:
-            with pytest.raises(asyncpg.PostgresError, match="drained"):
-                await conn.execute(sql)
-        finally:
-            await transaction.rollback()

@@ -140,7 +140,7 @@ labels.
 |---|---|
 | Installation with no checkout and no image build | An execution host, Kata and real jobs |
 | Registry pulls and the digest of each running container | Any other architecture |
-| The read-only account-namespace check, then real Postgres migrations | Browser sign-in |
+| Real Postgres migrations | Browser sign-in |
 | Healthy API and MCP listeners and the right web labels | User-visible console behavior |
 | Refusal of conflicting configured images before pulling | Registry validation by the downstream resolver |
 
@@ -238,9 +238,9 @@ order, with the environment above set on each machine:
    bash /opt/cloud-agent/release/recipe/deploy/host/deploy.sh --phase prepare
    ```
 
-2. Prepare the database on the control-plane machine. This migrates and checks
-   the identity namespace; on a cold machine it also starts the API and MCP
-   listener that the host readiness probes need.
+2. Prepare the database on the control-plane machine. This migrates it; on a
+   cold machine it also starts the API and MCP listener that the host readiness
+   probes need.
 
    ```bash
    bash /opt/cloud-agent/release/recipe/deploy/control-plane/deploy.sh --phase prepare-database

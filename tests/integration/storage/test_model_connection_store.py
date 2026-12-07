@@ -8,11 +8,12 @@ import asyncpg
 import pytest
 from tests.support.agent_jobs import (
     claim_job as _claim,
-    create_job as _create_job,
-    reserve_shared_chat as _reserve_shared_chat,
+    create_job,
+    reserve_shared_chat,
     shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.follow_ups import append_follow_up
+from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
 from cloud_agent.application.model_connections import (
     bind_residency_access,
@@ -27,6 +28,16 @@ from cloud_agent_shared.model_connections import ProtocolPlan
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
+async def _create_job(store, **overrides) -> dict:
+    """A turn of the first owner unless the test names another: owners are accounts."""
+    return await create_job(store, **{"user_id": OWNER_ID, **overrides})
+
+
+async def _reserve_shared_chat(store, **kwargs) -> tuple[dict, dict, dict]:
+    """A reserved shared chat of the first owner."""
+    return await reserve_shared_chat(store, **{"user_id": OWNER_ID, **kwargs})
+
+
 def _facts(tag: str = "") -> dict:
     """One model's verification as a save stores it: Chat Completions worked."""
     return {
@@ -35,7 +46,8 @@ def _facts(tag: str = "") -> dict:
     }
 
 
-async def _connection(store, *, owner="user-1", name="Mine", models=("gpt-4.1",)) -> dict:
+async def _connection(store, *, owner=OWNER_ID, name="Mine", models=("gpt-4.1",)) -> dict:
+    await admit_owner(store, owner)
     return await store.model_connections.create_model_connection(
         user_id=owner,
         values={
@@ -65,31 +77,31 @@ async def test_connections_are_private_to_their_owner_and_names_are_unique_per_o
     mine = await _connection(job_store)
     with pytest.raises(ModelConnectionConflict):
         await _connection(job_store, name="mine")
-    theirs = await _connection(job_store, owner="user-2")
+    theirs = await _connection(job_store, owner=OTHER_OWNER_ID)
 
     assert [
         row["id"]
-        for row in await job_store.model_connections.list_model_connections(user_id="user-1")
+        for row in await job_store.model_connections.list_model_connections(user_id=OWNER_ID)
     ] == [mine["id"]]
     assert (
         await job_store.model_connections.get_model_connection(
-            user_id="user-2", connection_id=mine["id"]
+            user_id=OTHER_OWNER_ID, connection_id=mine["id"]
         )
         is None
     )
     assert (
         await job_store.model_connections.update_model_connection(
-            user_id="user-2", connection_id=mine["id"], changes={"enabled": False}
+            user_id=OTHER_OWNER_ID, connection_id=mine["id"], changes={"enabled": False}
         )
         is None
     )
     assert (
         await job_store.model_connections.delete_model_connection(
-            user_id="user-2", connection_id=mine["id"]
+            user_id=OTHER_OWNER_ID, connection_id=mine["id"]
         )
         is None
     )
-    assert theirs["user_id"] == "user-2"
+    assert theirs["user_id"] == OTHER_OWNER_ID
     assert mine["credential_revision"] == 1 and mine["enabled"] is True
 
 
@@ -114,7 +126,7 @@ async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_n
 
     # F1: unchanged values change nothing.
     renamed = await job_store.model_connections.update_model_connection(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=row["id"],
         changes={"name": "Renamed", "models": row["models"], "enabled": True},
     )
@@ -123,21 +135,21 @@ async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_n
 
     # Removing a model drops only its verification.
     removed = await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"models": ["gpt-4.1"]}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"models": ["gpt-4.1"]}
     )
     assert removed["credential_revision"] == 1 and set(removed["model_checks"]) == {"gpt-4.1"}
 
     # Nothing unverified reaches a new model, key or Base URL.
     assert (
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=row["id"], changes={"models": ["gpt-4.1", "gpt-5"]}
+            user_id=OWNER_ID, connection_id=row["id"], changes={"models": ["gpt-4.1", "gpt-5"]}
         )
         is None
     )
     for field, value in (("base_url", "https://other.example"), ("api_key_ciphertext", "c-2")):
         with pytest.raises(ValueError):
             await job_store.model_connections.update_model_connection(
-                user_id="user-1", connection_id=row["id"], changes={field: value}
+                user_id=OWNER_ID, connection_id=row["id"], changes={field: value}
             )
     assert (await _get(job_store, row))["models"] == ["gpt-4.1"]
 
@@ -153,13 +165,13 @@ async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_n
     assert set(added["model_checks"]) == {"gpt-4.1", "gpt-5"}
 
     disabled = await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"enabled": False}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": False}
     )
     again = await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"enabled": False}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": False}
     )
     enabled = await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"enabled": True}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": True}
     )
     assert disabled["credential_revision"] == 3
     assert again["credential_revision"] == 3, "disabling a disabled connection changes nothing"
@@ -170,20 +182,20 @@ async def test_only_actual_changes_raise_revisions_and_an_unverified_edit_adds_n
 async def test_a_deleted_connection_keeps_a_keyless_tombstone_and_frees_its_name(job_store):
     row = await _connection(job_store)
     deleted = await job_store.model_connections.delete_model_connection(
-        user_id="user-1", connection_id=row["id"]
+        user_id=OWNER_ID, connection_id=row["id"]
     )
 
     assert deleted["api_key_ciphertext"] is None
     assert deleted["enabled"] is False and deleted["deleted_at"] is not None
     assert deleted["credential_revision"] == 2
-    assert await job_store.model_connections.list_model_connections(user_id="user-1") == []
+    assert await job_store.model_connections.list_model_connections(user_id=OWNER_ID) == []
     tombstone = await job_store.model_connections.get_model_connection(
-        user_id="user-1", connection_id=row["id"]
+        user_id=OWNER_ID, connection_id=row["id"]
     )
     assert tombstone["deleted_at"] is not None, "a turn naming it reads as deleted"
     assert (
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=row["id"], changes={"enabled": True}
+            user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": True}
         )
         is None
     ), "a tombstone is never resurrected"
@@ -254,7 +266,7 @@ async def test_turns_carry_their_source_through_follow_ups(job_pool, job_store):
         await conn.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", first["id"])
 
     inherited = await append_follow_up(
-        job_pool, parent_job_id=first["id"], user_id="user-1", prompt="go on"
+        job_pool, parent_job_id=first["id"], user_id=OWNER_ID, prompt="go on"
     )
     assert inherited["model"] == "gpt-4.1"
     assert inherited["model_connection_id"] == connection["id"]
@@ -267,7 +279,7 @@ async def test_turns_carry_their_source_through_follow_ups(job_pool, job_store):
     gateway = await append_follow_up(
         job_pool,
         parent_job_id=inherited["id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         prompt="on the gateway",
         model="gpt-4.1",
         reasoning_effort="high",
@@ -283,7 +295,7 @@ async def test_turns_carry_their_source_through_follow_ups(job_pool, job_store):
     back = await append_follow_up(
         job_pool,
         parent_job_id=gateway["id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         prompt="back",
         model="gpt-4.1",
         model_connection_id=connection["id"],
@@ -296,14 +308,14 @@ async def test_turns_carry_their_source_through_follow_ups(job_pool, job_store):
     auto = await append_follow_up(
         job_pool,
         parent_job_id=back["id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         prompt="at the default",
         reset_reasoning_effort=True,
     )
     assert auto["model_connection_id"] == connection["id"]
     assert auto["reasoning_effort"] is None
 
-    preference = await job_store.model_preferences.get_model_preference("user-1")
+    preference = await job_store.model_preferences.get_model_preference(OWNER_ID)
     assert preference.last_model == "gpt-4.1"
     assert preference.last_model_connection_id == connection["id"]
 
@@ -313,7 +325,7 @@ async def test_a_waiting_message_keeps_the_source_sent_with_its_model(job_store)
     job, _claim, _sandbox = await _reserve_shared_chat(job_store)
     submitted = await job_store.pending_messages.submit_message(
         thread_id=job["thread_id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         prompt="later",
         skill_ids=None,
         attachment_ids=None,
@@ -326,7 +338,7 @@ async def test_a_waiting_message_keeps_the_source_sent_with_its_model(job_store)
 
     edited = await job_store.pending_messages.edit_message(
         thread_id=job["thread_id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         message_id=message["id"],
         revision=message["revision"],
         changes={"model": "gpt-4.1", "model_connection_id": None},
@@ -335,7 +347,7 @@ async def test_a_waiting_message_keeps_the_source_sent_with_its_model(job_store)
 
     unsourced = await job_store.pending_messages.submit_message(
         thread_id=job["thread_id"],
-        user_id="user-1",
+        user_id=OWNER_ID,
         prompt="inherit",
         skill_ids=None,
         attachment_ids=None,
@@ -372,12 +384,12 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
     }
 
     assert not await job_store.model_connections.bind_residency(
-        user_id="user-2", revision=1, **bind
+        user_id=OTHER_OWNER_ID, revision=1, **bind
     )
     assert not await job_store.model_connections.bind_residency(
-        user_id="user-1", revision=2, **bind
+        user_id=OWNER_ID, revision=2, **bind
     )
-    assert await job_store.model_connections.bind_residency(user_id="user-1", revision=1, **bind)
+    assert await job_store.model_connections.bind_residency(user_id=OWNER_ID, revision=1, **bind)
     member = await _membership(job_pool, job["thread_id"])
     assert member["residency_model_connection_id"] == connection["id"]
     assert member["residency_model_connection_revision"] == 1
@@ -385,7 +397,7 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
     # A current binding is not stale: nothing is released.
     assert (
         await job_store.model_connections.release_stale_residencies(
-            user_id="user-1", connection_id=connection["id"]
+            user_id=OWNER_ID, connection_id=connection["id"]
         )
         == []
     )
@@ -411,7 +423,7 @@ async def test_a_residency_binds_only_to_its_owners_current_connection(job_pool,
     assert await _commit(job_store, connection, {"api_key_ciphertext": "ciphertext-2"})
     assert (
         await job_store.model_connections.release_stale_residencies(
-            user_id="user-1", connection_id=connection["id"]
+            user_id=OWNER_ID, connection_id=connection["id"]
         )
         == []
     )
@@ -425,7 +437,7 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     connection = await _connection(job_store)
     job, _claim, sandbox = await _reserve_shared_chat(job_store)
     assert await job_store.model_connections.bind_residency(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=connection["id"],
         revision=1,
         thread_id=job["thread_id"],
@@ -436,22 +448,22 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
         assert await _commit(job_store, connection, {"api_key_ciphertext": "ciphertext-2"})
     elif change == "disable":
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=connection["id"], changes={"enabled": False}
+            user_id=OWNER_ID, connection_id=connection["id"], changes={"enabled": False}
         )
     else:
         await job_store.model_connections.delete_model_connection(
-            user_id="user-1", connection_id=connection["id"]
+            user_id=OWNER_ID, connection_id=connection["id"]
         )
 
     # Another owner cannot release it, even naming the same connection id.
     assert (
         await job_store.model_connections.release_stale_residencies(
-            user_id="user-2", connection_id=connection["id"]
+            user_id=OTHER_OWNER_ID, connection_id=connection["id"]
         )
         == []
     )
     released = await job_store.model_connections.release_stale_residencies(
-        user_id="user-1", connection_id=connection["id"]
+        user_id=OWNER_ID, connection_id=connection["id"]
     )
 
     assert released == [
@@ -463,7 +475,7 @@ async def test_a_change_to_the_connection_releases_the_residencies_started_befor
     ]
     assert (await _membership(job_pool, job["thread_id"]))["residency_status"] == "none"
     assert not await job_store.model_connections.bind_residency(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=connection["id"],
         revision=1,
         thread_id=job["thread_id"],
@@ -477,7 +489,7 @@ async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(job_p
     connection = await _connection(job_store)
     job, _claim, sandbox = await _reserve_shared_chat(job_store)
     bind = {
-        "user_id": "user-1",
+        "user_id": OWNER_ID,
         "connection_id": connection["id"],
         "revision": 1,
         "thread_id": job["thread_id"],
@@ -497,10 +509,10 @@ async def test_a_relayed_residency_is_bound_without_a_scan_copy_of_the_key(job_p
 
     # Bound as the owner's own, so a change to the connection still finds it.
     await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=connection["id"], changes={"enabled": False}
+        user_id=OWNER_ID, connection_id=connection["id"], changes={"enabled": False}
     )
     [released] = await job_store.model_connections.release_stale_residencies(
-        user_id="user-1", connection_id=connection["id"]
+        user_id=OWNER_ID, connection_id=connection["id"]
     )
     assert released["thread_id"] == job["thread_id"]
 
@@ -509,8 +521,9 @@ _CIPHER_SECRET = "model-connection-store-test-key-0123456789abcdef"
 
 
 async def _keyed_connection(store, *, name: str, key: str) -> dict:
+    await admit_owner(store, OWNER_ID)
     row = await store.model_connections.create_model_connection(
-        user_id="user-1",
+        user_id=OWNER_ID,
         values={
             "id": new_connection_id(),
             "name": name,
@@ -563,16 +576,16 @@ async def _second_shared_chat(store, sandbox_id: str) -> tuple[dict, dict, dict]
 
 async def _bind(store, row: dict, job: dict, generation: int) -> bool:
     current = await store.model_connections.get_model_connection(
-        user_id="user-1", connection_id=row["id"]
+        user_id=OWNER_ID, connection_id=row["id"]
     )
     return await bind_residency_access(
         store.model_connections,
-        user_id="user-1",
+        user_id=OWNER_ID,
         access=connection_access(
             current,
             ProtocolPlan("chat_completions", "chat_completions"),
             model_connection_cipher(),
-            user_id="user-1",
+            user_id=OWNER_ID,
             thread_id=job["thread_id"],
             model=job["model"],
         ),
@@ -646,7 +659,7 @@ async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
     assert await _bind(job_store, row, job, renewed["generation"])
     if then == "delete":
         await job_store.model_connections.delete_model_connection(
-            user_id="user-1", connection_id=row["id"]
+            user_id=OWNER_ID, connection_id=row["id"]
         )
 
     assert await _scan_copies(job_pool, group["sandbox_id"]) == {
@@ -656,7 +669,7 @@ async def test_a_key_a_group_used_stays_in_its_scan_after_rotation_or_deletion(
     if then == "delete":
         # The scan copies never stand in for the execution key.
         tombstone = await job_store.model_connections.get_model_connection(
-            user_id="user-1", connection_id=row["id"]
+            user_id=OWNER_ID, connection_id=row["id"]
         )
         assert tombstone["api_key_ciphertext"] is None
 
@@ -672,7 +685,7 @@ async def test_an_expired_residency_cannot_be_bound(job_pool, job_store):
             job["thread_id"],
         )
     assert not await job_store.model_connections.bind_residency(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=connection["id"],
         revision=1,
         thread_id=job["thread_id"],
@@ -686,23 +699,23 @@ async def test_an_expired_residency_cannot_be_bound(job_pool, job_store):
 async def test_reservations_are_atomic_all_or_nothing_and_need_no_connection(job_pool, job_store):
     """The budget covers verifying a connection that does not exist yet."""
     reserve = job_store.model_connections.reserve_model_connection_checks
-    assert await reserve(user_id="user-1", count=2, limit=3, seconds=3600)
+    assert await reserve(user_id=OWNER_ID, count=2, limit=3, seconds=3600)
     results = await asyncio.gather(
-        *(reserve(user_id="user-1", count=1, limit=3, seconds=3600) for _ in range(2))
+        *(reserve(user_id=OWNER_ID, count=1, limit=3, seconds=3600) for _ in range(2))
     )
     assert sorted(results) == [False, True], "two replicas cannot both take the last check"
-    other = await reserve(user_id="user-2", count=3, limit=3, seconds=3600)
+    other = await reserve(user_id=OTHER_OWNER_ID, count=3, limit=3, seconds=3600)
     assert other, "each owner's limit is their own"
     # A save that needs more than is left takes nothing at all.
-    assert await reserve(user_id="user-2", count=1, limit=4, seconds=3600)
-    assert not await reserve(user_id="user-2", count=2, limit=4, seconds=3600)
+    assert await reserve(user_id=OTHER_OWNER_ID, count=1, limit=4, seconds=3600)
+    assert not await reserve(user_id=OTHER_OWNER_ID, count=2, limit=4, seconds=3600)
     async with job_pool.acquire() as conn:
         counts = dict(
             await conn.fetch(
                 "SELECT user_id, count(*) FROM agent_model_connection_checks GROUP BY user_id"
             )
         )
-    assert counts == {"user-1": 3, "user-2": 4}
+    assert counts == {OWNER_ID: 3, OTHER_OWNER_ID: 4}
 
 
 @pytest.mark.parametrize("meanwhile", ["rotated", "moved", "disabled", "remodelled", "deleted"])
@@ -715,19 +728,19 @@ async def test_a_verified_edit_lands_only_on_the_row_its_verification_read(job_s
         assert await _commit(job_store, read, {"base_url": "https://newer.example"})
     elif meanwhile == "disabled":
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=row["id"], changes={"enabled": False}
+            user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": False}
         )
         # Even enabled again: the credential revision moved.
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=row["id"], changes={"enabled": True}
+            user_id=OWNER_ID, connection_id=row["id"], changes={"enabled": True}
         )
     elif meanwhile == "remodelled":
         await job_store.model_connections.update_model_connection(
-            user_id="user-1", connection_id=row["id"], changes={"models": ["gpt-4.1"]}
+            user_id=OWNER_ID, connection_id=row["id"], changes={"models": ["gpt-4.1"]}
         )
     else:
         await job_store.model_connections.delete_model_connection(
-            user_id="user-1", connection_id=row["id"]
+            user_id=OWNER_ID, connection_id=row["id"]
         )
     before = await _get(job_store, row)
 
@@ -742,10 +755,10 @@ async def test_a_model_removed_and_re_added_meanwhile_is_not_overwritten(job_sto
     row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
     read = await _get(job_store, row)
     removed = await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"models": ["gpt-4.1"]}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"models": ["gpt-4.1"]}
     )
     readded = await job_store.model_connections.commit_verified_update(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=row["id"],
         expected=removed,
         changes={"models": ["gpt-4.1", "o4-mini"]},
@@ -765,7 +778,7 @@ async def test_a_rename_made_meanwhile_does_not_block_a_verified_edit(job_store)
     row = await _connection(job_store)
     read = await _get(job_store, row)
     await job_store.model_connections.update_model_connection(
-        user_id="user-1", connection_id=row["id"], changes={"name": "Renamed meanwhile"}
+        user_id=OWNER_ID, connection_id=row["id"], changes={"name": "Renamed meanwhile"}
     )
     committed = await _commit(job_store, read, {"api_key_ciphertext": "ciphertext-2"})
     assert committed["name"] == "Renamed meanwhile"
@@ -791,7 +804,7 @@ async def test_a_rename_does_not_release_a_running_residency(job_pool, job_store
     connection = await _connection(job_store)
     job, _claim, sandbox = await _reserve_shared_chat(job_store)
     assert await job_store.model_connections.bind_residency(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=connection["id"],
         revision=1,
         thread_id=job["thread_id"],
@@ -799,13 +812,13 @@ async def test_a_rename_does_not_release_a_running_residency(job_pool, job_store
         scan_key_ciphertext="scan-1",
     )
     await job_store.model_connections.update_model_connection(
-        user_id="user-1",
+        user_id=OWNER_ID,
         connection_id=connection["id"],
         changes={"name": "Renamed", "models": connection["models"], "enabled": True},
     )
     assert (
         await job_store.model_connections.release_stale_residencies(
-            user_id="user-1", connection_id=connection["id"]
+            user_id=OWNER_ID, connection_id=connection["id"]
         )
         == []
     )

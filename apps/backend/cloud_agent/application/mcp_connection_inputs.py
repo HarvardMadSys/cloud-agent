@@ -28,7 +28,6 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.mcp import config_import, launch, sandbox_servers as sandbox
 from cloud_agent.mcp.launch import LaunchPlanError, build_launch_plan
 from cloud_agent.mcp.models import (
-    HTTP_SSE_UNSUPPORTED,
     AuthKind,
     ExecutionLocation,
     HeaderAuth,
@@ -54,17 +53,12 @@ def _no_encryption_key() -> Unavailable:
 
 
 def parse_transport(value: str) -> Transport:
-    """Read a transport name, refusing one this platform cannot carry."""
+    """Read a transport name."""
     try:
-        transport = Transport(value)
-    except ValueError:
-        transport = None
-    if transport is Transport.HTTP_SSE:
-        raise _invalid(HTTP_SSE_UNSUPPORTED)
-    if transport is None:
-        allowed = ", ".join(item.value for item in Transport if item is not Transport.HTTP_SSE)
-        raise _invalid(f"unknown transport {value!r}; use one of: {allowed}")
-    return transport
+        return Transport(value)
+    except ValueError as exc:
+        allowed = ", ".join(item.value for item in Transport)
+        raise _invalid(f"unknown transport {value!r}; use one of: {allowed}") from exc
 
 
 def parse_location(value: str) -> ExecutionLocation:
@@ -156,6 +150,8 @@ def validate_target(
         "args": list(spec.args),
         "env": dict(spec.env),
         "cwd": spec.cwd,
+        # Every stored launch has the key, and a launch sent back unchanged
+        # has to compare equal to it (edited_launch_spec).
         "mounts": [],
     }
     return None, rendered

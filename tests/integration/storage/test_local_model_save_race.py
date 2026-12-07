@@ -20,7 +20,6 @@ from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PRO
 from tests.unit.test_model_connection_compat_check import _KEY as PROVIDER_KEY
 
 from cloud_agent.application.model_connections import model_connection_cipher
-from cloud_agent.deployment.identity_namespace import ensure_local_namespace
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded
 from cloud_agent.storage.assembly import Storage
 
@@ -40,7 +39,6 @@ async def local_model_store(monkeypatch):
     # open_pool enforces the *_test_* database name, migrates and resets it.
     pool = await open_pool()
     try:
-        await ensure_local_namespace(pool)
         yield pool, Storage(pool)
     finally:
         await close_pool(pool)

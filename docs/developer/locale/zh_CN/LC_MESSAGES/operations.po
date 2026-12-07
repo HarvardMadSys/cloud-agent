@@ -480,19 +480,14 @@ msgstr ""
 #: ../developer/operations.md:150
 msgid ""
 "`AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both "
-"listeners; back it up apart from the database. `AGENT_SESSION_SECRET` is "
-"no longer read as a root, and a start that still names it without the "
-"root key is refused: set `AGENT_SETTINGS_ENCRYPTION_KEY` to its **same "
-"value** and remove it. Changing the root key needs the stored settings "
-"re-encrypted and a coordinated listener rollout; replacing the "
-"environment value alone makes existing ciphertext unreadable. The API "
-"refuses to replace or reset an existing credential encryption key without"
-" a separate re-encryption procedure."
+"listeners; back it up apart from the database. Changing the root key "
+"needs the stored settings re-encrypted and a coordinated listener "
+"rollout; replacing the environment value alone makes existing ciphertext "
+"unreadable. The API refuses to replace or reset an existing credential "
+"encryption key without a separate re-encryption procedure."
 msgstr ""
 "两个监听进程都以 `AGENT_SETTINGS_ENCRYPTION_KEY` "
-"作为设置根密钥；请把它与数据库分开备份。`AGENT_SESSION_SECRET` "
-"不再被当作根密钥读取，仍然只提供它而没有根密钥的启动会被拒绝：把 `AGENT_SETTINGS_ENCRYPTION_KEY` "
-"设为它的**同一个值**，然后删除它。更换根密钥需要重新加密已存设置，并协调各监听进程的发布；只替换环境变量会让现有密文无法读取。没有单独的重新加密流程时，API"
+"作为设置根密钥；请把它与数据库分开备份。更换根密钥需要重新加密已存设置，并协调各监听进程的发布；只替换环境变量会让现有密文无法读取。没有单独的重新加密流程时，API"
 " 会拒绝替换或重置已有的凭据加密密钥。"
 
 #: ../developer/operations.md:159
@@ -1918,17 +1913,14 @@ msgstr ""
 "**一个端点**。`/v1/agent/mcp` 把任务的各个连接合并成一个目录，五个适配器都把它作为一个名为 `session` "
 "的条目接收。它只响应请求。"
 
-#: ../developer/operations.md:847
+#: ../developer/operations.md:845
 msgid ""
 "**Streamable HTTP only.** A remote server is reached over Streamable "
 "HTTP. A server that offers only the HTTP+SSE transport of MCP 2024-11-05 "
-"is refused with an error that asks for its Streamable HTTP address, and a"
-" connection saved on that transport fails the same way until it is added "
-"again."
+"is refused with an error that asks for its Streamable HTTP address."
 msgstr ""
 "**只用 Streamable HTTP**。远程服务器通过 Streamable HTTP 访问。只提供 MCP 2024-11-05 的 "
-"HTTP+SSE 传输的服务器会被拒绝，错误信息会要求提供它的 Streamable HTTP "
-"地址；按这种传输保存的连接也会以同样的方式失败，直到重新添加。"
+"HTTP+SSE 传输的服务器会被拒绝，错误信息会要求提供它的 Streamable HTTP 地址。"
 
 #: ../developer/operations.md:852
 msgid ""
@@ -2162,20 +2154,21 @@ msgid ""
 "reference; app-server verifies MCP startup"
 msgstr "exec 和 app-server 共用合并中继的地址，以及令牌所在环境变量的引用；app-server 会确认 MCP 已经启动"
 
-#: ../developer/operations.md
+#: ../developer/operations.md:0
 msgid ""
-"trusted guest-root bootstrap atomically installs the deployment's exact "
-"relay URL as the sole server identity in `/etc/codex/requirements.toml` "
-"before launch; repository and user configuration cannot expand that "
+"trusted guest-root bootstrap atomically installs two server identities in"
+" `/etc/codex/requirements.toml` before launch: `session`, the "
+"deployment's exact relay URL, and `sandbox`, the image's MCP gateway at "
+"its fixed address; repository and user configuration cannot expand that "
 "system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained "
-"container's next Codex launch replaces that one-relay policy with the new"
-" URL, unless another Codex member of the group is still running; any "
+"container's next Codex launch replaces that policy with one naming the "
+"new URL, unless another Codex member of the group is still running; any "
 "other policy shape is refused, never replaced"
 msgstr ""
-"受信任的 guest-root 初始化程序会在启动之前，把这个部署确切的中继地址，作为唯一允许的服务器，以原子方式写入 "
-"`/etc/codex/requirements.toml`；仓库配置和用户配置都没法扩大这份系统白名单。`AGENT_SANDBOX_MCP_URL`"
-" 变了之后，保留容器下一次启动 Codex 时，会把这条\"只允许一个中继\"的策略换成新地址，除非组里还有别的 Codex "
-"成员正在运行；如果策略是别的形式，一律拒绝，绝不替换"
+"受信任的 guest-root 初始化程序会在启动之前，以原子方式把两个允许的服务器写入 "
+"`/etc/codex/requirements.toml`：`session` 是这个部署确切的中继地址，`sandbox` 是镜像中的 MCP"
+" 网关的固定地址；仓库配置和用户配置都没法扩大这份系统白名单。`AGENT_SANDBOX_MCP_URL` 变了之后，保留容器下一次启动 "
+"Codex 时，会把这份策略换成指向新地址的策略，除非组里还有别的 Codex 成员正在运行；如果策略是别的形式，一律拒绝，绝不替换"
 
 #: ../developer/operations.md
 msgid "`pi`"
@@ -4273,14 +4266,9 @@ msgid ""
 "files, stored like a checkpoint."
 msgstr "环境带有安装脚本的新任务，可以从保存的安装结果启动：即安装完成后的容器，不含仓库文件，像检查点一样保存。"
 
-#: ../developer/operations.md:1867
-msgid ""
-"**Requirements.** Archives and **Save restorable checkpoints** must be "
-"on, and prebuilds go only to hosts that advertise `environment-"
-"snapshot-v1`."
-msgstr ""
-"**前提**。必须开启归档和 **Save restorable checkpoints**，预构建只分配给声明了 `environment-"
-"snapshot-v1` 的主机。"
+#: ../developer/operations.md:1864
+msgid "**Requirements.** Archives and **Save restorable checkpoints** must be on."
+msgstr "**前提**。必须开启归档和 **Save restorable checkpoints**。"
 
 #: ../developer/operations.md:1869
 msgid ""
@@ -5157,16 +5145,14 @@ msgstr ""
 "网络上的地址是一个内网地址，主机规则对每个组都会拒绝它。隧道使用 "
 "SSH，是为了让每个服务继续只监听回环地址；如果把它们绑定到共享网络上，限定范围的 MCP 令牌和主机凭据就会以明文出现在那里。"
 
-#: ../developer/operations.md:2364
+#: ../developer/operations.md:2361
 msgid ""
 "`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox "
 "manager, the two tunnels and two networks: the stack's own network and "
-"the route-less relay network. A host environment that still sets the "
-"removed inference tunnel (`AGENT_GATEWAY_URL`, `AGENT_GATEWAY_HOSTNAME`, "
-"`AGENT_TUNNEL_*`) is refused."
+"the route-less relay network."
 msgstr ""
 "`deploy/host/docker-compose.sandbox.yml` 包含 runner、Sandbox "
-"Manager、两条隧道和两个网络：服务组自己的网络，以及没有路由的中继网络。仍在设置已删除的推理隧道（`AGENT_GATEWAY_URL`、`AGENT_GATEWAY_HOSTNAME`、`AGENT_TUNNEL_*`）的主机环境会被拒绝。"
+"Manager、两条隧道和两个网络：服务组自己的网络，以及没有路由的中继网络。"
 
 #: ../developer/operations.md
 msgid ""
@@ -6337,15 +6323,6 @@ msgstr ""
 "列出服务商的模型，使用刚输入的密钥或已保存的密钥（已保存的密钥只能用于保存时的 Base URL；否则返回 `422 "
 "model_connection_key_required`）。它占用一次每小时检查，不写入任何内容。"
 
-#: ../developer/operations.md:2923
-msgid ""
-"**Hosts.** Runners advertise `model-connections-v1`, and `model-protocol-"
-"translation-v1` when they can run a translated member; a runner without "
-"what a turn needs hands it back without spending an attempt."
-msgstr ""
-"**主机**。runner 声明 `model-connections-v1`，能运行经转换的成员时还声明 `model-protocol-"
-"translation-v1`；缺少某一轮所需能力的 runner 会把它退回，不消耗 attempt。"
-
 #: ../developer/operations.md:2926
 msgid ""
 "**What a turn does.** The claim carries the Base URL, protocol, "
@@ -6640,13 +6617,13 @@ msgstr "这个密钥只发往那台主机，不发往别处。"
 msgid "Before you set it:"
 msgstr "设置之前："
 
-#: ../developer/operations.md:3065
+#: ../developer/operations.md:3057
 msgid ""
-"Upgrade every server that has a model relay. Only a server advertising "
-"`model-relay-owner-v1` runs such a task, and a task waits until one is "
-"free. A deployment with no model relay should leave the secret empty."
+"Make sure a server has the model relay. Only a server advertising `model-"
+"relay-v1` runs such a task, and a task waits until one is free. A "
+"deployment with no model relay should leave the secret empty."
 msgstr ""
-"升级每一台带模型中继的服务器。只有通告 `model-relay-owner-v1` "
+"确保有一台服务器带模型中继。只有通告 `model-relay-v1` "
 "的服务器才会运行这类任务，任务会一直等到有这样的服务器空闲。没有模型中继的部署应当把密钥留空。"
 
 #: ../developer/operations.md:3068
@@ -7341,17 +7318,14 @@ msgstr ""
 "`AGENT_MODEL_TUNNEL_*`。这样的主机会声明 `model-"
 "relay-v1`；只有这些主机会接到使用部署提供模型的轮次，没有这样的主机时管理页面会发出警告。"
 
-#: ../developer/operations.md:3420
+#: ../developer/operations.md:3412
 msgid ""
-"Make sure at least one host advertises the model relay. Give a server set"
-" up before the model tunnel existed a new setup under **Admin → "
-"Servers**. A host that **Add server** did not set up needs a `model-"
-"tunnel` key of its own (`AGENT_MODEL_TUNNEL_*`) on its own account, "
-"allowed that one forward, and `AGENT_SANDBOX_MODEL_RELAY_URL=http"
-"://agent-models:8000`:"
+"Make sure at least one host advertises the model relay. A host that **Add"
+" server** did not set up needs a `model-tunnel` key of its own "
+"(`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, "
+"and `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:"
 msgstr ""
-"确保至少有一台主机声明了模型中继。在模型隧道出现之前配置的服务器，需要在 **Admin → Servers** 下重新配置。不是由 **Add "
-"server** 配置的主机，需要一把它自己的 `model-tunnel` "
+"确保至少有一台主机声明了模型中继。不是由 **Add server** 配置的主机，需要一把它自己的 `model-tunnel` "
 "密钥（`AGENT_MODEL_TUNNEL_*`），对应一个只允许这一项转发的独立账号，以及 "
 "`AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`："
 

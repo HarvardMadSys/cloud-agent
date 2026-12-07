@@ -36,7 +36,6 @@ class AgentRunnerHost(BaseModel):
 
     host: str
     active: bool
-    last_worker_id: str | None
     first_seen_at: datetime
     last_seen_at: datetime
     seconds_since_seen: float = Field(

@@ -55,15 +55,12 @@ async def _lock_admitted_local_owner(conn: asyncpg.Connection, user_id: str) -> 
     a locking JOIN can return their old statement snapshot after waiting on
     a revocation. The separate statement sees the committed change; this
     SHARE lock then keeps approval stable until the connection write commits.
-    Gateway owners have no local account and keep their existing behaviour.
     """
     local = await conn.fetchval(
         "SELECT 1 FROM agent_local_accounts WHERE id = $1 FOR SHARE", user_id
     )
     if not local:
-        if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM agent_local_identity_namespace)"):
-            raise ModelConnectionAccessEnded
-        return
+        raise ModelConnectionAccessEnded
     admitted = await conn.fetchval(
         "SELECT coalesce((SELECT has_use FROM agent_local_account_access WHERE account_id = $1), "
         "FALSE)",

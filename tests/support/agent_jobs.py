@@ -188,6 +188,7 @@ async def reserve_retained_chat(
 async def reserve_shared_chat(
     store: Storage,
     *,
+    user_id: str = "user-1",
     metadata: dict | None = None,
     plugins: list[dict] | None = None,
     task_prompt: str = "fix the flaky test",
@@ -212,6 +213,7 @@ async def reserve_shared_chat(
     assert online is not None and online["status"] == "online"
     job = await create_job(
         store,
+        user_id=user_id,
         repo=repo,
         base_sha=base_sha,
         metadata=metadata,

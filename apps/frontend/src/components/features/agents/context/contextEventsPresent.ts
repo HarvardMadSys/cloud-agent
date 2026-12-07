@@ -27,7 +27,6 @@ const SOURCES = [
   'cli_compact_boundary',
   'codex_context_compaction',
   'codex_thread_compacted',
-  'pi_compaction_raw',
   'opencode_session_compacted',
   'turn_settings',
   'request_usage',

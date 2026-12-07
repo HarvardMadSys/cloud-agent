@@ -17,19 +17,18 @@
 # before the split invoked.
 #
 # The phases exist because the release design sequences them across two
-# machines (#270): both sides prepare, *then* this side prepares the database
-# and checks the namespace, *then* the runner host publishes its generation,
-# and only then does this side activate. A deployer that can only invoke the
-# whole script cannot express that order — and cannot get it by running the
-# whole script first, which would switch public services ahead of the host.
+# machines (#270): both sides prepare, *then* this side prepares the database,
+# *then* the runner host publishes its generation, and only then does this side
+# activate. A deployer that can only invoke the whole script cannot express that
+# order — and cannot get it by running the whole script first, which would
+# switch public services ahead of the host.
 #
 #   prepare           build or pull the images. Replaces nothing.
-#   prepare-database  start Postgres, check the account namespace, migrate,
-#                     and on a cold machine start the API and MCP relay the
-#                     host's readiness probe needs. Migrations stay
-#                     backwards-compatible with the API that is still running,
-#                     and starting a service nothing is running replaces
-#                     nothing, so this phase too replaces nothing.
+#   prepare-database  start Postgres, migrate, and on a cold machine start
+#                     the API and MCP relay the host's readiness probe needs.
+#                     Migrations stay backwards-compatible with the API that is
+#                     still running, and starting a service nothing is running
+#                     replaces nothing, so this phase too replaces nothing.
 #   activate          the compatibility fence, the stack, the health checks and
 #                     the record of what is deployed.
 #   abandon           stop what this deployment started and never activated, and
@@ -175,31 +174,6 @@ from_env() {
   value="${value%\'}"; value="${value#\'}"
   printf '%s' "$value"
 }
-
-# Configuration for the removed Gateway sign-in, admission and inference is
-# refused before anything is pulled, migrated or replaced. Compose would drop
-# these from the containers' environment without a word, so the deployment
-# would start as if they were never set; the control plane refuses them too.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_SESSION_REDIRECT_URI \
-  AGENT_WEB_GATEWAY_URL AGENT_WEB_FEATURE_RAG AGENT_GATEWAY_SSH_HOST \
-  GATEWAY_AUTHORIZE_URL GATEWAY_BASE_URL \
-  GATEWAY_GRANT_BASE_PATH GATEWAY_GRANT_BINDING_ID GATEWAY_GRANT_DISPATCH_TOKEN \
-  GATEWAY_ISSUER GATEWAY_JWKS_URL IDENTITY_ALLOWED_REDIRECTS IDENTITY_ISSUER \
-  IDENTITY_JWT_PRIVATE_KEY IDENTITY_JWT_RETIRING_PUBLIC_KEYS \
-  AGENT_ONCALL_DISPATCH_TOKEN AGENT_ONCALL_USER_ID; do
-  [[ -z "$(from_env "$retired")" ]] \
-    || die "remove ${retired} from this deployment's .env: Cloud Agent no longer supports Gateway sign-in or Gateway inference (see docs/developer/upgrade-notes.md#independent-accounts-cutover)"
-done
-
-# The settings root key's retired name is refused before anything starts: the
-# keys service and the control plane would refuse it too, after the pull. The
-# key is the value, so the same value under the new name reads every setting.
-if [[ -n "$(from_env AGENT_SESSION_SECRET)" ]]; then
-  if [[ -z "$(from_env AGENT_SETTINGS_ENCRYPTION_KEY)" ]]; then
-    die "AGENT_SESSION_SECRET in this deployment's .env is no longer read as the settings root key: set AGENT_SETTINGS_ENCRYPTION_KEY to the same value (every saved setting stays readable), then remove AGENT_SESSION_SECRET (see docs/developer/upgrade-notes.md)"
-  fi
-  die "remove AGENT_SESSION_SECRET from this deployment's .env: nothing reads it, and AGENT_SETTINGS_ENCRYPTION_KEY is the settings root key"
-fi
 
 # The target API uses the same exact generation as the deployment waiter when
 # deciding whether a replica may materialize a new retained group. Export it
@@ -384,13 +358,6 @@ if runs_phase prepare-database; then
   # plain detached `up` returns as soon as the container has started, which can
   # still let Alembic race Postgres initialization on a fresh volume.
   compose up -d --wait --wait-timeout "${HEALTH_TIMEOUT}" postgres
-  # Check the account boundary before the database is migrated, read-only and
-  # on whatever schema it has: a Gateway-era database is refused before
-  # anything changes it, and is left as it was. A refusal here also leaves the
-  # running API and relay intact.
-  log "checking that the Agent database is empty or holds Cloud Agent accounts"
-  compose run --rm --no-deps control-plane \
-    python -m cloud_agent.deployment.identity_namespace --check
   log "migrating deployment database"
   compose run --rm --no-deps migrate
 
@@ -462,7 +429,7 @@ ensure_bootstrap_listeners() {
 }
 
 # The database phase ends with the listeners a cold machine needs, and the
-# probes above therefore run after the identity check exactly as they did when
+# probes above therefore run after the migration exactly as they did when
 # this script was one pass. A second guard rather than a call inside the block:
 # a function defined above `compose build` would put its text before every fence
 # this repository pins by position.

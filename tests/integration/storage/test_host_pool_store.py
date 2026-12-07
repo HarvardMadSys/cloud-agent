@@ -6,9 +6,9 @@ single-use token is a statement about an UPDATE's predicate; "capabilities
 superset" is a jsonb containment operator. None of those can be tested against
 a fake without testing the fake.
 
-The ``host_pool_db`` fixture applies Alembic — the host pool's tables are
-in `0001_schema_baseline` — exactly as a deploy does, so a migration that
-produces a nearly-right schema fails here rather than at cutover.
+The ``host_pool_db`` fixture applies Alembic exactly as a deploy does, so a
+migration that produces a nearly-right schema fails here rather than at
+cutover.
 """
 
 from __future__ import annotations

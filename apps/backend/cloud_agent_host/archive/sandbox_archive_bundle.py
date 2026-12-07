@@ -11,7 +11,7 @@ Docker's stream, without coupling this primitive to Docker or the manager.
 
 Fetching and writing are separate steps. :func:`spool_sandbox_archive` fetches
 the inputs once, and its spool can then be written at more than one gzip
-level, so a caller can find the level an earlier bundle was written at
+level, so a caller whose bundle outgrew a limit at one level can try another
 without asking Docker for the same bytes again.
 :func:`build_sandbox_archive_bundle` does both for one level.
 """

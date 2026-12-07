@@ -283,7 +283,6 @@ async def test_sensitive_access_has_its_own_filter(audit_api) -> None:
         "agent.database.backup.download",
         "agent.database.pgadmin.open",
         "agent.database.query",
-        "agent.run.event_content.read",
     }
     entries = response.json()["entries"]
     assert [entry["kind"] for entry in entries] == ["access", "access"]
@@ -308,4 +307,4 @@ def test_every_action_falls_under_one_filter() -> None:
     assert category("agent.sandbox.stop") == "sandboxes"
     assert category("agent.local_signup_domain.add") == "access_control"
     assert category("agent.runner_host_extra.drain") is None
-    assert category("agent.run.event_content.read") == "sensitive_access"
+    assert category("agent.database.backup.download") == "sensitive_access"

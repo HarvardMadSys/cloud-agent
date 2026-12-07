@@ -48,12 +48,9 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
 
-# Final states that never upload. ``blocked`` is the spelling of ``skipped``
-# that brokers wrote before it. A final marker lives on the host's disk with
-# its stopped group, and no migration rewrites it, so it is read exactly like
-# ``skipped``: such a group finishes its lifecycle on its next stop or resume.
-_UNARCHIVED_FINAL_STATES = frozenset({"skipped", "blocked"})
-_COMPLETED_FINAL_STATES = frozenset({"uploaded"}) | _UNARCHIVED_FINAL_STATES
+# The final states that complete a stopped lifecycle: ``uploaded``, and
+# ``skipped``, which never uploads.
+_COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",
@@ -1106,11 +1103,6 @@ class SandboxArchiveController:
                 raise SandboxError("sandbox checkpoints are disabled; snapshots are unavailable")
             slot.active += 1
             return slot
-
-    @property
-    def snapshots_available(self) -> bool:
-        """Whether this sandbox manager can build and load installation snapshots."""
-        return self._checkpoint_capture is not None
 
     def capture_environment_snapshot(
         self,

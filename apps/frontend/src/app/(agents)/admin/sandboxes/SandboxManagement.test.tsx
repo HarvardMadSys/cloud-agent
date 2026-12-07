@@ -355,7 +355,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { state: 'running' },
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
@@ -381,7 +380,6 @@ describe('sandbox member visibility and control', () => {
     { state: 'provisioning', host_last_heartbeat_at: null, container_id: null },
     { state: 'starting', host_last_heartbeat_at: null },
     { state: 'stopping', host_last_heartbeat_at: null },
-    { state: 'stopped_dirty', host_last_heartbeat_at: null },
     { state: 'lost', host_last_heartbeat_at: null, container_id: null },
   ] as const)(
     'removes an idle stale entry without requesting physical deletion: %j',
@@ -781,7 +779,6 @@ describe('archive before physical sandbox deletion', () => {
 
   it.each([
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },

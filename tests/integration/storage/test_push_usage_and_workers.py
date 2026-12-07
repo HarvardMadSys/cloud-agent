@@ -1,9 +1,9 @@
 """Usage, queue and approval hints, and the MCP relay's wake-up, on Postgres.
 
-Migration ``0032``. Owners' tabs are told, by job or conversation, when usage,
-the message queue or a tool approval changed. Its publication hints and the
-wake-ups of the snapshot, publish and ledger workers went with those workers:
-``0132`` and ``0133`` drop them. Negative answers are made exact with a
+Owners' tabs are told, by job or conversation, when usage, the message queue
+or a tool approval changed. The publication hints and the wake-ups of the
+snapshot, publish and ledger workers went with those workers. Negative
+answers are made exact with a
 sentinel: Postgres delivers notifications in commit order, so if the sentinel
 sent afterwards is the next one heard, nothing was sent before it.
 """
@@ -14,9 +14,7 @@ import json
 
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
-from tests.support.db import db_config
 from tests.support.mcp_connections import connect as _connect, invocation as _invocation
-from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.pg_listen import listen as _listen
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
@@ -24,10 +22,6 @@ from cloud_agent.workers.mcp_decision_signal import CHANNEL as DECISIONS
 from cloud_agent.workers.owner_change_signal import CHANNEL as OWNER
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-#: The channel ``0032``'s triggers woke the control plane's background workers
-#: on, until ``0133`` dropped them with the workers.
-BACKGROUND = "agent_background_work"
 
 
 def _owner_hints(payloads: list[str], kind: str) -> list[tuple[str, str]]:
@@ -194,46 +188,3 @@ async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(job_store,
         assert await decisions.until_quiet(job_pool) == []
     finally:
         await decisions.connection.close()
-
-
-async def test_the_hints_and_wake_ups_go_with_a_downgrade_and_come_back(job_store, job_pool):
-    config = db_config()
-    # What 0032 made and stands at head: 0132, 0133 and 0135 dropped the rest.
-    standing = {
-        "agent_notify_owner",
-        "agent_notify_queue_changed",
-        "agent_notify_mcp_changed",
-        "agent_notify_mcp_decided",
-    }
-
-    async def functions() -> set[str]:
-        async with job_pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT proname FROM pg_proc WHERE proname IN ("
-                "'agent_notify_owner', 'agent_notify_usage_changed', "
-                "'agent_notify_queue_changed', 'agent_notify_mcp_changed', "
-                "'agent_notify_publication_changed', 'agent_notify_background', "
-                "'agent_notify_background_snapshot_state', 'agent_wake_background_from_trigger', "
-                "'agent_notify_mcp_decided')"
-            )
-        return {row["proname"] for row in rows}
-
-    assert await functions() == standing
-    # Seed with the current writer before restoring the historical schema:
-    # newer thread columns need not exist at the revision under test.
-    job = await _create_job(job_store)
-    try:
-        downgrade_to(config, "0031_owner_change_notify")
-        assert await functions() == set()
-        background = await _listen(BACKGROUND)
-        try:
-            async with job_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", job["id"]
-                )
-            assert await background.until_quiet(job_pool) == []
-        finally:
-            await background.connection.close()
-    finally:
-        apply_migrations(config)
-    assert await functions() == standing

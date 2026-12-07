@@ -220,8 +220,8 @@ async def _insert_row(
 
 
 #: Names the one row whose owner the writing transaction wakes itself, after
-#: its commit, as ``<kind>:<id>``: ``agent_notify_owner_change`` (migration
-#: ``0139``) then leaves that row's notification out of the transaction. It is
+#: its commit, as ``<kind>:<id>``: ``agent_notify_owner_change`` then leaves
+#: that row's notification out of the transaction. It is
 #: set with ``is_local``, so it ends with the transaction.
 OWNER_WAKE_AFTER_COMMIT = "cloud_agent.owner_wake_after_commit"
 

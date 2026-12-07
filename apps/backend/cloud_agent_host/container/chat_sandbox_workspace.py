@@ -56,13 +56,6 @@ ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S = ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
-#: Where an earlier release kept the same homes. Nothing reads them, but a
-#: sandbox it created may still hold one, private to its member, so permission
-#: normalization never enters them: it would open the member's own home to its
-#: siblings, and fail on the first sibling's home it cannot read.
-_EARLIER_MEMBER_HOME_COLLECTIONS = tuple(
-    f"{CHAT_STATE_DIR}/{runtime}-members" for runtime in ("codex", "opencode", "kilo")
-)
 #: Opens a new chat's imported tree to the shared group, run as the sandbox
 #: user before its first turn. Only the sandbox user's own files change. A
 #: workspace started from an installation snapshot already holds the
@@ -177,10 +170,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # Normalize shared roots while pruning every private-home collection.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.
-        trusted_prunes = "".join(
-            f"-o -path {path} "
-            for path in PRIVATE_MEMBER_HOME_COLLECTIONS + _EARLIER_MEMBER_HOME_COLLECTIONS
-        )
+        trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
             "set -eu; uid=$1; "
             f'normalize() {{ find "$@" -xdev -uid "$uid" {_OPEN_TO_GROUP}; }}; '

@@ -2024,7 +2024,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -2964,8 +2963,7 @@
             "enum": [
               "system",
               "admin",
-              "host",
-              "migration"
+              "host"
             ],
             "title": "Source",
             "type": "string"
@@ -7096,17 +7094,6 @@
             "title": "Last Seen At",
             "type": "string"
           },
-          "last_worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Worker Id"
-          },
           "launch_error": {
             "anyOf": [
               {
@@ -7357,7 +7344,6 @@
         "required": [
           "host",
           "active",
-          "last_worker_id",
           "first_seen_at",
           "last_seen_at",
           "seconds_since_seen",
@@ -10130,20 +10116,12 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "What the claiming host process can do, and its attestation.",
+        "description": "The claiming host process's attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
             "title": "Attestation",
             "type": "object"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Capabilities",
-            "type": "array"
           }
         },
         "title": "ClaimTestInput",
@@ -28429,7 +28407,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -33808,7 +33785,6 @@
                 "running",
                 "stopping",
                 "stopped",
-                "stopped_dirty",
                 "lost",
                 "cold",
                 "restoring"

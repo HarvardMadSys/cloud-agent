@@ -191,25 +191,9 @@ refuse_lost_database_credentials() {
   fi
 }
 
-refuse_retired_env() {
-  # A stack from before the account system keeps its database bound to the
-  # local Gateway fixture, which is gone. Starting it would only fail later,
-  # at the database check, with less to go on.
-  retired=$(grep -Eo '^(GATEWAY_[A-Z_]+|AGENT_(AUTH_MODE|SESSION_REDIRECT_URI))=' "$ENV_FILE" \
-    | tr -d '=' | tr '\n' ' ') || true
-  if [ -n "$retired" ]; then
-    echo "$ENV_FILE configures the removed Gateway: $retired" >&2
-    echo "Cloud Agent has one account system now, and this stack's database belongs to the old one." >&2
-    echo "Nothing was deleted. Start a new stack with a new LOCAL_PROJECT_NAME and a new env file, or remove" >&2
-    echo "this stack and its volumes yourself if you do not need its data." >&2
-    return 1
-  fi
-}
-
 ensure_env() {
   if [ -f "$ENV_FILE" ]; then
     umask 077
-    refuse_retired_env
     return
   fi
   refuse_lost_database_credentials
@@ -315,9 +299,6 @@ asyncio.run(probe())'; then
     echo "Restore the original AGENT_POSTGRES_PASSWORD/AGENT_DATABASE_URL. No volume was deleted or password reset." >&2
     return 1
   fi
-
-  echo "Checking that this database belongs to the account system."
-  compose run --rm --no-deps migrate python -m cloud_agent.deployment.identity_namespace --check
 
   echo "Applying the agent-owned database migrations before full startup."
   compose run --rm --no-deps migrate

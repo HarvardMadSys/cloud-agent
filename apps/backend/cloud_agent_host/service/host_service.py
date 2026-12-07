@@ -699,11 +699,6 @@ def run_forever(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         capabilities=_environment_host_capabilities(backend, stamp),
         runner_version=_runner_version(),
     )
-    if identity is None:
-        raise RuntimeError(
-            "shared-live sandbox execution requires an enrolled host identity; "
-            "configure AGENT_ENROLL_TOKEN or a persisted host credential"
-        )
 
     qualification_error = ""
     # The child the next turn goes to, started after each handover so its

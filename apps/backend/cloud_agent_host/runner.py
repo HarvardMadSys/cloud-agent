@@ -40,7 +40,6 @@ import socket
 import sys
 
 from cloud_agent_host.logging_utils import configure_process_logging
-from cloud_agent_host.retired_configuration import refuse_retired_host_configuration
 from cloud_agent_host.service.attempt_lease import _UNRENEWABLE_LEASE_S
 from cloud_agent_host.service.host_service import run_forever
 from cloud_agent_host.service.local_settings import (
@@ -170,10 +169,6 @@ def main(argv: list[str] | None = None) -> int:
     # nowhere.
     configure_process_logging()
 
-    try:
-        refuse_retired_host_configuration()
-    except ValueError as exc:
-        parser.error(str(exc))
     if not args.base_url:
         parser.error("AGENT_CONTROL_PLANE_URL is required")
 

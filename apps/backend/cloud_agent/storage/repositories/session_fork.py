@@ -103,7 +103,6 @@ def _settled_group_refusal(row: Any, source: Any, latest_settled: Any) -> str | 
         return "fork_in_progress"
     if row["sandbox_state"] in {
         "lost",
-        "stopped_dirty",
         "provisioning",
         "stopping",
         # Only a checkpoint holds the group; the next turn restores it.

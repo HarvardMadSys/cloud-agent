@@ -273,7 +273,6 @@ function host(overrides: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
   return runnerHost({
     host: 'host-a',
     active: true,
-    last_worker_id: 'worker-1',
     first_seen_at: '2026-09-21T09:00:00Z',
     last_seen_at: '2026-09-21T10:00:00Z',
     seconds_since_seen: 2,

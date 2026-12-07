@@ -4,14 +4,12 @@ An action the trail records without a declaration still gets a row, filed as
 ``unknown`` — so nothing at runtime notices a writer that forgot to declare
 its action. This file does: it reads every call that writes an audit row and
 checks the action it names is in :data:`cloud_agent.domain.audit.ACTIONS`,
-that the migration's frozen copy of the table matches it, and that the Audit
-log page has the list it renders sentences for.
+and that the Audit log page has the list it renders sentences for.
 """
 
 from __future__ import annotations
 
 import ast
-import importlib.util
 import json
 from pathlib import Path
 from typing import get_args
@@ -29,9 +27,6 @@ from cloud_agent.domain.audit import (
 
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "apps" / "backend" / "cloud_agent"
-MIGRATION = (
-    ROOT / "apps" / "backend" / "migrations" / "versions" / "0114_admin_audit_attribution.py"
-)
 PAGE_ACTIONS = (
     ROOT / "apps" / "frontend" / "src" / "app" / "(agents)" / "admin" / "audit" / "actions.json"
 )
@@ -157,58 +152,7 @@ def test_every_computed_action_is_known_and_declared() -> None:
 def test_reads_and_checks_are_not_audited() -> None:
     """Only changes and access to someone's data are recorded."""
     assert "agent.compute.connection.validate" not in _compute_actions()
-    assert not [
-        name
-        for name in ACTIONS
-        if name.endswith((".list", ".read")) and name != "agent.run.event_content.read"
-    ]
-
-
-def _frozen_table() -> tuple[tuple[str, str, str | None, str | None, str | None, bool], ...]:
-    spec = importlib.util.spec_from_file_location("audit_migration", MIGRATION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module._FROZEN
-
-
-#: Declared after migration 0114 shipped. No row of theirs predates it, so its
-#: frozen copy has nothing to backfill for them and does not list them.
-_DECLARED_AFTER_0114 = {
-    "agent.local_account.import",
-    "agent.operator_model_connection.create",
-    "agent.operator_model_connection.update",
-    "agent.operator_model_connection.rotate_key",
-    "agent.operator_model_connection.enable",
-    "agent.operator_model_connection.disable",
-    "agent.operator_model_connection.delete",
-    "agent.local_account.provision_invite",
-    "agent.local_account.provision_revoke",
-    "agent.source_control.github_app_created",
-    "agent.compute.profile.remove",
-    "agent.compute.connection.remove",
-    "agent.database.backup.download",
-    "agent.local_account.link_provider",
-    "agent.local_account.unlink_provider",
-}
-
-
-def test_the_migration_backfills_exactly_what_the_registry_declares() -> None:
-    """The migration's copy is frozen: what the registry declared when it shipped."""
-    declared = {
-        (
-            action.name,
-            action.target_type,
-            action.target_key,
-            action.fixed_target,
-            action.correlation_key,
-            action.asynchronous,
-        )
-        for action in ACTIONS.values()
-        if action.name not in _DECLARED_AFTER_0114
-    }
-    assert set(_frozen_table()) == declared
-    assert ACTIONS.keys() >= _DECLARED_AFTER_0114
+    assert not [name for name in ACTIONS if name.endswith((".list", ".read"))]
 
 
 def _page_list() -> list[dict[str, str]]:

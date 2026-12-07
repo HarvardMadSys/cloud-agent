@@ -396,8 +396,8 @@ msgid "Any other architecture"
 msgstr "其他任何架构"
 
 #: ../developer/releases.md:1
-msgid "The read-only account-namespace check, then real Postgres migrations"
-msgstr "只读的账号命名空间检查，然后是真实 Postgres 上的迁移"
+msgid "Real Postgres migrations"
+msgstr "真实 Postgres 上的迁移"
 
 #: ../developer/releases.md:1
 msgid "Browser sign-in"
@@ -590,10 +590,10 @@ msgstr "准备两边。它们可以并行运行，不会替换任何正在服务
 
 #: ../../deploy/release/README.md:242
 msgid ""
-"Prepare the database on the control-plane machine. This migrates and "
-"checks the identity namespace; on a cold machine it also starts the API "
-"and MCP listener that the host readiness probes need."
-msgstr "在控制平面机器上准备数据库。这一步执行迁移并检查身份命名空间；在冷启动的机器上，它还会启动主机就绪探测需要的 API 和 MCP 监听器。"
+"Prepare the database on the control-plane machine. This migrates it; on a"
+" cold machine it also starts the API and MCP listener that the host "
+"readiness probes need."
+msgstr "在控制平面机器上准备数据库。这一步执行迁移；在冷启动的机器上，它还会启动主机就绪探测需要的 API 和 MCP 监听器。"
 
 #: ../../deploy/release/README.md:250
 msgid ""

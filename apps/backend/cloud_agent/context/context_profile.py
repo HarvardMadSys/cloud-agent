@@ -38,7 +38,7 @@ Each runtime reports these differently; the readers below are per protocol:
   model's context window; ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``
   lifecycle events for completed compactions (collected since context
-  insights; stored raw before).
+  insights).
 - OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` events in
   the bridge's stored raw lines.
 """
@@ -46,7 +46,6 @@ Each runtime reports these differently; the readers below are per protocol:
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -121,13 +120,10 @@ CompactionSource = Literal[
     "cli_compact_boundary",
     "codex_context_compaction",
     "codex_thread_compacted",
-    "pi_compaction_raw",
     "opencode_session_compacted",
 ]
 
 _CODEX_COMPACTION_ITEM = "contextCompaction"
-_PI_RAW_COMPACTION = re.compile(r"^unknown type '(compaction_end)'$")
-_RAW_TRIGGER = re.compile(r'"reason"\s*:\s*"(manual|threshold|overflow)"')
 
 
 def _count(value: Any) -> int | None:
@@ -663,10 +659,6 @@ class ContextProfileAccumulator:
         if isinstance(notification, Mapping):
             self._codex(notification, meta, subagent=subagent)
             return
-        reason = payload.get("reason")
-        if isinstance(reason, str) and _PI_RAW_COMPACTION.match(reason):
-            self._pi_raw_compaction(payload.get("raw_text"), meta)
-            return
         text = payload.get("raw_text")
         if isinstance(text, str):
             self._opencode(text, meta)
@@ -715,36 +707,6 @@ class ContextProfileAccumulator:
             if not (c.source == "codex_thread_compacted" and c.turn_key == turn)
         ]
         self._codex_compacted_turns.discard(turn)
-
-    def _pi_raw_compaction(self, text: Any, meta: tuple[int, int | None, str | None]) -> None:
-        """A ``compaction_end`` stored raw, before pi compactions were classified.
-
-        The stored line is its first 4000 characters and pi writes the summary
-        before the outcome, so a long one no longer says whether it finished.
-        """
-        trigger = None
-        completed: bool | None = None
-        pre = None
-        if isinstance(text, str):
-            match = _RAW_TRIGGER.search(text[:200])
-            trigger = match.group(1) if match else None
-            try:
-                value = json.loads(text)
-            except ValueError:
-                value = None
-            if isinstance(value, Mapping):
-                result = value.get("result")
-                completed = isinstance(result, Mapping) and value.get("aborted") is not True
-                pre = _count(result.get("tokensBefore")) if isinstance(result, Mapping) else None
-        self._compacted(
-            _Compaction(
-                *meta,
-                source="pi_compaction_raw",
-                trigger=trigger,
-                pre_tokens=pre,
-                completed=completed,
-            )
-        )
 
     def _opencode(self, text: str, meta: tuple[int, int | None, str | None]) -> None:
         try:

@@ -121,8 +121,8 @@ class FakeTunnels:
         self.fail_control_once = False
         self.calls: list[tuple[Any, ...]] = []
         self.authorizations: dict[tuple[str, str], str] = {}
-        #: The model tunnel key each profile was provisioned with, if any.
-        self.model_keys: dict[str, str | None] = {}
+        #: The model tunnel key each profile was provisioned with.
+        self.model_keys: dict[str, str] = {}
 
     async def discover_control_plane(
         self, connection: SshConnection, deployment_sha: str
@@ -156,7 +156,7 @@ class FakeTunnels:
         endpoint: ControlPlaneEndpoint,
         reverse_port: int,
         profile_id: str,
-        model_key: str | None = None,
+        model_key: str,
     ) -> None:
         self.calls.append(
             ("control", connection.address, mcp_key, control_key, reverse_port, profile_id)
@@ -167,8 +167,7 @@ class FakeTunnels:
             raise ProviderError("setup_failed", "Stable machine temporarily unavailable")
         self.authorize(profile_id, "mcp", mcp_key)
         self.authorize(profile_id, "control", control_key)
-        if model_key is not None:
-            self.authorize(profile_id, "model", model_key)
+        self.authorize(profile_id, "model", model_key)
         await asyncio.sleep(0)
 
 
@@ -705,22 +704,3 @@ async def test_a_host_gets_the_model_relays_tunnel_on_its_own_account(harness: H
         tunnel_username(profile, "mcp"),
         tunnel_username(profile, "control"),
     }
-
-
-async def test_a_setup_saved_before_the_model_tunnel_keeps_its_route(harness: Harness) -> None:
-    """A retry of an older setup is not refused for the port it never recorded,
-    and provisions no model tunnel it has no key for."""
-    harness.tunnels.endpoint = ENDPOINT.model_copy(update={"model_port": None})
-    result = await harness.restart().create(request(slots=1))
-    profile = result["profiles"][0]["id"]
-    assert "model" not in harness.assets(profile)["public_keys"]
-    env = dotenv_values(stream=io.StringIO(harness.assets(profile)["environment"]))
-    assert "AGENT_SANDBOX_MODEL_RELAY_URL" not in env
-    assert not any(name.startswith("AGENT_MODEL_TUNNEL_") for name in env)
-    saved = harness.repository.profiles[profile]["configuration"]["automatic_setup"]
-    saved["ready"] = False
-    saved["endpoint"].pop("model_port")
-    harness.tunnels.endpoint = ENDPOINT
-    harness.tunnels.calls.clear()
-    assert await harness.restart().create(request(slots=1)) == result
-    assert harness.tunnels.model_keys[profile] is None

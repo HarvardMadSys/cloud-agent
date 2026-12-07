@@ -414,12 +414,10 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
 
     import httpx
 
-    from cloud_agent.accounts.config import refuse_retired_configuration
     from cloud_agent.application.profiling_control import (
         PolicySnapshots,
         ProfilingControlService,
     )
-    from cloud_agent.deployment.key_files import refuse_retired_settings_root
     from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
     from cloud_agent.mcp.runtime import close_host, maintain_host_sessions
@@ -435,11 +433,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     from cloud_agent.workers.capacity_history import prune_host_capacity_history
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
-    # Before the database is touched at all: a deployment still configured for
-    # the removed Gateway integration stops here, with the variables named, and
-    # so does one whose settings root key still has its retired name.
-    refuse_retired_configuration()
-    refuse_retired_settings_root()
     dsn = os.environ.get(ENV_DATABASE_URL, "")
     if not dsn:
         raise RuntimeError(f"{ENV_DATABASE_URL} must be set")

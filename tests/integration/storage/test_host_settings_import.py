@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import json
-
 import asyncpg
 import pytest
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent_host.service.runtime_settings import RuntimeSettings
@@ -194,47 +191,6 @@ async def test_global_reset_protects_future_hosts_without_discarding_other_legac
         ) == ["agent_timeout_s"]
     finally:
         await conn.close()
-
-
-async def test_migration_backfills_valid_custom_values_and_keeps_admin_overrides(upgrade_store):
-    hosts = upgrade_store.host_pool
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("a"))
-    await hosts.register_host(host="runner-b", credential_hash=hash_secret("b"))
-    config = db_config()
-    downgrade_to(config, "0035_admin_settings")
-    conn = await asyncpg.connect(**config)
-    legacy = {
-        **default_values(),
-        "agent_timeout_s": 7200.0,
-        "source_import_max_mib": 6000,
-        "chat_idle_timeout_s": 600,
-        "shared_resident_capacity": True,
-        "terminal_input_max_kib": 128,
-        "terminal_max_sessions": "99",
-        "workspace_command_output_max_mib": 1.5,
-        "unknown": 99,
-    }
-    try:
-        await conn.execute(
-            "UPDATE agent_runner_policy SET host_settings = '{\"agent_timeout_s\":900}'::jsonb"
-        )
-        await conn.execute(
-            "UPDATE agent_runner_hosts SET settings_local = $1::jsonb, "
-            "settings_desired = '{\"source_import_max_mib\":4096}'::jsonb WHERE host = 'runner-a'",
-            json.dumps(legacy),
-        )
-    finally:
-        await conn.close()
-
-    apply_migrations(config)
-    row = await hosts.get_host(host="runner-a")
-    assert row["settings_desired"] == {"source_import_max_mib": 4096, "chat_idle_timeout_s": 600}
-    assert await _imported(upgrade_store, "runner-a")
-    assert not await _imported(upgrade_store, "runner-b")
-
-    downgrade_to(config, "0035_admin_settings")
-    apply_migrations(config)
-    assert (await hosts.get_host(host="runner-a"))["settings_desired"] == row["settings_desired"]
 
 
 async def test_a_host_reports_the_registry_it_downloads_from(upgrade_store):

@@ -25,7 +25,6 @@ from cloud_agent_host.environment_preparation import (
     write_setup_marker,
 )
 from cloud_agent_shared.environment import BoundEnvironment
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -120,7 +119,6 @@ def claim_and_execute(
         response = client.post(
             "/v1/agent/worker/environment-runs/claim",
             json={
-                "capabilities": [ENVIRONMENT_SNAPSHOT_CAPABILITY],
                 "attestation": claim_attestation(backend) if attestation is None else attestation,
             },
         )
