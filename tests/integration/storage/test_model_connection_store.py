@@ -205,9 +205,7 @@ async def test_an_owners_handle_is_stored_once_and_one_setup_holds_the_claim(job
     assert other == _HANDLE_B, "owners' claims are their own"
 
     await connections.release_model_account(user_id="user-1")
-    again = await connections.claim_model_account(
-        user_id="user-1", handle="c" * 43, seconds=600
-    )
+    again = await connections.claim_model_account(user_id="user-1", handle="c" * 43, seconds=600)
     assert again == _HANDLE_A, "the handle made first is the owner's for good"
 
 
