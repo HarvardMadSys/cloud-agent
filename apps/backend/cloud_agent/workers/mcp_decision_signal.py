@@ -1,7 +1,7 @@
 """Wake a tool call held for its owner's approval when it is decided.
 
-A decision on a held call notifies ``agent_mcp_decisions`` with the call's id
-(migration ``0032``), and the relay process's own listener hands it here. Only
+A decision on a held call notifies ``agent_mcp_decisions`` with the call's id,
+and the relay process's own listener hands it here. Only
 the request holding that call wakes, to read its row again.
 """
 

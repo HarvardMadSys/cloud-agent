@@ -44,7 +44,7 @@ _USAGE_SUMMARY_VERSION_KEY = "_usage_projection"
 
 
 def usage_summary_sql(payload: str) -> str:
-    """The projection of ``payload`` as an event row stores it (migration ``0105``).
+    """The projection of ``payload`` as an event row stores it.
 
     It is the read's own SQL, run once when the event is inserted, so the
     stored value cannot drift from what a read would compute; the version
@@ -60,8 +60,8 @@ def usage_summary_sql(payload: str) -> str:
 #: projection when they are stored, and a read takes it from there without
 #: opening the payload: an attempt's rollup reads each of its events this way,
 #: once when it is first reduced and afterwards only the events it has not
-#: seen. Rows stored before migration ``0105``, or under a projection since
-#: changed, are projected here.
+#: seen. A row stored without the projection, or under a projection since
+#: changed, is projected here.
 USAGE_EVENT_PAYLOAD_SQL = f"""
 CASE WHEN e.usage_summary ->> '{_USAGE_SUMMARY_VERSION_KEY}' = '{USAGE_SUMMARY_VERSION}'
      THEN e.usage_summary - '{_USAGE_SUMMARY_VERSION_KEY}'

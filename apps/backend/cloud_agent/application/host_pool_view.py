@@ -72,9 +72,9 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         drain_fence_token=row.get("drain_fence_token"),
         drain_fence_status_before=row.get("drain_fence_status_before"),
         drain_fence_active=bool(row.get("drain_fence_active")),
-        # Unlike the phase-G display fields above, this is a required protocol
-        # generation. The migration backfills it before this API may start;
-        # silently defaulting it would make a partial CAS contract look usable.
+        # Unlike the display fields above, this is a required protocol
+        # generation, NOT NULL in the schema; silently defaulting it would make
+        # a partial CAS contract look usable.
         drain_fence_epoch=row["drain_fence_epoch"],
         removal_pending=row.get("removal_requested_at") is not None,
         removal_moves_out=moving_out,

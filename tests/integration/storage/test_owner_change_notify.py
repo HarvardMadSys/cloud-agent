@@ -21,7 +21,6 @@ import asyncpg
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.api import changes
 from cloud_agent.domain.goals import GoalAction
@@ -290,40 +289,6 @@ async def test_the_queue_resumed_while_a_turn_runs_shows_only_in_the_revision(jo
     assert merged["updated_at"] != shown["updated_at"]
     assert not _beyond_activity(shown, merged)
     assert merged["revision"] == shown["revision"] + 2, "only the revision tells it apart"
-
-
-async def test_the_change_goes_with_a_downgrade_and_comes_back_with_the_upgrade(
-    job_store, job_pool
-):
-    config = db_config()
-
-    async def installed() -> set[str]:
-        async with job_pool.acquire() as conn:
-            triggers = await conn.fetch(
-                "SELECT tgname FROM pg_trigger WHERE tgrelid IN "
-                "('agent_jobs'::regclass, 'agent_threads'::regclass) AND NOT tgisinternal"
-            )
-            columns = await conn.fetch(
-                "SELECT table_name FROM information_schema.columns "
-                "WHERE column_name = 'revision' AND table_name IN ('agent_jobs', 'agent_threads')"
-            )
-        return {row["tgname"] for row in triggers} | {
-            f"{row['table_name']}.revision" for row in columns
-        }
-
-    ours = {
-        f"{table}_{name}"
-        for table in ("agent_jobs", "agent_threads")
-        for name in ("bump_revision", "owner_inserted", "owner_changed", "owner_deleted")
-    } | {"agent_jobs.revision", "agent_threads.revision"}
-    assert ours <= await installed()
-    try:
-        downgrade_to(config, "0030_job_event_notify")
-        assert not ours & await installed()
-        assert "agent_jobs_state_changed" in await installed(), "0030's trigger stays"
-    finally:
-        apply_migrations(config)
-    assert ours <= await installed()
 
 
 async def test_a_change_reaches_the_owners_subscription_through_the_shared_listener(job_store):

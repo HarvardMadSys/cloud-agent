@@ -25,7 +25,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from tests.support.db import backdate_measurement_arrival, db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage.repositories.operation_measurements import (
     PostgresOperationMeasurementRepository,
@@ -65,24 +65,6 @@ async def test_exact_sharded_counts_ignore_retries_and_rollback(store):
         )
         await transaction.rollback()
     assert await counts.count_stored_measurements(run_id="run-1") == 129
-
-
-async def test_count_migration_backfills_without_changing_exact_history(store):
-    for n in range(3):
-        await store.record_operation_measurement(
-            measurement=_measurement(measurement_id=f"old-{n}")
-        )
-    before = await store.summarize_operation_measurements(run_id="run-1")
-    downgrade_to(db_config(), "0092_targeted_work_wakes")
-    apply_migrations(db_config())
-    counts = PostgresProfilingControlRepository(store.pool)
-    assert await counts.count_stored_measurements(run_id="run-1") == 3
-    assert await store.summarize_operation_measurements(run_id="run-1") == before
-    await store.record_operation_measurement(measurement=_measurement(measurement_id="new"))
-    assert await counts.count_stored_measurements(run_id="run-1") == 4
-    async with store.pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_operation_measurements WHERE measurement_id='new'")
-    assert await counts.count_stored_measurements(run_id="run-1") == 3
 
 
 @pytest_asyncio.fixture

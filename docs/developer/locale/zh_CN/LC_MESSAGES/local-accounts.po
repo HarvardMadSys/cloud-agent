@@ -1679,17 +1679,18 @@ msgstr ""
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:620
+#: ../developer/local-accounts.md:607
 msgid ""
-"The account tables are `agent_local_*`: `0108_local_accounts` creates "
-"them, and `0109_local_account_parity` splits sign-in identities from "
-"passwords and adds the rest. An account's ID is a ULID that never "
-"changes. Everything the account owns names it by that ID (`user_id`), "
-"never by an email, phone or role."
+"The account tables are `agent_local_*`, created by the schema baseline "
+"(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in "
+"identities (`agent_local_login_identities`) are kept apart from passwords"
+" (`agent_local_password_credentials`). An account's ID is a ULID that "
+"never changes. Everything the account owns names it by that ID "
+"(`user_id`), never by an email, phone or role."
 msgstr ""
-"账号相关的表都是 `agent_local_*`：由 `0108_local_accounts` "
-"创建，`0109_local_account_parity` 把登录标识和密码拆开，并添加其余的表。账号 ID 是一个永不改变的 "
-"ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
+"账号相关的表都是 "
+"`agent_local_*`，由数据库结构基线创建（`apps/backend/migrations/versions/baseline/accounts.py`）。登录标识（`agent_local_login_identities`）和密码（`agent_local_password_credentials`）分开存放。账号"
+" ID 是一个永不改变的 ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
 #: ../developer/local-accounts.md:626
 msgid ""

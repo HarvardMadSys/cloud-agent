@@ -1,225 +1,145 @@
-"""Drop the schema kept for releases before this one.
+"""The agent schema, created in one step.
 
-The service has not been released (AGENTS.md §4), and every database that runs
-it, deployed or built by the tests and local stacks, is at the previous
-revision. Earlier revisions kept these only for control planes older than the
-one this release replaces, and neither of the two reads or writes any of them:
+This replaces the chain from ``0001_schema_baseline`` to the first
+``0141_schema_baseline``. It creates the schema that chain left at ``0141``:
+- the same tables, columns, constraints, indexes, sequences, views, functions,
+  triggers and comments, compared as normalized ``pg_dump`` output;
+- the same seed rows.
 
-- ``agent_attempt_ledger``, the copy of each attempt's Gateway grant
-  (``0135_drop_attempt_grant``);
-- the grants a Fork's rotation replaced (``previous_source_grant_id``,
-  ``previous_target_grant_id``);
-- ``agent_threads.mcp_servers`` with its ``CHECK``, and
-  ``agent_mcp_connections.server``: the provider-name MCP columns an API from
-  before per-user connections read;
-- ``agent_runner_hosts.settings_late_imported`` (``0134``);
-- ``http-sse`` from the MCP transports and ``stopped_dirty`` from the sandbox
-  states: nothing writes either, and no row holds one;
-- two actor ids of the retired production database's operations scripts from
-  ``agent_admin_audit_log.actor_type``, which is computed again for every row;
-- ``ledger_idle_s``, a setting nothing reads, from ``agent_settings``.
+That is why it keeps the id. A database stamped ``0141_schema_baseline``
+already holds this schema, so ``alembic upgrade head`` there goes on with the
+next revision, and only a new database runs this one. A database at an older
+revision fails with "can't locate revision" rather than being taken for a
+migrated one: Cloud Agent has not been released, and staging was at ``0141``
+before the chain was removed, so none should exist. Rebuild one if it does.
 
-The rest stays for the next revision. Four are unused by this release but not
-by the control plane it replaces, which serves on this schema until its
-replacement starts: ``agent_runner_hosts.last_worker_id`` (in every host
-projection, the heartbeat's included), the membership's ``residency_grant_id``
-and ``residency_binding_id`` (cleared at every residency mint),
-``agent_environment_bindings.overrides`` (read with every binding) and the two
-identity namespace tables (read at startup and when a model connection is
-saved). And ``migration`` stays a sandbox event source: ``0046``'s one-time
-import records one for every group a database already holds, and the events
-are append-only, so a database this chain upgrades keeps them.
+What each earlier revision did, and the rows it carried over, stays in git:
+``git log -- apps/backend/migrations/versions``.
 
-The id is the baseline's. The next change replaces the chain up to here with
-one revision under this id, which builds the schema this one leaves, and drops
-the rest in a revision after it, where no ``0046`` is left to write one. A
-database at this revision is then already at the baseline.
+**How the constraints are shaped.** Wherever two identifiers on a row must
+belong to the same chain of execution, the pair is a composite foreign key
+against a unique pair on the parent:
+- ``(thread_id, id)`` on jobs lets a message, a membership, a parent link and
+  a fork source prove it names a job of that thread;
+- ``(job_id, id)`` and ``(thread_id, id)`` on attempts do the same for events,
+  resource rows and the job's own ``current_attempt_id``.
 
-Each statement changes the catalog under its table's ``ACCESS EXCLUSIVE``
-lock; only ``actor_type`` rewrites its table, the audit log. Hosts and
-sandboxes are written on every heartbeat, so the revision waits at most
-``lock_timeout`` (five seconds) for each lock: a long transaction holding one
-fails the migration, which rolls back with nothing changed and can be applied
-again, instead of stalling every heartbeat behind it.
+Ownership travels the same way: ``(id, user_id)`` on threads, sandboxes,
+environments and bindings is what the rows that use them reference, so a row
+cannot cross owners without the database noticing.
 
-The downgrade puts every column, constraint and table back, empty. The setting
-is not restored: nothing read it.
+State vocabularies are CHECKs, generations and ordinals are positive, and a
+succeeded job carries its native turn ordinal. Hosts are labels on the rows
+that run on them rather than foreign keys, so forgetting a decommissioned
+machine never fails on a stopped container that still names it; attempts
+reference hosts ``ON DELETE SET NULL`` for the same reason.
+
+**Layout.** The statements live in ``baseline/``, one module per domain, so no
+file outgrows the repository's size budget. Alembic loads only this
+directory's own files as revisions, so it never reads a part as one.
+
+They run in this order:
+1. the sequences no column owns;
+2. each domain's tables with their indexes, in an order where every foreign key
+   names a table already created;
+3. views, then functions, after the tables their bodies name;
+4. the few foreign keys that point forward, once both tables exist;
+5. triggers and comments;
+6. the seed rows a new database starts with.
+
+The downgrade drops everything the upgrade created.
 
 Revision ID: 0141_schema_baseline
-Revises: 0140_provider_sign_in
+Revises:
 """
 
 from __future__ import annotations
 
+import re
+import runpy
+import textwrap
+from pathlib import Path
+
 from alembic import op
 
 revision = "0141_schema_baseline"
-down_revision = "0140_provider_sign_in"
+down_revision = None
 branch_labels = None
 depends_on = None
 
-#: The longest either direction waits for a table's lock. ``LOCAL``: it ends
-#: with the revision's own transaction (``transaction_per_migration``).
-_LOCK_TIMEOUT_SQL = "SET LOCAL lock_timeout = '5s'"
+_PARTS = Path(__file__).with_name("baseline")
 
-#: ``agent_sandboxes.state`` without ``stopped_dirty``.
-_SANDBOX_STATES = (
-    "'provisioning', 'starting', 'running', 'stopping', 'stopped', 'lost', 'cold', 'restoring'"
+#: The domains, in the order their tables are created.
+_DOMAINS = (
+    "hosts",
+    "accounts",
+    "conversations",
+    "sandboxes",
+    "environments",
+    "connections",
+    "compute",
+    "operations",
 )
 
-_ACTOR_TYPE = """
-    CASE
-        WHEN starts_with(actor_id, 'service:') THEN 'service'
-        WHEN starts_with(actor_id, 'admin:') THEN 'admin'
-        WHEN starts_with(actor_id, 'self:') THEN 'user'
-        WHEN actor_id IN ('admin-token', 'deployment-bootstrap', 'first-run-setup')
-            OR starts_with(actor_id, 'operator:') THEN 'break_glass'
-        WHEN actor_id IN ('anonymous', 'password-reset') THEN 'anonymous'
-        ELSE 'system'
-    END
-"""
+#: What ``common`` holds besides its sequences, in the order it runs.
+_COMMON_AFTER_TABLES = ("VIEWS", "FUNCTIONS", "DEFERRED_FOREIGN_KEYS", "TRIGGERS", "COMMENTS")
 
-#: ``actor_type`` as ``0114_admin_audit_attribution`` defined it.
-_PREVIOUS_ACTOR_TYPE = """
-    CASE
-        WHEN actor_id IN ('admin:staging-cleanup', 'codex-ops-stale-cleanup')
-            OR starts_with(actor_id, 'service:') THEN 'service'
-        WHEN starts_with(actor_id, 'admin:') THEN 'admin'
-        WHEN starts_with(actor_id, 'self:') THEN 'user'
-        WHEN actor_id IN ('admin-token', 'deployment-bootstrap', 'first-run-setup')
-            OR starts_with(actor_id, 'operator:') THEN 'break_glass'
-        WHEN actor_id IN ('anonymous', 'password-reset') THEN 'anonymous'
-        ELSE 'system'
-    END
-"""
+_SEED_ROWS = (
+    # The singleton rows the runner policy, the Admin sandbox change feed and
+    # CloudLab autoscaling are read and locked through.
+    "INSERT INTO agent_runner_policy DEFAULT VALUES",
+    "INSERT INTO agent_admin_sandbox_change_floor DEFAULT VALUES",
+    # Renewal names its move-out window, which compute reads without a fallback.
+    "INSERT INTO agent_cloudlab_autoscaling_policy (renewal_policy) "
+    """VALUES ('{"move_out_before_seconds": 7200}')""",
+    "INSERT INTO agent_cloudlab_autoscaling_runtime DEFAULT VALUES",
+    # Profiling control, off: the row of a deployment that names none, and the
+    # row that answers for a deployment never commanded under its own name.
+    "INSERT INTO agent_operation_profiling_control (deployment) VALUES ('default'), ('')",
+    # A binding starts at permission revision 1, its column default, so the
+    # allocator hands out revisions above it.
+    "SELECT setval('agent_mcp_policy_revision_seq', 1)",
+)
 
 
-def _replace_actor_type(expression: str) -> None:
-    """Compute ``actor_type`` from ``expression``, and index it as before."""
-    op.execute("ALTER TABLE agent_admin_audit_log DROP COLUMN actor_type")
-    op.execute(
-        "ALTER TABLE agent_admin_audit_log "
-        f"ADD COLUMN actor_type TEXT GENERATED ALWAYS AS ({expression}) STORED"
-    )
-    op.execute(
-        "CREATE INDEX idx_agent_admin_audit_actor ON agent_admin_audit_log (actor_type, id DESC)"
-    )
+def _part(name: str) -> dict[str, tuple[str, ...]]:
+    return runpy.run_path(str(_PARTS / f"{name}.py"))
+
+
+def _statements() -> list[str]:
+    """Every statement of the schema, in the order it runs.
+
+    Dedented: a function's body is stored as written, so the indentation the
+    part modules add would otherwise become part of it.
+    """
+    common = _part("common")
+    statements = list(common["SEQUENCES"])
+    for domain in _DOMAINS:
+        statements.extend(_part(domain)["STATEMENTS"])
+    for section in _COMMON_AFTER_TABLES:
+        statements.extend(common[section])
+    return [textwrap.dedent(statement).strip() for statement in statements]
 
 
 def upgrade() -> None:
-    """Drop the tables, columns and values neither this release nor the last one uses."""
-    op.execute(_LOCK_TIMEOUT_SQL)
-    op.execute("DROP TABLE agent_attempt_ledger")
-    op.execute(
-        "ALTER TABLE agent_session_forks "
-        "DROP COLUMN previous_source_grant_id, DROP COLUMN previous_target_grant_id"
-    )
-    op.execute(
-        "ALTER TABLE agent_threads "
-        "DROP CONSTRAINT ck_agent_threads_legacy_mcp_empty, DROP COLUMN mcp_servers"
-    )
-    op.execute(
-        """
-        ALTER TABLE agent_mcp_connections
-            DROP COLUMN server,
-            DROP CONSTRAINT agent_mcp_connections_transport_check,
-            ADD CONSTRAINT agent_mcp_connections_transport_check
-                CHECK (transport IN ('streamable-http', 'stdio'))
-        """
-    )
-    op.execute("ALTER TABLE agent_runner_hosts DROP COLUMN settings_late_imported")
-    op.execute(
-        f"""
-        ALTER TABLE agent_sandboxes
-            DROP CONSTRAINT agent_sandboxes_state_check,
-            ADD CONSTRAINT agent_sandboxes_state_check CHECK (state IN ({_SANDBOX_STATES}))
-        """
-    )
-    _replace_actor_type(_ACTOR_TYPE)
-    op.execute(
-        """UPDATE agent_settings SET "values" = "values" - 'ledger_idle_s' """
-        """WHERE "values" ? 'ledger_idle_s'"""
-    )
+    """Create the schema, then the rows a new database starts with."""
+    for statement in (*_statements(), *_SEED_ROWS):
+        op.execute(statement)
 
 
 def downgrade() -> None:
-    """Put every dropped table, column and constraint back, empty."""
-    op.execute(_LOCK_TIMEOUT_SQL)
-    _replace_actor_type(_PREVIOUS_ACTOR_TYPE)
-    op.execute(
-        """
-        ALTER TABLE agent_sandboxes
-            DROP CONSTRAINT agent_sandboxes_state_check,
-            ADD CONSTRAINT agent_sandboxes_state_check CHECK (state IN (
-                'provisioning', 'starting', 'running', 'stopping', 'stopped', 'stopped_dirty',
-                'lost', 'cold', 'restoring'
-            ))
-        """
-    )
-    op.execute(
-        "ALTER TABLE agent_runner_hosts "
-        "ADD COLUMN settings_late_imported TEXT[] DEFAULT '{}'::text[] NOT NULL"
-    )
-    op.execute(
-        """
-        ALTER TABLE agent_mcp_connections
-            ADD COLUMN server TEXT GENERATED ALWAYS AS (NULL::text) STORED,
-            DROP CONSTRAINT agent_mcp_connections_transport_check,
-            ADD CONSTRAINT agent_mcp_connections_transport_check
-                CHECK (transport IN ('streamable-http', 'http-sse', 'stdio'))
-        """
-    )
-    op.execute(
-        """
-        ALTER TABLE agent_threads
-            ADD COLUMN mcp_servers TEXT[] DEFAULT '{}'::text[],
-            ADD CONSTRAINT ck_agent_threads_legacy_mcp_empty
-                CHECK (mcp_servers IS NULL OR cardinality(mcp_servers) = 0)
-        """
-    )
-    op.execute(
-        "ALTER TABLE agent_session_forks "
-        "ADD COLUMN previous_source_grant_id TEXT, ADD COLUMN previous_target_grant_id TEXT"
-    )
-    op.execute(
-        """
-        CREATE TABLE agent_attempt_ledger (
-            id BIGSERIAL,
-            attempt_id BIGINT NOT NULL,
-            grant_id TEXT NOT NULL,
-            residency_generation BIGINT NOT NULL,
-            binding_id TEXT NOT NULL,
-            window_since TIMESTAMPTZ NOT NULL,
-            snapshot JSONB,
-            queried_at TIMESTAMPTZ,
-            last_error_code TEXT,
-            next_refresh_at TIMESTAMPTZ,
-            last_refresh_attempt_at TIMESTAMPTZ,
-            refresh_generation BIGINT DEFAULT 0 NOT NULL,
-            refresh_lease_expires_at TIMESTAMPTZ,
-            terminal_refresh_count INTEGER DEFAULT 0 NOT NULL,
-            CONSTRAINT agent_attempt_ledger_refresh_generation_check
-                CHECK (refresh_generation >= 0),
-            CONSTRAINT agent_attempt_ledger_residency_generation_check
-                CHECK (residency_generation > 0),
-            CONSTRAINT agent_attempt_ledger_terminal_refresh_count_check
-                CHECK (terminal_refresh_count >= 0),
-            CONSTRAINT agent_attempt_ledger_pkey PRIMARY KEY (id),
-            CONSTRAINT uq_agent_attempt_ledger_grant UNIQUE (attempt_id, grant_id),
-            CONSTRAINT agent_attempt_ledger_attempt_id_fkey FOREIGN KEY (attempt_id)
-                REFERENCES agent_attempts(id) ON DELETE CASCADE
-        )
-        """
-    )
-    op.execute(
-        "CREATE INDEX idx_agent_attempt_ledger_due ON agent_attempt_ledger (next_refresh_at) "
-        "WHERE next_refresh_at IS NOT NULL"
-    )
-    op.execute(
-        "CREATE INDEX idx_agent_attempt_ledger_initial ON agent_attempt_ledger (attempt_id) "
-        "WHERE terminal_refresh_count = 0"
-    )
-    op.execute(
-        "CREATE INDEX idx_agent_attempt_ledger_leased ON agent_attempt_ledger "
-        "(refresh_lease_expires_at) WHERE refresh_lease_expires_at IS NOT NULL"
-    )
+    """Drop every view, table, function and sequence the upgrade created.
+
+    A sequence a column owns goes with its table. Nothing is dropped with
+    ``CASCADE``: an object a later revision left behind fails the downgrade
+    instead of going with them.
+    """
+    created = "\n".join(_statements())
+    owned = set(re.findall(r"^ALTER SEQUENCE (\w+) OWNED BY ", created, re.MULTILINE))
+    for kind in ("VIEW", "TABLE", "FUNCTION", "SEQUENCE"):
+        names = [
+            name
+            for name in re.findall(rf"^CREATE {kind} (\w+)", created, re.MULTILINE)
+            if name not in owned
+        ]
+        op.execute(f"DROP {kind} {', '.join(names)}")

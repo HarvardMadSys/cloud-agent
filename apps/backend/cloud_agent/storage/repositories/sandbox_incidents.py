@@ -1,8 +1,9 @@
 """PostgreSQL implementation of the sandbox incident port.
 
 Incidents are ``incident.<kind>`` rows of ``agent_sandbox_events``, stored with
-``source = 'host'``. The unique index on ``(sandbox_id, details->>'incident_id')``
-(migration ``0113_sandbox_incidents``) makes a row a host sends again a no-op.
+``source = 'host'``. The unique index ``uq_agent_sandbox_events_incident``, on
+``(sandbox_id, details->>'incident_id')``, makes a row a host sends again a
+no-op.
 
 A row and the notices it puts in running turns commit together. A notice that
 cannot be written rolls its rows back, so the heartbeat is not confirmed and
