@@ -1,4 +1,4 @@
-"""Migration-chain hygiene: one head, unique numbers, and no orphaned tables.
+"""Migration-chain hygiene: one head, unique numbers, no orphaned tables, no undocumented ones.
 
 The chain is healthy in the ways that matter and untidy in ways that cost
 reviewers. Both facts are worth pinning, because the failure modes are quiet:
@@ -55,8 +55,8 @@ KNOWN_ORPHANS: dict[str, str] = {
     "agent_attempt_ledger": (
         "Copied the Gateway's per-attempt grants, which no residency has carried since the "
         "Gateway went. Nothing in this release reads or writes it, but the control plane it "
-        "replaces still names it when it admits a turn, so a later revision drops it "
-        "(0135_drop_attempt_grant)."
+        "replaces still names it when it admits a turn, so 0135_drop_attempt_grant kept it "
+        "for a later revision to drop."
     ),
 }
 
@@ -95,26 +95,27 @@ def _upgrade_text(path: Path) -> str:
     whole-file scan reads the reverse migration as the forward one. What
     ``upgrade()`` calls runs with it: a module-level helper is read where it is
     called (``0008`` creates its tables in helpers), and so is a module-level
-    string it names.
+    string it names, or a tuple of statements it loops over (``0108`` and
+    ``0109`` create the account tables so). A name assigned more than once, as
+    in ``_UPGRADE = _UPGRADE + _BROADCAST``, is read as every value it was given.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"))
     functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
-    strings = {
-        node.targets[0].id: node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and isinstance(node.targets[0], ast.Name)
-        and isinstance(node.value, ast.Constant)
-        and isinstance(node.value.value, str)
-    }
+    values: dict[str, list[ast.expr]] = collections.defaultdict(list)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
+            values[node.targets[0].id].append(node.value)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value:
+            values[node.target.id].append(node.value)
     literals: list[str] = []
 
     def read(node: ast.AST, calling: frozenset[str]) -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             literals.append(node.value)
             return
-        if isinstance(node, ast.Name) and node.id in strings:
-            literals.append(strings[node.id])
+        if isinstance(node, ast.Name) and node.id in values and node.id not in calling:
+            for value in values[node.id]:
+                read(value, calling | {node.id})
             return
         for child in ast.iter_child_nodes(node):
             read(child, calling)
@@ -134,6 +135,11 @@ def _upgrade_text(path: Path) -> str:
 
 def _live_tables() -> set[str]:
     """Tables standing after the last revision, computed by replaying the chain."""
+    return set(_replay())
+
+
+def _replay() -> dict[str, str]:
+    """Each table standing after the last revision, and the revision that created it."""
     chain = _chain()
     ordered: list[str] = []
     done: set[str] = set()
@@ -147,7 +153,7 @@ def _live_tables() -> set[str]:
             progressed = True
         assert progressed, "the migration chain has a cycle or a missing parent"
 
-    live: set[str] = set()
+    live: dict[str, str] = {}
     for revision in ordered:
         path = chain[revision][0]
         body = (
@@ -156,10 +162,11 @@ def _live_tables() -> set[str]:
             else _upgrade_text(path)
         )
         for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
-            live.add(match.group(1))
+            live[match.group(1)] = revision
         # One DROP may name several tables, as tables that reference each other must.
         for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
-            live.difference_update(re.split(r"\s*,\s*", match.group(1)))
+            for table in re.split(r"\s*,\s*", match.group(1)):
+                live.pop(table, None)
     return live
 
 
@@ -298,6 +305,7 @@ def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> No
         "agent_mcp_connectors",  # created by 0008's helpers -> dropped by 0138
         "agent_sandbox_snapshots",  # 0001 -> dropped by 0132
         "agent_snapshot_jobs",  # 0001 -> dropped by 0132
+        "agent_local_password_logins",  # 0108's statement tuple -> dropped by 0109's
     }
     still_standing = retired_in_chain & live
     assert not still_standing, (
@@ -309,6 +317,45 @@ def test_the_replay_reads_what_upgrade_calls() -> None:
     """``0008`` creates its tables in helpers; reading only ``upgrade()``'s body misses them.
 
     Missed, a table can stand unread with nothing noticing, as
-    ``agent_mcp_legacy_bindings`` did until ``0138``.
+    ``agent_mcp_legacy_bindings`` did until ``0138``. ``0108`` loops over a
+    tuple of statements, which the replay missed until the schema page needed it.
     """
-    assert "agent_mcp_transport_sessions" in _live_tables()
+    live = _live_tables()
+    assert "agent_mcp_transport_sessions" in live
+    assert "agent_local_accounts" in live
+
+
+# ── the schema page ───────────────────────────────────────────────────────
+
+SCHEMA_PAGE = REPO / "docs/developer/database-schema.md"
+
+
+def test_the_schema_page_describes_every_table_the_chain_leaves() -> None:
+    """The schema page has one row for each live table, and none for a dropped one.
+
+    It is where a reader looks up what a table is for, and each row ends with
+    the revision whose docstring records the table's design. A table added
+    without a row is invisible there, and a row left for a dropped table
+    describes a schema that no longer exists.
+    """
+    page = SCHEMA_PAGE.relative_to(REPO)
+    rows = re.findall(
+        r"^\| `(agent_\w+)` \|.*\| `(\w+)` \|$", SCHEMA_PAGE.read_text(encoding="utf-8"), re.M
+    )
+    counts = collections.Counter(table for table, _ in rows)
+    twice = sorted(table for table, count in counts.items() if count > 1)
+    assert not twice, f"{page} has more than one row for: {twice}"
+    live = _replay()
+    missing = sorted(set(live) - set(counts))
+    assert not missing, (
+        f"{page} has no row for these tables. Add `| `<table>` | <what a row is> | "
+        f"`<revision that creates it>` |` to the section for their area: {missing}"
+    )
+    dropped = sorted(set(counts) - set(live))
+    assert not dropped, (
+        f"{page} describes tables the chain drops or never creates; remove their rows: {dropped}"
+    )
+    wrong = sorted(
+        f"{table} names {named}, not {live[table]}" for table, named in rows if live[table] != named
+    )
+    assert not wrong, f"{page} names the wrong revision for: {wrong}"

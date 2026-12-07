@@ -370,7 +370,8 @@ Schema changes are explicit Alembic revisions on the chain that starts
 at `apps/backend/migrations/versions/0001_schema_baseline.py`
 ([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
 creates or alters the schema, and there is no SQLAlchemy model metadata to
-autogenerate from.
+autogenerate from. [Database schema](database-schema.md) maps every table and
+lists the steps of a change.
 
 Update the guide that owns a changed configuration, command or behavior:
 

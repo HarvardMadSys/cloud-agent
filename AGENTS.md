@@ -46,7 +46,8 @@ revision builds on it: most add to the schema, and a few drop what no code
 reads any more. The baseline replaced the first chain of revisions before the
 service took real traffic: that chain carried the gateway's schema and
 compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design.
+of the store's invariants. The baseline's docstring records the design, and
+[Database schema](docs/developer/database-schema.md) maps every table.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
