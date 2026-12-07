@@ -56,6 +56,26 @@ export interface SubagentTarget {
 
 const EMPTY_TRAJECTORY_STEPS: ReturnType<typeof buildTrajectorySteps> = [];
 
+/**
+ * Whether the open workspace fills the window. Full screen belongs to one
+ * conversation's open workspace: closing it, or moving to another
+ * conversation, gives the page back.
+ */
+function useWorkspaceFullScreen(workspaceOpen: boolean, workspaceScope: string) {
+  const [fullScreenScope, setFullScreenScope] = useState<string | null>(null);
+  useEffect(() => {
+    if (!workspaceOpen) setFullScreenScope(null);
+  }, [workspaceOpen]);
+  // One identity for the memoized workspace panels, reading the current scope.
+  const scope = useRef(workspaceScope);
+  scope.current = workspaceScope;
+  const toggle = useCallback(
+    () => setFullScreenScope((current) => (current === scope.current ? null : scope.current)),
+    [],
+  );
+  return [workspaceOpen && fullScreenScope === workspaceScope, toggle] as const;
+}
+
 /** Owns the mutually exclusive workspace and inspector, their focus, and retained panels. */
 export function useJobDetailPanels({
   job,
@@ -92,6 +112,10 @@ export function useJobDetailPanels({
     setOpenWorkspaceScope(null);
     setInitializedWorkspace(null);
   }, [workspaceScope]);
+  const [workspaceFullScreen, toggleWorkspaceFullScreen] = useWorkspaceFullScreen(
+    workspaceOpen,
+    workspaceScope,
+  );
   // The subagent pane shows a turn's subagents unless the reader closed it in
   // this conversation; another conversation starts with it open again.
   const [subagentsClosedScope, setSubagentsClosedScope] = useState<string | null>(null);
@@ -466,6 +490,8 @@ export function useJobDetailPanels({
     setSubagentFilter,
     workspaceOpen,
     setWorkspaceOpen,
+    workspaceFullScreen,
+    toggleWorkspaceFullScreen,
     workspaceTabs,
     workspaceTab,
     workspaceInitialized,

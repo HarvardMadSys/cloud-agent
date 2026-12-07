@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-07 01:55+0000\n"
+"POT-Creation-Date: 2026-12-07 03:43+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1077,10 +1077,26 @@ msgstr ""
 "workspaces)）。"
 
 #: ../developer/web-app.md:463
+msgid ""
+"A Markdown file reads as a document, rendered the way GitHub renders it, "
+"and **Source** shows its text. A link to a heading moves within the "
+"document, a relative link opens that file in the pane, and any other link"
+" opens in a new tab. A picture the repository holds is read like any "
+"other file; a picture from anywhere else is never fetched and stays a "
+"link. HTML in the file stays text, except that comments are dropped and "
+"`<br>` breaks the line. **Full screen** in the workspace's tab bar gives "
+"the workspace the whole window, and Esc, pressed outside a text box or "
+"the terminal, gives the page back."
+msgstr ""
+"Markdown 文件会按 GitHub 的方式渲染成文档，点 **Source** 可以查看原文。指向标题的链接在文档内跳转，相对链接在面板里打开对应的文件，"
+"其他链接在新标签页中打开。仓库里的图片像其他文件一样读取；来自别处的图片一律不加载，只保留为链接。文件里的 HTML 仍显示为文本，只有注释会被去掉，"
+"`<br>` 会换行。工作区标签栏里的 **Full screen** 让工作区占满整个窗口；焦点不在文本框或终端里时，按 Esc 即可回到原来的页面。"
+
+#: ../developer/web-app.md:472
 msgid "Smaller features"
 msgstr "其他小功能"
 
-#: ../developer/web-app.md:465
+#: ../developer/web-app.md:474
 msgid ""
 "**Notifications** (**My Settings → Notifications**): browser "
 "notifications for agent questions and finished turns, per account, while "
@@ -1089,7 +1105,7 @@ msgstr ""
 "**Notifications**（**My Settings → Notifications**）：应用打开期间，针对 agent "
 "提问和已完成轮次的浏览器通知，按账号设置。"
 
-#: ../developer/web-app.md:467
+#: ../developer/web-app.md:476
 msgid ""
 "**Plugins** (**+ → Plugins**, before a chat's first task, up to eight): "
 "Claude Code and Codex take `name@marketplace` from a GitHub repository or"
@@ -1101,7 +1117,7 @@ msgstr ""
 "GitHub 仓库或公开 HTTPS marketplace 的 `name@marketplace`；pi、OpenCode 和 Kilo 接受"
 " npm 包名，可固定版本（`@example/plugin@1.2.3`）。安装失败会中止启动，Fork 会继承所选插件。"
 
-#: ../developer/web-app.md:472
+#: ../developer/web-app.md:481
 msgid ""
 "**Review**: an independent code-review subagent in a workspace tab, "
 "covering every change since the conversation's original base, told not to"
@@ -1111,7 +1127,7 @@ msgstr ""
 "**Review**：在工作区标签页中启动一个独立的代码审查子 agent，审查对话原始基线以来的所有改动，并要求它不要编辑文件。它需要原生 "
 "Fork，所以不能从已归档的对话或上下文已丢失的对话启动。"
 
-#: ../developer/web-app.md:476
+#: ../developer/web-app.md:485
 msgid ""
 "**Watch PR and merge**: a follow-up in which the agent watches checks and"
 " reviews, pushes fixes to the pull request's branch, and merges once the "
@@ -1121,7 +1137,7 @@ msgstr ""
 "**Watch PR and merge**：一条后续消息，agent "
 "在其中关注检查和审查结果，把修复推送到拉取请求的分支，并在最新提交满足必需的检查和审查后合并。它随轮次超时结束。"
 
-#: ../developer/web-app.md:480
+#: ../developer/web-app.md:489
 msgid ""
 "Watch PR and merge works as the owner through the GitHub relay, with git "
 "and `gh api` REST calls, so the owner needs a GitHub account that may "
