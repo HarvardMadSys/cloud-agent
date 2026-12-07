@@ -3095,6 +3095,48 @@ The model requests of these tasks pass through the control plane, so allow
 for that traffic. What an owner runs in their own sandbox during a running
 task can reach the provider through the relay too.
 
+#### One click, where the provider makes the account
+
+A provider may instead make the owner's account itself, so that setting up
+models takes one click and the owner never leaves Cloud Agent
+([design](../agents/specs/2026-12-07-model-provider-accounts.md)). The
+composer's set-up notice and **Settings → Models** then show **Set up
+models**. The button and its text do not name the provider. The connection it
+saves is named after the provider, as a sign-in's is.
+
+1. The browser asks `POST /v1/agent/model-sign-in/account`. The control plane
+   takes the owner's setup claim, so a second setup by the same owner in the
+   meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
+   connections and reserves the hourly checks, as a sign-in does before its
+   exchange.
+2. It asks the account creation URL for a key: a JSON POST of `application`,
+   the web app URL's host, and `handle`, with the application secret in
+   `X-Application-Secret`, answered with `{"key": "…"}`. The handle is a random
+   value made for the owner on their first setup and sent unchanged after, so
+   the provider comes back to the account it made. Nothing else about the
+   owner is sent: no email, name or account id. The call follows the same
+   address rules as verification.
+3. The key is verified and the connection saved, as in step 4 above. If no
+   model verifies, or verification times out, nothing is saved. The claim is
+   given back however the setup ends, and lapses after ten minutes if the
+   control plane stopped in the middle.
+
+To turn it on, set **Account creation URL** in the same section, and the
+**Application secret**. The URL must be on the inference Base URL's origin,
+the only place the secret goes. With the secret unset or the URL elsewhere,
+nothing is offered. The authorization page and key exchange URLs are not used
+while the URL is set, and the sign-in routes refuse. On the HybridInference
+Gateway, the URL is `<gateway origin>/v1/auth/application-accounts`, and the
+web app host must be listed in `API_KEY_AUTHORIZATION_ACCOUNT_APPLICATIONS`
+beside its secret in `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`.
+
+The owner is not shown the provider's page, so say in the **Terms** (**Admin →
+Settings → Accounts**) that setting up models makes them an account at the
+provider. Anyone holding the application secret can have the provider make
+accounts and issue keys, so keep it as close as the credential encryption key.
+Erasing a Cloud Agent account erases its handle. The provider's account stays,
+and the provider knows it only by that handle.
+
 ## Bring your own subscription
 
 An administrator can let owners run an agent on their own subscription with

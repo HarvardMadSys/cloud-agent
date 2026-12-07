@@ -262,6 +262,36 @@ class PostgresModelConnectionRepository:
             )
         return True
 
+    async def claim_model_account(self, *, user_id: str, handle: str, seconds: int) -> str | None:
+        """Take the owner's account setup for ``seconds``: their handle, or ``None`` while taken.
+
+        One statement: the first claim inserts the owner's row with ``handle``,
+        and a later one takes the stored row only when no claim on it is still
+        running, so two setups at once cannot both hold it.
+        """
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(
+                """
+                INSERT INTO agent_model_account_handles AS held (user_id, handle, claimed_until)
+                VALUES ($1, $2, NOW() + make_interval(secs => $3))
+                ON CONFLICT (user_id) DO UPDATE
+                    SET claimed_until = EXCLUDED.claimed_until
+                    WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
+                RETURNING held.handle
+                """,
+                user_id,
+                handle,
+                seconds,
+            )
+
+    async def release_model_account(self, *, user_id: str) -> None:
+        """Give back the owner's account setup claim; the handle stays."""
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_model_account_handles SET claimed_until = NULL WHERE user_id = $1",
+                user_id,
+            )
+
     async def commit_verified_update(
         self,
         *,

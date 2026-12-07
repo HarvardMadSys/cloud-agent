@@ -72,6 +72,10 @@ class FakeModelConnections:
         self.bound: list[dict[str, Any]] = []
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
+        #: Per owner: the handle a provider that makes accounts knows them by,
+        #: and whether a setup holds their claim.
+        self.handles: dict[str, str] = {}
+        self.claimed: set[str] = set()
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -169,6 +173,15 @@ class FakeModelConnections:
             return False
         self.checks.extend([user_id] * count)
         return True
+
+    async def claim_model_account(self, *, user_id, handle, seconds):
+        if user_id in self.claimed:
+            return None
+        self.claimed.add(user_id)
+        return self.handles.setdefault(user_id, handle)
+
+    async def release_model_account(self, *, user_id):
+        self.claimed.discard(user_id)
 
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext

@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
+  createModelAccount,
   startModelSignIn,
   type ModelConnectionList,
   type ModelSignInOffer,
 } from '@/lib/api/modelConnections';
 import { departure } from '@/lib/utils/tripReturn';
+import { announceModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
 import { leaveFor } from '../agents/githubAccess';
 import { rememberReturn } from '../agents/githubReturn';
 
@@ -17,20 +19,27 @@ import { rememberReturn } from '../agents/githubReturn';
  * approve a key; the provider sends the owner back to the callback page, which
  * saves the connection and returns here. Where the trip started is noted
  * first, so it ends where it began: the composer keeps its own draft.
+ *
+ * Where the provider makes the owner's account itself (`creates_account`)
+ * there is no trip: one click sets the owner up and saves the verified
+ * connection here, and the models are read again, by every list that listens
+ * for a change and by `onChanged`.
  */
 export function ModelSignInButton({
   offer,
+  onChanged,
   className = 'ui-button ui-button-primary min-h-11',
 }: {
   offer: ModelSignInOffer;
+  onChanged?: () => void;
   className?: string;
 }) {
   const t = useT();
-  const [leaving, setLeaving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Message | null>(null);
 
   async function go() {
-    setLeaving(true);
+    setBusy(true);
     setError(null);
     const returnTo = `${window.location.pathname}${window.location.search}`;
     try {
@@ -39,20 +48,40 @@ export function ModelSignInButton({
       if (!trip.moved) rememberReturn(returnTo);
       leaveFor(trip.to);
     } catch (cause) {
-      setLeaving(false);
+      setBusy(false);
       setError(failure(cause, 'modelSignIn.startFailed'));
     }
   }
+
+  async function setUp() {
+    setBusy(true);
+    setError(null);
+    try {
+      await createModelAccount();
+    } catch (cause) {
+      setError(failure(cause, 'modelSignIn.setUpFailed'));
+    } finally {
+      setBusy(false);
+      // A failed answer may still have saved: the models are read again either way.
+      announceModelConnectionsChanged();
+      onChanged?.();
+    }
+  }
+
+  const label = offer.creates_account
+    ? t(busy ? 'modelSignIn.settingUp' : 'modelSignIn.setUp')
+    : t(busy ? 'modelSignIn.leaving' : 'modelSignIn.action', { name: offer.name });
 
   return (
     <div className="min-w-0 space-y-2">
       <button
         type="button"
         className={`${className} inline-flex max-w-full items-center whitespace-normal`}
-        disabled={leaving}
-        onClick={() => void go()}
+        disabled={busy}
+        aria-busy={busy}
+        onClick={() => void (offer.creates_account ? setUp() : go())}
       >
-        {t(leaving ? 'modelSignIn.leaving' : 'modelSignIn.action', { name: offer.name })}
+        {label}
       </button>
       {error ? (
         <p role="alert" className="text-sm text-status-error">
@@ -71,9 +100,11 @@ export function ModelSignInButton({
 export function ModelSignInCard({
   list,
   editing,
+  onChanged,
 }: {
   list: ModelConnectionList | null;
   editing: boolean;
+  onChanged?: () => void;
 }) {
   const t = useT();
   const offer = list?.configured && list.enabled && !editing ? list.sign_in : null;
@@ -81,9 +112,11 @@ export function ModelSignInCard({
   return (
     <div className="mt-4 space-y-2 rounded-xl border border-border p-4">
       <p className="max-w-2xl text-sm leading-6 text-muted">
-        {t('modelSignIn.description', { name: offer.name })}
+        {offer.creates_account
+          ? t('modelSignIn.setUpDescription')
+          : t('modelSignIn.description', { name: offer.name })}
       </p>
-      <ModelSignInButton offer={offer} />
+      <ModelSignInButton offer={offer} onChanged={onChanged} />
     </div>
   );
 }

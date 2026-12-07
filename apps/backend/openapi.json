@@ -18254,6 +18254,11 @@
             "title": "Base Url",
             "type": "string"
           },
+          "creates_account": {
+            "default": false,
+            "title": "Creates Account",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -44425,6 +44430,65 @@
           }
         },
         "summary": "Start Model Sign In",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-sign-in/account": {
+      "post": {
+        "description": "Have the provider make the owner's account there, and save the verified connection.\n\nOne click, without leaving this service: offered only where the provider\nmakes accounts (``ModelSignInOffer.creates_account``). Every refusal that\ndoes not need a key comes before one is requested.",
+        "operationId": "create_model_account_v1_agent_model_sign_in_account_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSignInSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Already connected, or a setup of the owner's is still running."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Create Model Account",
         "tags": [
           "model-connections"
         ]

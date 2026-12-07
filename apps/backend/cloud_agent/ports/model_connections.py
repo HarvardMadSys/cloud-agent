@@ -83,6 +83,19 @@ class ModelConnectionRepository(Protocol):
         """Atomically count ``count`` provider calls against the owner's hourly limit, or none."""
         ...
 
+    async def claim_model_account(self, *, user_id: str, handle: str, seconds: int) -> str | None:
+        """Take the owner's account setup for ``seconds``: their handle, or ``None`` while taken.
+
+        The handle stands for the owner at a provider that makes accounts. The
+        first claim stores ``handle``; every later one answers the stored one.
+        A claim already held and not yet expired answers ``None``.
+        """
+        ...
+
+    async def release_model_account(self, *, user_id: str) -> None:
+        """Give back the owner's account setup claim, so that the next setup may start."""
+        ...
+
     async def bind_residency(
         self,
         *,

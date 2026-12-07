@@ -11,6 +11,13 @@ export const modelSignInZhCN: Record<keyof typeof modelSignInEn, string> = {
   'modelSignIn.noticeDescription':
     '创建 {name} 账号或关联已有账号，一步获得你自己的 key。也可以填写其他服务商的 Base URL、API key 和模型 ID。',
   'modelSignIn.manual': '手动添加连接',
+  'modelSignIn.setUp': '设置模型',
+  'modelSignIn.settingUp': '正在设置模型…',
+  'modelSignIn.setUpDescription':
+    '一键获取运行智能体所需的模型。它们会加入你的连接，并且已经验证。',
+  'modelSignIn.setUpNoticeDescription':
+    '一键设置模型即可运行任务。也可以填写其他服务商的 Base URL、API key 和模型 ID。',
+  'modelSignIn.setUpFailed': '无法设置模型，请重试。',
   'modelSignIn.startFailed': '无法开始登录，请重试。',
   'modelSignIn.finishing': '正在保存新的模型连接…',
   'modelSignIn.failedTitle': '无法连接模型服务商',

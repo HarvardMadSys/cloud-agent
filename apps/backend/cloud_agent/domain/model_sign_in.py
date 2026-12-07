@@ -23,6 +23,17 @@ The application secret is apart from them and optional: sign-in works without
 it. It is what the provider is sent with a request so that it can tell this
 deployment's requests from any other holder of the owner's key
 (``application.model_sign_in_secret``).
+
+A provider may instead make the owner's account itself, so that setting up is
+one click and the owner never leaves this service: the account creation URL,
+on the Base URL's own origin, answers the application secret, this
+deployment's host and a random handle that stands for the owner with a key
+(``application.model_sign_in``). It replaces the authorization page and the
+key exchange, which are then not needed, and it needs the secret: with the
+URL set but the secret unset, or on another origin, there is no offer. The
+provider still learns nothing about who the owner is here: the handle is
+random, made for this and kept only to come back to the same account
+(``docs/agents/specs/2026-12-07-model-provider-accounts.md``).
 """
 
 from __future__ import annotations
@@ -53,6 +64,7 @@ KEY_KEY_URL = "model_sign_in.key_url"
 KEY_BASE_URL = "model_sign_in.base_url"
 KEY_MODELS = "model_sign_in.models"
 KEY_SECRET = "model_sign_in.secret"
+KEY_ACCOUNT_URL = "model_sign_in.account_url"
 
 
 def split_models(value: str) -> list[str]:
@@ -91,9 +103,11 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         "",
         description=(
             "The model provider owners can sign in to for a key of their own. Owners without a "
-            "connection to it see a button to create or link an account there, and the "
-            "connection it saves takes this name. Provider sign-in is off until every setting "
-            "in this section is filled in."
+            "connection to it see a button to create or link an account there, or to set one "
+            "up in one click with an Account creation URL, and the connection it saves takes "
+            "this name. Provider sign-in is off until this, the Base URL, the models and either "
+            "the authorization page and key exchange URLs or the Account creation URL are "
+            "filled in."
         ),
         check=_empty_or(clean_name),
         hint="1 to 64 characters.",
@@ -128,6 +142,26 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
             "verifier for the owner's API key: a JSON POST of code, code_verifier and "
             "code_challenge_method, answered with the key. Called from the control plane "
             "only, never from a browser or a sandbox."
+        ),
+    ),
+    Setting(
+        KEY_ACCOUNT_URL,
+        "Account creation URL",
+        CATEGORY,
+        "",
+        url=True,
+        https_only=True,
+        check=_no_fragment,
+        hint="An https:// address on the Base URL's origin, without a query or fragment.",
+        description=(
+            "Optional. Where the control plane asks the provider to make the owner an account "
+            "there and issue its key, so that setting up is one click and the owner never "
+            "leaves this app: a JSON POST of application (this deployment's host) and handle "
+            "(a random value that stands for the owner, the same every time), with the "
+            "Application secret in its header, answered with the key. While it is set, owners "
+            "get this instead of signing in at the provider, and the authorization page and "
+            "key exchange URLs are not used. It must be on the Inference Base URL's origin and "
+            "needs the Application secret; otherwise nothing is offered."
         ),
     ),
     Setting(
@@ -181,41 +215,99 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
 
 @dataclass(frozen=True)
 class SignInProvider:
-    """A provider fully configured for sign-in, its values already checked."""
+    """A provider fully configured for sign-in, its values already checked.
+
+    ``account_url`` is set when the provider makes the owner's account itself,
+    in one click; ``authorize_url`` and ``key_url`` are then empty, and set
+    otherwise.
+    """
 
     name: str
     authorize_url: str
     key_url: str
     base_url: str
     models: tuple[str, ...]
+    account_url: str = ""
+
+    @property
+    def creates_account(self) -> bool:
+        """Whether setting up is one click, with the account made by the provider."""
+        return bool(self.account_url)
+
+
+def _plain_https(url: str) -> bool:
+    parts = urlsplit(url)
+    return (
+        parts.scheme == "https" and bool(parts.hostname) and not parts.query and not parts.fragment
+    )
+
+
+def _origin(url: str) -> tuple[str, int] | None:
+    """The host and port of an HTTPS URL with no credentials in it; ``None`` otherwise.
+
+    As ``application.model_sign_in_secret`` reads an origin, so that an account
+    URL offered here is one the secret is sent to.
+    """
+    try:
+        parts = urlsplit(url)
+        port = parts.port or 443
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        return None
+    return parts.hostname.lower(), port
 
 
 def configured_provider(values: Mapping[str, str]) -> SignInProvider | None:
-    """The configured provider, or ``None`` while any setting is empty or unusable."""
-    raw = {key: str(values.get(key) or "").strip() for key in _KEYS}
-    if not all(raw.values()):
+    """The configured provider, or ``None`` while a needed setting is empty or unusable.
+
+    The name, Base URL and models are always needed. With an Account creation
+    URL the provider makes the account: the URL must be plain HTTPS on the Base
+    URL's origin and the Application secret set, or nothing is offered (an
+    operator who set it meant one click, not a fallback to the trip). Without
+    one, the authorization page and key exchange URLs are needed.
+    """
+    raw = {key: str(values.get(key) or "").strip() for key in (*_KEYS, KEY_SECRET)}
+    if not all(raw[key] for key in (KEY_NAME, KEY_BASE_URL, KEY_MODELS)):
         return None
-    for key in (KEY_AUTHORIZE_URL, KEY_KEY_URL):
-        parts = urlsplit(raw[key])
-        if parts.scheme != "https" or not parts.hostname or parts.query or parts.fragment:
-            return None
     try:
-        return SignInProvider(
-            name=clean_name(raw[KEY_NAME]),
-            authorize_url=raw[KEY_AUTHORIZE_URL],
-            key_url=raw[KEY_KEY_URL],
-            base_url=clean_base_url(raw[KEY_BASE_URL]),
-            models=tuple(clean_models(split_models(raw[KEY_MODELS]))),
-        )
+        name = clean_name(raw[KEY_NAME])
+        base_url = clean_base_url(raw[KEY_BASE_URL])
+        models = tuple(clean_models(split_models(raw[KEY_MODELS])))
     except ModelConnectionInvalid:
         return None
+    account_url = raw[KEY_ACCOUNT_URL]
+    if account_url:
+        if not raw[KEY_SECRET] or not _plain_https(account_url):
+            return None
+        if _origin(account_url) is None or _origin(account_url) != _origin(base_url):
+            return None
+        return SignInProvider(
+            name=name,
+            authorize_url="",
+            key_url="",
+            base_url=base_url,
+            models=models,
+            account_url=account_url,
+        )
+    for key in (KEY_AUTHORIZE_URL, KEY_KEY_URL):
+        if not raw[key] or not _plain_https(raw[key]):
+            return None
+    return SignInProvider(
+        name=name,
+        authorize_url=raw[KEY_AUTHORIZE_URL],
+        key_url=raw[KEY_KEY_URL],
+        base_url=base_url,
+        models=models,
+    )
 
 
-_KEYS = (KEY_NAME, KEY_AUTHORIZE_URL, KEY_KEY_URL, KEY_BASE_URL, KEY_MODELS)
+_KEYS = (KEY_NAME, KEY_AUTHORIZE_URL, KEY_KEY_URL, KEY_BASE_URL, KEY_MODELS, KEY_ACCOUNT_URL)
 
 __all__ = [
     "CALLBACK_PATH",
     "CATEGORY",
+    "KEY_ACCOUNT_URL",
     "KEY_BASE_URL",
     "KEY_SECRET",
     "MODEL_SIGN_IN_SETTINGS",
