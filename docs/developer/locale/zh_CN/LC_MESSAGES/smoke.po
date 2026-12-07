@@ -69,13 +69,8 @@ msgid ""
 msgstr "记录确切的发布 SHA。API、主机、sandbox manager 和沙箱必须通过共同的部署和版本检查。"
 
 #: ../developer/smoke.md:26
-msgid ""
-"A new, empty Agent database:     `python -m "
-"cloud_agent.deployment.identity_namespace --check` must report     it "
-"empty and change nothing."
-msgstr ""
-"一个新的空 Agent 数据库：`python -m cloud_agent.deployment.identity_namespace "
-"--check` 必须报告它为空，且不做任何改动。"
+msgid "A new, empty Agent database."
+msgstr "一个新的空 Agent 数据库。"
 
 #: ../developer/smoke.md:29
 msgid ""
@@ -143,17 +138,16 @@ msgstr ""
 msgid "2. Start the control plane"
 msgstr "2\\. 启动控制平面"
 
-#: ../developer/smoke.md:59
+#: ../developer/smoke.md:57
 msgid ""
 "Deploy as [deployment reliability](deployment-reliability.md) describes. "
 "On a cold source deployment, the `prepare` and `prepare-database` phases "
-"build images, start Postgres, check the identity namespace, migrate, and "
-"start the API and MCP listener that host readiness needs; activation "
-"waits for the host in section 4."
+"build images, start Postgres, migrate, and start the API and MCP listener"
+" that host readiness needs; activation waits for the host in section 4."
 msgstr ""
 "按[部署可靠性](deployment-reliability.md)中的说明部署。在冷启动的源码部署中，`prepare` 和 "
-"`prepare-database` 阶段会构建镜像、启动 Postgres、检查身份命名空间、执行迁移，并启动主机就绪检查需要的 API 和 "
-"MCP 监听器；激活要等到第 4 节主机就绪。"
+"`prepare-database` 阶段会构建镜像、启动 Postgres、执行迁移，并启动主机就绪检查需要的 API 和 MCP "
+"监听器；激活要等到第 4 节主机就绪。"
 
 #: ../developer/smoke.md:65
 msgid "Migrations reach the checkout's head (the API creates no tables)."

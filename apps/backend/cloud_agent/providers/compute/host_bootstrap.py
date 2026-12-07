@@ -633,36 +633,13 @@ _FORBIDDEN_ENV = {
     "AGENT_COMPUTE_SECRET_KEY",
     "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
     "AGENT_CONTROL_TOKEN_SECRET",
-    "AGENT_SESSION_SECRET",
+    "AGENT_SETTINGS_ENCRYPTION_KEY",
     "AGENT_LOCAL_SESSION_SECRET",
     "AGENT_SMTP_PASSWORD",
     "AGENT_SANDBOX_ALLOW_OPEN_NETWORK",
     "AGENT_EGRESS_AGENT_TIER",
     "ALLOW_UNSAFE_CONTAINER_BACKEND",
 }
-
-
-#: Host settings of the removed Gateway inference relay and account mode. The
-#: host recipe refuses them too (``sandbox_host.sh``).
-_RETIRED_ENV = frozenset(
-    {
-        "AGENT_AUTH_MODE",
-        "AGENT_GATEWAY_URL",
-        "AGENT_GATEWAY_HOSTNAME",
-        "AGENT_TUNNEL_SSH_DESTINATION",
-        "AGENT_TUNNEL_SSH_PORT",
-        "AGENT_TUNNEL_SSH_KEY",
-        "AGENT_TUNNEL_SSH_KNOWN_HOSTS",
-        "AGENT_TUNNEL_REMOTE_HOST",
-        "AGENT_TUNNEL_REMOTE_PORT",
-        "AGENT_TUNNEL_LISTEN_PORT",
-    }
-)
-
-
-def _retired_inference(values: dict[str, str | None]) -> bool:
-    """Whether a profile still configures the removed Gateway inference relay or mode."""
-    return any(value for name, value in values.items() if name in _RETIRED_ENV)
 
 
 def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
@@ -782,13 +759,6 @@ def _remote_reasons(value: object) -> tuple[str, ...]:
 
 def _check_host_environment(values: dict[str, str | None]) -> None:
     """Refuse a host environment outside the approved security boundary."""
-    if _retired_inference(values):
-        raise ProviderError(
-            "deployment_profile_invalid",
-            "Deployment profile still configures the removed Gateway inference relay "
-            "or account mode (AGENT_AUTH_MODE, AGENT_GATEWAY_*, AGENT_TUNNEL_SSH_* and "
-            "the relay's ports); remove those settings",
-        )
     if (
         any(not name.startswith("AGENT_") and name not in _ALLOWED_NON_AGENT_ENV for name in values)
         or any(name in values for name in _FORBIDDEN_ENV)

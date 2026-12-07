@@ -2024,7 +2024,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -7096,17 +7095,6 @@
             "title": "Last Seen At",
             "type": "string"
           },
-          "last_worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Worker Id"
-          },
           "launch_error": {
             "anyOf": [
               {
@@ -7357,7 +7345,6 @@
         "required": [
           "host",
           "active",
-          "last_worker_id",
           "first_seen_at",
           "last_seen_at",
           "seconds_since_seen",
@@ -28424,7 +28411,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -33803,7 +33789,6 @@
                 "running",
                 "stopping",
                 "stopped",
-                "stopped_dirty",
                 "lost",
                 "cold",
                 "restoring"

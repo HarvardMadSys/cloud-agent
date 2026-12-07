@@ -154,12 +154,12 @@ msgstr ""
 
 #: ../developer/disaster-recovery.md:44
 msgid ""
-"**A full Postgres backup** of the agent database, including settings, the"
-" identity namespace, hosts, placement, jobs, attempts, connections and "
-"compute records; never just the conversation tables."
+"**A full Postgres backup** of the agent database, including settings, "
+"accounts, hosts, placement, jobs, attempts, connections and compute "
+"records; never just the conversation tables."
 msgstr ""
 "agent 数据库的**完整 Postgres "
-"备份**，包括设置、身份命名空间、主机、放置、任务、attempt、连接和计算记录；绝不能只备份对话相关的表。"
+"备份**，包括设置、账号、主机、放置、任务、attempt、连接和计算记录；绝不能只备份对话相关的表。"
 
 #: ../developer/disaster-recovery.md:47
 msgid ""

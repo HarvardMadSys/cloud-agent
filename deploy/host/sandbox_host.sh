@@ -170,15 +170,6 @@ fi
 # exotic one. A default would be a value somebody forgets to override exactly
 # once.
 COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
-# Configuration for the removed Gateway inference relay is refused rather than
-# ignored: a host that still names it expects a tunnel that no longer exists.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_GATEWAY_HOSTNAME \
-  AGENT_TUNNEL_SSH_DESTINATION AGENT_TUNNEL_SSH_PORT AGENT_TUNNEL_SSH_KEY \
-  AGENT_TUNNEL_SSH_KNOWN_HOSTS AGENT_TUNNEL_REMOTE_HOST AGENT_TUNNEL_REMOTE_PORT \
-  AGENT_TUNNEL_LISTEN_PORT; do
-  [[ -z "$(env_or_dotenv "$retired")" ]] \
-    || die "remove $retired from this host's environment and .env: hosts no longer use a Gateway inference relay or an account mode"
-done
 TUNNEL_PREFIXES=(AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL)
 # The model relay's tunnel is this host's only when it names the relay; its
 # service otherwise waits idle (deploy/host/agent-ssh-tunnel.sh).

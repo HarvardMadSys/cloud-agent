@@ -23,9 +23,7 @@ pull request.
       Kata-capable host for public multi-tenant staging.
 - [ ] The exact release SHA, recorded. The API, host, sandbox manager and
       sandbox must pass the shared deployment and version checks.
-- [ ] A new, empty Agent database:
-      `python -m cloud_agent.deployment.identity_namespace --check` must report
-      it empty and change nothing.
+- [ ] A new, empty Agent database.
 - [ ] A mail transport for test addresses you control (or email verification
       turned off for the run), and a provider API key you may spend.
 - [ ] A disposable GitHub repository with the deployment's GitHub App
@@ -58,9 +56,8 @@ from the database, or saved connections and settings cannot be decrypted.
 
 Deploy as [deployment reliability](deployment-reliability.md) describes. On a
 cold source deployment, the `prepare` and `prepare-database` phases build
-images, start Postgres, check the identity namespace, migrate, and start the
-API and MCP listener that host readiness needs; activation waits for the host
-in section 4.
+images, start Postgres, migrate, and start the API and MCP listener that host
+readiness needs; activation waits for the host in section 4.
 
 - [ ] Migrations reach the checkout's head (the API creates no tables).
 - [ ] The main API answers `/healthz` on port 8000 and the MCP-only listener

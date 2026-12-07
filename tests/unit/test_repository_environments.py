@@ -51,13 +51,13 @@ def test_phase_override_replaces_global_definition_before_filtering():
     global_value = EnvironmentVariable(name="TOKEN", value="global-token", phase="runtime")
     local = EnvironmentVariable(name="TOKEN", value="build-token", phase="setup")
     temporary = EnvironmentVariable(name="APP_ENV", value="test", secret=False)
-    merged = merge_variables([global_value], [local], [temporary])
+    merged = merge_variables([global_value], [local, temporary])
     bound = BoundEnvironment(binding_id="bound", variables=merged)
     assert bound.values("setup") == {"TOKEN": "build-token", "APP_ENV": "test"}
     assert bound.values("runtime") == {"APP_ENV": "test"}
     assert {v.name: v.source for v in bound.variables} == {
         "TOKEN": "environment",
-        "APP_ENV": "override",
+        "APP_ENV": "environment",
     }
 
 
@@ -337,18 +337,9 @@ def test_masked_output_is_idempotent_and_user_data_ids_are_still_masked():
     ) == {"native_session_id": "secret", "owner": "secret", "args": {"id": "[secret:TOKEN]"}}
 
 
-def test_task_only_variables_are_refused_and_an_empty_list_is_ignored():
+def test_an_unset_repository_environment_does_not_change_the_fingerprint():
     from cloud_agent.domain.requests import request_fingerprint
-    from cloud_agent.schemas.jobs import AgentJobCreate
 
-    base = {"repo": "org/repo", "task_prompt": "work", "model": "test-model"}
-    with pytest.raises(ValueError, match="no longer supported"):
-        AgentJobCreate.model_validate(
-            {**base, "environment_overrides": [{"name": "TOKEN", "value": "simple-password"}]}
-        )
-    # What a page loaded before the removal sends when it set none.
-    legacy = AgentJobCreate.model_validate({**base, "environment_overrides": []})
-    assert legacy == AgentJobCreate.model_validate(base)
     assert request_fingerprint("create", {"repo": "org/repo"}) == request_fingerprint(
         "create",
         {

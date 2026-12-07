@@ -1298,7 +1298,7 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
         "AGENT_COMPUTE_SECRET_KEY",
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         "AGENT_CONTROL_TOKEN_SECRET",
-        "AGENT_SESSION_SECRET",
+        "AGENT_SETTINGS_ENCRYPTION_KEY",
         "AGENT_LOCAL_SESSION_SECRET",
         "AGENT_SMTP_PASSWORD",
     ],
@@ -1347,25 +1347,6 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
         assert "AGENT_MCP_TUNNEL_SSH_DESTINATION" in env
         assert "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION" in env
         assert not any("agent_tunnel-" in name for name in archive.getnames())
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stale",
-    [
-        "AGENT_AUTH_MODE=local",
-        "AGENT_AUTH_MODE=gateway",
-        "AGENT_GATEWAY_URL=http://inference:8080",
-        "AGENT_TUNNEL_SSH_DESTINATION=tunnel@inference.example",
-        "AGENT_TUNNEL_SSH_KEY=/keys/inference",
-    ],
-)
-async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["stored-profile:pilot:environment"] += "\n" + stale
-    with pytest.raises(ProviderError, match="removed Gateway inference relay"):
-        await bootstrap._archive(profile, INTENT, None)
-    transport.run.assert_not_awaited()
 
 
 @pytest.mark.asyncio

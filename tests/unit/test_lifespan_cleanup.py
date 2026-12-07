@@ -20,7 +20,6 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
@@ -72,7 +71,6 @@ _BEFORE_SOURCE = _BEFORE_SETTINGS_TASK | frozenset(
 )
 
 _QUIET_ENV = (
-    *RETIRED_GATEWAY_VARIABLES,
     "AGENT_GITHUB_APP_ID",
     "AGENT_GITHUB_APP_PRIVATE_KEY",
     "AGENT_GITHUB_APP_PRIVATE_KEY_PATH",
@@ -1004,21 +1002,6 @@ async def test_the_lifespan_installs_the_account_directory(monkeypatch: pytest.M
         assert isinstance(prepared.app.state.owners, LocalOwnerDirectory)
         for removed in ("gateway", "grants", "renewal_schedule"):
             assert not hasattr(prepared.app.state, removed)
-
-
-@pytest.mark.parametrize("variable", ["GATEWAY_ISSUER", "AGENT_AUTH_MODE"])
-async def test_retired_configuration_stops_startup_before_the_database(
-    monkeypatch: pytest.MonkeyPatch, variable: str
-) -> None:
-    """Refused before a pool is opened, so a stale deployment touches nothing."""
-    from cloud_agent.accounts.config import RetiredConfiguration
-
-    prepared = _prepare(monkeypatch)
-    monkeypatch.setenv(variable, "local")
-    with pytest.raises(RetiredConfiguration, match=variable):
-        async with lifespan(prepared.app, background=True):
-            pass
-    asyncpg.create_pool.assert_not_awaited()
 
 
 async def test_a_task_shutdown_would_not_stop_is_never_started() -> None:

@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 HOST_COLUMN_NAMES = (
     "host",
     "compute_node_id",
-    "last_worker_id",
     "first_seen_at",
     "last_seen_at",
     "status",

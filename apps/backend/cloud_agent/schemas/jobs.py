@@ -230,22 +230,6 @@ class AgentJobCreate(BaseModel):
             )
         return value
 
-    @model_validator(mode="before")
-    @classmethod
-    def task_variables_were_removed(cls, value: Any) -> Any:
-        """Refuse task-only variables instead of starting a task without them.
-
-        A page loaded before their removal can still send some. Dropping them
-        would run the task without values its owner set; an empty list is what
-        that page sends when none were set, and means nothing.
-        """
-        if isinstance(value, dict) and value.get("environment_overrides"):
-            raise ValueError(
-                "Task-only environment variables are no longer supported; "
-                "save them in a repository environment"
-            )
-        return value
-
     @model_validator(mode="after")
     def temporary_workspace_names_no_repository(self) -> AgentJobCreate:
         """Refuse a branch, commit or repository environment without a repository.

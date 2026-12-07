@@ -81,7 +81,6 @@ export type AdminSandboxState =
   | 'running'
   | 'stopping'
   | 'stopped'
-  | 'stopped_dirty'
   | 'lost'
   | 'cold'
   | 'restoring';

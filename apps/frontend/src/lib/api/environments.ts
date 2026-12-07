@@ -8,7 +8,7 @@ export interface EnvironmentVariable {
   phase: EnvironmentPhase;
   value: string | null;
   is_set?: boolean;
-  source?: 'global' | 'environment' | 'override';
+  source?: 'global' | 'environment';
 }
 export interface VariableEdit extends Omit<EnvironmentVariable, 'value'> {
   operation: 'keep' | 'replace' | 'remove';

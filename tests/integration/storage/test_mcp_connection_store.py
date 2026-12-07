@@ -174,7 +174,6 @@ async def test_bulk_create_rolls_back_when_a_later_credential_insert_is_rejected
         {"label": "Work Notion"},
         {"account_label": "work"},
         {"url": "https://other.example.com/mcp"},
-        {"transport": "http-sse"},
         {"request_timeout_s": 120},
     ],
 )
@@ -1317,7 +1316,6 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
         ("static", {"url": "https://elsewhere.example.com/mcp"}),
         ("oauth", {"auth_kind": "static"}),
         ("static", {"auth_kind": "oauth"}),
-        ("oauth", {"transport": "http-sse"}),
     ],
 )
 async def test_a_new_target_does_not_inherit_the_old_targets_credential(mcp_store, auth_kind, edit):

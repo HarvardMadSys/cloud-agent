@@ -148,13 +148,11 @@ only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
 
 `AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
-it up apart from the database. `AGENT_SESSION_SECRET` is no longer read as a
-root, and a start that still names it without the root key is refused: set
-`AGENT_SETTINGS_ENCRYPTION_KEY` to its **same value** and remove it. Changing the
-root key needs the stored settings re-encrypted and a coordinated listener rollout;
-replacing the environment value alone makes existing ciphertext unreadable. The
-API refuses to replace or reset an existing credential encryption key without a
-separate re-encryption procedure.
+it up apart from the database. Changing the root key needs the stored settings
+re-encrypted and a coordinated listener rollout; replacing the environment value
+alone makes existing ciphertext unreadable. The API refuses to replace or reset
+an existing credential encryption key without a separate re-encryption
+procedure.
 
 Database access, the settings encryption root, recovery authentication, host
 provisioning, networking and listeners, host isolation, build routing, mounted
@@ -846,8 +844,7 @@ the connection's diagnostics mark them unsupported.
   answers requests only.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
-  with an error that asks for its Streamable HTTP address, and a connection
-  saved on that transport fails the same way until it is added again.
+  with an error that asks for its Streamable HTTP address.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
@@ -2363,8 +2360,7 @@ deploy/host/sandbox_host.sh down
 
 `deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager,
 the two tunnels and two networks: the stack's own network and the route-less
-relay network. A host environment that still sets the removed inference tunnel
-(`AGENT_GATEWAY_URL`, `AGENT_GATEWAY_HOSTNAME`, `AGENT_TUNNEL_*`) is refused.
+relay network.
 
 | Variable | Notes |
 | --- | --- |

@@ -76,7 +76,6 @@ async def _census(db, store) -> tuple[list[dict[str, Any]], list[tuple[str, int]
     await _set(db, "asbx_asked", "stop_requested_at = NOW(), idle_deadline = NULL")
     orphan = await _group(db, store, "asbx_orphan", activation=5, state="stopping")
     await _set(db, "asbx_orphan", "idle_deadline = NULL")
-    dirty = await _group(db, store, "asbx_dirty", state="stopped_dirty")
     lost = await _group(db, store, "asbx_lost", state="lost")
     unclaimed = await _group(db, store, "asbx_unclaimed", activation=0)
     operating = await _group(db, store, "asbx_operating")
@@ -102,7 +101,6 @@ async def _census(db, store) -> tuple[list[dict[str, Any]], list[tuple[str, int]
         (_listing(awake, "asbx_awake"), None),
         (_listing(asked, "asbx_asked"), ("idle", 2)),
         (_listing(orphan, "asbx_orphan"), ("orphaned_attempt", 0)),
-        (_listing(dirty, "asbx_dirty"), ("lost", 1)),
         (_listing(lost, "asbx_lost"), ("lost", 1)),
         (_listing(all_lost, "asbx_all_lost"), ("lost", 1)),
         (_listing(unclaimed, "asbx_unclaimed"), ("orphaned_attempt", 0)),

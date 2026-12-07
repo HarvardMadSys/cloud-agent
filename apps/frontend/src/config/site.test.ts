@@ -80,9 +80,6 @@ describe('parseRuntimeSiteConfig', () => {
       AGENT_SESSION_SECRET: sentinel,
       AGENT_WEB_SOMETHING_NEW: sentinel,
       AGENT_WEB_APP_NAME_EXTRA: sentinel,
-      // The retired Gateway link and docs assistant switch are not read.
-      AGENT_WEB_GATEWAY_URL: 'https://gateway.example',
-      AGENT_WEB_FEATURE_RAG: 'true',
     });
 
     expect(Object.keys(site).sort()).toEqual(['branding']);
@@ -94,7 +91,6 @@ describe('parseRuntimeSiteConfig', () => {
       'orgUrl',
       'statusUrl',
     ]);
-    expect(JSON.stringify(site)).not.toContain('gateway.example');
     expect(JSON.stringify(site)).not.toContain(sentinel);
   });
 
