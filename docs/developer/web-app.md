@@ -454,11 +454,20 @@ The **Files** pane shows the retained sandbox's repository, read-only. Paths
 stay inside the repository: absolute paths, parent traversal and `.git` are
 refused, and symlinks are not followed. A long folder listing says what it
 left out. Copy and download offer only complete files within the preview
-limit; raster images get a preview, and HTML and SVG show as escaped text. In
-a conversation without a repository, **Download workspace** saves the
-workspace as one `.tar.gz` without `.git` and metadata files, and refuses a
-workspace over the server's limit
+limit; raster images get a preview, scaled down to fit the pane, and HTML and
+SVG show as escaped text. In a conversation without a repository, **Download
+workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
+files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
+
+A Markdown file reads as a document, rendered the way GitHub renders it, and
+**Source** shows its text. A link to a heading moves within the document, a
+relative link opens that file in the pane, and any other link opens in a new
+tab. A picture the repository holds is read like any other file; a picture
+from anywhere else is never fetched and stays a link. HTML in the file stays
+text, except that comments are dropped and `<br>` breaks the line. **Full
+screen** in the workspace's tab bar gives the workspace the whole window, and
+Esc, pressed outside a text box or the terminal, gives the page back.
 
 ## Smaller features
 
