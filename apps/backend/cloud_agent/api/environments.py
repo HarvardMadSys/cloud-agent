@@ -128,9 +128,12 @@ class SuggestInput(BaseModel):
 
 
 class ClaimTestInput(BaseModel):
-    """What the claiming host process can do, and its attestation."""
+    """The claiming host process's attestation."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
+    #: Read by nothing. Hosts of the release before this one still send their
+    #: snapshot capability here while a deploy replaces them, and an unknown
+    #: field would refuse their claims, so the field goes in a later release.
     capabilities: list[str] = Field(default_factory=list, max_length=100)
     attestation: dict[str, Any] = Field(default_factory=dict)
 

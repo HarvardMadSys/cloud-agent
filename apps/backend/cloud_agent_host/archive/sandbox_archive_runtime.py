@@ -1104,11 +1104,6 @@ class SandboxArchiveController:
             slot.active += 1
             return slot
 
-    @property
-    def snapshots_available(self) -> bool:
-        """Whether this sandbox manager can build and load installation snapshots."""
-        return self._checkpoint_capture is not None
-
     def capture_environment_snapshot(
         self,
         spec: ChatSandboxSpec,

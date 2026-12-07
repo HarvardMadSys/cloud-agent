@@ -10,7 +10,6 @@ from cloud_agent_host import sandbox_manager_profiling_policy
 from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveConfigError
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.terminal_session import _TerminalLimits
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.host_settings import (
     SANDBOX_MANAGER_SETTING_KEYS,
     admin_values,
@@ -116,15 +115,9 @@ class SettingsRoutes:
 
     @route("GET", "/health")
     def health(self) -> dict[str, Any]:
-        """Name this sandbox manager's capabilities and its archive's state."""
-        controller = self._context.archive_controller
+        """Answer for this sandbox manager, with its archive's state."""
         return {
             "ok": True,
-            "capabilities": (
-                [ENVIRONMENT_SNAPSHOT_CAPABILITY]
-                if controller is not None and controller.snapshots_available
-                else []
-            ),
             "sandbox_archives": self._archive_health(),
             "retained_docker_data_root": getattr(
                 self._state,

@@ -171,13 +171,9 @@ async def test_a_claim_names_a_prebuilds_snapshot(monkeypatch):
     snapshots = _snapshots(capture_target=AsyncMock(return_value=None))
     snapshots.capture_target.return_value = {"snapshot_id": "5" * 32, "owner": "o" * 64}
     store = _claimed(monkeypatch, run, snapshots)
-    capabilities = ["environment-snapshot-v1"]
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
         body = (
-            await http.post(
-                "/v1/agent/worker/environment-runs/claim",
-                json={"capabilities": capabilities, "attestation": {}},
-            )
+            await http.post("/v1/agent/worker/environment-runs/claim", json={"attestation": {}})
         ).json()
     assert store.environments.claim_environment_run.await_args.kwargs == {}
     assert "setup_fingerprint" in body["environment"]
@@ -190,6 +186,7 @@ async def test_a_prebuild_whose_snapshot_was_deleted_is_ended_at_its_claim(monke
         monkeypatch, {**_RUN, "purpose": "prebuild", "snapshot_id": "5" * 32}, snapshots
     )
     async with AsyncClient(transport=ASGITransport(app=_app(store)), base_url="http://t") as http:
+        # A host of the release before still names its snapshot capability.
         response = await http.post(
             "/v1/agent/worker/environment-runs/claim",
             json={"capabilities": ["environment-snapshot-v1"], "attestation": {}},

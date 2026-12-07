@@ -453,7 +453,7 @@ async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) 
         broker = await sandbox_manager_for_job(store.host_pool, claim["id"])
         if broker is None:
             raise SandboxManagerError(503, "Sandbox manager is unavailable")
-        await broker.require_environment_capability()
+        await broker.require_reachable()
     except (SandboxManagerError, httpx.HTTPError):
         raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
 

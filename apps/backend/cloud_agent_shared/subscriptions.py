@@ -27,12 +27,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-#: A host advertises this when its runner and sandbox manager can launch a
-#: member on its owner's own vendor sign-in: no key, the vendor's own endpoint,
-#: and the member's sign-in checked before the CLI starts. A host without it
-#: gets such a claim back.
-SUBSCRIPTION_CAPABILITY = "subscription-sign-in-v1"
-
 #: What a turn's ``model_connection_id`` holds when it runs on a subscription.
 SUBSCRIPTION_PREFIX = "sub_"
 SUBSCRIPTION_SOURCE_ID = re.compile(r"sub_[a-z][a-z0-9-]{0,31}")
@@ -423,7 +417,6 @@ __all__ = [
     "GROK_SUBSCRIPTION",
     "MUSE_SUBSCRIPTION",
     "SIGN_IN_REQUIRED",
-    "SUBSCRIPTION_CAPABILITY",
     "SUBSCRIPTION_PREFIX",
     "SUBSCRIPTION_REVISION",
     "SUBSCRIPTION_SOURCE_ID",

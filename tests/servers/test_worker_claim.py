@@ -415,8 +415,8 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     assert store.failed == []
 
 
-@pytest.mark.parametrize("compatibility", ["missing-broker", "refusing-broker", "ready"])
-async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, compatibility):
+@pytest.mark.parametrize("broker_state", ["missing-broker", "unreachable-broker", "ready"])
+async def test_environment_claim_requires_a_reachable_broker(monkeypatch, broker_state):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -437,12 +437,12 @@ async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, 
             variables=[EnvironmentVariable(name="TOKEN", value="private-example")],
         )
     )
-    broker = SimpleNamespace(require_environment_capability=AsyncMock())
-    if compatibility == "refusing-broker":
-        broker.require_environment_capability.side_effect = SandboxManagerError(
-            503, "Broker upgrade required"
+    broker = SimpleNamespace(require_reachable=AsyncMock())
+    if broker_state == "unreachable-broker":
+        broker.require_reachable.side_effect = SandboxManagerError(
+            503, "Sandbox manager is unavailable"
         )
-    route = AsyncMock(return_value=None if compatibility == "missing-broker" else broker)
+    route = AsyncMock(return_value=None if broker_state == "missing-broker" else broker)
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job", route
     )
@@ -451,13 +451,13 @@ async def test_environment_claim_requires_a_broker_that_applies_it(monkeypatch, 
         transport=ASGITransport(app=_app(store)), base_url="http://test"
     ) as client:
         response = await client.post("/v1/agent/worker/claim", json=body)
-    if compatibility == "ready":
+    if broker_state == "ready":
         assert response.status_code == 200, response.text
         assert response.json()["environment"]["binding_id"] == "frozen-binding"
         assert response.json()["environment"]["variables"][0]["value"] == "private-example"
         assert store.connection_reads == [CONNECTION_ID]
         assert store.released == []
-        broker.require_environment_capability.assert_awaited_once()
+        broker.require_reachable.assert_awaited_once()
     else:
         assert response.status_code == 503, response.text
         assert "private-example" not in response.text
@@ -528,7 +528,7 @@ async def test_a_new_workspace_is_handed_its_environments_snapshot(monkeypatch):
     store.environment_snapshots = SimpleNamespace(
         snapshot_for_claim=AsyncMock(return_value=snapshot)
     )
-    broker = SimpleNamespace(require_environment_capability=AsyncMock(return_value=[]))
+    broker = SimpleNamespace(require_reachable=AsyncMock())
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
         AsyncMock(return_value=broker),

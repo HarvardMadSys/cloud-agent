@@ -23,20 +23,12 @@ from cloud_agent.application.model_connections import (
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_sign_in import KEY_BASE_URL, KEY_SECRET
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
-from cloud_agent_shared.model_connections import (
-    HOST_MODEL_CONNECTION_CAPABILITIES,
-    MODEL_RELAY_CAPABILITY,
-    MODEL_RELAY_OWNER_CAPABILITY,
-)
+from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
 
 pytestmark = pytest.mark.asyncio
 
 _SECRET = "s3cret-" + "a" * 32
-_RELAY_HOST = [
-    *HOST_MODEL_CONNECTION_CAPABILITIES,
-    MODEL_RELAY_CAPABILITY,
-    MODEL_RELAY_OWNER_CAPABILITY,
-]
+_RELAY_HOST = [MODEL_RELAY_CAPABILITY]
 
 
 @pytest.fixture(autouse=True)
@@ -143,24 +135,17 @@ async def test_a_host_that_relays_owner_connections_is_handed_the_turn(provider_
     store.attempt_commands.release_claim.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "capabilities",
-    [
-        list(HOST_MODEL_CONNECTION_CAPABILITIES),
-        [*HOST_MODEL_CONNECTION_CAPABILITIES, MODEL_RELAY_OWNER_CAPABILITY],
-    ],
-)
-async def test_any_other_host_gets_the_claim_back(provider_secret, capabilities) -> None:
+async def test_a_host_without_the_relay_gets_the_claim_back(provider_secret) -> None:
     store = _claim_store(_Connections())
     with pytest.raises(Unavailable):
-        await claim_model_connection(store, _job(), capabilities)
+        await claim_model_connection(store, _job(), [])
     store.attempt_commands.release_claim.assert_awaited_once()
     store.attempt_commands.transition.assert_not_awaited()
 
 
-async def test_without_a_secret_any_connection_capable_host_runs_it() -> None:
+async def test_without_a_secret_any_host_runs_it() -> None:
     store = _claim_store(_Connections())
-    access = await claim_model_connection(store, _job(), list(HOST_MODEL_CONNECTION_CAPABILITIES))
+    access = await claim_model_connection(store, _job(), [])
     assert not access.relayed
     store.attempt_commands.release_claim.assert_not_awaited()
 
