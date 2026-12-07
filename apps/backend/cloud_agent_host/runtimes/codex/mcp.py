@@ -92,15 +92,15 @@ def identity_url(servers, name):
 
 
 def platform_relay_policy(document):
-    # What this script writes: `session` naming one relay URL, and since the
-    # sandbox gateway, `sandbox` naming its fixed address. Returns the relay
-    # URL, or None for any other shape.
+    # What this script writes: `session` naming one relay URL, and `sandbox`
+    # naming the gateway's fixed address. Returns the relay URL, or None for
+    # any other shape.
     servers = document.get("mcp_servers")
     if set(document) != {"mcp_servers"} or not isinstance(servers, dict):
         return None
-    if set(servers) not in ({"session"}, {"session", "sandbox"}):
+    if set(servers) != {"session", "sandbox"}:
         return None
-    if "sandbox" in servers and identity_url(servers, "sandbox") != SANDBOX_URL:
+    if identity_url(servers, "sandbox") != SANDBOX_URL:
         return None
     return identity_url(servers, "session")
 
@@ -124,11 +124,10 @@ def codex_running():
 
 
 # The image ships an empty allowlist. A nonempty one is replaced only when it
-# is this script's own policy, and either names the same relay (so only the
-# gateway entry is added, which no running member depends on the absence of)
-# or names a relay the deployment no longer uses that no sibling Codex member
-# is still running against. Anything else -- another server, another shape --
-# is never widened or replaced.
+# is this script's own policy, and either names the same relay or names a relay
+# the deployment no longer uses that no sibling Codex member is still running
+# against. Anything else -- another server, another shape -- is never widened
+# or replaced.
 document = tomllib.loads(existing)
 if document.get("mcp_servers"):
     relay = platform_relay_policy(document)
