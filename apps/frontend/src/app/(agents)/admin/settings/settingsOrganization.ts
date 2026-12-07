@@ -351,6 +351,7 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.name',
       'model_sign_in.authorize_url',
       'model_sign_in.key_url',
+      'model_sign_in.account_url',
       'model_sign_in.base_url',
       'model_sign_in.models',
       'model_sign_in.secret',
