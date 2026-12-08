@@ -12,7 +12,7 @@ that is where a wrong answer costs an attempt:
 * draining stops claims and does not exit — the operator may undrain;
 * a rejected credential stops claims permanently, and is distinguished from
   an unreachable control plane, which must not;
-* a deployment with no pool keeps working exactly as before.
+* a machine with neither a credential nor a token does not start.
 """
 
 from __future__ import annotations
@@ -67,14 +67,18 @@ def credential_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_a_deployment_with_no_pool_is_left_alone(credential_file) -> None:
-    """No credential and no token means the single-host shape, not an error.
+def test_a_machine_with_no_credential_and_no_token_is_refused(credential_file, monkeypatch) -> None:
+    """Every host runs in the pool, so a runner that cannot join it does not start."""
 
-    This predates the pool and is still the supported way to run one machine.
-    A runner that refused to start without enrolling would break every
-    existing deployment on upgrade.
-    """
-    assert enrollment.ensure_enrolled(base_url="http://cp", host="h1") is None
+    def refuse(request, timeout=None):  # pragma: no cover - must not be called
+        raise AssertionError("registered without an enrollment token")
+
+    monkeypatch.setattr(enrollment.urllib.request, "urlopen", refuse)
+
+    with pytest.raises(RuntimeError, match="requires an enrolled host identity"):
+        enrollment.ensure_enrolled(base_url="http://cp", host="h1")
+
+    assert not credential_file.exists()
 
 
 def test_a_token_is_spent_for_a_credential(credential_file, monkeypatch) -> None:
@@ -189,7 +193,7 @@ def test_a_stored_credential_is_not_spent_again(credential_file, monkeypatch) ->
 def test_registration_without_a_credential_in_the_answer_is_an_error(
     credential_file, monkeypatch
 ) -> None:
-    """Returning `None` here would look like the no-pool shape and run on."""
+    """The token is spent, but this machine holds nothing to heartbeat or claim with."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     monkeypatch.setattr(
         enrollment.urllib.request,

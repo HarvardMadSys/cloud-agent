@@ -10,8 +10,8 @@ on. These tests hold the code to it:
   has exactly one entry; an entry nothing names any more is removed. A shell
   read whose variable the script computes is listed with its reason.
 * **Consistent.** The ``admin`` entries are exactly the environment names of
-  ``SETTINGS``, the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
-  host's slots), and the ``retired`` ones the removed Gateway's names startup refuses.
+  ``SETTINGS``, and the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
+  host's slots).
 * **No bypass.** Backend code reads a registered setting through its resolver
   (``setting_env``, ``settings_environment``, ``get_setting``). A raw read of
   one is named in ``RAW_SETTING_READS`` with its reason; a host setting is read
@@ -59,8 +59,6 @@ from tests.support.env_scan import (
 )
 from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_sources
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
-from cloud_agent.deployment.key_files import RETIRED_SETTINGS_ROOT
 from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
 
@@ -85,8 +83,6 @@ EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {
 _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
-#: Retired names: the removed Gateway integration startup refuses.
-RETIRED = frozenset((*RETIRED_GATEWAY_VARIABLES, RETIRED_SETTINGS_ROOT))
 
 SETTING_ENVS = frozenset(setting.env for setting in SETTINGS if setting.env)
 HOST_SETTING_ENVS = frozenset(setting.env for setting in HOST_SETTINGS)
@@ -251,7 +247,6 @@ def registry_mismatches(families: Iterable[inventory.Family] = inventory.FAMILIE
             HOST_SETTING_ENVS | HOST_ADMIN_OUTSIDE_REGISTRY,
             by.get("host_admin", set()),
         ),
-        ("retired", RETIRED, by.get("retired", set())),
     ):
         problems += [
             f"{name} is registered but not classified {label}" for name in expected - actual
@@ -622,11 +617,11 @@ def test_a_mapping_read_must_be_classified() -> None:
 
 
 def test_a_duplicate_or_overlapping_entry_fails() -> None:
-    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_TUNNEL_Y"))
+    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_MCP_TUNNEL_Y"))
     second = inventory.Family("tooling", "two", names=("AGENT_X",), prefixes=("AGENT_",))
     problems = table_problems([first, second, inventory.Family("tooling", " ", names=("Z",))])
     assert "AGENT_X is classified 2 times" in problems
-    assert "AGENT_TUNNEL_Y is also covered by prefix AGENT_" in problems
+    assert "AGENT_MCP_TUNNEL_Y is also covered by prefix AGENT_" in problems
     assert "a tooling family has no reason" in problems
     assert table_problems([*inventory.FAMILIES, first]) != []
 

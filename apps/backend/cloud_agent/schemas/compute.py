@@ -22,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
+from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, normalize_user_public_key
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
 
@@ -60,7 +60,8 @@ class CloudLabDefaults(ComputeRequest):
     )
     ssh_public_key: str = Field(default="", max_length=8192)
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
-        default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES), max_length=20
+        default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES),
+        max_length=MAX_CLOUDLAB_NODE_TYPES,
     )
     node_type_binding: str = Field(default="phystype", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
@@ -104,7 +105,7 @@ class RenewalPolicy(ComputeRequest):
     max_node_age_seconds: int = Field(default=604800, ge=3600, le=2592000)
     # Hardware for a replacement node, tried in order (newest first).
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
-        default_factory=list, max_length=20
+        default_factory=list, max_length=MAX_CLOUDLAB_NODE_TYPES
     )
     # The profile parameter that selects a node's hardware type.
     node_type_binding: str = Field(default="phystype", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")

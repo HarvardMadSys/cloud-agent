@@ -334,7 +334,8 @@ async def _bounded_json(request: Request) -> tuple[Any, bytes]:
     """The request's JSON document and the bytes it came as, read up to the bound.
 
     The bound is applied while reading: a body is never held whole only to be
-    found too large.
+    found too large. A document nested deeper than the parser follows is
+    refused as not JSON, as one it cannot read at all is.
     """
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_JSON_BODY:
@@ -346,7 +347,7 @@ async def _bounded_json(request: Request) -> tuple[Any, bytes]:
             raise PushRefused("the request body is too large")
     try:
         return json.loads(bytes(body) or b"{}"), bytes(body)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise PushRefused("the request body is not JSON") from exc
 
 

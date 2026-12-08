@@ -19,6 +19,8 @@ from cloud_agent.application.runtime_upgrades import (
     RegistryClient,
     default_version,
     is_newer,
+    latest_version,
+    pinned_versions,
     registry_lagging_hosts,
     update_runtimes,
     upgrade_state,
@@ -70,25 +72,23 @@ async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> Runtime
     runtimes = update_runtimes()
     catalog = downloadable_runtimes()
     latest = await asyncio.gather(
-        *(registry.latest(catalog[runtime].npm_package) for runtime in runtimes)
+        *(latest_version(registry, catalog[runtime]) for runtime in runtimes)
     )
     items: list[RuntimeUpgradeItem] = []
-    for runtime, (latest_version, latest_error) in zip(runtimes, latest, strict=True):
+    for runtime, (newest, latest_error) in zip(runtimes, latest, strict=True):
         default = default_version(runtime, hosts)
         current = selection.get(runtime) or default
         state = upgrade_state(runtime, upgrades.get(runtime), hosts)
         # Not offered again while that same version is on its way.
-        on_its_way = (
-            state is not None and state.state != "updated" and state.version == latest_version
-        )
+        on_its_way = state is not None and state.state != "updated" and state.version == newest
         items.append(
             RuntimeUpgradeItem(
                 runtime=runtime,
                 current_version=current,
                 default_version=default,
-                latest_version=latest_version,
+                latest_version=newest,
                 latest_error=latest_error,
-                update_available=is_newer(latest_version, current) and not on_its_way,
+                update_available=is_newer(newest, current) and not on_its_way,
                 upgrade=None
                 if state is None
                 else RuntimeUpgradeProgress(
@@ -101,6 +101,8 @@ async def _snapshot(store: _UpgradeStorage, registry: RegistryClient) -> Runtime
                     activated_at=state.activated_at,
                     kind=state.kind,  # type: ignore[arg-type]
                 ),
+                source="release" if catalog[runtime].releases else "npm",
+                publisher=catalog[runtime].publisher or None,
             )
         )
     # Shown before anyone presses Update, which the same check would refuse.
@@ -131,6 +133,10 @@ async def list_runtime_versions(
     definition = downloadable_runtimes().get(runtime)
     if definition is None:
         raise HTTPException(status_code=422, detail=f"{runtime} cannot be updated from this page.")
+    if definition.releases:
+        return RuntimeVersionsResponse(
+            runtime=runtime, versions=pinned_versions(runtime), deprecated=None, error=None
+        )
     found = await registry.versions(definition.npm_package)
     return RuntimeVersionsResponse(
         runtime=runtime,
@@ -159,25 +165,19 @@ async def request_runtime_upgrade(
         raise HTTPException(
             status_code=422, detail=f"{payload.runtime} cannot be updated from this page."
         )
-    lagging = registry_lagging_hosts(await job_store.host_pool.list_runner_hosts())
-    if lagging:
-        # A version listed from the saved registry might not be one these
-        # servers can download, so no update starts until they all use it.
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "These online servers do not yet report downloading from the saved "
-                "agent package registry: " + ", ".join(lagging[:10])
-            ),
-        )
-    published = await registry.has_version(definition.npm_package, payload.version)
-    if published is False:
-        raise HTTPException(
-            status_code=422,
-            detail=f"npm has no {definition.npm_package} {payload.version}.",
-        )
-    if published is None:
-        raise HTTPException(status_code=503, detail="Could not reach the npm registry.")
+    if definition.releases:
+        # The vendor's own release, at a digest this deployment pins: no
+        # registry is involved, and nothing else may be downloaded.
+        if payload.version not in pinned_versions(payload.runtime):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"{payload.runtime} {payload.version} is not a {definition.publisher} "
+                    "release this deployment pins."
+                ),
+            )
+    else:
+        await _require_npm_version(job_store, registry, definition.npm_package, payload.version)
     target = await job_store.host_pool.request_runtime_upgrade(
         runtime=payload.runtime, version=payload.version, requested_by=_admin_id
     )
@@ -194,3 +194,25 @@ async def request_runtime_upgrade(
         actor_id=_admin_id,
     )
     return await _snapshot(job_store, registry)
+
+
+async def _require_npm_version(
+    job_store: _UpgradeStorage, registry: RegistryClient, package: str, version: str
+) -> None:
+    """Refuse an npm version that is not published, or that a server could not download."""
+    lagging = registry_lagging_hosts(await job_store.host_pool.list_runner_hosts())
+    if lagging:
+        # A version listed from the saved registry might not be one these
+        # servers can download, so no update starts until they all use it.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "These online servers do not yet report downloading from the saved "
+                "agent package registry: " + ", ".join(lagging[:10])
+            ),
+        )
+    published = await registry.has_version(package, version)
+    if published is False:
+        raise HTTPException(status_code=422, detail=f"npm has no {package} {version}.")
+    if published is None:
+        raise HTTPException(status_code=503, detail="Could not reach the npm registry.")

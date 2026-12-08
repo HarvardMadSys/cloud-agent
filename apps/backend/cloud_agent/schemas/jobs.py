@@ -35,7 +35,7 @@ from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent_shared.model_connections import CONNECTION_ID_PATTERN
+from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 
 # Where a job's `base_ref` lives once it is persisted. The column stores the
@@ -46,12 +46,6 @@ from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 # conversation shows it as the branch its work started from, so a caller
 # must not be able to forge one.
 BASE_REF_METADATA_KEY = "_agent_base_ref"
-
-#: Reserved metadata mark for jobs the retired on-call service door created,
-#: which archived jobs still carry. Reserved in the same sense as the base ref:
-#: the creation path drops a caller-supplied copy, so an owner's job cannot
-#: claim to be one the platform dispatched.
-ONCALL_METADATA_KEY = "oncall"
 
 #: What a follow-up sends to clear an inherited effort. A plain null cannot
 #: mean this: null is what "no override, inherit" already sends, and the two
@@ -66,16 +60,17 @@ MAX_JOB_METADATA_KEYS = 64
 MAX_JOB_METADATA_BYTES = 16 * 1024
 
 
-#: An owner model connection id; see ``cloud_agent_shared.model_connections``.
-#: An owner's own connection (``mconn_``) or one the deployment provides (``oconn_``).
-MODEL_CONNECTION_ID_PATTERN = CONNECTION_ID_PATTERN
+#: What a turn runs on; see ``cloud_agent_shared.model_connections``. An
+#: owner's own connection (``mconn_``), one the deployment provides
+#: (``oconn_``), or its agent's subscription (``sub_<runtime>``,
+#: ``cloud_agent_shared.subscriptions``).
+MODEL_CONNECTION_ID_PATTERN = MODEL_SOURCE_ID_PATTERN
 _UUID_PATTERN = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 
 
 # Unknown fields are still ignored here rather than refused, unlike a message's
-# body: the on-call relay posts this same model to its own door, and what it
-# sends has included a field this model never declared (``mcp_servers``), so
-# refusing unknown fields is a change to coordinate with that caller first.
+# body: refusing them would answer 422 to a client that sends a field this
+# model does not declare, an API change to make on its own.
 class AgentJobCreate(BaseModel):
     """Request body for creating an agent job."""
 
@@ -108,9 +103,11 @@ class AgentJobCreate(BaseModel):
         None,
         pattern=MODEL_CONNECTION_ID_PATTERN,
         description=(
-            "The owner's own model connection the model runs on. A task without one "
-            "is refused with `model_connection_required`. Together with `model` this "
-            "names the source unambiguously: the same id may exist on several connections."
+            "Where the model runs: one of the owner's own model connections, one the "
+            "deployment provides, or the agent's own subscription (`sub_<runtime>`) "
+            "where the deployment offers it. A task without one is refused with "
+            "`model_connection_required`. Together with `model` this names the source "
+            "unambiguously: the same id may exist on several connections."
         ),
     )
     reasoning_effort: str | None = Field(
@@ -223,22 +220,6 @@ class AgentJobCreate(BaseModel):
         if isinstance(value, dict) and "execution_profile" in value:
             raise ValueError(
                 "execution_profile is server-owned; callers cannot select or downgrade it"
-            )
-        return value
-
-    @model_validator(mode="before")
-    @classmethod
-    def task_variables_were_removed(cls, value: Any) -> Any:
-        """Refuse task-only variables instead of starting a task without them.
-
-        A page loaded before their removal can still send some. Dropping them
-        would run the task without values its owner set; an empty list is what
-        that page sends when none were set, and means nothing.
-        """
-        if isinstance(value, dict) and value.get("environment_overrides"):
-            raise ValueError(
-                "Task-only environment variables are no longer supported; "
-                "save them in a repository environment"
             )
         return value
 

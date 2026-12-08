@@ -1,6 +1,13 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { findSource, isProvidedId, ownConnections, providedSources } from './providedModels';
+import {
+  findSource,
+  isProvidedId,
+  isSubscriptionId,
+  ownConnections,
+  providedSources,
+  subscriptionSources,
+} from './providedModels';
 
 // Where a model runs is part of the choice, not a detail of it.
 //
@@ -65,7 +72,11 @@ export function storedChoice(model: unknown, connectionId: unknown): ModelChoice
  * agent to use it.
  */
 export function listedChoices(config: AgentConfigApi | null, runtime: string): ModelChoice[] {
-  return [...providedSources(config), ...ownConnections(config)].flatMap((source) =>
+  return [
+    ...providedSources(config),
+    ...ownConnections(config),
+    ...subscriptionSources(config),
+  ].flatMap((source) =>
     source.models
       .filter((model) => source.model_runtimes?.[model]?.includes(runtime))
       .map((model) => ({ model, connectionId: source.id })),
@@ -114,14 +125,25 @@ interface LabelOptions {
 
 /** The sources that list a model: the owner's enabled connections and the provided ones. */
 function sourcesOf(config: AgentConfigApi | null, model: string): number {
-  return [...(config?.provided_sources ?? []), ...(config?.model_connections ?? [])].filter(
-    (entry) => entry.models.includes(model),
-  ).length;
+  return [
+    ...(config?.provided_sources ?? []),
+    ...(config?.model_connections ?? []),
+    ...(config?.subscription_sources ?? []),
+  ].filter((entry) => entry.models.includes(model)).length;
 }
 
-/** A choice's model, with its source's name where another source lists the same model. */
+/**
+ * A choice's model, with its source's name where another source lists the same
+ * model. A subscription always says so: it runs on the owner's own plan, after
+ * they sign in, which no other source asks of them.
+ */
 function sourceLabel(config: AgentConfigApi | null, choice: ModelChoice, t: Translator): string {
   const source = findSource(config, choice.connectionId);
+  if (isSubscriptionId(choice.connectionId)) {
+    return source
+      ? t('subscription.choice', { model: choice.model, account: source.name })
+      : t('subscription.choiceUnknown', { model: choice.model });
+  }
   if (!source) {
     const provided = isProvidedId(choice.connectionId);
     return t(provided ? 'modelSource.providedUnknown' : 'modelSource.personalUnknown', {

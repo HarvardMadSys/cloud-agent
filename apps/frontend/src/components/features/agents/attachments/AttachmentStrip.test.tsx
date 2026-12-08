@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AttachmentStrip, groupAttachments } from './AttachmentStrip';
 import type { AttachmentEntry } from './useAttachments';
@@ -236,5 +236,134 @@ describe('AttachmentStrip', () => {
     );
     screen.getByRole('button', { name: 'Remove specs/' }).click();
     expect(removed.mock.calls.map(([key]) => key)).toEqual(['1', '2']);
+  });
+});
+
+/**
+ * A picture that turns into a chip, or an upload that lands or is refused,
+ * leaves the count alone. Left to the ResizeObserver, the new contents would be
+ * drawn once in an unstyled frame before the space eases to them, and a shorter
+ * strip would clamp the offset of a transcript at its end.
+ */
+describe('AttachmentStrip when its rows change without a change in count', () => {
+  // jsdom lays nothing out. The contents measure as a picture row over a chip
+  // row while a picture is drawn, as two rows of chips while a chip still says
+  // it is uploading, and as one chip row otherwise; the frame measures what it
+  // is held at.
+  const PICTURES_AND_CHIPS = 175;
+  const TWO_CHIP_ROWS = 73;
+  const CHIP_ROW = 39;
+  const UPLOADING = 'uploading…';
+  const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
+  let motions: string[][] = [];
+  let reads: string[] = [];
+
+  beforeEach(() => {
+    motions = [];
+    reads = [];
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({ matches: false }) as MediaQueryList),
+    );
+    const contentHeight = (content: Element | null) => {
+      if (content?.querySelector('img')) return PICTURES_AND_CHIPS;
+      return content?.textContent?.includes(UPLOADING) ? TWO_CHIP_ROWS : CHIP_ROW;
+    };
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        const frame = this.parentElement;
+        if (!frame?.hasAttribute('data-attachment-strip')) return 0;
+        reads.push(frame.style.height);
+        return contentHeight(this);
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, 'getBoundingClientRect', {
+      configurable: true,
+      value(this: HTMLElement) {
+        let height = 0;
+        if (this.hasAttribute('data-attachment-strip')) {
+          height = this.style.height
+            ? Number.parseFloat(this.style.height)
+            : contentHeight(this.firstElementChild);
+        }
+        return { height, width: 0, top: 0, left: 0, right: 0, bottom: height, x: 0, y: 0 };
+      },
+    });
+    Object.defineProperty(HTMLDivElement.prototype, 'animate', {
+      configurable: true,
+      value(keyframes: Keyframe[]) {
+        motions.push(keyframes.map((keyframe) => String(keyframe.height)));
+        return { cancel() {}, onfinish: null };
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+    delete (HTMLElement.prototype as unknown as { getBoundingClientRect?: unknown })
+      .getBoundingClientRect;
+    delete (HTMLDivElement.prototype as unknown as { animate?: unknown }).animate;
+  });
+
+  it('eases down to the chip in the same commit that draws it', () => {
+    render(
+      <AttachmentStrip
+        entries={[
+          entry({ key: '1', path: 'shot.png', previewUrl: 'blob:shot' }),
+          entry({ key: '2', path: 'notes.md' }),
+        ]}
+        onRemove={vi.fn()}
+      />,
+    );
+    expect(motions).toEqual([]);
+    reads = [];
+
+    fireEvent.error(screen.getByRole('img', { name: 'shot.png' }));
+    // Held at the picture row's height while the chips are measured.
+    expect(reads).toEqual([`${PICTURES_AND_CHIPS}px`]);
+    expect(motions).toEqual([[`${PICTURES_AND_CHIPS}px`, `${CHIP_ROW}px`]]);
+  });
+
+  it('eases down to the reason in the same commit when a picture upload is refused', () => {
+    const shot = entry({
+      key: '1',
+      path: 'shot.png',
+      previewUrl: 'blob:shot',
+      status: 'uploading',
+    });
+    const notes = entry({ key: '2', path: 'notes.md' });
+    const { rerender } = render(<AttachmentStrip entries={[shot, notes]} onRemove={vi.fn()} />);
+    reads = [];
+
+    const refused = { ...shot, previewUrl: undefined, status: 'rejected' as const, error: 'nope' };
+    rerender(<AttachmentStrip entries={[refused, notes]} onRemove={vi.fn()} />);
+    expect(screen.getByText('nope')).toBeInTheDocument();
+    expect(reads).toEqual([`${PICTURES_AND_CHIPS}px`]);
+    expect(motions).toEqual([[`${PICTURES_AND_CHIPS}px`, `${CHIP_ROW}px`]]);
+  });
+
+  it('eases down in the same commit when the last upload lands and the chips unwrap', () => {
+    const chips = [1, 2, 3].map((n) =>
+      entry({ key: String(n), path: `build-output-000${n}.log`, status: 'uploading' }),
+    );
+    const landed = (count: number) =>
+      chips.map((chip, index) => (index < count ? { ...chip, status: 'ready' as const } : chip));
+    const { rerender } = render(<AttachmentStrip entries={chips} onRemove={vi.fn()} />);
+    expect(screen.getAllByText(UPLOADING)).toHaveLength(3);
+    expect(motions).toEqual([]);
+
+    // Two land and the chips still wrap: nothing moves, and nothing is held.
+    rerender(<AttachmentStrip entries={landed(2)} onRemove={vi.fn()} />);
+    expect(motions).toEqual([]);
+    expect(document.querySelector<HTMLElement>('[data-attachment-strip]')!.style.height).toBe('');
+
+    // The last one lands: every chip shows its size, and they fit one row.
+    reads = [];
+    rerender(<AttachmentStrip entries={landed(3)} onRemove={vi.fn()} />);
+    expect(reads).toEqual([`${TWO_CHIP_ROWS}px`]);
+    expect(motions).toEqual([[`${TWO_CHIP_ROWS}px`, `${CHIP_ROW}px`]]);
   });
 });

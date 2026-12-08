@@ -194,10 +194,7 @@ describe('describeAuditEntry', () => {
     );
   });
 
-  it('says when someone read a user’s content, and reads an unknown action', () => {
-    expect(describeAuditEntry(entry('agent.run.event_content.read', { job_id: 'ajob_7f' }))).toBe(
-      "Viewed a step's content in turn ajob_7f",
-    );
+  it('reads a refused start and an unknown action', () => {
     expect(
       describeAuditEntry(entry('agent.profiling.start', { outcome: 'refused', reason: 'busy' })),
     ).toBe('Tried to turn measurements on (refused: busy)');
@@ -293,6 +290,9 @@ describe('describeActor', () => {
       describeActor({ ...token, actor_id: 'signup-policy', actor_type: 'system' }, 'u-1').label,
     ).toBe('Sign-up policy');
     expect(
+      describeActor({ ...token, actor_id: 'sign-in-provider', actor_type: 'system' }, 'u-1'),
+    ).toMatchObject({ label: 'Sign-in provider', tone: 'quiet' });
+    expect(
       describeActor({ ...token, actor_id: 'anonymous', actor_type: 'anonymous' }, 'u-1').label,
     ).toBe('Not signed in');
   });
@@ -326,6 +326,15 @@ describe('accounts', () => {
   it('names an account by its id when no name was recorded', () => {
     expect(accountName('01M6DMPERW045CW6', null)).toBe('01M6DMPE…');
     expect(accountName(null, null)).toBe('an account');
+  });
+
+  it('says an account linked or unlinked a sign-in provider', () => {
+    expect(describeAuditEntry(entry('agent.local_account.link_provider', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) linked a sign-in provider',
+    );
+    expect(describeAuditEntry(entry('agent.local_account.unlink_provider', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) unlinked a sign-in provider',
+    );
   });
 
   it('says whose sandbox an administrator acted on', () => {

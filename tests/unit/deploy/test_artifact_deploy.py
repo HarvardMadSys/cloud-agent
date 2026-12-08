@@ -29,6 +29,7 @@ _RUNTIME_DEFAULT_VARIABLES = {
     "PI_VERSION",
     "OPENCODE_VERSION",
     "KILO_VERSION",
+    "GROK_VERSION",
 }
 
 
@@ -114,8 +115,6 @@ elif "config" in a and "--format" in a:
 elif a[:1] == ["compose"]:
     if "build" in a: raise SystemExit(91)
     if "pull" in a: raise SystemExit(int(os.getenv("TEST_PULL_EXIT", "0")))
-    if "run" in a and "cloud_agent.deployment.identity_namespace" in a:
-        raise SystemExit(int(os.getenv("TEST_IDENTITY_EXIT", "0")))
     if "run" in a and "cloud_agent.deployment.deploy_readiness" in a:
         raise SystemExit(int(os.getenv("TEST_READINESS_EXIT", "0")))
     if "ps" in a:
@@ -608,8 +607,8 @@ def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):
 # ------------------------------------------------------------------ phases
 #
 # The release design sequences a deployment across two machines: both sides
-# prepare, the control plane then prepares its database and checks the identity
-# namespace, the runner host then publishes its generation, and only then does
+# prepare, the control plane then prepares its database, the runner host then
+# publishes its generation, and only then does
 # the control plane switch public services. A deployer could not express that
 # while each side had one entry point that did all of it (#270).
 #
@@ -659,7 +658,6 @@ def test_the_control_planes_database_phase_migrates_and_stops_there(tmp_path: Pa
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert any("migrate" in c["args"] for c in calls)
-    assert any("cloud_agent.deployment.identity_namespace" in c["args"] for c in calls)
     assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence belongs to activation"
     )

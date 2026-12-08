@@ -498,7 +498,11 @@ async def _read_local_session(
                 raise _account_switched()
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
-                owner = SessionOwner(session_id=member.session_id, account=member.account)
+                owner = SessionOwner(
+                    session_id=member.session_id,
+                    account=member.account,
+                    session_started_at=member.session_started_at,
+                )
     except HTTPException:
         raise
     except LocalAuthNotConfigured:
@@ -623,7 +627,7 @@ async def log_admin_action(
     """Append one admin action to this service's audit trail.
 
     Rows go to the ``agent_admin_audit_log`` table, created with the rest of the schema by
-    ``apps/backend/migrations/versions/0001_schema_baseline.py``. The
+    ``apps/backend/migrations/versions/0141_schema_baseline.py``. The
     actions logged here revoke a machine's credential, retarget every future
     claim and remove hosts from the pool; a service that owns that surface and
     keeps no record of who used it has no answer to the only question asked

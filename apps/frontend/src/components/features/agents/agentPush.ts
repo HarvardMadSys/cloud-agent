@@ -30,6 +30,15 @@ import { isActiveJobState } from './conversationJob';
 export const PUSH_FALLBACK_POLL_MS = 60_000;
 /** Changes that land together are delivered together, so a list reads once. */
 export const PUSH_BATCH_MS = 300;
+/**
+ * How long a dropped stream still counts as live while it reconnects.
+ *
+ * The server ends every stream within its cap, about every 14 minutes, and the
+ * tab says hello again a second or so later. That hello has every list read
+ * again anyway, so a reconnect within the grace leaves `live` alone; a stream
+ * still down at its end is not live.
+ */
+export const PUSH_LIVE_GRACE_MS = 5_000;
 
 export interface AgentRecordsChange {
   jobs: AgentJobChangeApi[];
@@ -142,7 +151,10 @@ function subscribeLive(listener: () => void): () => void {
   return () => liveListeners.delete(listener);
 }
 
-/** Whether pushes are flowing in this tab; lists poll slowly while they are. */
+/**
+ * Whether pushes are flowing in this tab, or reconnecting within
+ * `PUSH_LIVE_GRACE_MS`; lists poll slowly while they are.
+ */
 export function useAgentPushLive(): boolean {
   return useSyncExternalStore(subscribeLive, isAgentPushLive, () => false);
 }
@@ -294,10 +306,22 @@ type PushRelay =
 function holdChangeStream(relay: AccountLink | null): () => void {
   resetAgentPush();
   const tell = (message: PushRelay) => relay?.post(message);
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const endGrace = () => {
+    clearTimeout(grace);
+    grace = undefined;
+  };
+  // This tab and every one following it stop being live together.
+  const stopLive = () => {
+    endGrace();
+    setAgentPushLive(false);
+    tell({ type: 'push-live', live: false });
+  };
   const controller = new AbortController();
   void streamAgentChanges({
     signal: controller.signal,
     onSync: (nowLive) => {
+      endGrace();
       setAgentPushLive(nowLive);
       receiveSync();
       tell({ type: 'push-sync', live: nowLive });
@@ -314,21 +338,24 @@ function holdChangeStream(relay: AccountLink | null): () => void {
       receiveHint(kind, id, usage);
       tell({ type: 'push-hint', kind, id, usage });
     },
+    // A routine end says hello again within the grace, and the pollers keyed
+    // on `live` would otherwise each read twice more for nothing. The grace
+    // runs from the first drop: retries that fail within it do not extend it.
     onDisconnect: () => {
-      setAgentPushLive(false);
-      tell({ type: 'push-live', live: false });
+      if (isAgentPushLive()) grace ??= setTimeout(stopLive, PUSH_LIVE_GRACE_MS);
     },
   }).then(() => {
-    if (controller.signal.aborted) return;
-    setAgentPushLive(false);
-    tell({ type: 'push-live', live: false });
+    // Given up for good: nothing will say hello again.
+    if (!controller.signal.aborted) stopLive();
   });
-  // A tab that starts following asks whether pushes are flowing.
+  // A tab that starts following asks whether pushes are flowing. During a
+  // grace it is told they are, and told otherwise with the rest if it runs out.
   const unlisten = relay?.listen((message) => {
     if (message.type === 'join') tell({ type: 'push-live', live: isAgentPushLive() });
   });
   return () => {
     controller.abort();
+    endGrace();
     unlisten?.();
     resetAgentPush();
   };
@@ -347,7 +374,8 @@ function followChangeStream(link: AccountLink): () => void {
     else if (message.type === 'push-hint') receiveHint(message.kind, message.id, message.usage);
     else if (message.type === 'push-live') setAgentPushLive(message.live);
     // A tab that took over pushes nothing until its own stream says hello,
-    // and that hello has every tab read its lists again.
+    // and that hello has every tab read its lists again. A takeover follows a
+    // tab closing or crashing, not the stream's routine end: it has no grace.
     else if (message.type === 'leader') setAgentPushLive(false);
   });
   link.post({ type: 'join' });

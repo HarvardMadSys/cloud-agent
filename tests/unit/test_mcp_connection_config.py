@@ -16,7 +16,12 @@ import httpx
 import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
-from cloud_agent.mcp.models import ExecutionLocation, LaunchSpec, Transport
+from cloud_agent.mcp.models import (
+    ExecutionLocation,
+    InvalidEnvironmentName,
+    LaunchSpec,
+    Transport,
+)
 
 
 class TestNetPolicy:
@@ -389,6 +394,27 @@ class TestConfigImport:
         assert [draft.label for draft in result.drafts] == ["good"]
         assert result.rejected and result.rejected[0][0] == "bad"
 
+    @pytest.mark.parametrize(
+        ("name", "shown"),
+        [("", "''"), ("A=B", "A=B"), ("A=" + "x" * 10_000, "A=" + "x" * 62 + "\u2026")],
+        ids=["empty", "equals", "long"],
+    )
+    def test_an_environment_name_no_process_takes_rejects_its_entry(
+        self, name: str, shown: str
+    ) -> None:
+        """The launch spec refuses it, which used to escape the import as a 500.
+
+        The reason shows the name as a refusal shows a key: quoted when bare is
+        unclear, and cut short.
+        """
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"command": "wiki", "env": {name: "x"}},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (("bad", f"invalid environment variable name: {shown}"),)
+
     def test_cursor_environment_reference_is_an_input_not_a_literal_secret(self) -> None:
         """Cursor's documented env syntax must not become a saved API key."""
         result = config_import.parse_import(
@@ -412,19 +438,15 @@ class TestConfigImport:
         assert draft.header_auth.scheme == "Bearer"
         assert draft.secrets[0].value is None
 
-    def test_an_http_sse_transport_is_refused_by_name_and_not_offered(self) -> None:
-        """The 2024-11-05 transport is named, with Streamable HTTP as the way on."""
+    def test_an_unknown_transport_names_the_ones_offered(self) -> None:
+        """The 2024-11-05 HTTP+SSE transport is not one of them."""
         from cloud_agent.application import mcp_connection_inputs as inputs
         from cloud_agent.domain.errors import Refused
-        from cloud_agent.mcp.models import HTTP_SSE_UNSUPPORTED
 
-        with pytest.raises(Refused) as refused:
-            inputs.parse_transport("http-sse")
-        assert refused.value.message == HTTP_SSE_UNSUPPORTED
-        with pytest.raises(Refused) as unknown:
-            inputs.parse_transport("carrier-pigeon")
-        assert "streamable-http" in unknown.value.message
-        assert "http-sse" not in unknown.value.message
+        for unknown in ("http-sse", "carrier-pigeon"):
+            with pytest.raises(Refused) as refused:
+                inputs.parse_transport(unknown)
+            assert refused.value.message.endswith("use one of: streamable-http, stdio")
 
     @pytest.mark.parametrize("declared", ["sse", "http+sse"])
     def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
@@ -448,6 +470,20 @@ class TestConfigImport:
         )
         assert result.drafts[0].launch is not None
         assert result.drafts[0].launch.command == "rm"
+
+
+class TestLaunchSpec:
+    """What a launch spec refuses to hold."""
+
+    @pytest.mark.parametrize("name", ["", "A=B"], ids=["empty", "equals"])
+    def test_an_environment_name_no_process_takes_is_refused_with_the_name(self, name: str) -> None:
+        """The refusal carries the name, so each caller shows it its own way."""
+        with pytest.raises(InvalidEnvironmentName) as refused:
+            LaunchSpec(command="npx", env={"GOOD": "x", name: "y"})
+
+        assert isinstance(refused.value, ValueError)
+        assert refused.value.name == name
+        assert str(refused.value) == f"invalid environment variable name: {name!r}"
 
 
 class TestLaunchPlan:

@@ -29,6 +29,7 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
+    SubscriptionBaseUrl,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     CodexTurnUsage,
@@ -71,9 +72,16 @@ def _codex_raw_row(
 
 
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
-    """Codex 0.145.0 app-server, one persisted thread per live process."""
+    """Codex app-server, one persisted thread per live process."""
 
     _PROVIDER = "hybridinference"
+
+    @property
+    def _provider(self) -> str:
+        """The provider the thread RPCs name: the platform's, or Codex's own on a sign-in."""
+        if isinstance(self._context.model_base_url, SubscriptionBaseUrl):
+            return CodexRuntime.SUBSCRIPTION_PROVIDER
+        return self._PROVIDER
 
     def __init__(
         self,
@@ -133,7 +141,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         request_id = self._request_id("thread")
         params: dict[str, Any] = {
             "model": self._model,
-            "modelProvider": self._PROVIDER,
+            "modelProvider": self._provider,
             "cwd": self._context.workdir,
             "approvalPolicy": "never",
             "sandbox": "danger-full-access"
@@ -142,6 +150,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         }
         if self._resume_session_id:
             params["threadId"] = self._resume_session_id
+        else:
+            # The rollout history every fork, clone and path rewrite here reads.
+            # From 0.158.0 a thread named no mode is paginated instead, and a
+            # fork of one takes another path (0.174.0's ``thread_fork_inner``);
+            # a resumed thread and a fork keep their source's mode. 0.145.0
+            # takes the same experimental field, with legacy its default.
+            params["historyMode"] = "legacy"
         self._write_json({"id": request_id, "method": method, "params": params})
         response = self._read_until(lambda value: value.get("id") == request_id)
         if response.get("error") is not None:
@@ -432,8 +447,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
 
         ``turn/steer`` names the turn it expects, so a message can never land in
         a different turn than the one the owner saw running. Codex puts it in
-        the same turn's next model request (verified against the pinned
-        0.145.0); the turn's stream reports it taken where the acceptance
+        the same turn's next model request (verified against 0.145.0 and the
+        pinned 0.174.0); the turn's stream reports it taken where the acceptance
         arrives. An answer that is slow to come is still reported by the
         stream if it accepts, so waiting too long is not a refusal.
         """
@@ -530,13 +545,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 "params": {
                     "threadId": source_session_id,
                     "model": self._model,
-                    "modelProvider": self._PROVIDER,
+                    "modelProvider": self._provider,
                     "cwd": self._context.workdir,
                     "approvalPolicy": "never",
                     "sandbox": "danger-full-access"
                     if self._context.provides_isolation
                     else "workspace-write",
-                    # Pinned app-server 0.145.0 defines this as inclusive. The
+                    # The app-server (0.145.0, 0.174.0) defines this as inclusive. The
                     # platform resolves its stable native-turn ordinal against
                     # the source thread at mutation time instead of persisting
                     # provider ids that a later fork may rewrite.
@@ -545,7 +560,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     # and serialize every historical turn after the native
                     # mutation makes the response slower and adds a second
                     # failure surface after the child rollout already exists.
-                    # 0.145.0 explicitly provides this fork mode for clients
+                    # 0.145.0 and 0.174.0 provide this fork mode for clients
                     # that will resume the returned thread separately.
                     "excludeTurns": True,
                 },

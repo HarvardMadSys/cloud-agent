@@ -2,8 +2,10 @@
 
 Cloud Agent has one account system, its own. People sign up with an email
 address and password, or a phone number and code, verify it, sign in, and
-apply for Agent use through a waiting list that administrators review. There
-is no other sign-in and no mode to choose.
+apply for Agent use through a waiting list that administrators review. A
+deployment may also name one other service whose people sign in here with
+their account there ([below](#signing-in-with-another-service)); what they get
+is an account of this system all the same. There is no mode to choose.
 
 Administrators work in **Admin → Users**. **People** lists every account with
 its application state, account state, teams and last sign-in, and **Review**
@@ -44,9 +46,10 @@ and the web app denies access when that field is missing.
 
 Owner streams (job events, the change feed, terminal output) re-read the
 session and the admission every 30 seconds between frames, and end on a
-refusal. Every stream also ends after 15 minutes; the client reconnects and is
-admitted again. An MCP OAuth callback that returns after the account lost
-`agent.use` is refused without consuming the authorization.
+refusal. Every stream also ends within 15 minutes, at a random point in the
+last 135 seconds, so streams opened together do not end together; the client
+reconnects and is admitted again. An MCP OAuth callback that returns after the
+account lost `agent.use` is refused without consuming the authorization.
 
 Work with no request behind it reads the account directory too
 (`application/owner_access.py`): a goal's automatic round, a waiting message
@@ -63,20 +66,8 @@ Code: [`accounts/agent_access.py`](../../apps/backend/cloud_agent/accounts/agent
 
 ## Enabling it
 
-A deployment needs its own, empty database. At startup the control plane binds
-an empty database to the account system (`agent_local_identity_namespace`). It
-refuses a database bound to a Gateway issuer, or one holding owner data
-without a binding (every Gateway-era database), and names the cutover
-runbook. Nothing skips this check or migrates Gateway owners.
-`python -m cloud_agent.deployment.identity_namespace --check` runs it
-read-only.
-
-Startup, and `deploy/control-plane/deploy.sh` before it pulls anything, also
-refuse every variable left from the Gateway integration: `AGENT_AUTH_MODE`,
-`GATEWAY_*`, `IDENTITY_*`, `AGENT_SESSION_REDIRECT_URI`, `AGENT_GATEWAY_URL`,
-`AGENT_WEB_GATEWAY_URL`, `AGENT_WEB_FEATURE_RAG` and the rest of
-`RETIRED_GATEWAY_VARIABLES` in `cloud_agent/accounts/config.py`. A host that
-still sets one is refused too.
+A deployment needs its own database, and every owner in it is one of its
+accounts.
 
 | Value | Purpose |
 | --- | --- |
@@ -183,13 +174,93 @@ by line number only.
   `agent.local_account.import` by `operator:account-import`. No mail is sent,
   no model connection is created, and the Terms are not recorded as accepted.
 
+### Signing in with another service
+
+A deployment can name one sign-in provider: another service whose people get
+an account here with one click instead of registering again. The sign-in and
+sign-up pages then offer **Continue with *Provider*** as a muted line under
+their own form, which stays the main way in; where email and phone sign-up are
+both closed, it is the sign-up page's only button. The browser goes to the
+provider's authorization page, where the person signs in there and continues.
+The provider sends the browser back to `<web app URL>/sign-in/provider` with a
+one-time code, which the control plane exchanges for a signed token naming the
+person's account at the provider (its subject). It is the authorization code
+flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
+
+- **The first time**, no account here is linked to that subject, so one is
+  created, linked and signed in. Continuing accepts the Terms. The account has
+  no email, phone or password until its owner adds one. With **Approve new
+  accounts** on, it is approved at once, audited as `sign-in-provider`;
+  otherwise the approval policy applies as to any verified account, and under
+  `manual` the person applies from the waiting-list page. While public sign-up
+  is off (`accounts.signup_enabled`) no account is created. Whether a mail
+  transport is set does not matter: nothing is mailed, so where email sign-up
+  is closed for want of one the sign-up page still offers **Continue**.
+- **After that**, the linked account signs in, from any browser, with the
+  refusals a password sign-in gives (suspended, deleted).
+- **An account that already exists** links in **Account settings**: its owner
+  confirms with the password, or a phone code for an account without one, and
+  then signs in at the provider. An owner may start five links an hour. A
+  provider account links to one account here, and an account to one provider
+  account. Nothing is linked because an email or any other detail matches:
+  someone with an account who presses Continue instead gets a second account,
+  so the sign-in page says to link from Account settings.
+- **Unlinking** is allowed while the account keeps another way in: a phone, or
+  a password with a login name or verified email. It ends the account's other
+  sessions. A deleted account keeps its link, as it keeps its other
+  identifiers, so Continue answers `account_deleted` until an administrator
+  erases the account; erasing frees the provider account to make a new one.
+- **An account that signs in only with the provider** confirms its own changes
+  (a first password, an email, deletion) by having signed in within the last
+  ten minutes. Otherwise its owner signs out, continues with the provider
+  again, and retries. Until it has an email or phone, the account is known by
+  its id, in Admin and where deleting it asks for its identifier.
+
+Configure it under **Admin → Settings → Accounts → Sign-in provider**: the name
+the button shows, the authorization page URL, the token URL, the keys URL, the
+issuer, and the client id (`cloud-agent` by default), and whether to **Approve
+new accounts**. Each URL must be HTTPS, without a
+query or fragment. Register `<web app URL>/sign-in/provider` with the provider
+as an allowed redirect, exactly. The web app URL must be set too, to the
+address people use: the browser always comes back to it, so a sign-in started
+at another address the deployment answers on first moves the browser to the
+same page there. With any of
+these empty or unusable nothing is offered, and the routes answer 404
+`sign_in_provider_unavailable`. None of these settings has an environment
+variable. Each sign-in's PKCE verifier is kept encrypted with
+`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` until the browser comes back.
+
+The provider implements the contract in the design:
+
+- an authorization page that sends `code` and `state` back to the redirect;
+- a token URL that takes `{code, code_verifier, client_id, redirect_uri}` as
+  JSON and answers `{access_token}`;
+- an RS256 token carrying `iss` (the issuer), `aud` (the client id), `sub`,
+  `iat` and `exp`, signed with a key of at least 2048 bits that the keys URL
+  publishes as a JWKS.
+
+The keys are kept for five minutes and fetched again for an unknown key id at
+most every 30 seconds. The token is checked once and never stored. The token
+and keys URLs are dialled under the address rules model connections are checked
+with, without following redirects. A HybridInference Gateway implements this
+contract: set `IDENTITY_ISSUER`, `IDENTITY_JWT_PRIVATE_KEY` and
+`IDENTITY_ALLOWED_REDIRECTS` on the Gateway, and configure its console's
+`/authorize` page, its `/v1/identity/token` and `/v1/identity/jwks`, and its
+`IDENTITY_ISSUER` here.
+
+A link is stored as the issuer and the subject together, so changing the
+issuer setting orphans every link: their owners sign in another way and link
+again. The sign-in history records these sign-ins with the method `provider`
+and the identifier `provider:<subject>`.
+
 ## Identity and admission
 
 An identity is verified when the account has no unverified email and at least
 one verified sign-in identity: a confirmed email, a login name (made by the
-operator) or a phone confirmed by code. Each identity records what verified it
-in `verified_by`: `link`, `code`, `operator`, or `policy` for an email
-accepted unproven while verification is off. Only `link` and `operator` prove
+operator), a phone confirmed by code, or a link to the sign-in provider. Each
+identity records what verified it in `verified_by`: `link`, `code`,
+`operator`, `provider`, or `policy` for an email accepted unproven while
+verification is off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
@@ -271,6 +342,7 @@ replica and keyed by hashes of the normalized identifier:
 | Sign-up (settings) | 5 per address in an hour and 10 in a day; one shared budget for sign-ups whose address cannot be told |
 | Mail | 3 per email in an hour and 10 in a day; 10 per address in an hour |
 | Token redemption | 30 per address in 15 minutes |
+| Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
 ## The HTTP surface
@@ -281,13 +353,14 @@ repeating a password or token.
 
 | Route | Notes |
 |---|---|
-| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup and the browser limit |
+| `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{email, password}`; `email` may be a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
-| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes) |
+| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes) |
+| `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
 | `GET`/`POST /v1/waitlist` | A verified account's application. Submitting again while pending changes nothing |
@@ -309,13 +382,16 @@ browser.
 
 Each change is proven again the way the account signs in: with its current
 password, counted against the sign-in limits, or for an account without one, a
-code sent to its verified phone.
+code sent to its verified phone. An account that signs in only with the
+sign-in provider proves it by a sign-in with the provider in the last ten
+minutes.
 
 | Change | Rules |
 |---|---|
-| Password | Change it, or set a phone account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
+| Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
 | Phone | Bind a code-proven number to an account that has none. A bound number is not removed or replaced |
+| Sign-in provider | Link with the proof and a sign-in at the provider; unlink while another way in remains, which ends the other sessions |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 
@@ -528,11 +604,12 @@ and [`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_c
 
 ## Data model and tests
 
-The account tables are `agent_local_*`: `0108_local_accounts` creates them,
-and `0109_local_account_parity` splits sign-in identities from passwords and
-adds the rest. An account's ID is a ULID that never changes. Everything the
-account owns names it by that ID (`user_id`), never by an email, phone or
-role.
+The account tables are `agent_local_*`, created by the schema baseline
+(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in identities
+(`agent_local_login_identities`) are kept apart from passwords
+(`agent_local_password_credentials`). An account's ID is a ULID that never
+changes. Everything the account owns names it by that ID (`user_id`), never by
+an email, phone or role.
 
 The rules, credentials, mail and parity features have unit tests
 (`tests/unit/test_local_account_*.py`,

@@ -1,7 +1,9 @@
 """Why a turn could not borrow its chat's live CLI process, for the startup measurement.
 
 When the lease says a member's resident is ``live``, the runner first asks the
-sandbox manager to reuse it with a probe that carries no credential. A refused
+sandbox manager to reuse it with a probe that carries no credential and may
+only borrow (``borrow_only``): it never opens a process, which would run
+without the residency's credentials. A refused
 probe makes the runner rotate the residency and reopen the CLI -- the
 ``resume_running`` startup path, seconds slower than ``reuse_live``. Both
 sides of that exchange live here so they cannot drift apart: the supervisor
@@ -99,6 +101,7 @@ def probe_live_resident(
             token=token,
             launch=launch,
             profiling=operation_profiling.measurement_context(measurement, call_id),
+            borrow_only=True,
         )
     except SandboxManagerError as exc:
         operation_profiling.set_attributes(

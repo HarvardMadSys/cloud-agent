@@ -7,12 +7,15 @@ import {
   undeclaredEfforts,
 } from '@/test/connectionConfig';
 import {
+  chatSubscription,
   findSource,
   hasRunnableProvidedModel,
   isProvidedId,
+  isSubscriptionId,
   leadingProvidedSource,
   modelSetupRequired,
   providedSources,
+  subscriptionSources,
   usageSourceKey,
 } from './providedModels';
 
@@ -105,5 +108,43 @@ describe('the line that says a turn ran on a provided model', () => {
     // A turn that named no connection has no source.
     expect(usageSourceKey({ source: null })).toBeNull();
     expect(usageSourceKey(null)).toBeNull();
+  });
+});
+
+describe('agents on the owner’s own subscriptions', () => {
+  const claude = {
+    id: 'sub_claude-code',
+    name: 'Claude',
+    agent: 'Claude Code',
+    models: ['opus', 'sonnet'],
+    model_runtimes: { opus: ['claude-code'], sonnet: ['claude-code'] },
+    model_efforts: {},
+  };
+
+  it('are told apart from connections by their id', () => {
+    expect(isSubscriptionId('sub_claude-code')).toBe(true);
+    expect(isSubscriptionId(TEST_PROVIDED)).toBe(false);
+    expect(isSubscriptionId('mconn_test')).toBe(false);
+    expect(isSubscriptionId(undefined)).toBe(false);
+  });
+
+  it('are offered only where model connections are on, and missing from older servers', () => {
+    expect(subscriptionSources(config({ subscription_sources: [claude] }))).toEqual([claude]);
+    expect(
+      subscriptionSources(
+        config({ subscription_sources: [claude], model_connections_enabled: false }),
+      ),
+    ).toEqual([]);
+    expect(subscriptionSources(config())).toEqual([]);
+  });
+
+  it('name the sign-in of a chat on that agent only', () => {
+    const loaded = config({ subscription_sources: [claude] });
+    expect(findSource(loaded, 'sub_claude-code')?.name).toBe('Claude');
+    expect(chatSubscription(loaded, 'sub_claude-code', 'claude-code')?.agent).toBe('Claude Code');
+    expect(chatSubscription(loaded, 'sub_claude-code', 'codex')).toBeUndefined();
+    expect(chatSubscription(loaded, 'sub_codex', 'codex')).toBeUndefined();
+    expect(chatSubscription(loaded, TEST_PROVIDED, 'claude-code')).toBeUndefined();
+    expect(chatSubscription(loaded, 'sub_claude-code', undefined)).toBeUndefined();
   });
 });

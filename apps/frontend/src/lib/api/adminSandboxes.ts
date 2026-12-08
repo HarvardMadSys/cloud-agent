@@ -81,7 +81,6 @@ export type AdminSandboxState =
   | 'running'
   | 'stopping'
   | 'stopped'
-  | 'stopped_dirty'
   | 'lost'
   | 'cold'
   | 'restoring';
@@ -172,7 +171,7 @@ export interface AdminSandboxTrajectoryEvent {
   event_type: string;
   from_state: string | null;
   to_state: string | null;
-  source: 'system' | 'admin' | 'host' | 'migration';
+  source: 'system' | 'admin' | 'host';
   actor_id: string | null;
   created_at: string;
   details: Record<string, unknown>;

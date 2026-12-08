@@ -880,7 +880,7 @@ async def test_creating_a_state_prunes_the_ones_that_expired_yesterday(
 async def test_a_provider_is_a_non_empty_name_rather_than_a_whitelist(
     store: PostgresSourceControlRepository,
 ) -> None:
-    """What 0006 gave the column, and why the MCP relay's provider fits.
+    """What the column holds, and why the MCP relay's provider fits.
 
     The constraint is ``provider <> ''``, not a list. That is the property
     test_mcp_connection_store relies on when it connects ``github-mcp``: a

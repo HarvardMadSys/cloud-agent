@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -438,6 +438,51 @@ async def test_acquisition_its_release_cancelled_does_not_keep_the_server(
     assert await repo.get_allocation(allocation_id) is None
 
 
+async def test_an_acquisition_past_an_unplaced_experiment_is_cancelled_by_the_release(
+    host_pool_store,
+):
+    """CloudLab could not place the first experiment: it was deleted, and the
+    acquisition waits to submit the next preferred type. Its identity was
+    removed from the result, not nulled, so releasing the server stops the
+    acquisition before it posts another experiment."""
+    repo = host_pool_store.compute_resources
+    allocation_id, acquisition = await pending_allocation(host_pool_store)
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == acquisition["id"]
+    ref = {"external_id": "unplaced", "config": {}}
+    assert await repo.checkpoint_operation(
+        **fence(claimed),
+        step="resource_identified",
+        result={"resource_ref": ref, "external_id": "unplaced", "external_pending": True},
+    )
+    unplaced = [{"node_type": "c6525-25g", "at": datetime.now(UTC).isoformat()}]
+    assert await repo.checkpoint_operation(
+        **fence(claimed),
+        step="pending",
+        result={"external_pending": False, "unplaced_node_types": unplaced},
+        drop=("resource_ref", "external_id"),
+    )
+    result = (await repo.get_operation(acquisition["id"]))["result"]
+    assert "resource_ref" not in result
+    assert "external_id" not in result
+    assert result["unplaced_node_types"] == unplaced
+    assert await repo.finish_operation(
+        **fence(claimed),
+        state="waiting",
+        step="pending",
+        message="Trying c6620 next.",
+        result={"blocked_reasons": []},
+    )
+    retire = await operation(repo, allocation_id)
+    await repo.begin_retirement(allocation_id=allocation_id, **fence(retire))
+    assert (await repo.commit_release(allocation_id=allocation_id, **fence(retire)))[
+        "release_committed"
+    ]
+    cancelled = await repo.get_operation(acquisition["id"])
+    assert cancelled["state"] == "cancelled"
+    assert cancelled["message"] == "released before a provider resource existed"
+
+
 @pytest.mark.parametrize("external_pending", [False, True])
 async def test_a_retirement_takes_over_an_acquisition_waiting_for_its_scheduled_start(
     host_pool_store, external_pending
@@ -486,6 +531,77 @@ async def test_a_retirement_takes_over_an_acquisition_waiting_for_its_scheduled_
         assert claimed is None
     else:
         assert claimed["kind"] == "retire"
+
+
+@pytest.mark.parametrize(
+    ("hours", "stale", "blocked"),
+    [
+        (47, False, []),
+        (47, True, ["observation_stale"]),
+        (-1, False, ["unmanaged_scope", "inventory_unverified"]),
+    ],
+)
+async def test_a_server_waiting_for_its_reserved_start_retires_without_a_scope(
+    host_pool_db, host_pool_store, hours, stale, blocked
+):
+    """CloudLab makes no machine before a reserved start: the experiment reports
+    no node and an incomplete scope, and no inventory scan can run. Retiring it
+    waits for neither, which only the start could bring. Only a fresh
+    observation shows it still waits, and once the start has passed, both
+    apply again."""
+    repo = host_pool_store.compute_resources
+    allocation_id, acquisition = await pending_allocation(host_pool_store)
+    claimed = await repo.claim_operation(worker_id="worker")
+    assert claimed["id"] == acquisition["id"]
+    start = (datetime.now(UTC) + timedelta(hours=hours)).isoformat()
+    scheduled = {
+        "external_id": "scheduled",
+        "configuration": {"reservation_id": "reservation", "scheduled_start_at": start},
+        "observed_state": "pending",
+        "scope_complete": False,
+        "nodes": None,
+    }
+    await repo.observe_allocation(
+        allocation_id=allocation_id, observation=scheduled, **fence(claimed)
+    )
+    assert await repo.finish_operation(
+        **fence(claimed),
+        state="waiting",
+        step="waiting_for_resource",
+        result={"external_pending": False, "scheduled_start_at": start},
+        retry_after_seconds=900,
+    )
+    request = str(uuid4())
+    await repo.create_operation(
+        request_id=request,
+        fingerprint=request,
+        kind="retire",
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+    retire = await repo.claim_operation(worker_id="worker")
+    assert retire["kind"] == "retire"
+    if stale:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_compute_allocations SET observed_at=NOW()-interval '10 minutes'"
+                " WHERE id=$1",
+                allocation_id,
+            )
+
+    impact = await repo.begin_retirement(allocation_id=allocation_id, **fence(retire))
+    assert impact["blocked_reasons"] == blocked
+    if blocked:
+        return
+    # The retirement's own observation names no node, so no scope can change.
+    await repo.observe_allocation(
+        allocation_id=allocation_id, observation=scheduled, **fence(retire)
+    )
+    committed = await repo.commit_release(allocation_id=allocation_id, **fence(retire))
+    assert committed["release_committed"] is True
+    assert committed["blocked_reasons"] == []
+    assert (await repo.get_operation(acquisition["id"]))["state"] == "cancelled"
 
 
 @pytest.mark.parametrize("state", ["pending", "running", "waiting", "unknown", "failed", "blocked"])
@@ -958,6 +1074,42 @@ async def test_a_cold_group_does_not_keep_a_released_servers_records(
             "WHERE id = 'cold-removed'"
         )
     assert dict(group) == {"state": "cold", "host": "removed", "restore_checkpoint_id": "c" * 32}
+
+
+async def test_a_lost_group_does_not_keep_a_released_servers_records(
+    host_pool_db, host_pool_store, hosts
+):
+    """It lost its only copy with the machine, and no turn on it is claimed again."""
+    allocation_id, _, _ = await terminal_allocation(host_pool_store, hosts)
+    await seed(host_pool_db, host_pool_store, "lost-removed", state="lost", host="removed")
+
+    await remove_current(host_pool_store, allocation_id)
+
+    assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
+    assert await hosts.get_host(host="removed") is None
+    async with host_pool_db.acquire() as conn:
+        group = await conn.fetchrow(
+            "SELECT state, host FROM agent_sandboxes WHERE id = 'lost-removed'"
+        )
+    assert dict(group) == {"state": "lost", "host": "removed"}
+
+
+async def test_a_lost_group_keeps_a_machine_the_provider_has_not_confirmed_gone(
+    host_pool_db, host_pool_store, hosts
+):
+    """An attached machine is only disabled: its host could still observe the container."""
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET release_supported=FALSE WHERE id=$1",
+            allocation_id,
+        )
+    assert await hosts.set_host_status(host="machine", status="disabled") == "ok"
+    await seed(host_pool_db, host_pool_store, "lost-attached", state="lost", host="machine")
+
+    with pytest.raises(ValueError, match=r"^retained_groups_present$"):
+        await remove_current(host_pool_store, allocation_id)
+    assert await hosts.get_host(host="machine") is not None
 
 
 async def test_removal_requires_current_revision(host_pool_store):

@@ -213,7 +213,6 @@ export const en = {
   'environment.noneDescription': 'The platform base image with your personal global variables.',
   'environment.details': 'What this task will use',
   'environment.sourceGlobal': 'Global',
-  'environment.sourceTask': 'This task only',
   'environment.editGlobals': 'Edit personal global variables',
   'environment.done': 'Done',
   'environment.workspaceTitle': 'Workspace environment',

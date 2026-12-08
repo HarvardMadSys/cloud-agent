@@ -635,10 +635,6 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "lifespan-wiring-encryption-key")
     monkeypatch.setattr(asyncpg, "create_pool", AsyncMock(return_value=AsyncMock()))
-    monkeypatch.setattr(
-        "cloud_agent.deployment.identity_namespace.ensure_local_namespace",
-        AsyncMock(return_value=None),
-    )
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock(return_value=None))
 
     started: dict[str, dict[str, Any]] = {}

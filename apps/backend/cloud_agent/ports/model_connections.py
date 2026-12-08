@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
+
+    from cloud_agent.domain.model_sign_in import ModelAccountClaim
 
 
 class ModelConnectionRepository(Protocol):
@@ -81,6 +84,26 @@ class ModelConnectionRepository(Protocol):
         self, *, user_id: str, count: int, limit: int, seconds: int
     ) -> bool:
         """Atomically count ``count`` provider calls against the owner's hourly limit, or none."""
+        ...
+
+    async def claim_model_account(
+        self, *, user_id: str, handle: str, seconds: int
+    ) -> ModelAccountClaim | None:
+        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
+
+        The claim carries the owner's handle, which stands for them at a
+        provider that makes accounts: the first claim stores ``handle``, and
+        every later one answers the stored one. A claim already held and not
+        yet expired answers ``None``.
+        """
+        ...
+
+    async def release_model_account(self, *, user_id: str, until: datetime) -> None:
+        """Give back the owner's claim that ends at ``until``, so that the next setup may start.
+
+        A claim with another end is a later setup's, taken after this one
+        expired, and stays.
+        """
         ...
 
     async def bind_residency(

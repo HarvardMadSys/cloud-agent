@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +17,7 @@ from cloud_agent.mcp.models import ExecutionLocation
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from cloud_agent.mcp.config_import import ImportDraft
+    from cloud_agent.mcp.config_import import ImportDraft, ImportResult
 
 
 def _registry(
@@ -153,9 +154,10 @@ async def test_a_range_is_kept_with_what_to_write_instead(
         lambda _request: httpx.Response(404, json={"error": "not found"}),
         lambda _request: httpx.Response(200, json={"version": "latest"}),
         lambda _request: httpx.Response(200, text="not json"),
+        lambda _request: httpx.Response(200, content=b"[" * 100_000 + b"]" * 100_000),
         lambda request: (_ for _ in ()).throw(httpx.ConnectError("down", request=request)),
     ],
-    ids=["unknown", "not-a-release", "unreadable", "unreachable"],
+    ids=["unknown", "not-a-release", "unreadable", "too-deep", "unreachable"],
 )
 async def test_a_failed_lookup_keeps_the_paste_and_says_why(
     monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], Any]
@@ -165,6 +167,52 @@ async def test_a_failed_lookup_keeps_the_paste_and_says_why(
 
     assert draft.launch is not None and draft.launch.args == ("-y", "@scope/server")
     assert any("could not be looked up" in warning for warning in draft.warnings)
+
+
+@pytest.mark.parametrize(
+    "reference",
+    [
+        "s\u00e9rver",
+        "@sc\u00f6pe/server",
+        "server\u0661",
+        "a" * 215,
+        "@" + "s" * 100 + "/" + "n" * 113,
+        "server\n@latest",
+    ],
+    ids=["accented", "accented-scope", "arabic-digit", "past-214", "scoped-past-214", "newline"],
+)
+async def test_a_name_npm_would_not_publish_is_kept_without_a_lookup(
+    monkeypatch: pytest.MonkeyPatch, reference: str
+) -> None:
+    """npm publishes ASCII names of at most 214 characters, the scope included."""
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    draft = await _pinned("npx", "-y", reference)
+
+    assert draft.launch is not None and draft.launch.args == ("-y", reference)
+    assert asked == []
+
+
+async def test_a_name_as_long_as_npm_takes_is_looked_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    longest = "@" + "s" * 100 + "/" + "n" * 112
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    draft = await _pinned("npx", longest)
+
+    assert draft.launch is not None and draft.launch.args == (f"{longest}@1.0.0",)
+    assert asked == [f"https://registry.npmjs.org/{longest}/latest"]
+
+
+@pytest.mark.parametrize("ecosystem", ["npm", "pypi"])
+async def test_a_name_too_long_for_a_url_is_not_found_rather_than_raised(ecosystem: str) -> None:
+    """``current`` never raises, and httpx builds no URL over 65,536 characters."""
+    asked: list[str] = []
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        return httpx.Response(200, json={"version": "1.0.0", "info": {"version": "1.0.0"}})
+
+    releases = package_pins.Releases(transport=httpx.MockTransport(serve))
+    assert await releases.current(ecosystem, "a" * 70_000, "latest") is None
+    assert asked == []
 
 
 async def test_a_found_release_is_reused_for_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -200,3 +248,163 @@ async def test_an_import_pins_each_command_and_leaves_an_address(
     assert github.launch is not None
     assert github.launch.args == ("-y", "@modelcontextprotocol/server-github@3.1.0")
     assert docs.url == "https://docs.example.com/mcp" and docs.launch is None
+
+
+def _servers(count: int, *args: str) -> dict[str, Any]:
+    """A paste of ``count`` servers, each starting its own package."""
+    return {
+        "mcpServers": {
+            f"server-{i:02d}": {"command": "npx", "args": [*args, f"package-{i:02d}"]}
+            for i in range(count)
+        }
+    }
+
+
+async def test_each_package_is_looked_up_once_however_many_servers_name_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each server keeps its own spelling and note; PyPI names match in PEP 503 form."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/next"):
+            return httpx.Response(503)
+        if request.url.host == "pypi.org":
+            return httpx.Response(200, json={"info": {"version": "2.0.0"}})
+        return httpx.Response(200, json={"version": "1.4.0"})
+
+    asked = _registry(monkeypatch, answer)
+    paste = {
+        "mcpServers": {
+            "bare": {"command": "npx", "args": ["-y", "@scope/server"]},
+            "latest": {"command": "npx", "args": ["@scope/server@latest", "--flag"]},
+            "next": {"command": "npx", "args": ["@scope/server@next"]},
+            "next-again": {"command": "npx", "args": ["-y", "@scope/server@next"]},
+            "dashes": {"command": "uvx", "args": ["mcp-server-fetch"]},
+            "underscores": {"command": "uvx", "args": ["mcp_server_fetch"]},
+            "extras": {"command": "uvx", "args": ["MCP.Server.Fetch[cli]"]},
+        }
+    }
+    result = await package_pins.pin_import(parse_import(json.dumps(paste)))
+
+    assert sorted(asked) == [
+        "https://pypi.org/pypi/mcp-server-fetch/json",
+        "https://registry.npmjs.org/@scope/server/latest",
+        "https://registry.npmjs.org/@scope/server/next",
+    ]
+    unknown = (
+        "the current release of @scope/server could not be looked up; "
+        "name one, for example @scope/server@1.2.3"
+    )
+    npm_note = "pinned to @scope/server 1.4.0, its current release"
+    shown = {d.label: (d.launch and d.launch.args, d.warnings[-1]) for d in result.drafts}
+    assert shown == {
+        "bare": (("-y", "@scope/server@1.4.0"), npm_note),
+        "latest": (("@scope/server@1.4.0", "--flag"), npm_note),
+        "next": (("@scope/server@next",), unknown),
+        "next-again": (("-y", "@scope/server@next"), unknown),
+        "dashes": (
+            ("mcp-server-fetch==2.0.0",),
+            "pinned to mcp-server-fetch 2.0.0, its current release",
+        ),
+        "underscores": (
+            ("mcp_server_fetch==2.0.0",),
+            "pinned to mcp_server_fetch 2.0.0, its current release",
+        ),
+        "extras": (
+            ("MCP.Server.Fetch[cli]==2.0.0",),
+            "pinned to MCP.Server.Fetch 2.0.0, its current release",
+        ),
+    }
+
+
+async def test_each_lookup_waits_at_most_the_time_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stalled lookup ends through its own timeout by the deadline; none starts after."""
+    monkeypatch.setattr(package_pins, "LOOKUP_DEADLINE_S", 0.5)
+    timeouts: list[float] = []
+
+    async def stalled(request: httpx.Request) -> httpx.Response:
+        timeout = request.extensions["timeout"]
+        timeouts.append(timeout["connect"])
+        await asyncio.sleep(timeout["read"])  # what httpx does with an answer that never comes
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    releases = package_pins.Releases(transport=httpx.MockTransport(stalled))
+    monkeypatch.setattr(package_pins, "releases", releases)
+    async with asyncio.timeout(5):
+        result = await package_pins.pin_import(parse_import(json.dumps(_servers(12))))
+
+    assert len(timeouts) == package_pins.CONCURRENT_LOOKUPS
+    assert all(0 < timeout <= 0.5 for timeout in timeouts)
+    assert all(
+        any("could not be looked up" in warning for warning in draft.warnings)
+        for draft in result.drafts
+    )
+
+
+async def test_a_release_found_recently_is_answered_before_any_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    limit = package_pins.MAX_LOOKUPS
+    paste = _servers(limit + 4)
+    servers = list(paste["mcpServers"])
+    recent = {"mcpServers": {name: paste["mcpServers"][name] for name in servers[-2:]}}
+    await package_pins.pin_import(parse_import(json.dumps(recent)))
+    asked.clear()
+
+    def pinned(result: ImportResult) -> set[str]:
+        return {d.label for d in result.drafts if d.launch and d.launch.args[-1].endswith("@1.0.0")}
+
+    result = await package_pins.pin_import(parse_import(json.dumps(paste)))
+    assert len(asked) == limit
+    assert pinned(result) == {*servers[:limit], *servers[-2:]}
+
+    monkeypatch.setattr(package_pins, "LOOKUP_DEADLINE_S", 0.0)
+    result = await package_pins.pin_import(parse_import(json.dumps(paste)))
+    assert len(asked) == limit
+    assert pinned(result) == {*servers[:limit], *servers[-2:]}
+
+
+async def test_lookups_end_at_the_deadline_and_keep_what_was_pasted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lookup its own timeout does not end is stopped soon after the deadline."""
+    monkeypatch.setattr(package_pins, "LOOKUP_DEADLINE_S", 0.5)
+    monkeypatch.setattr(package_pins, "LOOKUP_BACKSTOP_S", 0.05)
+    asked: list[str] = []
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        asked.append(str(request.url))
+        await asyncio.sleep(3600)
+        return httpx.Response(200, json={"version": "1.0.0"})
+
+    releases = package_pins.Releases(transport=httpx.MockTransport(slow))
+    monkeypatch.setattr(package_pins, "releases", releases)
+    async with asyncio.timeout(5):
+        result = await package_pins.pin_import(parse_import(json.dumps(_servers(40, "-y"))))
+
+    assert 0 < len(asked) <= package_pins.CONCURRENT_LOOKUPS
+    for draft in result.drafts:
+        assert draft.launch is not None
+        assert draft.launch.args == ("-y", draft.label.replace("server", "package"))
+        assert any("could not be looked up" in warning for warning in draft.warnings)
+
+
+async def test_an_import_looks_up_a_bounded_number_of_packages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _registry(monkeypatch, _npm("1.0.0"))
+    limit = package_pins.MAX_LOOKUPS
+    result = await package_pins.pin_import(parse_import(json.dumps(_servers(limit + 2))))
+
+    assert len(asked) == limit
+    args = {draft.label: draft.launch and draft.launch.args for draft in result.drafts}
+    assert args == {
+        f"server-{i:02d}": (f"package-{i:02d}@1.0.0",) if i < limit else (f"package-{i:02d}",)
+        for i in range(limit + 2)
+    }
+    unpinned = [draft for draft in result.drafts if draft.label >= f"server-{limit:02d}"]
+    assert len(unpinned) == 2
+    assert all(
+        any("could not be looked up" in warning for warning in draft.warnings) for draft in unpinned
+    )

@@ -94,17 +94,20 @@ class _Attempt:
         usage = {"usage": self._usage(prompt), "usage_id": f"sub_{len(self.rows)}"}
         self.event("message", {**usage, "parent_tool_use_id": "toolu_x", "chars": 50})
 
-    def compaction(self, completed: bool | None) -> None:
-        if completed is None:  # pi's outcome clipped off its stored line
-            clipped = '{"type":"compaction_end","reason":"overflow","result":{"summary":"'
-            self.event("raw", {"reason": "unknown type 'compaction_end'", "raw_text": clipped})
-            return
+    def compaction(self, completed: bool) -> None:
         if completed is False:
             self.event("lifecycle", {"phase": "compact_boundary", "completed": False})
             return
         sizes = {"trigger": "auto", "pre_tokens": self.rng.randint(90_000, 160_000)}
         self.event("lifecycle", {"phase": "compact_boundary", "compaction": sizes})
         self.event("lifecycle", {"phase": "compaction_summary", "text_chars": 1_200})
+
+    def pi_compaction(self) -> None:
+        """pi's own report of a compaction that happened, which states no sizes."""
+        report = {"trigger": "overflow"}
+        self.event(
+            "lifecycle", {"phase": "compact_boundary", "compaction": report, "completed": True}
+        )
 
     def window(self) -> None:
         self.event("lifecycle", {"phase": "result", "context_windows": {"m": 200_000}})
@@ -142,7 +145,7 @@ def _grow(rng: random.Random, size: int, requests: int) -> list[int]:
 
 
 def _conversation() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Seven turns: retries, compactions of every outcome, a Fork's copy, and a queued turn.
+    """Seven turns: retries, completed and aborted compactions, a Fork's copy, and a queued turn.
 
     27 requests. The peak (index 7) ends a superseded attempt, so its step
     runs to that attempt's last event; with ``CUT`` the view's cut falls at
@@ -195,14 +198,14 @@ def _conversation() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     attempts.append(copied.stored())
 
     # Turn 4, on another runtime without snapshots: a stale profile first,
-    # then requests around a compaction of unknown outcome, one undated.
+    # then requests around pi's report of a compaction, one undated.
     attempts.append(_Attempt(rng, 6, "j4", next(start)).stored(version=CONTEXT_PROFILE_VERSION - 1))
     other = _Attempt(rng, 7, "j4", next(start))
     other.request(30_000)
     other.subagent(4_000)
     other.request(31_000, dated=False)
-    other.compaction(None)
-    other.request(18_000)  # a drop after a compaction of unknown outcome
+    other.pi_compaction()
+    other.request(18_000)  # a drop after a compaction that stated no sizes
     other.request(24_000)
     attempts.append(other.stored())
 
@@ -288,9 +291,9 @@ def test_the_conversation_keeps_the_cases_a_lazy_build_could_get_wrong(monkeypat
     assert [direction for direction, _ in changes].count("drop") == 5
     assert min(index for _, index in changes) < 21
     assert view.latest is not None and view.latest.compacted_after is True
-    assert [c.completed for c in view.compactions] == [True, None, True]
+    assert [c.completed for c in view.compactions] == [True, True, True]
     whole = _view(monkeypatch, 10_000)
-    # After a completed compaction and one of unknown outcome, not the aborted one.
+    # After each completed compaction that a request followed, not the aborted one.
     assert [p.index for p in whole.requests if p.after_compaction] == [9, 16]
     # The undated request, and the one before it, whose step would end at it.
     assert [p.index for p in whole.requests if p.step_ms is None] == [14, 15]

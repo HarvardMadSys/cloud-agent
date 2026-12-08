@@ -61,7 +61,8 @@ general-purpose families from 2021 or later with at least 16 physical cores,
 2026. The rest are older or smaller x86 fallbacks, roughly strongest first, for
 when reservations hold every one of the first six. They were checked against
 the same pages and the [Emulab hardware catalog](https://docs.emulab.net/hardware.html)
-on November 28, 2026. The catalogs give no introduction year for them.
+on November 28, 2026, and `rs630`, `rs620` and `c220g1` on December 4, 2026. The
+catalogs give no introduction year for them.
 
 | Preference | Type | Cluster | Introduced | Total nodes | Physical cores | RAM (GiB) |
 |---|---|---|---|---|---|---|
@@ -76,43 +77,55 @@ on November 28, 2026. The catalogs give no introduction year for them.
 | 9 | `d6515` | Utah | — | 28 | 32 | 128 |
 | 10 | `c6320` | Clemson | — | 84 | 28 | 256 |
 | 11 | `c220g2` | Wisconsin | — | 163 | 20 | 160 |
-| 12 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
-| 13 | `c8220` | Clemson | — | 96 | 20 | 256 |
-| 14 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
-| 15 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
-| 16 | `d820` | Emulab | — | 10 | 32 | 128 |
-| 17 | `xl170` | Utah | — | 199 | 10 | 64 |
-| 18 | `d430` | Emulab | — | 160 | 16 | 64 |
-| 19 | `c6220` | APT | — | 64 | 16 | 64 |
-| 20 | `m510` | Utah | — | 270 | 8 | 64 |
+| 12 | `rs630` | Mass | — | 38 | 20 | 256 |
+| 13 | `sm220u` | Wisconsin | — | 10 | 32 | 256 |
+| 14 | `c8220` | Clemson | — | 96 | 20 | 256 |
+| 15 | `rs620` | Mass | — | 38 | 16–20 | 128–384 |
+| 16 | `c240g5` | Wisconsin | — | 32 | 20 | 192 |
+| 17 | `sm110p` | Wisconsin | — | 20 | 16 | 128 |
+| 18 | `d820` | Emulab | — | 10 | 32 | 128 |
+| 19 | `c220g1` | Wisconsin | — | 88 | 16 | 128 |
+| 20 | `xl170` | Utah | — | 199 | 10 | 64 |
+| 21 | `d430` | Emulab | — | 160 | 16 | 64 |
+| 22 | `c6220` | APT | — | 64 | 16 | 64 |
+| 23 | `m510` | Utah | — | 270 | 8 | 64 |
 
-`c240g5` also has one NVIDIA P100 GPU. Smaller nodes hold fewer sandbox slots.
+`c240g5` also has one NVIDIA P100 GPU, and most `rs620` nodes have 256 GiB RAM.
+Smaller nodes hold fewer sandbox slots.
 The preferred-node availability panel lists only the first six.
 
 Change the list in **Admin → Settings → CloudLab**, or override it for one
-server or autoscaling policy; each allocation saves the list it used. Free
-counts are shown but do not reorder it; reservations do, as described below. A confirmed capacity refusal moves to
-the next type, an uncertain answer pauses acquisition for review, and when every
-type lacks capacity the operation waits and retries from the top. A nonempty
+server or autoscaling policy; each allocation saves the list it used. A list
+holds up to 40 types. Free counts are shown but do not reorder it. A confirmed
+capacity refusal moves to the next type, an uncertain answer pauses acquisition
+for review, and when every type lacks capacity the operation waits and retries
+from the top five minutes later. A nonempty
 `phystype` profile parameter selects only that type; clear it to use the list
 again. Profiles with a different hardware parameter can use
 `node_type_binding`; an empty list uses the profile's own choice.
 
 Free counts ignore reservations. CloudLab often promises its free nodes to other
 projects' reservations, and an experiment that needs one is accepted, then fails
-about a minute later with no reason in the API; the portal's experiment page
-shows "Resource reservation violation". So before creating an experiment,
-Cloud Agent asks CloudLab's reservation search when one node of each listed type
-fits for the experiment's duration, and submits the first type that fits now. A
-type it cannot check is submitted as before: one whose cluster the adapter does
-not know, or whose search fails. When no listed type fits now, a server an
-administrator adds reserves one node of the type with the earliest slot, up to a
-week ahead, and creates its experiment scheduled for that slot. CloudLab starts
-the experiment then; until it does, the server shows **Reserved: the provider
-starts this server at …**, and the node's host-key registration stays open
-until it boots. Autoscaling and replacement nodes do not wait: they name the
-earliest slot and retry. Releasing the server deletes its experiment and the
-reservation, also before the start: a release does not wait for it.
+about a minute later with no reason in the API; the portal's experiment page and
+CloudLab's email to the account show "Resource reservation violation". Its
+reservation search cannot tell beforehand: a project whose reservations need
+approval gets no slot before the next business morning, even with nodes free
+now. So Cloud Agent submits the first listed type and waits for CloudLab to place
+a node, and the server takes the experiment only then. An experiment CloudLab
+fails before placing a node is deleted and the next listed type submitted; the
+acquisition skips a type it could not place for an hour, and when no listed type
+is left it waits until the first hour has passed. CloudLab may still hold a
+deleted experiment's name, so each later attempt's experiment name ends in its
+type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
+fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
+policy's types one candidate at a time. Cloud Agent never reserves a node.
+
+Servers added by an earlier release may still hold a reservation and an
+experiment scheduled for it. Until CloudLab starts it, such a server shows
+**Reserved: the provider starts this server at …**, and the node's host-key
+registration stays open until it boots. Removing the server deletes its
+experiment and the reservation before the start: neither the release nor its
+checks wait for a machine that does not exist yet.
 
 ### Sandbox storage path
 
@@ -201,16 +214,42 @@ the deployment that drained the Host, or override it with
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
 `ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this
-release, the generated Host configuration pulls
-`<repository>:sandbox-{deployment_sha}` instead of building, and a profile that
-advances with a release pulls that release's image. A pulled image is recorded
-by its digest, so another Host can restore the node's chats from their
-checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
+release, and the publish workflow attested that image, the generated Host
+configuration pulls `<repository>:sandbox-{deployment_sha}` instead of
+building, and a profile that advances with a release pulls that release's
+image. A pulled image is recorded by its digest, so another Host can restore
+the node's chats from their checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
 a built image keeps chats on their Host. The profile's
 `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
 setups keep the environment they were created with: use **Start new setup** to
 move existing slots to the published image. A setup that pulls fails on a later
-release whose image was never published.
+release whose image was never published or attested.
+
+The tag says only where to look, because anyone who can write to the package
+can move it. Each deploy resolves it once, then verifies with Sigstore an
+attestation GitHub keeps for that digest: its certificate must name
+`.github/workflows/publish.yml` on `refs/heads/dev`, the
+`HarvardMadSys/cloud-agent` repository (by name and by GitHub's id) and the
+commit being deployed, and its statement must name the digest. The Host's
+`.env` then gets the digest, never the tag, and `sandbox_host.sh` refuses to
+pull a tag. A deploy whose image is not proven stops before anything reaches
+the node, with `sandbox_image_unverified`: it is retried while GitHub, the
+registry or Sigstore's trusted root (`tuf-repo-cdn.sigstore.dev`) is out of
+reach, and blocked when the proof fails. Nothing falls back to the tag. The
+workflow attests a sandbox only in its own run on `dev` for the commit it
+built, which every push to `dev` is; a `workflow_run` or dispatch that
+publishes an older commit is not, so that release has no attested sandbox and
+its Hosts are refused until a later push to `dev` publishes one.
+
+To pull a published sandbox on a Host you configure by hand, write its digest
+into `AGENT_SANDBOX_IMAGE` after making the same check:
+
+```bash
+gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<digest> \
+  --repo HarvardMadSys/cloud-agent \
+  --signer-workflow HarvardMadSys/cloud-agent/.github/workflows/publish.yml \
+  --source-ref refs/heads/dev --source-digest <commit>
+```
 
 Automatic setup needs a control-plane image built with its full release
 revision, plus the compute encryption key and the sandbox manager token, which a
@@ -451,7 +490,10 @@ so does a terminal experiment object with the same UUID and project. A `404`
 alone does not, because token visibility can change: the adapter reports
 `resource_visibility_unknown` and keeps the reservation, and a lost DELETE
 acknowledgement followed by `404` stays pending until the provider confirms.
-Restore access and retry; never edit the database to infer deletion. A missing
+The one exception is an experiment its acquisition never saw with a node:
+CloudLab fails one it cannot place and removes it on its own, so after a DELETE
+a `404` lets the acquisition try the next type. Restore access and retry; never
+edit the database to infer deletion. A missing
 experiment counts as `expired_not_found` only ten minutes past a recorded lease
 deadline. Renewal continues while retirement waits on retained state, and does
 not clear a manual drain or resource-owned admission holds. The claim
@@ -566,7 +608,7 @@ operation.
 
 The candidate installs the host recipe and takes a live pre-copy without
 enrolling or claiming; the source then waits for an idle moment. At the drain
-deadline, 100 minutes before expiry with the default one-hour turn limit, new
+deadline, 160 minutes before expiry with the default two-hour turn limit, new
 claims pause even if the candidate is still preparing. Running turns finish and
 new messages queue; no move kills an active turn. The worker then stops the
 runner, then the sandbox manager for up to 10 minutes (it stops each sandbox

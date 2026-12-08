@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 
 from cloud_agent_host.drivers import DialectRuntime, LiveDriver, SessionType
 from cloud_agent_host.runtimes import get_runtime
+from cloud_agent_host.runtimes.acp import member as acp_member
+from cloud_agent_host.runtimes.acp.session import AcpSession
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.codex import member as codex_member
@@ -35,6 +37,9 @@ _LIVE_SESSIONS: dict[str, tuple[SessionType, bool]] = {
     "pi": (PiRpcSession, False),
     "opencode": (HttpAgentLiveSession, False),
     "kilo": (HttpAgentLiveSession, False),
+    "grok": (AcpSession, False),
+    "muse": (AcpSession, False),
+    "antigravity": (AcpSession, False),
 }
 
 #: Each registered CLI's own steps in a member's launch.
@@ -44,6 +49,9 @@ _MEMBER_LAUNCHES: dict[str, MemberLaunch] = {
     "pi": pi_member.LAUNCH,
     "opencode": http_member.OPENCODE_LAUNCH,
     "kilo": http_member.KILO_LAUNCH,
+    "grok": acp_member.GROK_LAUNCH,
+    "muse": acp_member.MUSE_LAUNCH,
+    "antigravity": acp_member.ANTIGRAVITY_LAUNCH,
 }
 
 

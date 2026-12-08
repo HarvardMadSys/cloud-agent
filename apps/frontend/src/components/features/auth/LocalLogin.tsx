@@ -10,6 +10,7 @@ import {
   listBrowserAccounts,
   loginAccount,
   loginPhone,
+  type AuthOptions,
   type SessionUserApiLike,
 } from '@/lib/api/accounts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
@@ -19,6 +20,7 @@ import { AccountField, AccountNotice } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
+import { ProviderSignInChoice } from './ProviderSignIn';
 import { useAuthOptions } from './useAuthOptions';
 
 function useSignedIn() {
@@ -215,6 +217,18 @@ function AccountChooserLink({ count }: { count: number }) {
   );
 }
 
+/** Continue with the deployment's sign-in provider, if any, ending where a sign-in would. */
+function LoginProviderChoice({ options }: { options: AuthOptions | null }) {
+  const params = useSearchParams();
+  return (
+    <ProviderSignInChoice
+      provider={options?.sign_in_provider}
+      returnTo={params?.get('return_to') ?? '/'}
+      existingHint
+    />
+  );
+}
+
 export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
   const t = useT();
   const params = useSearchParams();
@@ -273,6 +287,8 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
           </Link>
         </p>
       )}
+      {/* Under the form and its links: an alternative, not the way in. */}
+      <LoginProviderChoice options={options} />
     </AuthFormFrame>
   );
 }

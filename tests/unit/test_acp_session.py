@@ -1,0 +1,548 @@
+"""Grok Build's live session: ACP v1 over one resident process, scripted line by line.
+
+Each test hands the session a process whose stdout is the agent's side of the
+conversation, in order, and reads back what the session wrote to its stdin.
+The request ids are the session's own (``initialize-1``, ``session-new-2``,
+``prompt-3``, ...), so a script answers exactly the request it expects.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from cloud_agent_host.drivers import (
+    TURN_COMPLETED,
+    TURN_FAILED,
+    TURN_STARTED,
+    DriverError,
+    LaunchContext,
+    TurnInput,
+)
+from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.runtimes.acp.session import CLIENT_CAPABILITIES, AcpSession
+from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
+from cloud_agent_host.runtimes.events import (
+    ERROR,
+    MESSAGE,
+    RAW,
+    THINKING,
+    TOOL_RESULT,
+    TOOL_USE,
+)
+from cloud_agent_host.runtimes.live import get_driver
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
+from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
+
+_HOME = "/home/agent-member-1/.grok-members/home"
+_RULES = "Work in /workspace. Never push to main."
+_MODEL = "grok-4.6"
+
+
+class _AcpProcess:
+    """Grok Build's stdio: its scripted lines out, every message it is sent kept."""
+
+    def __init__(self, *feed: dict[str, Any]) -> None:
+        self.feed = [json.dumps(line) for line in feed]
+        self.sent: list[dict[str, Any]] = []
+
+    def write_line(self, text: str) -> None:
+        self.sent.append(json.loads(text))
+
+    def lines(self):
+        while self.feed:
+            yield self.feed.pop(0)
+
+    def close_stdin(self) -> None:
+        pass
+
+    def kill(self) -> None:
+        pass
+
+    def poll(self) -> int | None:
+        return None
+
+    def wait(self) -> int:
+        return 0
+
+    def stderr_text(self) -> str:
+        return ""
+
+    def request_prefixes(self) -> list[dict]:
+        return []
+
+    def methods(self) -> list[str]:
+        return [message["method"] for message in self.sent if "method" in message]
+
+    def answers(self) -> dict[Any, dict[str, Any]]:
+        """What the session answered the agent's own requests, by their ids."""
+        return {message["id"]: message for message in self.sent if "method" not in message}
+
+
+def _session(
+    process: _AcpProcess, tmp_path, *, resume: str | None = None, rules: str = _RULES
+) -> tuple[AcpSession, list[tuple[list[str], dict[str, str]]]]:
+    spawned: list[tuple[list[str], dict[str, str]]] = []
+
+    def spawn_live(argv, env):
+        spawned.append((argv, env))
+        return process
+
+    context = LaunchContext(
+        workdir="/workspace",
+        model_base_url=SubscriptionBaseUrl("https://cli-chat-proxy.grok.com"),
+        credential="",
+        provides_isolation=True,
+        state_dir=str(tmp_path),
+        spawn_live=spawn_live,
+        member_config_dir=_HOME,
+        platform_instructions=rules,
+    )
+    driver = get_driver("grok")
+    session = (
+        driver.launch_resident_live(context, session_id=resume)
+        if resume
+        else driver.launch_live(context)
+    )
+    assert isinstance(session, AcpSession)
+    return session, spawned
+
+
+def _answer(request_id: str, result: Any = None, *, error: dict | None = None) -> dict:
+    if error is not None:
+        return {"jsonrpc": "2.0", "id": request_id, "error": error}
+    return {"jsonrpc": "2.0", "id": request_id, "result": {} if result is None else result}
+
+
+def _initialized(**capabilities: Any) -> dict:
+    return _answer("initialize-1", {"protocolVersion": 1, "agentCapabilities": capabilities})
+
+
+def _model_option(current: str) -> dict:
+    return {
+        "id": "model",
+        "name": "Model",
+        "category": "model",
+        "type": "select",
+        "currentValue": current,
+        "options": [{"value": "grok-4.6", "name": "Grok 4.6"}],
+    }
+
+
+def _opened(session_id: str = "sess-1") -> tuple[dict, dict]:
+    """A fresh session's handshake, already on the turn's model."""
+    return (
+        _initialized(loadSession=True, sessionCapabilities={"resume": {}}),
+        _answer(
+            "session-new-2", {"sessionId": session_id, "configOptions": [_model_option(_MODEL)]}
+        ),
+    )
+
+
+def _update(update: str, session_id: str = "sess-1", /, **fields: Any) -> dict:
+    """A ``session/update``; positional, as an update's own fields include ``kind``."""
+    return {
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": {"sessionId": session_id, "update": {"sessionUpdate": update, **fields}},
+    }
+
+
+def _text(text: str) -> dict:
+    return {"type": "text", "text": text}
+
+
+def _shown(events: list[HarnessEvent]) -> list[HarnessEvent]:
+    """The events the conversation shows: no unmapped lines, no previews."""
+    return [event for event in events if event.event_type not in {LINE, RAW}]
+
+
+def test_a_new_chat_opens_its_session_with_the_platforms_rules(tmp_path) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _update("agent_thought_chunk", content=_text("Reading the ")),
+        _update("agent_thought_chunk", content=_text("tests first.")),
+        _update("agent_message_chunk", messageId="m1", content=_text("All ")),
+        _update("agent_message_chunk", messageId="m1", content=_text("green.")),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, spawned = _session(process, tmp_path)
+
+    turn = session.start_turn(TurnInput(prompt="run the tests", model=_MODEL))
+    events = list(turn.iter_events())
+
+    ((argv, env),) = spawned
+    assert argv[:2] == ["grok", "agent"] and env["GROK_HOME"] == _HOME
+    initialize, new, prompt = process.sent
+    assert initialize["method"] == "initialize"
+    assert initialize["params"]["protocolVersion"] == 1
+    # The client offers the agent nothing: it works in its own sandbox.
+    assert initialize["params"]["clientCapabilities"] == CLIENT_CAPABILITIES
+    assert new["method"] == "session/new"
+    # The model is the launch's: nothing to change, so nothing is sent.
+    assert new["params"] == {"cwd": "/workspace", "mcpServers": [], "_meta": {"rules": _RULES}}
+    assert prompt == {
+        "jsonrpc": "2.0",
+        "id": "prompt-3",
+        "method": "session/prompt",
+        "params": {"sessionId": "sess-1", "prompt": [{"type": "text", "text": "run the tests"}]},
+    }
+    assert session.runtime.session_id == "sess-1"
+
+    shown = _shown(events)
+    assert [event.event_type for event in shown] == [
+        TURN_STARTED,
+        THINKING,
+        MESSAGE,
+        TURN_COMPLETED,
+    ]
+    assert shown[1].payload == {"text": "Reading the tests first."}
+    assert shown[2].payload == {"text": "All green.", "preview_id": "m1"}
+    # Every event the session reports carries the line it came from.
+    assert all(event.raw_line for event in shown[1:3])
+    previews = [event.payload for event in events if event.event_type == RAW]
+    assert previews[0] == {"protocol": "reply-preview", "preview_id": "m1", "delta": "All "}
+    assert "All green.".startswith("".join(piece["delta"] for piece in previews))
+    assert turn.wait().final_output == "All green."
+
+
+def test_a_chat_without_instructions_sends_no_rules(tmp_path) -> None:
+    process = _AcpProcess(*_opened(), _answer("prompt-3", {"stopReason": "end_turn"}))
+    session, _ = _session(process, tmp_path, rules="")
+
+    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    assert process.sent[1]["params"] == {"cwd": "/workspace", "mcpServers": []}
+
+
+def test_a_later_process_resumes_its_session_on_the_turns_model(tmp_path) -> None:
+    process = _AcpProcess(
+        _initialized(loadSession=True, sessionCapabilities={"resume": {}}),
+        _answer("session-resume-2", {"configOptions": [_model_option("grok-4.5")]}),
+        _answer("session-set_config_option-3", {"configOptions": [_model_option(_MODEL)]}),
+        _update("agent_message_chunk", "sess-prev", messageId="m1", content=_text("Done.")),
+        _answer("prompt-4", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path, resume="sess-prev")
+
+    result = session.start_turn(TurnInput(prompt="go on", model=_MODEL)).wait()
+
+    assert result.status == "completed" and result.final_output == "Done."
+    _initialize, resume, select, prompt = process.sent
+    assert resume["method"] == "session/resume"
+    # The rules are the session's own since it was created: nothing to resend.
+    assert resume["params"] == {"cwd": "/workspace", "mcpServers": [], "sessionId": "sess-prev"}
+    assert select["method"] == "session/set_config_option"
+    assert select["params"] == {"sessionId": "sess-prev", "configId": "model", "value": _MODEL}
+    assert prompt["params"]["sessionId"] == "sess-prev"
+    assert session.runtime.session_id == "sess-prev"
+
+
+def test_grok_build_started_on_its_model_is_not_moved_by_the_models_it_lists(
+    tmp_path,
+) -> None:
+    """Only an agent whose argv cannot name the model selects it from ``models``."""
+    process = _AcpProcess(
+        _initialized(loadSession=True, sessionCapabilities={"resume": {}}),
+        _answer("session-new-2", {"sessionId": "sess-1", "models": {"currentModelId": "grok"}}),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, spawned = _session(process, tmp_path)
+
+    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    ((argv, _env),) = spawned
+    assert argv[argv.index("--model") + 1] == _MODEL
+    assert [m["method"] for m in process.sent] == ["initialize", "session/new", "session/prompt"]
+
+
+def test_a_session_picked_up_by_load_drops_the_history_it_replays(tmp_path) -> None:
+    process = _AcpProcess(
+        _initialized(loadSession=True),
+        _update("user_message_chunk", "sess-prev", content=_text("an earlier question")),
+        _update("agent_message_chunk", "sess-prev", messageId="old", content=_text("earlier")),
+        {"jsonrpc": "2.0", "id": "session-load-2", "result": None},
+        _update("agent_message_chunk", "sess-prev", messageId="m2", content=_text("New answer.")),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path, resume="sess-prev")
+
+    turn = session.start_turn(TurnInput(prompt="go on", model=_MODEL))
+    messages = [
+        event.payload["text"] for event in turn.iter_events() if event.event_type == MESSAGE
+    ]
+
+    assert process.methods() == ["initialize", "session/load", "session/prompt"]
+    assert messages == ["New answer."]
+
+
+def test_an_agent_that_cannot_pick_its_session_up_is_refused(tmp_path) -> None:
+    session, _ = _session(_AcpProcess(_initialized()), tmp_path, resume="sess-prev")
+
+    with pytest.raises(DriverError, match="cannot resume"):
+        session.start_turn(TurnInput(prompt="go on", model=_MODEL))
+
+
+def test_another_protocol_version_is_refused(tmp_path) -> None:
+    session, _ = _session(_AcpProcess(_answer("initialize-1", {"protocolVersion": 2})), tmp_path)
+
+    with pytest.raises(DriverError, match="ACP version 1"):
+        session.start_turn(TurnInput(prompt="hi", model=_MODEL))
+
+
+def test_no_sign_in_ends_the_turn_with_the_way_to_sign_in(tmp_path) -> None:
+    """Grok Build has no status command: its own session says nobody signed in."""
+    process = _AcpProcess(
+        _initialized(),
+        _answer("session-new-2", error={"code": -32000, "message": "Authentication required"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    with pytest.raises(SubscriptionSignInRequired) as refused:
+        session.start_turn(TurnInput(prompt="hi", model=_MODEL))
+
+    assert "Sign in to Grok" in str(refused.value)
+    assert str(refused.value).endswith(f"({SIGN_IN_REQUIRED})")
+
+
+def test_another_refusal_names_its_message_and_nothing_it_carries(tmp_path) -> None:
+    error = {"code": -32603, "message": "Internal error", "data": {"token": "xai-secret"}}
+    process = _AcpProcess(_initialized(), _answer("session-new-2", error=error))
+    session, _ = _session(process, tmp_path)
+
+    with pytest.raises(DriverError) as refused:
+        session.start_turn(TurnInput(prompt="hi", model=_MODEL))
+
+    assert not isinstance(refused.value, SubscriptionSignInRequired)
+    assert str(refused.value) == "Grok Build refused session/new: Internal error"
+
+
+def test_a_sign_in_that_ends_mid_chat_fails_the_turn_with_the_way_back(tmp_path) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _answer("prompt-3", error={"code": -32000, "message": "Authentication required"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    events = list(session.start_turn(TurnInput(prompt="hi", model=_MODEL)).iter_events())
+
+    (error,) = [event.payload["text"] for event in events if event.event_type == ERROR]
+    assert "Sign in to Grok" in error and error.endswith(f"({SIGN_IN_REQUIRED})")
+    assert events[-1].event_type == TURN_FAILED
+
+
+def test_tools_are_reported_once_and_their_permission_is_given_once(tmp_path) -> None:
+    permission = {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": "sess-1",
+            "toolCall": {"toolCallId": "t1"},
+            "options": [
+                {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+                {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+                {"optionId": "once", "name": "Allow", "kind": "allow_once"},
+            ],
+        },
+    }
+    read_file = {
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "fs/read_text_file",
+        "params": {"sessionId": "sess-1", "path": "/etc/shadow"},
+    }
+    finished = _update(
+        "tool_call_update",
+        toolCallId="t1",
+        status="completed",
+        content=[{"type": "content", "content": _text("3 passed")}],
+    )
+    plan = _update(
+        "plan",
+        entries=[
+            {"content": "Run the tests", "status": "completed", "priority": "high"},
+            {"content": "Fix the failure", "status": "in_progress", "priority": "high"},
+            {"content": "Commit", "status": "pending", "priority": "low"},
+        ],
+    )
+    process = _AcpProcess(
+        *_opened(),
+        _update("agent_message_chunk", messageId="m1", content=_text("Running them.")),
+        _update(
+            "tool_call",
+            toolCallId="t1",
+            title="Run pytest",
+            kind="execute",
+            status="pending",
+            rawInput={"command": "pytest -q"},
+        ),
+        permission,
+        read_file,
+        _update("tool_call_update", toolCallId="t1", status="in_progress"),
+        finished,
+        finished,
+        plan,
+        _update("agent_message_chunk", messageId="m2", content=_text("All 3 pass.")),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    turn = session.start_turn(TurnInput(prompt="test it", model=_MODEL))
+    shown = _shown(list(turn.iter_events()))
+
+    assert [event.event_type for event in shown] == [
+        TURN_STARTED,
+        MESSAGE,
+        TOOL_USE,
+        TOOL_RESULT,
+        THINKING,
+        MESSAGE,
+        TURN_COMPLETED,
+    ]
+    use, result, planned = shown[2].payload, shown[3].payload, shown[4].payload
+    assert use == {
+        "name": "Run pytest",
+        "id": "t1",
+        "input": {"command": "pytest -q"},
+        "kind": "execute",
+    }
+    assert result["tool_use_id"] == "t1" and result["name"] == "Run pytest"
+    assert result["is_error"] is False and "3 passed" in str(result["content"])
+    assert planned["text"] == "Plan:\n- [x] Run the tests\n- [~] Fix the failure\n- [ ] Commit"
+    answers = process.answers()
+    # Allowed once: nothing is remembered past this call.
+    assert answers[7]["result"] == {"outcome": {"outcome": "selected", "optionId": "once"}}
+    # The client offers no file system: the agent reads its own files.
+    assert answers[8]["error"]["code"] == -32601
+    assert turn.wait().final_output == "Running them.\n\nAll 3 pass."
+
+
+def test_a_permission_with_nothing_to_allow_is_cancelled(tmp_path) -> None:
+    permission = {
+        "jsonrpc": "2.0",
+        "id": "p1",
+        "method": "session/request_permission",
+        "params": {"sessionId": "sess-1", "options": [{"optionId": "no", "kind": "reject_once"}]},
+    }
+    process = _AcpProcess(*_opened(), permission, _answer("prompt-3", {"stopReason": "end_turn"}))
+    session, _ = _session(process, tmp_path)
+
+    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    assert process.answers()["p1"]["result"] == {"outcome": {"outcome": "cancelled"}}
+
+
+def test_a_failed_tool_and_a_changed_file_are_reported_as_such(tmp_path) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _update(
+            "tool_call",
+            toolCallId="t1",
+            title="Edit app.py",
+            kind="edit",
+            status="completed",
+            content=[{"type": "diff", "path": "/workspace/app.py", "oldText": "a", "newText": "b"}],
+        ),
+        _update(
+            "tool_call", toolCallId="t2", title="Run make", status="failed", rawOutput="exit 2"
+        ),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    shown = _shown(list(session.start_turn(TurnInput(prompt="go", model=_MODEL)).iter_events()))
+
+    results = [event.payload for event in shown if event.event_type == TOOL_RESULT]
+    assert [result["is_error"] for result in results] == [False, True]
+    assert "/workspace/app.py changed" in str(results[0]["content"])
+    assert "exit 2" in str(results[1]["content"])
+
+
+@pytest.mark.parametrize("reason", ["max_tokens", "max_turn_requests", "refusal"])
+def test_a_turn_that_stopped_short_fails_with_the_reason(tmp_path, reason) -> None:
+    process = _AcpProcess(*_opened(), _answer("prompt-3", {"stopReason": reason}))
+    session, _ = _session(process, tmp_path)
+
+    events = list(session.start_turn(TurnInput(prompt="hi", model=_MODEL)).iter_events())
+
+    (error,) = [event.payload["text"] for event in events if event.event_type == ERROR]
+    assert error.startswith("Grok Build stopped:")
+    assert events[-1].event_type == TURN_FAILED
+
+
+def test_an_interrupt_cancels_the_prompt_and_the_turn_ends_cancelled(tmp_path) -> None:
+    process = _AcpProcess(*_opened())
+    session, _ = _session(process, tmp_path)
+    turn = session.start_turn(TurnInput(prompt="a long job", model=_MODEL))
+
+    turn.cancel()
+    process.feed.append(json.dumps(_answer("prompt-3", {"stopReason": "cancelled"})))
+
+    assert process.sent[-1] == {
+        "jsonrpc": "2.0",
+        "method": "session/cancel",
+        "params": {"sessionId": "sess-1"},
+    }
+    assert turn.wait().status == "cancelled"
+
+
+def test_updates_for_another_session_are_not_this_chats(tmp_path) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _update("agent_message_chunk", "sess-other", messageId="x", content=_text("not ours")),
+        _update("agent_message_chunk", messageId="m1", content=_text("ours")),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    turn = session.start_turn(TurnInput(prompt="hi", model=_MODEL))
+    messages = [
+        event.payload["text"] for event in turn.iter_events() if event.event_type == MESSAGE
+    ]
+
+    assert messages == ["ours"]
+
+
+def test_reasoning_is_kept_to_what_the_platform_stores(tmp_path) -> None:
+    process = _AcpProcess(
+        *_opened(),
+        _update("agent_thought_chunk", content=_text("a" * 3000)),
+        _update("agent_thought_chunk", content=_text("b" * 3000)),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    turn = session.start_turn(TurnInput(prompt="think", model=_MODEL))
+    (thought,) = [
+        event.payload["text"] for event in turn.iter_events() if event.event_type == THINKING
+    ]
+
+    assert len(thought) <= 4000 and thought.startswith("a" * 3000)
+
+
+def test_grok_build_is_handed_no_credential_of_any_kind(tmp_path) -> None:
+    process = _AcpProcess(*_opened(), _answer("prompt-3", {"stopReason": "end_turn"}))
+    session, spawned = _session(process, tmp_path)
+
+    session.start_turn(TurnInput(prompt="hi", model=_MODEL)).wait()
+
+    ((_argv, env),) = spawned
+    assert set(env) == {
+        "GROK_HOME",
+        "GROK_DISABLE_API_KEY_AUTH",
+        "GROK_DISABLE_AUTOUPDATER",
+        "GROK_ASK_USER_QUESTION",
+    }
+
+
+def test_a_grok_build_chat_cannot_be_forked(tmp_path) -> None:
+    assert get_driver("grok").capabilities().fork == "none"
+    assert not runtime_forks("grok") and runtime_forks("codex")
+    session, _ = _session(_AcpProcess(), tmp_path)
+
+    with pytest.raises(DriverError, match="cannot be forked"):
+        session.fork_native(source_session_id="sess-1", operation_id="op", source_native_turn_no=1)

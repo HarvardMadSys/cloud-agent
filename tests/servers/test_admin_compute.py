@@ -20,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api import admin_compute
 from cloud_agent.application.cloudlab_inventory import CloudLabInventoryUnavailable
 from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
+from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
@@ -1115,7 +1115,7 @@ async def test_new_cloudlab_allocations_snapshot_ordered_defaults_and_allow_over
     [
         {"node_types": ["r6615", "r6615"]},
         {"node_types": ["invalid/type"]},
-        {"node_types": [f"type-{i}" for i in range(21)]},
+        {"node_types": [f"type-{i}" for i in range(MAX_CLOUDLAB_NODE_TYPES + 1)]},
         {"node_type_binding": "invalid.parameter"},
     ],
 )

@@ -56,7 +56,8 @@ class SnapshotRoutes:
                 or inspection.labels.get(ENVIRONMENT_TEST_LABEL) != body.run_id
             ):
                 raise HTTPException(status_code=404, detail="environment run container not found")
-            return await self._context.endpoint_calls.run(
+            return await self._context.endpoint_calls.run_on(
+                self._context.archive_pool,
                 archive_controller.capture_environment_snapshot,
                 spec,
                 inspection,

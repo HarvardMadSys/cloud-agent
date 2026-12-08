@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import { watchConnection } from '../streamWatchdog';
 import { config } from '@/config/env';
 
 const API_BASE = config.apiBase;
@@ -30,10 +31,15 @@ export async function listAgentTerminals(jobId: string): Promise<AgentTerminalLi
   return jsonOrThrow<AgentTerminalListApi>(resp);
 }
 
-/** Start an isolated shell that shares the job's retained workspace. */
+/**
+ * Start an isolated shell that shares the job's retained workspace. With
+ * `signIn`, the terminal instead runs the chat's agent CLI's own login as the
+ * chat's agent, for a chat on its owner's own subscription.
+ */
 export async function createAgentTerminal(
   jobId: string,
   size: { rows: number; cols: number } = { rows: 24, cols: 80 },
+  { signIn = false }: { signIn?: boolean } = {},
 ): Promise<AgentTerminalApi> {
   const resp = await fetchWithAuth(
     API_BASE,
@@ -41,7 +47,7 @@ export async function createAgentTerminal(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(size),
+      body: JSON.stringify(signIn ? { ...size, sign_in: true } : size),
     },
   );
   return jsonOrThrow<AgentTerminalApi>(resp);
@@ -166,7 +172,9 @@ export interface StreamAgentTerminalOptions {
  * Stream PTY output over authenticated SSE.
  *
  * `after` is the last applied sequence, so callers can resume a dropped
- * connection without replaying terminal bytes into xterm twice.
+ * connection without replaying terminal bytes into xterm twice. A connection
+ * that goes quiet, not even a keepalive arriving, is given up and resumed the
+ * same way (`streamWatchdog.ts`).
  */
 export async function streamAgentTerminal(
   jobId: string,
@@ -246,11 +254,12 @@ export async function streamAgentTerminal(
   while (!exited && !options.signal?.aborted) {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     let reconnectable = true;
+    const connection = watchConnection(options.signal);
     try {
       const resp = await fetchWithAuth(
         API_BASE,
         `${terminalPath(jobId, terminalId)}/stream?after=${cursor}`,
-        { headers: { Accept: 'text/event-stream' }, signal: options.signal },
+        { headers: { Accept: 'text/event-stream' }, signal: connection.signal },
       );
       if (!resp.ok) {
         // A temporarily unavailable host or rate limit must not disable a
@@ -268,7 +277,7 @@ export async function streamAgentTerminal(
       const decoder = new TextDecoder();
       let buffer = '';
       while (!exited) {
-        const { done, value } = await reader.read();
+        const { done, value } = await connection.read(reader);
         if (done) {
           buffer += decoder.decode();
           break;
@@ -286,12 +295,15 @@ export async function streamAgentTerminal(
     } catch (cause) {
       if (options.signal?.aborted) return;
       if (!reconnectable) throw cause;
+      // A dropped connection, or a quiet one its watchdog gave up (a
+      // `StreamIdleError`), resumes from the cursor.
       if (cause instanceof Error && cause.name !== 'AbortError') {
         if (!(await waitToReconnect())) return;
         continue;
       }
       return;
     } finally {
+      connection.close();
       if (reader) {
         try {
           await reader.cancel();

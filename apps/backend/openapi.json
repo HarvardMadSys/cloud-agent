@@ -270,6 +270,11 @@
             ],
             "title": "Phone"
           },
+          "provider_linked": {
+            "default": false,
+            "title": "Provider Linked",
+            "type": "boolean"
+          },
           "user_name": {
             "anyOf": [
               {
@@ -560,6 +565,22 @@
           "content"
         ],
         "title": "AddMemory",
+        "type": "object"
+      },
+      "AddModelRequest": {
+        "additionalProperties": false,
+        "description": "One model id to add to a connection's list.",
+        "properties": {
+          "model": {
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "AddModelRequest",
         "type": "object"
       },
       "AddServerRequest": {
@@ -2003,7 +2024,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -2943,8 +2963,7 @@
             "enum": [
               "system",
               "admin",
-              "host",
-              "migration"
+              "host"
             ],
             "title": "Source",
             "type": "string"
@@ -4033,6 +4052,12 @@
           "goal_limits": {
             "$ref": "#/components/schemas/GoalLimits"
           },
+          "kept_models": {
+            "default": false,
+            "description": "Whether one of this owner's enabled connections is to the sign-in provider while the deployment's secret is set, so that the provider may keep models for this deployment that the connection could add: they are read at `/v1/agent/model-connections/kept-models`, and only then.",
+            "title": "Kept Models",
+            "type": "boolean"
+          },
           "mcp_connections": {
             "description": "MCP servers this deployment offers. Empty means none are configured.",
             "items": {
@@ -4125,6 +4150,14 @@
           },
           "skill_limits": {
             "$ref": "#/components/schemas/SkillLimits"
+          },
+          "subscription_sources": {
+            "description": "Agents this deployment lets an owner run on their own vendor subscription, signed in inside the chat's sandbox. A model chosen from one is submitted with the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only.",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionModelSource"
+            },
+            "title": "Subscription Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -4965,14 +4998,14 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The owner's own model connection the model runs on. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
+            "description": "Where the model runs: one of the owner's own model connections, one the deployment provides, or the agent's own subscription (`sub_<runtime>`) where the deployment offers it. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
             "title": "Model Connection Id"
           },
           "plugins": {
@@ -6463,7 +6496,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -7061,17 +7094,6 @@
             "title": "Last Seen At",
             "type": "string"
           },
-          "last_worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Worker Id"
-          },
           "launch_error": {
             "anyOf": [
               {
@@ -7322,7 +7344,6 @@
         "required": [
           "host",
           "active",
-          "last_worker_id",
           "first_seen_at",
           "last_seen_at",
           "seconds_since_seen",
@@ -7556,6 +7577,12 @@
             "minimum": 2.0,
             "title": "Rows",
             "type": "integer"
+          },
+          "sign_in": {
+            "default": false,
+            "description": "Run the chat's agent CLI's own login command as the chat's agent, instead of a shell, for a chat on its owner's own subscription. The login is stored where that agent keeps its state in the sandbox; nothing else receives it.",
+            "title": "Sign In",
+            "type": "boolean"
           }
         },
         "title": "AgentTerminalSessionCreateRequest",
@@ -7856,7 +7883,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -9209,6 +9236,11 @@
             "title": "Phone Signup Enabled",
             "type": "boolean"
           },
+          "provider_signup_enabled": {
+            "default": false,
+            "title": "Provider Signup Enabled",
+            "type": "boolean"
+          },
           "require_email_verification": {
             "default": true,
             "title": "Require Email Verification",
@@ -9218,6 +9250,16 @@
             "default": false,
             "title": "Setup Required",
             "type": "boolean"
+          },
+          "sign_in_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "signup_enabled": {
             "title": "Signup Enabled",
@@ -10074,20 +10116,12 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "What the claiming host process can do, and its attestation.",
+        "description": "The claiming host process's attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
             "title": "Attestation",
             "type": "object"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Capabilities",
-            "type": "array"
           }
         },
         "title": "ClaimTestInput",
@@ -10277,7 +10311,7 @@
               "pattern": "^[A-Za-z0-9_-]{1,32}$",
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 40,
             "title": "Node Types",
             "type": "array"
           },
@@ -15786,6 +15820,22 @@
       "HostHeartbeatResponse": {
         "description": "What the control plane thinks of this host after the heartbeat.",
         "properties": {
+          "checkpoints_held": {
+            "description": "The ids of the checkpoint receipts this beat carried that are recorded from this host. The host leaves a held receipt out of its beats until its next full beat, which carries every receipt again.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4096,
+            "title": "Checkpoints Held",
+            "type": "array"
+          },
+          "control_plane_instance": {
+            "description": "Names the control-plane process that answered. When it changes, the host's next beat is full.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Control Plane Instance",
+            "type": "string"
+          },
           "heartbeat_interval_seconds": {
             "description": "How often to report in. Missing three consecutive intervals is what moves a host to offline.",
             "title": "Heartbeat Interval Seconds",
@@ -15903,7 +15953,8 @@
           "status",
           "sandbox_archive_settings",
           "runtime_registry_url",
-          "heartbeat_interval_seconds"
+          "heartbeat_interval_seconds",
+          "control_plane_instance"
         ],
         "title": "HostHeartbeatResponse",
         "type": "object"
@@ -17030,6 +17081,55 @@
         "title": "JoinRequestResponse",
         "type": "object"
       },
+      "KeptModelOfferView": {
+        "description": "Models the sign-in provider keeps for this deployment that a connection could add.",
+        "properties": {
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_name": {
+            "title": "Connection Name",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "room": {
+            "title": "Room",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connection_name",
+          "models",
+          "room"
+        ],
+        "title": "KeptModelOfferView",
+        "type": "object"
+      },
+      "KeptModelOffers": {
+        "description": "What the owner's connections could add; empty when there is nothing to offer.",
+        "properties": {
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/KeptModelOfferView"
+            },
+            "title": "Offers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "offers"
+        ],
+        "title": "KeptModelOffers",
+        "type": "object"
+      },
       "LatestContext": {
         "additionalProperties": false,
         "description": "The latest observed request, and what is known about it.",
@@ -17775,6 +17875,11 @@
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "subscription": {
+            "default": false,
+            "title": "Subscription",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18028,6 +18133,11 @@
             "title": "Name",
             "type": "string"
           },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
+          },
           "runtimes": {
             "items": {
               "type": "string"
@@ -18121,6 +18231,11 @@
           "base_url": {
             "title": "Base Url",
             "type": "string"
+          },
+          "creates_account": {
+            "default": false,
+            "title": "Creates Account",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -19381,7 +19496,8 @@
               "bind",
               "delete_account",
               "bind_email",
-              "set_password"
+              "set_password",
+              "link_provider"
             ],
             "title": "Purpose",
             "type": "string"
@@ -19947,6 +20063,119 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderFinishRequest": {
+        "additionalProperties": false,
+        "description": "What the provider sent back to the web app's callback page.",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "ProviderFinishRequest",
+        "type": "object"
+      },
+      "ProviderFinishResponse": {
+        "description": "What finishing a sign-in with the identity provider did.\n\n``signed_in`` and ``created`` carry the session ``POST /v1/auth/login``\nanswers; ``linked`` leaves the browser as it was and carries none.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "signed_in",
+              "created",
+              "linked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionUserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ProviderFinishResponse",
+        "type": "object"
+      },
+      "ProviderLinkRequest": {
+        "additionalProperties": false,
+        "description": "Link the identity provider, confirmed with the password or a ``link_provider`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "ProviderLinkRequest",
+        "type": "object"
+      },
+      "ProviderRedirectResponse": {
+        "description": "Where to send the browser: the provider's page, with this flow's challenge.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url"
+        ],
+        "title": "ProviderRedirectResponse",
+        "type": "object"
+      },
+      "ProviderStartRequest": {
+        "additionalProperties": false,
+        "description": "Start signing in with the identity provider; continuing accepts the Terms.",
+        "properties": {
+          "accepted_tos": {
+            "default": false,
+            "title": "Accepted Tos",
+            "type": "boolean"
+          }
+        },
+        "title": "ProviderStartRequest",
+        "type": "object"
+      },
       "ProviderTokens": {
         "additionalProperties": false,
         "description": "What the providers reported, summed over every request (exact).",
@@ -20331,6 +20560,11 @@
             "title": "Name",
             "type": "string"
           },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
+          },
           "runtimes": {
             "items": {
               "type": "string"
@@ -20452,7 +20686,7 @@
               "pattern": "^[A-Za-z0-9_-]{1,32}$",
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 40,
             "title": "Node Types",
             "type": "array"
           },
@@ -20807,7 +21041,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "The group's latest checkpoint receipt. Null when the host has none, or leaves out one an answer named in `checkpoints_held`, until its next full beat. Null is never read as the receipt being gone or changed."
           },
           "container_id": {
             "maxLength": 128,
@@ -21242,11 +21477,33 @@
                 "type": "null"
               }
             ],
-            "description": "npm's latest release.",
+            "description": "npm's latest release, or the newest vendor release pinned here.",
             "title": "Latest Version"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who publishes a vendor release.",
+            "title": "Publisher"
           },
           "runtime": {
             "title": "Runtime",
+            "type": "string"
+          },
+          "source": {
+            "default": "npm",
+            "description": "Where its versions come from: npm, or its vendor's own releases, which no image carries and which servers hold only once an admin installs one.",
+            "enum": [
+              "npm",
+              "release"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "update_available": {
@@ -22831,6 +23088,20 @@
         "title": "SetupMachine",
         "type": "object"
       },
+      "SignInProviderOffer": {
+        "description": "The identity provider the sign-in pages offer: the name its button shows.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SignInProviderOffer",
+        "type": "object"
+      },
       "SignupDomainEntry": {
         "description": "One allowed sign-up domain.",
         "properties": {
@@ -24096,6 +24367,58 @@
           "updated_at"
         ],
         "title": "SshServerView",
+        "type": "object"
+      },
+      "SubscriptionModelSource": {
+        "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\nThe shape of a provided source, so the composer lists it beside them:\n``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with\n(Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that\none agent. ``model_efforts`` holds only a model whose agent sets a level\napart from the model id and whose vendor documents its levels (Antigravity);\nevery other model runs at Auto only. Whether the owner is signed in is\nknown only inside a chat's sandbox; a turn that is not ends with\n``subscription_sign_in_required``.",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_efforts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ModelEffortOffer"
+              },
+              "type": "object"
+            },
+            "title": "Model Efforts",
+            "type": "object"
+          },
+          "model_runtimes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Model Runtimes",
+            "type": "object"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agent",
+          "models"
+        ],
+        "title": "SubscriptionModelSource",
         "type": "object"
       },
       "SuggestInput": {
@@ -28084,7 +28407,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -33463,7 +33785,6 @@
                 "running",
                 "stopping",
                 "stopped",
-                "stopped_dirty",
                 "lost",
                 "cold",
                 "restoring"
@@ -39844,7 +40165,7 @@
         "summary": "List Agent Job Terminals"
       },
       "post": {
-        "description": "Open an interactive PTY in the agent's workspace.",
+        "description": "Open an interactive PTY in the agent's workspace.\n\nWith ``sign_in``, the PTY runs the chat's agent CLI's own login as the\nchat's agent instead of a shell (:func:`_member_sign_in`).",
         "operationId": "create_agent_job_terminal_v1_agent_jobs__job_id__terminals_post",
         "parameters": [
           {
@@ -43728,6 +44049,56 @@
         ]
       }
     },
+    "/v1/agent/model-connections/kept-models": {
+      "get": {
+        "description": "The models the sign-in provider keeps for this deployment that the owner could add.\n\nFor the owner's live, enabled connections on the provider's origin while\nthe deployment's secret is set: each model the provider lists for the\nsaved key with the secret and not without it, and that none of the\nowner's connections lists (``application.kept_models``). Writes nothing,\nruns no model and spends no hourly check; each connection's provider is\nread at most once in a while, and a provider that cannot be read offers\nnothing. Adding one is ``POST /{connection_id}/models``.",
+        "operationId": "kept_models_v1_agent_model_connections_kept_models_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptModelOffers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kept Models",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
     "/v1/agent/model-connections/{connection_id}": {
       "delete": {
         "description": "Delete a connection: its key is erased and its running processes are closed.\n\nTurns that name it are refused as deleted from now on, never moved elsewhere.",
@@ -43853,6 +44224,81 @@
         ]
       }
     },
+    "/v1/agent/model-connections/{connection_id}/models": {
+      "post": {
+        "description": "Add one model to the connection's list: an edit that verifies it with the saved key.\n\nWhat an offered model's Add button sends (``kept-models``). It is the edit\nthat sends the list with this model added, made against the list as it is\nnow, so it never undoes a change made meanwhile. A model already listed\nchanges nothing and calls no provider. Otherwise the model is verified at\nthe connection's saved Base URL with its saved key, which spends one\nhourly check, and added only if an agent can use it; a list already full\nis refused before any check (422 ``model_connection_full``).",
+        "operationId": "add_model_v1_agent_model_connections__connection_id__models_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Add Model",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
     "/v1/agent/model-connections/{connection_id}/refresh-efforts": {
       "post": {
         "description": "Read again which reasoning levels the provider declares for this connection's models.\n\nFor a connection saved before these were read, or after the provider\nchanged what it declares. With the saved key at the saved Base URL: one of\nthe owner's hourly checks, at most two listing requests, no inference.\nOnly the effort facts of models verified at the connection's current state\nare written, and only while it is still that state (409 otherwise). A\nlisting that cannot be read changes nothing it describes: its APIs keep\nthe facts last read, and ``kept_previous_efforts`` says so when that\nlisting was read before. When neither listing can be read, nothing is\nwritten and the check is spent. A connection deleted or changed meanwhile\nanswers 404 or 409, as for a write. Otherwise it answers 422:\n``model_connection_key_refused`` when the provider refused the key, from\nboth listings (401 or 403) or with a 401 from one that answered it before,\nwhich a new key fixes and a retry does not;\n``model_connection_listing_unusable`` when each listing failed in a way a\nretry repeats (no listing, a refusal, a redirect, an address that cannot\nbe used, a rejected request, an answer too large);\nand ``model_connection_listing_unavailable`` when one failed in a way\nthat may pass (a timeout, a 5xx, a rate limit, an unexpected status, or\nan answer that is not a model list, as some gateways send a passing error\nwith a 200), which a later retry may cure. Nothing else changes and no running process\nis closed: a turn re-checks its level when it is claimed.",
@@ -43960,6 +44406,65 @@
           }
         },
         "summary": "Start Model Sign In",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-sign-in/account": {
+      "post": {
+        "description": "Have the provider make the owner's account there, and save the verified connection.\n\nOne click, without leaving this service: offered only where the provider\nmakes accounts (``ModelSignInOffer.creates_account``). Every refusal that\ndoes not need a key comes before one is requested.",
+        "operationId": "create_model_account_v1_agent_model_sign_in_account_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSignInSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Already connected, or a setup of the owner's is still running."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Create Model Account",
         "tags": [
           "model-connections"
         ]
@@ -50223,6 +50728,28 @@
         ]
       }
     },
+    "/v1/auth/account/provider": {
+      "delete": {
+        "description": "Unlink the identity provider while another way to sign in remains.\n\nEvery other session of the account ends, as when the password changes:\na session the provider opened cannot be told from the others, and an\nowner unlinks when that provider account may no longer be theirs alone.",
+        "operationId": "unlink_provider_v1_auth_account_provider_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unlink Provider",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/accounts": {
       "get": {
         "description": "The accounts signed in on this browser, oldest first, for the chooser.",
@@ -50559,6 +51086,135 @@
           }
         },
         "summary": "Phone Sign Up",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/finish": {
+      "post": {
+        "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
+        "operationId": "finish_provider_sign_in_v1_auth_provider_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderFinishResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Provider Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/link": {
+      "post": {
+        "description": "Start linking the provider to the signed-in account, once its owner confirmed it.\n\nLinking adds a way into the account, so it asks for the password, or a\n``link_provider`` code for an account without one, as binding an email\ndoes: a session alone does not get to add one.",
+        "operationId": "start_provider_link_v1_auth_provider_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner started too many links in the last hour."
+          }
+        },
+        "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/start": {
+      "post": {
+        "description": "Start signing in with the provider in this browser; nothing is made until it returns.\n\nEvery sign-in this browser starts shares its cookie, so two tabs can each\nfinish their own. Finishing one leaves the cookie to the others, and it\nlapses ten minutes after the last start: it binds only this browser's\nown states, so keeping it grants nothing.",
+        "operationId": "start_provider_sign_in_v1_auth_provider_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Provider Sign In",
         "tags": [
           "auth"
         ]

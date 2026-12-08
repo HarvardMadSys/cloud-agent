@@ -6,6 +6,7 @@ import {
   type PromptClarificationAnswer,
   type RewritePromptResult,
 } from '@/lib/api/promptRewrite';
+import { isSubscriptionId } from './providedModels';
 
 export type RewriteError = 'rewrite.error' | 'rewrite.invalidResponse';
 
@@ -120,7 +121,13 @@ export function usePromptRewrite(source: RewriteSource) {
     return true;
   }
 
-  const ready = !hidden && !source.disabled && Boolean(value.trim() && model && connectionId);
+  // A subscription is the owner's own sign-in, held only inside a chat's
+  // sandbox: the server has nothing to rewrite a prompt with.
+  const ready =
+    !hidden &&
+    !source.disabled &&
+    Boolean(value.trim() && model && connectionId) &&
+    !isSubscriptionId(connectionId);
 
   async function rewrite(clarifications?: PromptClarificationAnswer[]) {
     if (!ready || !connectionId || controller.current) return;

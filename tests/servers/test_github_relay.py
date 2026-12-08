@@ -609,6 +609,34 @@ async def test_a_json_body_past_its_bound_is_refused_while_it_arrives():
     assert github.requests == []
 
 
+@pytest.mark.parametrize(
+    ("url", "status"),
+    [
+        ("https://api.github.com/repos/owner/repo/git/refs", 403),
+        ("https://api.github.com/repos/owner/repo/pulls", 400),
+    ],
+    ids=["ref-creation", "pull-request"],
+)
+async def test_a_json_body_nested_past_what_python_reads_is_refused_as_not_json(
+    url: str, status: int
+) -> None:
+    """Python's JSON reader gives up near ten thousand levels, with a RecursionError."""
+    github = _GitHub()
+    depth = 20_000
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        url,
+        auth=f"token {_placeholder()}",
+        content=b"[" * depth + b"]" * depth,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == status
+    assert response.json() == {"message": "the request body is not JSON"}
+    assert github.requests == []
+
+
 async def test_only_github_s_two_names_are_served():
     github = _GitHub()
     response = await _send(

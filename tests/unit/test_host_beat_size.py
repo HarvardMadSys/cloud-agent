@@ -155,7 +155,9 @@ def _beat_rows(monkeypatch: pytest.MonkeyPatch, listing: list[dict[str, Any]]) -
             pass
 
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: Listing())
-    rows = host_service._retained_sandbox_heartbeat_rows()
+    beat_client = host_service._HostBeatSandboxManager()
+    rows = host_service._retained_sandbox_heartbeat_rows(beat_client)
+    beat_client.close()
     assert rows is not None
     return rows
 
@@ -237,6 +239,11 @@ def control_plane(monkeypatch: pytest.MonkeyPatch):
 
 
 def _beat(identity: enrollment.HostIdentity, rows: list[dict[str, Any]]) -> None:
+    """One full beat: it carries every receipt, held or not, so it is the largest a host sends.
+
+    What other beats leave out is pinned in ``test_host_beat_receipts.py``.
+    """
+    identity.partial_beats_left = 0
     enrollment.heartbeat(base_url="http://testserver", identity=identity, retained_sandboxes=rows)
 
 

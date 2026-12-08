@@ -31,6 +31,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.manager_api.context import ManagerContext
     from cloud_agent_host.terminal_session import _TerminalEvent
 
+#: How long a terminal stream waits for output before it writes a keepalive
+#: comment. The control plane relays the stream to the web client, which gives
+#: up a stream that delivers nothing for 45 s (``STREAM_IDLE_TIMEOUT_MS`` in
+#: ``apps/frontend/src/lib/api/streamWatchdog.ts``). Keep this well under that,
+#: and raise both together.
 TERMINAL_STREAM_WAIT_S = 15.0
 
 
@@ -82,6 +87,13 @@ class TerminalRoutes:
         start_seq = parse_start_fence(request.headers.get(START_FENCE_HEADER))
         terminal_token: str | None = None
         try:
+            if body.sign_in is not None and (
+                body.environment is not None or body.action_id or body.run_id
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="a sign-in terminal runs no environment and no action",
+                )
             if body.environment is not None and body.environment.required:
                 await endpoint_calls.run(
                     owner.prepare_environment,
@@ -118,6 +130,7 @@ class TerminalRoutes:
                     environment=body.environment,
                     action_id=body.action_id,
                     run_id=body.run_id,
+                    sign_in=body.sign_in,
                 )
             return call.answer(body_out)
         except (HTTPException, SandboxError, ValueError) as exc:

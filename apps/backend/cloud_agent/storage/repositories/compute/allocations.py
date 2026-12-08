@@ -19,7 +19,7 @@ from cloud_agent.storage._sql.compute_observation import (
     resume_blocked_retirement,
     terminal_proof_stands,
 )
-from cloud_agent.storage._sql.hosts import HOST_RETAINED_GROUP
+from cloud_agent.storage._sql.hosts import GONE_MACHINE_RETAINED_GROUP, HOST_RETAINED_GROUP
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
@@ -137,7 +137,9 @@ class AllocationsMixin(ComputeRepositoryBase):
         and a disabled attached machine can instead be deregistered locally.
         User jobs and deleted sandbox audit rows survive the inventory cleanup,
         and so do ``cold`` groups, which no longer need the machine: any
-        restore-capable host may claim them (``HOST_RETAINED_GROUP``).
+        restore-capable host may claim them (``HOST_RETAINED_GROUP``). Once the
+        provider confirms the machine gone, ``lost`` groups survive it too
+        (``GONE_MACHINE_RETAINED_GROUP``).
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_runner_policy(conn, exclusive=True)
@@ -263,16 +265,17 @@ class AllocationsMixin(ComputeRepositoryBase):
             )
             if any(host["drain_fence_active"] for host in host_rows):
                 raise StorageConflict(ConflictCode.DEPLOYMENT_DRAIN_ACTIVE)
-            if await conn.fetchval(
-                "SELECT 1 FROM agent_sandboxes g WHERE g.host=ANY($1::text[]) "
-                f"AND {HOST_RETAINED_GROUP} LIMIT 1",
-                hosts,
-            ):
-                raise StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
             terminal = (
                 allocation["observed_state"] in {"terminated", "absent"}
                 and allocation["observed_at"] is not None
             )
+            retained = GONE_MACHINE_RETAINED_GROUP if terminal else HOST_RETAINED_GROUP
+            if await conn.fetchval(
+                "SELECT 1 FROM agent_sandboxes g WHERE g.host=ANY($1::text[]) "
+                f"AND {retained} LIMIT 1",
+                hosts,
+            ):
+                raise StorageConflict(ConflictCode.RETAINED_GROUPS_PRESENT)
             uncreated = provider_resource_absent(allocation)
             if (
                 uncreated

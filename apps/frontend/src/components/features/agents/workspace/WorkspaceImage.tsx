@@ -57,6 +57,37 @@ export function useWorkspaceImage(
 }
 
 /**
+ * A picture as large as the rest of its column allows, but never larger than
+ * itself: a screenshot grows with a full-screen workspace, and an icon stays
+ * an icon. The column must have a height of its own to share out.
+ */
+export function FittedImage({
+  src,
+  alt,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  onError?: () => void;
+}) {
+  return (
+    <div className="relative min-h-0 flex-1">
+      {/* Placed absolutely, the picture takes its size from this space alone:
+          its maximum size scales it down, keeping its shape, and its margins
+          centre it. */}
+      {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        onError={onError}
+        className="absolute inset-0 m-auto max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] rounded object-contain"
+      />
+    </div>
+  );
+}
+
+/**
  * A file past the preview bound. An image (a full-page screenshot usually is
  * one) loads through the image route; anything else, or an image that cannot
  * be read either, shows `fallback`.
@@ -81,15 +112,5 @@ export function LargeFilePreview({
       </p>
     );
   }
-  return (
-    <div className="flex min-h-0 items-center justify-center p-4">
-      {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt={t('workspaceFiles.previewAlt', { name: basename(path) })}
-        className="max-h-[28rem] max-w-full rounded object-contain"
-      />
-    </div>
-  );
+  return <FittedImage src={url} alt={t('workspaceFiles.previewAlt', { name: basename(path) })} />;
 }

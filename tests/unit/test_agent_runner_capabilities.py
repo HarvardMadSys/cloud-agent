@@ -75,17 +75,13 @@ def test_a_claim_attests_the_shared_live_capabilities(monkeypatch):
         "shared-sandbox-v1",
         "mid-turn-input-v1:claude-code",
         "mid-turn-input-v1:codex",
-        "environment-snapshot-v1",
-        "model-connections-v1",
-        # It also installs and runs the model protocol compatibility helper.
-        "model-protocol-translation-v1",
     ]
 
 
-def test_environment_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
+def test_every_capability_disappears_when_broker_or_container_support_is_lost(monkeypatch):
     _configure_host(monkeypatch)
     backend = ContainerBackend(image="img")
-    assert "environment-snapshot-v1" in host_capabilities._environment_host_capabilities(
+    assert "shared-sandbox-v1" in host_capabilities._environment_host_capabilities(
         backend, _stamp()
     )
     monkeypatch.delenv("AGENT_SANDBOX_MANAGER_TOKEN")

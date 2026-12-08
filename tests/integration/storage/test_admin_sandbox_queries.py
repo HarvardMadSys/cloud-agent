@@ -104,7 +104,6 @@ async def test_inventory_removal_is_reversible_audited_and_preserves_native_stat
         ("starting", "missing"),
         ("stopping", "missing"),
         ("stopped", "offline"),
-        ("stopped_dirty", "missing"),
         ("lost", "missing"),
     ],
 )
@@ -320,7 +319,6 @@ async def test_removed_inventory_pagination_and_counts_use_same_visibility(ledge
         ("state = 'running'", "not_stopped"),
         ("state = 'starting'", "not_stopped"),
         ("state = 'stopping'", "not_stopped"),
-        ("state = 'stopped_dirty'", "not_stopped"),
         ("state = 'lost'", "not_stopped"),
         ("active_operation_count = 1", "busy"),
     ],
@@ -820,7 +818,7 @@ async def test_running_idle_groups_include_all_owners_and_missing_hosts(ledger_d
 
 async def test_only_running_sandbox_state_is_included(ledger_db, ledger_store):
     await seed(ledger_db, ledger_store, "asbx_running")
-    for state in ["provisioning", "starting", "stopping", "stopped", "stopped_dirty", "lost"]:
+    for state in ["provisioning", "starting", "stopping", "stopped", "lost"]:
         await seed(ledger_db, ledger_store, f"asbx_{state}", state=state)
     page = await listing(ledger_db)
     assert [row.id for row in page.sandboxes] == ["asbx_running"]
@@ -1053,7 +1051,6 @@ async def test_direct_terminal_observation_rejects_invalid_counts_without_writes
         ({"container_id": "different-container"}, "running"),
         ({}, "stopping"),
         ({}, "stopped"),
-        ({}, "stopped_dirty"),
         ({}, "lost"),
         ({}, "provisioning"),
     ],

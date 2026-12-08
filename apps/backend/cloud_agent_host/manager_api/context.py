@@ -29,7 +29,7 @@ from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
@@ -47,10 +47,13 @@ if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
 
-def authenticator(expected_token: str | None) -> Callable[..., None]:
+def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
     """The dependency every route runs first: the caller holds the shared token."""
 
-    def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
+    async def authenticate(x_agent_workspace_token: str | None = Header(None)) -> None:
+        # A coroutine, so the check runs on the event loop: FastAPI runs a
+        # plain function on anyio's thread pool, and every request waited
+        # there for a free thread before its token was even looked at.
         # Bytes, not str: compare_digest raises TypeError for a non-ASCII str,
         # so any caller could turn this refusal into a 500.
         if (
@@ -169,9 +172,14 @@ class ManagerContext:
     endpoint_calls: _EndpointLifecycleCalls
     command_pool: ThreadPoolExecutor
     command_slots: _CommandSlots
+    #: Archive and restore calls. Each can wait minutes for the host's one
+    #: capture slot or one of its transfers. On the loop's default executor,
+    #: as many as it has threads held every one of them, and turn starts,
+    #: interrupts and a dropped stream's abort waited behind them.
+    archive_pool: ThreadPoolExecutor
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
-    authenticate: Callable[..., None]
+    authenticate: Callable[..., Awaitable[None]]
     incidents: SandboxIncidents
     archive_boundary: SandboxArchiveService | SandboxArchiveController | None = field(init=False)
 

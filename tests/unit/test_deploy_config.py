@@ -277,38 +277,6 @@ def test_local_up_stops_before_full_stack_when_retained_database_auth_fails(
     assert "cannot authenticate to the existing Postgres volume" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "retired", ["GATEWAY_ISSUER", "AGENT_AUTH_MODE", "AGENT_SESSION_REDIRECT_URI"]
-)
-def test_a_stack_from_before_the_account_system_stops_with_directions(
-    tmp_path: Path, retired: str
-) -> None:
-    script = tmp_path / "repo/deploy/local/dev.sh"
-    script.parent.mkdir(parents=True)
-    shutil.copy2(_LOCAL_DEV_SCRIPT, script)
-    dotenv = script.parent / ".env.local"
-    dotenv.write_text(f"{retired}=freeinference-local\nAGENT_POSTGRES_PASSWORD=keep\n")
-    before = dotenv.read_text()
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    for name in ("docker", "docker-compose"):
-        (fake_bin / name).write_text("#!/bin/sh\nexit 1\n" if name == "docker" else "#!/bin/sh\n")
-        (fake_bin / name).chmod(0o755)
-
-    result = subprocess.run(
-        ["sh", str(script), "config"],
-        env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode != 0
-    assert retired in result.stderr
-    assert "Nothing was deleted" in result.stderr
-    assert dotenv.read_text() == before
-
-
 def test_complete_local_stack_exposes_only_its_loopback_edge(local_compose: dict):
     services = local_compose["services"]
 
@@ -403,7 +371,7 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
 def test_complete_local_stack_runs_every_native_session_driver(local_compose: dict):
     from cloud_agent_host.runtimes import registered_runtimes
 
-    expected = {"claude-code", "codex", "pi", "opencode", "kilo"}
+    expected = {"claude-code", "codex", "pi", "opencode", "kilo", "grok", "muse", "antigravity"}
     assert set(registered_runtimes()) == expected
     for service_name in ("runner", "sandbox-manager"):
         configured = local_compose["services"][service_name]["environment"]

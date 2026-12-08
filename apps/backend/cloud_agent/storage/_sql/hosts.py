@@ -29,7 +29,6 @@ if TYPE_CHECKING:
 HOST_COLUMN_NAMES = (
     "host",
     "compute_node_id",
-    "last_worker_id",
     "first_seen_at",
     "last_seen_at",
     "status",
@@ -150,6 +149,13 @@ LIVE_ATTEMPT_HOST = """EXISTS (
 HOST_RETAINED_GROUP = (
     f"g.deletion_state <> {DeletionState.DELETED.sql} AND g.state <> {GroupState.COLD.sql}"
 )
+
+#: :data:`HOST_RETAINED_GROUP` for a host whose machine the provider confirmed
+#: gone. A ``lost`` group lost its only copy there, and a turn on it is never
+#: claimed again. Only its host observing the container again would move it
+#: out of ``lost``, and that machine no longer exists. Its row stays, naming
+#: the host, as a ``cold`` group's does.
+GONE_MACHINE_RETAINED_GROUP = f"{HOST_RETAINED_GROUP} AND g.state <> {GroupState.LOST.sql}"
 
 
 #: :data:`~cloud_agent.domain.sandbox_group.DELETED_GROUP_STATES` as an SQL list.

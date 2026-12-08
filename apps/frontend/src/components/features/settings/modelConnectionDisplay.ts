@@ -1,9 +1,12 @@
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 
 const AGENT_NAMES: Readonly<Record<string, string>> = {
+  antigravity: 'Antigravity',
   'claude-code': 'Claude Code',
   codex: 'Codex',
+  grok: 'Grok Build',
   kilo: 'Kilo Code',
+  muse: 'Muse Code',
   opencode: 'OpenCode',
   pi: 'pi',
 };

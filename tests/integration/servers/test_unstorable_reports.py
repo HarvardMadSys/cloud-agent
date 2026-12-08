@@ -208,7 +208,7 @@ async def test_an_environment_test_whose_setup_printed_a_nul_is_recorded(api: Ap
     attestation = _claim_body("environment-host")["attestation"]
     leased = await api.client.post(
         "/v1/agent/worker/environment-runs/claim",
-        json={"capabilities": [], "attestation": attestation},
+        json={"attestation": attestation},
     )
     assert leased.status_code == 200, leased.text
     run = leased.json()
@@ -287,7 +287,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     }
     sandbox_manager = _sandbox_manager(
         {
-            "/health": {"capabilities": []},
+            "/health": {"ok": True},
             # Told the fence the preparation took before it may start the group.
             "/register": {},
             "environment/prepare": receipt,

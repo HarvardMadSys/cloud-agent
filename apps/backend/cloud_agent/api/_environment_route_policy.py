@@ -9,7 +9,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import (
+    SensitiveRoute,
+    encodable_json_response,
+    input_free_errors,
+)
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentBusy,
@@ -22,7 +26,19 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 from cloud_agent_shared.environment import EnvironmentInputError
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from fastapi import HTTPException
+
+
+def _message(error: Mapping[str, Any]) -> str:
+    """Why a validation error was raised, in words that hold no credential."""
+    cause = error.get("ctx", {}).get("error")
+    if isinstance(cause, EnvironmentInputError):
+        return str(cause)
+    if error["type"] in {"value_error", "assertion_error"}:
+        return "Invalid field value"
+    return str(error["msg"])
 
 
 class EnvironmentSensitiveRoute(SensitiveRoute):
@@ -30,21 +46,12 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
 
     def validation_response(self, exc: Exception) -> JSONResponse:
         assert isinstance(exc, RequestValidationError)
-        errors = []
-        for error in exc.errors():
-            message = error["msg"]
-            cause = error.get("ctx", {}).get("error")
-            if isinstance(cause, EnvironmentInputError):
-                message = str(cause)
-            elif error["type"] in {"value_error", "assertion_error"}:
-                message = "Invalid field value"
-            errors.append({"loc": error["loc"], "type": error["type"], "msg": message})
-        detail: Any = errors
+        detail: Any = input_free_errors(exc.errors(), _message)
         if any(
             "execution_profile is server-owned" in error.get("msg", "") for error in exc.errors()
         ):
             detail = "execution_profile is server-owned"
-        return JSONResponse(status_code=422, content={"detail": detail})
+        return encodable_json_response({"detail": detail}, status_code=422)
 
     def http_exception_response(self, exc: HTTPException) -> JSONResponse:
         return JSONResponse(

@@ -34,6 +34,15 @@ capability dropped, and only the first has a network:
 The sandbox image's own ``docker build`` runs those install scripts as root
 with a network; this is the stricter of the two.
 
+An agent no image may carry (``runtime_catalog.release_runtimes``) is the
+vendor's own release instead, pinned in the catalog by digest for each
+architecture. Its fetch downloads that one file with the image's ``curl``,
+over HTTPS only and no larger than the catalog says, and keeps it only if its
+SHA-256 is the one the catalog pins (``_FETCH_RELEASE``); nothing from it
+runs there. The second step runs only its ``--version``, offline. Such an
+agent runs only on its owner's own vendor sign-in, which no host holds, so its
+check is a session the CLI must refuse for want of one (``runtime_probe``).
+
 A version is removed again once nothing here needs it: no heartbeat answer
 names it, and no chat container or checkpoint image of this deployment runs it.
 A chat runs its own copy of the files (``runtime_install``), so removing one
@@ -72,7 +81,7 @@ from cloud_agent_host.runtime_probe import (
     sandbox_bounds,
 )
 from cloud_agent_host.service.local_settings import sandbox_resource_setting
-from cloud_agent_shared.runtime_catalog import downloadable_runtimes
+from cloud_agent_shared.runtime_catalog import downloadable_runtimes, runtime_release
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
     DOWNLOADING,
@@ -140,6 +149,24 @@ _FETCH = (
     '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
+#: A vendor's release: the prefix, the file's URL, its pinned SHA-256 and size,
+#: the binary's name, and the member of a tarball that is the binary (empty
+#: when the file is the binary itself). HTTPS only, redirects included; a
+#: larger file is refused; and nothing of the file is used until its digest
+#: matches. It downloads beside the binary and is renamed, not copied, to it: a
+#: release can be hundreds of megabytes. From a tarball only that one member is
+#: taken, streamed to a name this script chooses, never one the tarball names,
+#: and it replaces the tarball before it becomes the binary.
+_FETCH_RELEASE = (
+    'set -eu; mkdir -p "$1/bin"; part="$1/bin/.$5.part"; '
+    'curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" '
+    '--max-filesize "$4" --retry 3 --output "$part" "$2"; '
+    'echo "$3  $part" | sha256sum --check --strict --quiet -; '
+    'if test -n "$6"; then tar -xzOf "$part" "$6" > "$part.member"; mv "$part.member" "$part"; fi; '
+    'chmod 0755 "$part"; mv "$part" "$1/bin/$5"'
+)
+#: A vendor's release has no install scripts: its binary need only answer.
+_RELEASE_SCRIPTS = '"$1/bin/$2" --version'
 
 
 class _StepError(Exception):
@@ -570,39 +597,7 @@ class RuntimeDownloads:
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
         bounds = self._bounds()
-
-        # The sandboxes' runtime on Docker's default bridge: npm's own code
-        # still unpacks what the registry sent. A network a host names for the
-        # fetch may be the host's own, or one whose names only Docker's
-        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
-        # fetch runs on Docker's default runtime, as it can with no package
-        # code in it.
-        fetch = self._container(
-            self._image,
-            self._network,
-            _FETCH,
-            prefix,
-            target.before,
-            f"{definition.npm_package}@{target.version}",
-            runtime=(
-                self._container_runtime if self._network == DEFAULT_DOWNLOAD_NETWORK else None
-            ),
-            bounds=bounds,
-        )
-        try:
-            fetched = self._attach(fetch, FETCH_TIMEOUT_S)
-            if fetched.returncode != 0:
-                raise _StepError(
-                    f"npm could not download {name}: {_tail(fetched.stdout + fetched.stderr)}"
-                )
-            committed = self._docker_run(["commit", fetch])
-            if committed.returncode != 0:
-                raise _StepError(
-                    f"could not save the download of {name}: {_tail(committed.stderr)}"
-                )
-            fetched_image = committed.stdout.strip()
-        finally:
-            self._docker_run(["rm", "-f", fetch])
+        fetched_image = self._fetch(target, prefix, bounds)
 
         self._set(target, DOWNLOADING, _PROGRESS_SCRIPTS)
         scripts: str | None = None
@@ -612,7 +607,7 @@ class RuntimeDownloads:
             scripts = self._container(
                 fetched_image,
                 "none",
-                _SCRIPTS,
+                _RELEASE_SCRIPTS if definition.releases else _SCRIPTS,
                 prefix,
                 definition.binary,
                 runtime=self._container_runtime,
@@ -658,6 +653,65 @@ class RuntimeDownloads:
             # The tag goes either way; the final image keeps the layers alive.
             self._docker_run(["rmi", candidate])
         self._forget_other_bases(target, job.base_id)
+
+    def _fetch(self, target: DownloadTarget, prefix: str, bounds: ContainerBounds) -> str:
+        """Download ``target`` into ``prefix`` on the sandbox image; the image saved from it."""
+        definition = downloadable_runtimes()[target.runtime]
+        name = f"{target.runtime} {target.version}"
+        if definition.releases:
+            script, args = _FETCH_RELEASE, self._release_args(target, prefix)
+        else:
+            script = _FETCH
+            args = (prefix, target.before, f"{definition.npm_package}@{target.version}")
+        # The sandboxes' runtime on Docker's default bridge: npm's own code
+        # still unpacks what the registry sent. A network a host names for the
+        # fetch may be the host's own, or one whose names only Docker's
+        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
+        # fetch runs on Docker's default runtime, as it can with no package
+        # code in it.
+        fetch = self._container(
+            self._image,
+            self._network,
+            script,
+            *args,
+            runtime=(
+                self._container_runtime if self._network == DEFAULT_DOWNLOAD_NETWORK else None
+            ),
+            bounds=bounds,
+        )
+        try:
+            fetched = self._attach(fetch, FETCH_TIMEOUT_S)
+            if fetched.returncode != 0:
+                output = _tail(fetched.stdout + fetched.stderr)
+                raise _StepError(
+                    f"could not download {name} from {definition.publisher}: {output}"
+                    if definition.releases
+                    else f"npm could not download {name}: {output}"
+                )
+            committed = self._docker_run(["commit", fetch])
+            if committed.returncode != 0:
+                raise _StepError(
+                    f"could not save the download of {name}: {_tail(committed.stderr)}"
+                )
+            return committed.stdout.strip()
+        finally:
+            self._docker_run(["rm", "-f", fetch])
+
+    def _release_args(self, target: DownloadTarget, prefix: str) -> tuple[str, ...]:
+        """``_FETCH_RELEASE``'s arguments: the file pinned for the sandbox image's architecture."""
+        name = f"{target.runtime} {target.version}"
+        release = runtime_release(target.runtime, target.version)
+        if release is None:
+            raise _StepError(f"{name} is not a release the catalog pins")
+        inspected = self._docker_run(
+            ["image", "inspect", "--format", "{{.Architecture}}", self._image]
+        )
+        architecture = inspected.stdout.strip() if inspected.returncode == 0 else ""
+        asset = release.asset(architecture)
+        if asset is None:
+            raise _StepError(f"{name} has no release for {architecture or 'this host'}")
+        binary = downloadable_runtimes()[target.runtime].binary
+        return (prefix, asset.url, asset.sha256, str(asset.size), binary, asset.member)
 
     def _keep_tree(self, source: str, prefix: str, candidate: str, target: DownloadTarget) -> None:
         """Commit ``prefix`` from ``source`` as one layer on the sandbox image."""

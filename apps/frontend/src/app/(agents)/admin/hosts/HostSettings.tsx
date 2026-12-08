@@ -393,6 +393,30 @@ function GlobalSettingsSection({
 }
 
 /** One server's values: what it uses, where from, and its own overrides. */
+const SETTINGS_LINK_CLASS =
+  'ui-focus-ring rounded font-medium text-accent underline underline-offset-2 hover:text-accent-hover';
+
+/** Points from the Servers page to the settings every server shares. */
+export function ServerDefaultsNote() {
+  return (
+    <p className="mt-6 max-w-3xl text-sm leading-6 text-muted">
+      Settings for every server are in Settings:{' '}
+      <Link href="/admin/settings?tab=sandbox" className={SETTINGS_LINK_CLASS}>
+        sandbox defaults
+      </Link>
+      ,{' '}
+      <Link href="/admin/settings?tab=versions" className={SETTINGS_LINK_CLASS}>
+        agent versions
+      </Link>{' '}
+      and{' '}
+      <Link href="/admin/settings?tab=cloudlab" className={SETTINGS_LINK_CLASS}>
+        CloudLab defaults
+      </Link>
+      . To override a sandbox setting on one server, open its Details below.
+    </p>
+  );
+}
+
 export function ServerSettingsPanel({
   name,
   host,
@@ -412,12 +436,12 @@ export function ServerSettingsPanel({
     <section aria-label={`Sandbox settings for ${name}`} className="mt-6 min-w-0">
       <h3 className="text-base font-semibold text-foreground">Sandbox</h3>
       <p className="mt-2 text-sm leading-6 text-muted">
-        Values set here override the global defaults in{' '}
+        Values set here override the defaults for every server in{' '}
         <Link
-          href="/admin/settings"
+          href="/admin/settings?tab=sandbox"
           className="ui-focus-ring rounded text-accent underline underline-offset-4 hover:text-accent-hover"
         >
-          Settings
+          Settings › Sandbox
         </Link>
         .
       </p>

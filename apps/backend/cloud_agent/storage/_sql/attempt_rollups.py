@@ -5,7 +5,7 @@ cached against the attempt's newest event sequence. Thread statistics, the
 owner's usage reads and pushes, and the usage pages read through these, so a
 turn's numbers are one reduction wherever they are shown.
 
-Each row also keeps the reduction's state (migration ``0131``), stamped with
+Each row also keeps the reduction's state, stamped with
 the sequence it reached. A stale attempt resumes from that state and reads only
 the events after it: an attempt's events are appended in sequence under its
 lock and never change, so the result is what reducing from the first event

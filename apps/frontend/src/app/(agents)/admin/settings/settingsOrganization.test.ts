@@ -32,6 +32,7 @@ describe('application settings organization', () => {
     ['Appearance', 'General'],
     ['Sign-in', 'General'],
     ['Accounts', 'Accounts'],
+    ['Sign-in provider', 'Accounts'],
     ['Security', 'Security'],
     ['Source control', 'Source control'],
     ['MCP', 'MCP'],
@@ -50,7 +51,7 @@ describe('application settings organization', () => {
     expect(applicationCategoryName(category)).toBe(expected);
   });
 
-  it('orders tabs as administrators reach for them, with unknown categories after', () => {
+  it('orders tabs as the settings navigation groups them, with unknown categories after', () => {
     const categories = [
       'Operations',
       'Future',
@@ -66,10 +67,10 @@ describe('application settings organization', () => {
     expect([...categories].sort(compareCategories)).toEqual([
       'General',
       'Accounts',
+      'Content',
       'Source control',
       'MCP',
       'Web search',
-      'Content',
       'Security',
       'Operations',
       'Future',
@@ -111,6 +112,8 @@ describe('application settings organization', () => {
     ['mcp_allow_private_targets', 'MCP connections'],
     ['runtime_registry_url', 'Package registry'],
     ['compute.cloudlab_api_url', 'CloudLab API'],
+    ['sign_in_provider.issuer', 'Sign-in provider'],
+    ['sign_in_provider.approve_new_accounts', 'Sign-in provider'],
   ])('organizes %s into its related group', (key, group) => {
     const field = definition(key, 'General');
     expect(applicationSettingGroup(field)).toBe(group);

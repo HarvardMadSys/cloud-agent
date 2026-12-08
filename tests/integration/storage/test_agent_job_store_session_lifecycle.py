@@ -474,7 +474,7 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     """
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
-    from tests.support.model_connections import use_test_cipher, verified_connection
+    from tests.support.model_connections import OWNER_ID, use_test_cipher, verified_connection
 
     from cloud_agent.api import routes
     from cloud_agent.api._owner_auth import require_agent_owner
@@ -482,8 +482,8 @@ async def test_side_chat_follow_up_http_receipt_matches_retained_owner_read(
     from cloud_agent.api.errors import install_domain_errors
     from cloud_agent.application import follow_ups
 
-    job, claim, sandbox = await _reserve_shared_chat(job_store)
-    origin = await _create_job(job_store)
+    job, claim, sandbox = await _reserve_shared_chat(job_store, user_id=OWNER_ID)
+    origin = await _create_job(job_store, user_id=OWNER_ID)
     async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships SET fork_anchor_job_id = $1, forked_from_thread_id = $3 WHERE thread_id = $2",

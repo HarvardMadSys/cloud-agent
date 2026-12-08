@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import shlex
+import shutil
 import sqlite3
 import stat
 from dataclasses import replace
@@ -182,6 +185,33 @@ def test_codex_rollout_rebase_rejects_parent_traversal(tmp_path: Path):
     child_index.close()
 
 
+def _link_once_unpacked(
+    monkeypatch: pytest.MonkeyPatch, stubs: Path, link: Path, target: Path
+) -> None:
+    """Make ``link`` lead to ``target`` once the child's home is unpacked, before the rebase.
+
+    The sandbox's GNU tar unpacks a source member's link into the child's home
+    as it is. A tar that keeps an archive's links inside the folder it unpacks
+    into saves one that leads out as a plain file instead, and the rebase then
+    meets nothing to refuse. The unpack runs the rebase with the ``python3`` on
+    ``PATH``: this one first puts the link where GNU tar leaves it, then runs
+    the real interpreter on the real script.
+    """
+    interpreter = shutil.which("python3")
+    assert interpreter is not None
+    stubs.mkdir()
+    stub = stubs / "python3"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        f"rm -f -- {shlex.quote(str(link))}\n"
+        f"ln -s -- {shlex.quote(str(target))} {shlex.quote(str(link))}\n"
+        f'exec {shlex.quote(interpreter)} "$@"\n'
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stubs}:{os.environ['PATH']}")
+
+
 def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
     tmp_path: Path, monkeypatch
 ):
@@ -261,8 +291,13 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
         ),
         close=lambda: lifecycle.append("close"),
     )
+    child = manager.local(member_state_dir(target_launch))
+    _link_once_unpacked(monkeypatch, tmp_path / "stubs", child / "sessions/escape", external_dir)
 
-    with pytest.raises(DriverError, match="state could not be materialized"):
+    # Refused by the containment check, not by any other failure of the unpack.
+    with pytest.raises(
+        DriverError, match=r"(?s)state could not be materialized.*escaped its private home"
+    ):
         factory.fork_native(
             _spec(), fork_source, "fork-symlink-escape", target_launch, source_native_turn_no=1
         )
@@ -277,7 +312,6 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
     assert (source / "sessions/escape").resolve() == external_dir
     assert external_rollout.read_bytes() == external_before
 
-    child = manager.local(member_state_dir(target_launch))
     child_symlink_rollout = child / "sessions/escape/rollout.jsonl"
     assert child_symlink_rollout.is_relative_to(child)
     assert child_symlink_rollout.resolve() == external_rollout

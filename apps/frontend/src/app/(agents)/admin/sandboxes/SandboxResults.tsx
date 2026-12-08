@@ -39,7 +39,6 @@ const STATE_OPTIONS: { value: AdminSandboxState | 'all'; label: string }[] = [
   { value: 'starting', label: 'Starting' },
   { value: 'stopping', label: 'Stopping' },
   { value: 'stopped', label: 'Stopped' },
-  { value: 'stopped_dirty', label: 'Stopped dirty' },
   { value: 'lost', label: 'Lost' },
   { value: 'cold', label: 'Cold (checkpoint only)' },
   { value: 'restoring', label: 'Restoring' },

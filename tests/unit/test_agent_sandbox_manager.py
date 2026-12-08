@@ -300,8 +300,6 @@ class _ArchiveService:
 
 
 class _ArchiveController(_ArchiveService):
-    snapshots_available = False
-
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
         self.enabled = False
@@ -668,8 +666,9 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
 
     assert denied.status_code == 401
     assert health.json()["ok"] is True
-    # The trusted publisher's base import is gone, and so is its wire format.
-    assert "base-bundle-stream-v1" not in health.json()["capabilities"]
+    # The trusted publisher's base import is gone, and the answer names no
+    # capabilities at all, so none of its wire format either.
+    assert sorted(health.json()) == ["ok", "retained_docker_data_root", "sandbox_archives"]
     rows = listed.json()["sandboxes"]
     assert len(rows) == 1
     assert {member["thread_id"] for member in rows[0]["members"]} == {
@@ -1176,7 +1175,7 @@ def test_runner_github_credential_survives_sandbox_manager_roundtrip_without_ent
     launches = []
 
     class RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None):
+        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
             launches.append(launch)
             return session_descriptor(thread_id)
 
@@ -1218,7 +1217,7 @@ def test_a_runtime_refusal_reaches_the_runner_in_the_runtimes_own_words(refusal)
     """
 
     class _RefusingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None):
+        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
             raise refusal
 
     client = _runner_client(manager_app(_RefusingSupervisor()))
@@ -1240,7 +1239,7 @@ def test_an_unexpected_sandbox_manager_failure_names_its_type_and_route_but_not_
     """
 
     class _CrashingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None):
+        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
             raise OSError(24, "Too many open files", "/var/lib/agent/private-state")
 
     client = _runner_client(manager_app(_CrashingSupervisor()))
@@ -1292,7 +1291,7 @@ async def test_the_sandbox_manager_launches_tools_through_its_hosts_own_mcp_rela
     launches: list[ResidentLaunch] = []
 
     class _RecordingSupervisor(SharedSupervisor):
-        def ensure_resident(self, thread_id, token, launch, profiling=None):
+        def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
             launches.append(launch)
             return session_descriptor(thread_id)
 

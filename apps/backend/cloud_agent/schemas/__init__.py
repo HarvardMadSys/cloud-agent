@@ -57,10 +57,15 @@ from cloud_agent.schemas.accounts import (
     PhoneCodeResponse,
     PhoneSignupRequest,
     PhoneVerifyRequest,
+    ProviderFinishRequest,
+    ProviderLinkRequest,
+    ProviderRedirectResponse,
+    ProviderStartRequest,
     PurgedResponse,
     ResetPasswordRequest,
     ResetPasswordResponse,
     SetupAdminRequest,
+    SignInProviderOffer,
     SignupDomainEntry,
     SignupDomainRequest,
     SignupDomainsResponse,
@@ -177,6 +182,7 @@ from cloud_agent.schemas.config import (
     ModelEffortOffer,
     ModelSignInOffer,
     ProvidedModelSource,
+    SubscriptionModelSource,
 )
 from cloud_agent.schemas.conversations import (
     AgentConversation,
@@ -252,7 +258,6 @@ from cloud_agent.schemas.integrations import (
 )
 from cloud_agent.schemas.jobs import (
     BASE_REF_METADATA_KEY,
-    ONCALL_METADATA_KEY,
     RESET_REASONING_EFFORT,
     AgentJobCancelResponse,
     AgentJobCreate,
@@ -337,6 +342,7 @@ from cloud_agent.schemas.runtime_upgrades import (
     RuntimeVersionsResponse,
 )
 from cloud_agent.schemas.session import (
+    ProviderFinishResponse,
     SessionUserResponse,
 )
 from cloud_agent.schemas.teams import (
@@ -434,7 +440,6 @@ __all__ = [
     "MAX_TRAJECTORY_TIMING_ATTEMPTS",
     "MAX_TRAJECTORY_TIMING_JOBS",
     "MAX_WORK_WAIT_SECONDS",
-    "ONCALL_METADATA_KEY",
     "REPO_PATTERN",
     "RESET_REASONING_EFFORT",
     "TURN_RESOURCE_SCOPE",
@@ -664,6 +669,11 @@ __all__ = [
     "PromptRewriteQuestions",
     "PromptRewriteRequest",
     "ProvidedModelSource",
+    "ProviderFinishRequest",
+    "ProviderFinishResponse",
+    "ProviderLinkRequest",
+    "ProviderRedirectResponse",
+    "ProviderStartRequest",
     "PurgedResponse",
     "QueuePausedReason",
     "ReleaseHostDrainFenceRequest",
@@ -704,6 +714,7 @@ __all__ = [
     "SetTeamMemberRoleRequest",
     "SetupAdminRequest",
     "SetupMachine",
+    "SignInProviderOffer",
     "SignupDomainEntry",
     "SignupDomainRequest",
     "SignupDomainsResponse",
@@ -713,6 +724,7 @@ __all__ = [
     "SourceControlIntegrationsResponse",
     "SourceControlProviderResponse",
     "SourceControlRepository",
+    "SubscriptionModelSource",
     "SwitchAccountRequest",
     "TeamAuditEventListResponse",
     "TeamAuditEventResponse",

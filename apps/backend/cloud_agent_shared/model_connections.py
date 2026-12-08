@@ -36,31 +36,19 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent_shared.secret_redaction import MASKED
+from cloud_agent_shared.subscriptions import (
+    SUBSCRIPTION_REVISION,
+    SUBSCRIPTION_SOURCE_ID,
+    subscription_runtime,
+)
 
-#: A host advertises this when its runner and sandbox manager can launch a
-#: member on an owner connection: the exact Base URL instead of the host-local
-#: Gateway relay, and the connection's identity in the process-fixed launch.
-#: A host without it must never claim such a turn, or it would run the turn's
-#: model id against the Gateway.
-MODEL_CONNECTION_CAPABILITY = "model-connections-v1"
-#: A host advertises this when it can also run a *translated* plan: install
-#: the protocol compatibility helper and launch the member's CLI behind it. A
-#: host with only ``model-connections-v1`` gets such a claim back.
-MODEL_PROTOCOL_COMPAT_CAPABILITY = "model-protocol-translation-v1"
-#: What a host running this release advertises for owner connections.
-HOST_MODEL_CONNECTION_CAPABILITIES = (MODEL_CONNECTION_CAPABILITY, MODEL_PROTOCOL_COMPAT_CAPABILITY)
 #: A host advertises this when its sandboxes reach the control plane's model
-#: relay (``AGENT_SANDBOX_MODEL_RELAY_URL`` names it on every group bridge) and
+#: relay (``AGENT_SANDBOX_MODEL_RELAY_URL`` names it on every group bridge), so
 #: its runner can launch a member on a *relayed* connection: one the deployment
-#: provides, whose key never leaves the control plane. A host without it gets
-#: such a claim back.
+#: provides, or an owner's whose requests must carry a secret the sandbox may
+#: not hold (``application.model_sign_in_secret``). Either way the key never
+#: leaves the control plane. A host without it gets such a claim back.
 MODEL_RELAY_CAPABILITY = "model-relay-v1"
-#: A host advertises this when it can also launch a member on an *owner's*
-#: connection through the model relay: one the control plane keeps the key of
-#: because requests to its provider must carry a secret the sandbox may not
-#: hold (``application.model_sign_in_secret``). A host of the release before
-#: refuses a relayed owner connection outright, so it gets such a claim back.
-MODEL_RELAY_OWNER_CAPABILITY = "model-relay-owner-v1"
 #: Where a host's sandboxes reach the model relay; its presence is what makes
 #: the host advertise :data:`MODEL_RELAY_CAPABILITY`.
 MODEL_RELAY_URL_ENV = "AGENT_SANDBOX_MODEL_RELAY_URL"
@@ -98,6 +86,9 @@ OPERATOR_CONNECTION_ID = re.compile(r"oconn_[0-9a-f]{32}")
 CONNECTION_ID = re.compile(r"[mo]conn_[0-9a-f]{32}")
 #: The same, as a JSON-schema pattern for the routes that accept one.
 CONNECTION_ID_PATTERN = r"^[mo]conn_[0-9a-f]{32}$"
+#: What a turn may run on: a connection, or its agent's subscription
+#: (``cloud_agent_shared.subscriptions``), as a JSON-schema pattern.
+MODEL_SOURCE_ID_PATTERN = r"^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$"
 #: A translated member's loopback token: an HMAC-SHA256 digest, in hex.
 LOCAL_TOKEN = re.compile(r"[0-9a-f]{64}")
 #: A model id as the upstream spells it. Provider ids carry slashes, colons,
@@ -260,11 +251,17 @@ class ModelConnectionAccess(BaseModel):
     #: and model, so a sibling holding the same provider key cannot compute
     #: it. A secret like the key: masked in output, never in a repr.
     local_token: Annotated[str, MASKED] = Field("", repr=False, exclude_if=lambda value: not value)
+    #: The turn runs on its owner's own vendor sign-in, which the member's CLI
+    #: holds in its private home (``cloud_agent_shared.subscriptions``):
+    #: ``connection_id`` is the subscription's source id, ``base_url`` the
+    #: vendor's own origin, and there is no key, relay or translation. Left
+    #: out when false, so every connection's claim is what it was before.
+    subscription: bool = Field(False, exclude_if=lambda value: not value)
 
     @field_validator("connection_id")
     @classmethod
     def _connection_id(cls, value: str) -> str:
-        if not CONNECTION_ID.fullmatch(value):
+        if not CONNECTION_ID.fullmatch(value) and not SUBSCRIPTION_SOURCE_ID.fullmatch(value):
             raise ValueError("invalid model connection id")
         return value
 
@@ -293,6 +290,19 @@ class ModelConnectionAccess(BaseModel):
 
     @model_validator(mode="after")
     def _source_kind(self) -> ModelConnectionAccess:
+        # A subscription names its agent's vendor and carries nothing of it:
+        # the login stays in the member's home. A connection never has the
+        # shape of one.
+        if self.subscription:
+            if subscription_runtime(self.connection_id) is None:
+                raise ValueError("a subscription names an agent with a vendor sign-in")
+            if self.revision != SUBSCRIPTION_REVISION:
+                raise ValueError("a subscription has one revision")
+            if self.relayed or self.api_key or self.client_protocol or self.local_token:
+                raise ValueError("a subscription carries no key, relay or translation")
+            return self
+        if CONNECTION_ID.fullmatch(self.connection_id) is None:
+            raise ValueError("a model connection id names a connection")
         # A provided connection is always relayed, with or without a
         # placeholder. An owner's is relayed when the control plane says so,
         # and otherwise always carries its key.
@@ -340,6 +350,8 @@ class ModelConnectionAccess(BaseModel):
             fields["inference_local_token"] = self.local_token
         if self.relayed:
             fields["inference_relayed"] = "1"
+        if self.subscription:
+            fields["inference_subscription"] = "1"
         return fields
 
     def secrets(self) -> dict[str, str]:
@@ -358,17 +370,14 @@ __all__ = [
     "CONNECTION_ID",
     "CONNECTION_ID_PATTERN",
     "DIRECT",
-    "HOST_MODEL_CONNECTION_CAPABILITIES",
     "LOCAL_TOKEN",
     "MAX_API_KEY_CHARS",
     "MAX_BASE_URL_CHARS",
     "MAX_MODELS",
-    "MODEL_CONNECTION_CAPABILITY",
     "MODEL_ID",
-    "MODEL_PROTOCOL_COMPAT_CAPABILITY",
     "MODEL_RELAY_CAPABILITY",
-    "MODEL_RELAY_OWNER_CAPABILITY",
     "MODEL_RELAY_URL_ENV",
+    "MODEL_SOURCE_ID_PATTERN",
     "OPERATOR_CONNECTION_ID",
     "PROTOCOLS",
     "RESPONSES",

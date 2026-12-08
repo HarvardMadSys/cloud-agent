@@ -27,7 +27,6 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.owners import connection_claim
 from tests.support.storage import AllCapabilities
 
 from cloud_agent.api import admin_hosts, hosts
@@ -136,7 +135,6 @@ class FakeHostPoolStore(AllCapabilities):
         now = datetime.now(UTC)
         row = {
             "host": host,
-            "last_worker_id": None,
             "first_seen_at": now,
             "last_seen_at": now,
             "status": HOST_ONLINE,
@@ -601,9 +599,9 @@ class FakeHostPoolStore(AllCapabilities):
             for observation in observations
         ]
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> set[str]:
-        stored = {recorded["checkpoint"]["checkpoint_id"] for recorded in self.checkpoints}
-        return {checkpoint_id for checkpoint_id in checkpoint_ids if checkpoint_id in stored}
+    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: list[str]) -> dict[str, str]:
+        stored = {kept["checkpoint"]["checkpoint_id"]: kept["host"] for kept in self.checkpoints}
+        return {key: stored[key] for key in checkpoint_ids if key in stored}
 
     async def record_sandbox_checkpoint(self, **kwargs: Any) -> bool:
         if self.fail_checkpoint_record:
@@ -1347,7 +1345,7 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     async_client, store = client
     credential = await _enroll(async_client, store)
     auth = {"Authorization": f"Bearer {credential}"}
-    store.global_settings = {"agent_timeout_s": 7200, "terminal_max_sessions": 32}
+    store.global_settings = {"agent_timeout_s": 10800, "terminal_max_sessions": 32}
     store.rows["runner-a"]["settings_desired"] = {"agent_timeout_s": 900}
 
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
@@ -1358,9 +1356,9 @@ async def test_a_heartbeat_answers_with_this_servers_settings_over_the_global_on
     }
 
     store.rows["runner-a"]["settings_desired"] = {}
-    store.global_settings = {"agent_timeout_s": 7200}
+    store.global_settings = {"agent_timeout_s": 10800}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
-    assert body["settings"] == {**default_values(), "agent_timeout_s": 7200}
+    assert body["settings"] == {**default_values(), "agent_timeout_s": 10800}
 
     store.global_settings = {}
     body = (await async_client.post("/v1/agent/host/heartbeat", json={}, headers=auth)).json()
@@ -1704,12 +1702,10 @@ async def test_request_body_host_identity_is_rejected(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim(
-            {
-                "worker_id": "w1",
-                "host": "runner-b",
-            }
-        ),
+        json={
+            "worker_id": "w1",
+            "host": "runner-b",
+        },
         headers={"Authorization": f"Bearer {credential}"},
     )
 
@@ -1723,7 +1719,7 @@ async def test_pool_wide_token_is_not_a_claim_credential(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
+        json={"worker_id": "w1"},
         headers={"Authorization": "Bearer pool-wide-token"},
     )
 
@@ -1741,7 +1737,7 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
+        json={"worker_id": "w1"},
         headers={"Authorization": f"Bearer {credential}"},
     )
 
@@ -1756,7 +1752,7 @@ async def test_a_host_credential_for_an_unknown_host_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json=connection_claim({"worker_id": "w1"}),
+        json={"worker_id": "w1"},
         headers={"Authorization": f"Bearer {mint_host_token(host='ghost')}"},
     )
 

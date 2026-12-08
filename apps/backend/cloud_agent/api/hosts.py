@@ -20,6 +20,7 @@ minutes.
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -63,6 +64,13 @@ if TYPE_CHECKING:
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 
 logger = logging.getLogger(__name__)
+
+#: Names this control-plane process in every heartbeat answer. A host that sees
+#: it change makes its next beat full, carrying every checkpoint receipt again:
+#: a restart is when the database behind the answers may have been restored or
+#: failed over, so no receipt a host leaves out rests on an earlier process's
+#: word for longer than one beat.
+CONTROL_PLANE_INSTANCE = secrets.token_hex(8)
 
 
 class _HostsStorage(Protocol):
@@ -313,7 +321,7 @@ async def heartbeat_host(
         host=updated["host"],
         observations=[_sandbox_observation(retained) for retained in retained_rows],
     )
-    await _record_checkpoints(job_store, updated["host"], retained_rows)
+    checkpoints_held = await _record_checkpoints(job_store, updated["host"], retained_rows)
     incidents_stored = await record_heartbeat_incidents(
         job_store.sandbox_incidents, updated["host"], retained_rows
     )
@@ -375,6 +383,8 @@ async def heartbeat_host(
             updated["host"], body.sandbox_manager_url
         ),
         incidents=INCIDENTS_ACCEPTED if incidents_stored else None,
+        checkpoints_held=checkpoints_held,
+        control_plane_instance=CONTROL_PLANE_INSTANCE,
     )
 
 
@@ -547,14 +557,18 @@ async def _switch_ready_runtime_upgrades(store: _HostsStorage, host: str) -> lis
 
 async def _record_checkpoints(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
-) -> None:
-    """Record the checkpoint receipts a beat carries, the new ones only.
+) -> list[str]:
+    """Record the new checkpoint receipts a beat carries; return those held from this host.
 
-    A host repeats a group's latest receipt on every beat until the group is
-    gone. Recording is idempotent and fenced to this host's current
-    generation, but it takes the compute fence and the group's lock to find
-    that out, so one read first sets aside every receipt already recorded. A
-    bookkeeping failure must not cost the host its liveness beat.
+    A host repeats a group's latest receipt until an answer names it held, and
+    on every full beat. Recording is idempotent and fenced to this host's
+    current generation, but it takes the compute fence and the group's lock to
+    find that out, so one read first sets aside every receipt already
+    recorded. A receipt is held only when it is recorded from this same host,
+    so the answer tells a host nothing of another's receipts. A receipt a beat
+    leaves out is not read: not as gone, nor as changed. A bookkeeping failure
+    must not cost the host its liveness beat, and a receipt that could not be
+    looked up or recorded is not held, so the host sends it again.
     """
     receipts = [
         (retained, retained.checkpoint)
@@ -562,7 +576,7 @@ async def _record_checkpoints(
         if retained.checkpoint is not None
     ]
     if not receipts:
-        return
+        return []
     try:
         recorded = await store.sandbox.recorded_sandbox_checkpoints(
             checkpoint_ids=[checkpoint.checkpoint_id for _, checkpoint in receipts]
@@ -574,16 +588,20 @@ async def _record_checkpoints(
             extra={"event": "sandbox_checkpoint_lookup_failed", "host": host},
             exc_info=True,
         )
-        recorded = set()
+        recorded = {}
+    held: list[str] = []
     for retained, checkpoint in receipts:
         if checkpoint.checkpoint_id in recorded:
+            if recorded[checkpoint.checkpoint_id] == host:
+                held.append(checkpoint.checkpoint_id)
             continue
         try:
-            await store.sandbox.record_sandbox_checkpoint(
+            if await store.sandbox.record_sandbox_checkpoint(
                 host=host,
                 thread_id=retained.thread_id,
                 checkpoint=checkpoint.model_dump(mode="json"),
-            )
+            ):
+                held.append(checkpoint.checkpoint_id)
         except Exception:
             logger.warning(
                 "sandbox checkpoint receipt could not be recorded",
@@ -594,6 +612,7 @@ async def _record_checkpoints(
                 },
                 exc_info=True,
             )
+    return held
 
 
 async def _probed_sandbox_manager_error(

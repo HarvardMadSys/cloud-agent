@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from cloud_agent.accounts.agent_access import (
@@ -30,3 +32,14 @@ class SessionUserResponse(BaseModel):
     waitlist: WaitlistEntry | None = None
     identity: AccountIdentity | None = None
     is_local_admin: bool | None = None
+
+
+class ProviderFinishResponse(BaseModel):
+    """What finishing a sign-in with the identity provider did.
+
+    ``signed_in`` and ``created`` carry the session ``POST /v1/auth/login``
+    answers; ``linked`` leaves the browser as it was and carries none.
+    """
+
+    outcome: Literal["signed_in", "created", "linked"]
+    session: SessionUserResponse | None = None

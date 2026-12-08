@@ -75,12 +75,16 @@ class _RetainedTerminalProcess(TerminalProcess):
         pidfile: str,
         input_fd: int,
         operation_uid: int | None = None,
+        member_uid: int | None = None,
     ) -> None:
         self._process = process
         self._manager = manager
         self._spec = spec
         self._pidfile = pidfile
         self._operation_uid = operation_uid
+        # A member's sign-in terminal runs as that member: only that UID can
+        # signal its process group, and nothing here kills the member's CLI.
+        self._member_uid = member_uid
         self._input_fd: int | None = input_fd
         self._state_lock = threading.Lock()
         self._write_lock = threading.Lock()
@@ -147,12 +151,13 @@ class _RetainedTerminalProcess(TerminalProcess):
             # POSIX shell builtin supports negative process-group operands.
             f'kill -{signal_name} -"$pid" 2>/dev/null'
         )
+        signal_uid = self._operation_uid if self._operation_uid is not None else self._member_uid
         result = self._manager.exec_capture(
             self._spec,
             ["/bin/sh", "-c", script, "sh", self._pidfile],
             timeout_s=15,
-            user_uid=self._operation_uid,
-            user_gid=self._manager.backend.gid if self._operation_uid is not None else None,
+            user_uid=signal_uid,
+            user_gid=self._manager.backend.gid if signal_uid is not None else None,
         )
         # Natural exit can win the small poll-to-signal race. That is already
         # the requested end state; a live client without a confirmed signal

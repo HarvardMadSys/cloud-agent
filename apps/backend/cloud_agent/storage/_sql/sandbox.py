@@ -234,8 +234,7 @@ WORKSPACE_READY_SQL = f"""(
     m.context_status <> 'lost'
     AND m.native_state <> 'lost'
     AND g.state NOT IN (
-        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql},
-        {GroupState.STOPPED_DIRTY.sql}, {GroupState.LOST.sql}
+        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql}, {GroupState.LOST.sql}
     )
     AND g.stop_requested_at IS NULL
     AND {UNDELETED_GROUP_SQL}

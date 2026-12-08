@@ -43,7 +43,8 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPConfig,
 )
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
-from cloud_agent_shared.event_payloads import subagent_owned
+from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -322,9 +323,27 @@ class LaunchContext:
     #: path. They provide this trusted writer so Claude's passive hooks are
     #: installed in the filesystem the CLI will actually read.
     install_tool_hooks: Callable[[dict[str, Any]], None] | None = None
-    #: Claude launch settings and its process registry are member-private;
-    #: only native project history is linked to the group's shared store.
-    claude_config_dir: str | None = None
+    #: The member-private directory the CLI keeps its launch settings in
+    #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
+    #: project history alone is linked to the group's shared store, and the
+    #: home of Grok Build, Muse Code or Antigravity. ``None`` for a CLI without one.
+    member_config_dir: str | None = None
+    #: The platform's instructions for this member, for a CLI that takes them
+    #: in its live protocol (Grok Build's and Antigravity's ``session/new``,
+    #: Muse Code's first prompt) rather than in its argv
+    #: (``MemberLaunch.place_instructions``). ``""`` for none.
+    platform_instructions: str = ""
+    #: Where a member on its owner's own vendor sign-in keeps that login, on
+    #: its tmpfs (``subscription_sign_in.member_login_dir``), for a CLI that is
+    #: told so by a flag rather than a variable (Antigravity's
+    #: ``--gemini-dir``). ``None`` for a member on a model connection.
+    member_login_dir: str | None = None
+    #: The CLI version this member runs: the one its attempt is stamped with,
+    #: which a retained chat keeps from its first turn
+    #: (``resolve_runtime_version``) after the image moves on. ``None`` when
+    #: no host reported one. A launch passes a flag only some versions know
+    #: by it.
+    runtime_version: str | None = None
 
 
 class HarnessTurn(Generic[_RuntimeT]):
@@ -592,7 +611,8 @@ class LiveDriver(Generic[_RuntimeT_co]):
         return HarnessCapabilities(
             continuity="resume",
             steering="mid_turn" if self._mid_turn else "none",
-            fork="at_anchor",
+            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code, Antigravity).
+            fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
             model_switch="restart",
             resident_transport="supervisor_live",
             concurrent_shared_workspace=True,
@@ -939,7 +959,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     @staticmethod
     def _object(line: str) -> dict[str, Any] | None:
         try:
-            value = json.loads(line)
+            value = parsed_cli_line(line)
         except json.JSONDecodeError:
             return None
         return value if isinstance(value, dict) else None

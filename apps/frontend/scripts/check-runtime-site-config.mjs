@@ -22,8 +22,7 @@
 //      form itself renders in the browser, so the document carries no link of
 //      its own to check);
 //   4. every configured identity value — name, organisation, organisation
-//      URL, status URL — reaches the document, and the retired Gateway link
-//      and docs-assistant switch reach nothing;
+//      URL, status URL — reaches the document;
 //   5. no value from the *other* deployment appears anywhere, which is what a
 //      fallback to a build-time constant looks like;
 //   6. a secret-looking variable in the environment reaches neither the HTML
@@ -78,8 +77,6 @@ import {
 import { fail, runRuntimeGuard, withRuntimeResources } from './runtime-site-config-lifecycle.mjs';
 
 const SENTINEL = 'sentinel-runtime-config-must-not-leak';
-// Set as the retired Gateway link in every deployment's environment.
-const RETIRED_GATEWAY_URL = 'https://retired-gateway.example';
 const STARTUP_TIMEOUT_MS = 60_000;
 const POLL_INTERVAL_MS = 400;
 
@@ -109,10 +106,6 @@ function deployment(spec) {
       AGENT_WEB_STATUS_URL: spec.statusUrl,
       AGENT_WEB_DOCS_URL: spec.docsUrl,
       AGENT_WEB_CONTACT_URL: spec.contactUrl,
-      // Retired with the Gateway: the web server reads neither, so neither
-      // may reach the document. The control plane refuses both at startup.
-      AGENT_WEB_GATEWAY_URL: RETIRED_GATEWAY_URL,
-      AGENT_WEB_FEATURE_RAG: 'true',
       AGENT_DEPLOYMENT_SHA: spec.version,
       AGENT_WEB_DEPLOYED_AT: spec.deployedAt,
       // Not configuration. It is here to prove that an unrelated environment
@@ -433,8 +426,6 @@ function assertRendered(variant, target, rendered) {
     );
   }
 
-  assertNoRetired(where, html, payload);
-
   // Anything belonging to the other deployment means a fallback to a
   // build-time constant, which is the whole failure this work removed.
   assertNoForeignIdentity(where, 'the document', html, target);
@@ -445,21 +436,6 @@ function assertRendered(variant, target, rendered) {
   }
   if (payload.includes(SENTINEL)) {
     fail(`${where}: a variable that is not on the allowlist reached the RSC payload`);
-  }
-}
-
-/** The retired Gateway link and docs-assistant switch reach neither half of the page. */
-function assertNoRetired(where, html, payload) {
-  for (const [subject, text] of [
-    ['the document', html],
-    ['the RSC payload', payload],
-  ]) {
-    if (
-      text.includes('retired-gateway.example') ||
-      /"features":/.test(text.replaceAll('\\"', '"'))
-    ) {
-      fail(`${where}: ${subject} carries a retired Gateway setting`);
-    }
   }
 }
 
@@ -535,8 +511,6 @@ async function assertNeutralDeployment(variant) {
         `identity ${JSON.stringify(expected)}`,
     );
   }
-
-  assertNoRetired(where, rendered.html, payload);
 
   assertNoForeignIdentity(where, 'the document', rendered.html, NEUTRAL);
   assertNoForeignIdentity(where, 'the RSC payload', payload, NEUTRAL);

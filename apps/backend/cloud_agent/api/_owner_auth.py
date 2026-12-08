@@ -20,6 +20,7 @@ build a schema for it.
 
 from __future__ import annotations
 
+import random
 import time
 from typing import TYPE_CHECKING
 
@@ -48,11 +49,34 @@ if TYPE_CHECKING:
 
 
 #: The longest one owner SSE response stays open: a job's events, the account's
-#: change feed, a terminal's output. Each stream ends after this long, and
-#: every client resumes from what it last applied (an event id, a terminal
-#: sequence, or a ``hello`` that re-reads its lists); that reconnect is
-#: admitted again.
+#: change feed, a terminal's output. Each stream ends within this long, at the
+#: point :func:`owner_stream_closes_at` draws for it, and every client resumes
+#: from what it last applied (an event id, a terminal sequence, or a ``hello``
+#: that re-reads its lists); that reconnect is admitted again.
 OWNER_STREAM_MAX_S = 15 * 60.0
+
+#: The last share of its cap in which an owner stream ends, at a random point.
+OWNER_STREAM_END_SPREAD = 0.15
+
+
+def owner_stream_closes_at(
+    opened_at: float, cap: float, *, draw: Callable[[], float] = random.random
+) -> float:
+    """When a stream opened at ``opened_at`` ends: a random point in its cap's last 15%.
+
+    Streams that open together, as every tab's do after a deploy, would
+    otherwise end together at each cap after it, and each end costs its tab a
+    reconnect and the reads that follow it. Drawn over the last
+    :data:`OWNER_STREAM_END_SPREAD` of the cap (135 s of 15 minutes), the ends
+    of streams opened in one second spread out, and further at each cap after.
+    A stream lives 7.5% less on average, so it reconnects about 8% more often.
+
+    ``cap`` is the caller's :data:`OWNER_STREAM_MAX_S`. ``draw`` returns a
+    float in ``[0, 1)``, as :func:`random.random` does, so the end is never
+    past ``opened_at + cap``.
+    """
+    return opened_at + cap * (1.0 - OWNER_STREAM_END_SPREAD * draw())
+
 
 #: An open owner stream also re-reads its session and the account's
 #: admission this often, and ends on a refusal. Revoking or

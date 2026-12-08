@@ -39,8 +39,6 @@ Disposition = Literal[
     "internal",
     # Defined by the platform or a third-party image (PATH, DOCKER_HOST, AWS_*).
     "platform",
-    # A former name, still mapped for an upgrade, or no longer read at all.
-    "retired",
     # Tests, CI and the local development stack only.
     "tooling",
 ]
@@ -424,7 +422,6 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_SANDBOX_MANAGER_STOP_GRACE",
             "AGENT_RUNNER_STOP_GRACE",
             "AGENT_CONTROL_PLANE_HOSTNAME",
-            "AGENT_GATEWAY_HOSTNAME",
             "AGENT_MCP_HOSTNAME",
             "AGENT_SANDBOX_MCP_URL",
             "AGENT_SANDBOX_GITHUB_RELAY_CA_FILE",
@@ -447,7 +444,6 @@ FAMILIES: tuple[Family, ...] = (
             "SHARED_READY_TIMEOUT",
         ),
         prefixes=(
-            "AGENT_TUNNEL_",
             "AGENT_MCP_TUNNEL_",
             "AGENT_CONTROL_PLANE_TUNNEL_",
             "AGENT_GITHUB_TUNNEL_",
@@ -493,6 +489,7 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "CLAUDE_CODE_VERSION",
             "CODEX_VERSION",
+            "GROK_VERSION",
             "KILO_VERSION",
             "OPENCODE_VERSION",
             "PI_VERSION",
@@ -666,49 +663,18 @@ FAMILIES: tuple[Family, ...] = (
         ),
         prefixes=("PGADMIN_",),
     ),
-    # -- retired ----------------------------------------------------------
-    Family(
-        "retired",
-        "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
-        "startup can refuse them (accounts.config.refuse_retired_configuration, the "
-        "host's retired_configuration and deploy.sh): a deployment that still sets one "
-        "was never reviewed for the cutover.",
-        names=(
-            "AGENT_AUTH_MODE",
-            "AGENT_GATEWAY_URL",
-            "AGENT_GATEWAY_SSH_HOST",
-            "AGENT_SESSION_REDIRECT_URI",
-            "AGENT_WEB_GATEWAY_URL",
-            "AGENT_WEB_FEATURE_RAG",
-            "AGENT_ONCALL_DISPATCH_TOKEN",
-            "AGENT_ONCALL_USER_ID",
-            "GATEWAY_AUTHORIZE_URL",
-            "GATEWAY_BASE_URL",
-            "GATEWAY_GRANT_BASE_PATH",
-            "GATEWAY_GRANT_BINDING_ID",
-            "GATEWAY_GRANT_DISPATCH_TOKEN",
-            "GATEWAY_ISSUER",
-            "GATEWAY_JWKS_URL",
-            "IDENTITY_ALLOWED_REDIRECTS",
-            "IDENTITY_ISSUER",
-            "IDENTITY_JWT_PRIVATE_KEY",
-            "IDENTITY_JWT_RETIRING_PUBLIC_KEYS",
-        ),
-    ),
-    Family(
-        "retired",
-        "The settings root key's retired name. Named only so the keys service, the "
-        "control plane (deployment.key_files.refuse_retired_settings_root) and deploy.sh "
-        "can refuse a start that gives it without AGENT_SETTINGS_ENCRYPTION_KEY, and say "
-        "to move its value there.",
-        names=("AGENT_SESSION_SECRET",),
-    ),
     # -- tooling ----------------------------------------------------------
     Family(
         "tooling",
-        "Test seams of the host scripts: the tests point them at a temporary root, "
-        "CPU and KVM description and Docker daemon file.",
-        names=("KATA_EXTRACT_ROOT", "KATA_CPUINFO", "KATA_KVM_DEVICE", "DOCKER_DAEMON_JSON"),
+        "Test seams of the host scripts and the CI runner provisioning script: the tests "
+        "point them at a temporary root, CPU and KVM description and Docker daemon file.",
+        names=(
+            "KATA_EXTRACT_ROOT",
+            "KATA_CPUINFO",
+            "KATA_KVM_DEVICE",
+            "DOCKER_DAEMON_JSON",
+            "CI_RUNNER_ROOT",
+        ),
     ),
     Family(
         "tooling",

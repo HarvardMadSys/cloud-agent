@@ -7,7 +7,7 @@ inside the writing transaction. Every transaction that notifies takes
 Postgres's single notify lock at commit and holds it through its WAL flush, so
 no two of them commit together, and a streaming turn uploads its events
 several times a second. The writers of job events now name what they changed
-here instead, after their own commit (migration ``0130_drop_event_notify_trigger``).
+here instead, after their own commit.
 
 A wake is only a hint to read again: the rows stay the record, and a reader
 that misses one reads on its own backstop clock.
@@ -28,8 +28,8 @@ JOB_EVENTS_CHANNEL = "agent_job_events"
 #: object ``{"user", "kind", "id"}``, as the owner triggers send it.
 OWNER_CHANGES_CHANNEL = "agent_owner_changes"
 #: The channel idle hosts wait on (``cloud_agent.workers.work_signal``). The
-#: ``agent_jobs`` trigger names a host or a turn on it (migration ``0129``); a
-#: queued environment run is announced here too, by its writer.
+#: ``agent_jobs`` trigger names a host or a turn on it; a queued environment
+#: run is announced here too, by its writer.
 WORK_CHANNEL = "agent_work_available"
 #: What starts the payload that announces a queued environment run, followed by
 #: the run's id. Neither a host name nor a turn's payload can start with it.

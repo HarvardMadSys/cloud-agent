@@ -17,13 +17,8 @@ from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
 from cloud_agent_host.service.local_settings import sandbox_resource_setting
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
-from cloud_agent_shared.model_connections import (
-    HOST_MODEL_CONNECTION_CAPABILITIES,
-    MODEL_RELAY_CAPABILITY,
-    MODEL_RELAY_OWNER_CAPABILITY,
-    MODEL_RELAY_URL_ENV,
-)
+from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, MODEL_RELAY_URL_ENV
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.shared_protocol import (
     SANDBOX_BROWSER_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
@@ -54,6 +49,8 @@ def _steerable_runtime_capabilities() -> list[str] | None:
     """Mid-turn input capabilities of the registered runtimes.
 
     None when any registered runtime cannot run as a shared-live resident.
+    A runtime forks at a turn, except one the catalog says has no fork (Grok
+    Build, Muse Code, Antigravity), which must declare none.
     """
     steerable: list[str] = []
     for runtime_id in registered_runtimes():
@@ -63,7 +60,7 @@ def _steerable_runtime_capabilities() -> list[str] | None:
             return None
         if (
             runtime_capabilities.resident_transport != "supervisor_live"
-            or runtime_capabilities.fork != "at_anchor"
+            or runtime_capabilities.fork != ("at_anchor" if runtime_forks(runtime_id) else "none")
             or not runtime_capabilities.concurrent_shared_workspace
         ):
             return None
@@ -145,23 +142,17 @@ def _shared_live_host_capabilities(
 def _environment_host_capabilities(backend: SandboxBackend, stamp: dict[str, Any]) -> list[str]:
     """What this host advertises, at enrollment, on every heartbeat and in every claim.
 
-    Environments and model connections only beside proven shared-live support.
+    The model relay only beside proven shared-live support.
     """
     capabilities = _shared_live_host_capabilities(backend, stamp)
     if not capabilities:
         return []
     return [
         *capabilities,
-        ENVIRONMENT_SNAPSHOT_CAPABILITY,
-        *HOST_MODEL_CONNECTION_CAPABILITIES,
         # Only a host whose sandboxes reach the model relay runs a turn on a
         # relayed connection: one the deployment provides, or an owner's that
         # the control plane keeps the key of.
-        *(
-            [MODEL_RELAY_CAPABILITY, MODEL_RELAY_OWNER_CAPABILITY]
-            if (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip()
-            else []
-        ),
+        *([MODEL_RELAY_CAPABILITY] if (os.environ.get(MODEL_RELAY_URL_ENV) or "").strip() else []),
     ]
 
 

@@ -88,6 +88,8 @@ export function createFixture() {
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
+      // Each job's stored events, as `/thread/events` serves them; a spec sets them.
+      threadEvents: {},
       unknown: [],
     };
   }
@@ -371,8 +373,13 @@ export function createFixture() {
           },
         ],
       });
-    } else if (/\/thread\/events$/.test(api)) json(res, { events: [], next_cursor: 0 });
-    else if (/\/thread\/environment$/.test(api))
+    } else if (/\/thread\/events$/.test(api)) {
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(
+        (event) => event.id > after,
+      );
+      json(res, { events, next_cursor: events.at(-1)?.id ?? after });
+    } else if (/\/thread\/environment$/.test(api))
       json(res, {
         environment_id: null,
         environment_name: null,
@@ -383,6 +390,8 @@ export function createFixture() {
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
+    // Asked for once a turn's stored events name an attempt.
+    else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
     else if (/\/terminals$/.test(api)) {
       if (req.method === 'POST')
         state.terminals.push({

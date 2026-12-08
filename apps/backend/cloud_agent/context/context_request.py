@@ -238,11 +238,39 @@ class _Tally:
         self.chars += chars
 
 
+@dataclass(slots=True)
+class _Totals:
+    """One category's running totals; its model is built once, from the sums."""
+
+    entries: int = 0
+    chars: int = 0
+    tokens: int = 0
+    truncated: int = 0
+
+    def category(self, key: str) -> CompositionCategory:
+        return CompositionCategory(
+            key=key,
+            entries=self.entries,
+            chars=self.chars,
+            tokens=self.tokens,
+            truncated_entries=self.truncated,
+        )
+
+
+#: One carried item as the walk keeps it: ``(category, label, event_id, job_id,
+#: turn_no, chars, tokens, truncated, preview)``, label and preview as stored.
+#: Only the entries a composition lists become models (:func:`_listed`): a model
+#: per item gave the cyclic collector two more long-lived objects to track for
+#: each row read, which brings on full collections, while an exact tuple of
+#: plain values stops being tracked at the collector's first pass.
+_Item = tuple[str, str, int | None, str, int, int, int, bool, Any]
+
+
 @dataclass
 class _Walk:
     """Running state while stored content is assigned to this request."""
 
-    entries: list[CompositionEntry] = field(default_factory=list)
+    entries: list[_Item] = field(default_factory=list)
     excluded: dict[str, _Tally] = field(
         default_factory=lambda: {
             key: _Tally()
@@ -258,22 +286,36 @@ def row_tokens(row: Mapping[str, Any]) -> int:
     )
 
 
-def _entry(
-    row: Mapping[str, Any], category: str, label: str, job_id: str, turn_no: int
-) -> CompositionEntry:
+def _item(row: Mapping[str, Any], category: str, label: str, job_id: str, turn_no: int) -> _Item:
     chars = int(row.get("chars") or 0)
     stored = row.get("stored_chars")
     truncated = bool(row.get("truncated")) or (isinstance(stored, int) and stored > chars)
+    return (
+        category,
+        label,
+        row.get("id"),
+        job_id,
+        turn_no,
+        chars,
+        row_tokens(row),
+        truncated,
+        row.get("preview"),
+    )
+
+
+def _listed(item: _Item) -> CompositionEntry:
+    """A listed item's model, its label and preview clipped for display."""
+    category, label, event_id, job_id, turn_no, chars, tokens, truncated, preview = item
     return CompositionEntry(
         category=category,
         label=label[:200],
-        event_id=row.get("id"),
+        event_id=event_id,
         job_id=job_id,
         turn_no=turn_no,
         chars=chars,
-        tokens=row_tokens(row),
+        tokens=tokens,
         truncated=truncated,
-        preview=" ".join(str(row.get("preview") or "").split())[:200],
+        preview=" ".join(str(preview or "").split())[:200],
     )
 
 
@@ -347,7 +389,7 @@ def walk_composition(
             walk.excluded["compacted"].add(int(turn.get("chars") or 0))
             continue
         walk.entries.append(
-            _entry(row, "user_messages", "prompt", str(turn["job_id"]), int(turn["turn_no"]))
+            _item(row, "user_messages", "prompt", str(turn["job_id"]), int(turn["turn_no"]))
         )
     for event in events:
         category = event_category(event)
@@ -362,7 +404,7 @@ def walk_composition(
         if category == "tool_results":
             label = tool_names.get(str(event.get("tool_use_id") or ""), "") or "tool result"
         walk.entries.append(
-            _entry(event, category, label or category, str(event["job_id"]), int(event["turn_no"]))
+            _item(event, category, label or category, str(event["job_id"]), int(event["turn_no"]))
         )
     walk.excluded["superseded_attempts"].entries += int(superseded.get("entries") or 0)
     walk.excluded["superseded_attempts"].chars += int(superseded.get("chars") or 0)
@@ -377,25 +419,23 @@ def reconstructed(
     events_capped: bool,
 ) -> ReconstructedComposition:
     """Totals per category over every entry, and the largest entries listed."""
-    totals: dict[str, CompositionCategory] = {}
-    for entry in walk.entries:
-        known = totals.setdefault(
-            entry.category,
-            CompositionCategory(
-                key=entry.category, entries=0, chars=0, tokens=0, truncated_entries=0
-            ),
-        )
+    totals: dict[str, _Totals] = {}
+    for category, _, _, _, _, chars, tokens, truncated, _ in walk.entries:
+        known = totals.get(category)
+        if known is None:
+            known = totals[category] = _Totals()
         known.entries += 1
-        known.chars += entry.chars
-        known.tokens += entry.tokens
-        known.truncated_entries += int(entry.truncated)
-    kept = sorted(walk.entries, key=lambda entry: -entry.tokens)[:MAX_REQUEST_ENTRIES]
+        known.chars += chars
+        known.tokens += tokens
+        known.truncated += truncated
+    # By tokens, largest first; the sort is stable, so equal tokens keep transcript order.
+    kept = sorted(walk.entries, key=lambda item: -item[6])[:MAX_REQUEST_ENTRIES]
     return ReconstructedComposition(
-        categories=[totals[key] for key in CATEGORY_ORDER if key in totals],
-        entries=kept,
+        categories=[totals[key].category(key) for key in CATEGORY_ORDER if key in totals],
+        entries=[_listed(item) for item in kept],
         entries_total=len(walk.entries),
         entries_omitted=len(walk.entries) - len(kept),
-        estimated_tokens=sum(entry.tokens for entry in walk.entries),
+        estimated_tokens=sum(known.tokens for known in totals.values()),
         boundary=boundary,
         excluded={
             key: ExcludedContent(entries=tally.entries, chars=tally.chars)

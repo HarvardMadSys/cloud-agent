@@ -15,7 +15,6 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request, Response
-from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -23,11 +22,10 @@ from starlette.responses import JSONResponse, PlainTextResponse
 
 from cloud_agent.api._database_unavailable import DatabaseUnavailableGuard
 from cloud_agent.api._parameters import refuse_unstorable_parameters
-from cloud_agent.api._sensitive_routes import no_store
+from cloud_agent.api._sensitive_routes import no_store, validation_answer
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.logging_utils import configure_process_logging, get_logger
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable
-from cloud_agent_shared.storable_text import encodable_json
 
 logger = get_logger(__name__)
 
@@ -61,6 +59,17 @@ def install_repository_access_errors(app: FastAPI) -> None:
 ADMIN_READ_PREFIXES = ("/admin",)
 
 
+async def answer_validation_error(request: Request, exc: Exception) -> Response:
+    """Every listener's answer to a request that failed validation.
+
+    Where each error is and why, never the input it refused
+    (``api/_sensitive_routes.py``): the control plane's API and its MCP
+    listener both install it.
+    """
+    assert isinstance(exc, RequestValidationError)
+    return validation_answer(exc.errors())
+
+
 def install_admin_no_store(
     app: FastAPI, *, prefixes: tuple[str, ...] = ADMIN_READ_PREFIXES
 ) -> None:
@@ -68,42 +77,18 @@ def install_admin_no_store(
 
     A route dependency can set a header on a response the route returns, but
     FastAPI builds a fresh response for a raised refusal and for its own
-    validation errors. These handlers wrap the defaults instead of replacing
-    them (the validation answer keeps the default's shape, with what it repeats
-    made encodable), and are registered here rather than as middleware:
-    middleware would also sit in front of the event streams, which are
-    long-lived by design.
+    validation errors. These handlers answer a refusal as FastAPI's default
+    does and a validation error as every listener does
+    (:func:`answer_validation_error`), and are registered here rather than as
+    middleware: middleware would also sit in front of the event streams, which
+    are long-lived by design.
     """
     normalized = tuple(prefix.rstrip("/") for prefix in prefixes)
 
     async def with_no_store(request: Request, exc: Exception) -> Response:
         response: Response
         if isinstance(exc, RequestValidationError):
-            path = request.url.path.rstrip("/")
-            if path in {
-                "/admin/agent/settings",
-                "/admin/agent/database-tools/setup",
-            } or path.startswith("/admin/agent/database/"):
-                # Validation errors normally echo invalid input. Settings,
-                # pgAdmin setup and query filters can contain credentials,
-                # even when the request body is malformed.
-                response = JSONResponse(
-                    status_code=422,
-                    content={
-                        "detail": [
-                            {"loc": error["loc"], "msg": error["msg"], "type": error["type"]}
-                            for error in exc.errors()
-                        ]
-                    },
-                )
-            else:
-                # FastAPI's own answer, which repeats each refused input. Half
-                # a surrogate pair is replaced in what it repeats: Starlette
-                # writes UTF-8, which has none, and the 422 would be a 500.
-                response = JSONResponse(
-                    status_code=422,
-                    content={"detail": encodable_json(jsonable_encoder(exc.errors()))},
-                )
+            response = await answer_validation_error(request, exc)
         else:
             response = await http_exception_handler(request, exc)  # type: ignore[arg-type]
         if any(
@@ -269,6 +254,7 @@ def create_app() -> FastAPI:
         auth_account,
         auth_browser,
         auth_phone,
+        auth_provider,
         compute_registration,
         context,
         environments,
@@ -393,13 +379,15 @@ def create_app() -> FastAPI:
     # others rather than inside ``routes.py`` because sign-out authenticates
     # nothing on entry.
     app.include_router(session.router)
-    # The account system: sign-in, phone codes, the browser's accounts, the
-    # owner's own account, the waiting list and their administration.
+    # The account system: sign-in, phone codes, the identity provider, the
+    # browser's accounts, the owner's own account, the waiting list and their
+    # administration.
     for local_router in (
         auth.router,
         auth_account.router,
         auth_browser.router,
         auth_phone.router,
+        auth_provider.router,
         waitlist.router,
         admin_accounts.router,
         admin_account_mail.router,
@@ -461,6 +449,7 @@ def create_mcp_app() -> FastAPI:
         **_NO_DOCS,
     )
     app.include_router(mcp_relay.router)
+    app.add_exception_handler(RequestValidationError, answer_validation_error)
     # A tool call that meets a database restart is one for the agent to retry.
     app.add_middleware(DatabaseUnavailableGuard)
 

@@ -807,21 +807,20 @@ describe('useAgentJob live turn rows', () => {
       await waitFor(() => expect(result.current.job?.id).toBe(followUp.id));
       // The earlier turns stay on screen while the new activity is read.
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      // The last two turns are read again in full; the ones before them are
-      // kept as they are.
-      expect(readCursors()).toEqual([0, 3]);
+      // Every turn had ended when it was read, so only what follows them is read.
+      expect(readCursors()).toEqual([0, 9]);
 
-      await act(async () => resolveEvents(log.filter((row) => row.id > 3)));
+      await act(async () => resolveEvents(log.filter((row) => row.id > 9)));
       expect(result.current.loading).toBe(false);
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       expect(result.current.job?.historyTurns?.map((row) => row.events.length)).toEqual([3, 3, 3]);
       expect(vi.mocked(streamAgentJob).mock.calls.at(-1)![1].lastEventId).toBe(10);
     });
 
-    it('reads a write to the ended turn that committed after the next turn began', async () => {
-      const turns = [turn('turn-1', 1), turn('turn-2', 2), turn('turn-3', 3)];
-      // Turn 2's snapshot event took id 5 and was still committing when turn
-      // 3 stored 6 and 7, so the first read could not see it.
+    it('reads again the turn before one claimed during the read', async () => {
+      const turns = [turn('turn-1', 1), turn('turn-2', 2), turn('turn-3', 3, 'queued')];
+      // Turn 3 was claimed after its row was read, so turn 2 may have ended during
+      // the read: had its event 5 still been committing then, the read missed it.
       const snapshot = stored(5, turns[1]);
       const log = [
         ...[1, 2].map((id) => stored(id, turns[0])),
@@ -836,6 +835,7 @@ describe('useAgentJob live turn rows', () => {
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 6, 7]);
 
       log.push(snapshot);
+      turns[2] = { ...turns[2], state: 'succeeded' };
       const followUp = turn('turn-4', 4, 'running');
       turns.push(followUp);
       log.push(stored(8, followUp));
@@ -846,7 +846,7 @@ describe('useAgentJob live turn rows', () => {
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     });
 
-    it('reads its own turn and the one before it again when it ends', async () => {
+    it('reads only its own turn again when it ends', async () => {
       const turns = [turn('turn-1', 1), turn('turn-2', 2), turn('turn-3', 3, 'running')];
       const log = [
         ...[1, 2].map((id) => stored(id, turns[0])),
@@ -862,7 +862,7 @@ describe('useAgentJob live turn rows', () => {
       turns[2] = { ...turns[2], state: 'succeeded' };
       act(() => stream.onEvent(log[6]));
       await act(async () => stream.onFinished?.({ state: 'succeeded', published_pr_url: null }));
-      await waitFor(() => expect(readCursors()).toEqual([0, 2]));
+      await waitFor(() => expect(readCursors()).toEqual([0, 4]));
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.events.map((row) => row.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     });

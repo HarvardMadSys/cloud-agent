@@ -17,25 +17,31 @@ import {
   type ReactNode,
 } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import {
   bindPhone,
   changePassword,
   deleteOwnAccount,
   getOwnAccount,
   requestEmailBind,
+  startProviderLink,
+  unlinkProvider,
   type OwnerProof,
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { departure } from '@/lib/utils/tripReturn';
+import { leaveFor } from '../agents/githubAccess';
 import { AccountField, AccountNotice } from './AccountFrame';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
 import { PhoneCodeFields } from './PhoneCodeFields';
+import { ProviderSignInAgain, useProviderRefusal } from './ProviderSignIn';
 import { validNewPassword } from './passwordPolicy';
+import { arrivedLinked, clearLinkedFlag, rememberProviderTrip } from './providerTrip';
 import { useAuthOptions } from './useAuthOptions';
 
-type Purpose = 'set_password' | 'bind_email' | 'delete_account';
+type Purpose = 'set_password' | 'bind_email' | 'delete_account' | 'link_provider';
 
 /** What an open form is given: close with a notice for its row, or cancel. */
 interface FormProps {
@@ -89,6 +95,7 @@ function AccountRow({
   action,
   actionName,
   danger = false,
+  initialNotice,
   form,
 }: {
   label: string;
@@ -96,10 +103,12 @@ function AccountRow({
   action?: string;
   actionName?: string;
   danger?: boolean;
+  /** A notice to show when the row first appears, as if a form had just closed with it. */
+  initialNotice?: string | null;
   form?: (props: FormProps) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null | undefined>(initialNotice);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const opened = useRef(false);
@@ -243,24 +252,55 @@ function OwnerProofFields({
         siteKey={siteKey}
       />
     );
+  // Signed in only with the provider: having signed in recently is the proof.
+  if (account.provider_linked) return null;
   return <p className="text-sm text-muted">{t('security.noProof')}</p>;
 }
 
-function useAction() {
-  const [error, setError] = useState<string | null>(null);
+/** A form's request: busy while out, and its failure described by `describe`. */
+function useAction(describe: (cause: unknown) => string = getErrorMessage) {
+  const [failed, setFailed] = useState<{ error: string | null; code: string | null }>({
+    error: null,
+    code: null,
+  });
   const [busy, setBusy] = useState(false);
+  // An error the form finds itself has no refusal type.
+  const setError = (error: string | null) => setFailed({ error, code: null });
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      // The refusal's type, for a form that offers a way past it.
+      setFailed({ error: describe(cause), code: cause instanceof APIError ? cause.code : null });
     } finally {
       setBusy(false);
     }
   }
-  return { error, setError, busy, run };
+  return { error: failed.error, code: failed.code, setError, busy, run };
+}
+
+/**
+ * A form's error. When the server wants a recent sign-in as the proof (an
+ * account that signs in only with its provider), the way to sign in again.
+ */
+function ActionError({
+  error,
+  code,
+  provider,
+}: {
+  error: string | null;
+  code: string | null;
+  provider: SignInProvider | null | undefined;
+}) {
+  if (!error) return null;
+  return (
+    <>
+      <AccountNotice error>{error}</AccountNotice>
+      {code === 'proof_required' && provider && <ProviderSignInAgain name={provider.name} />}
+    </>
+  );
 }
 
 function PasswordForm({
@@ -275,7 +315,7 @@ function PasswordForm({
   onChanged: () => void;
 }) {
   const t = useT();
-  const { error, setError, busy, run } = useAction();
+  const { error, code, setError, busy, run } = useAction();
   const [proof, setProof] = useState<OwnerProof>({});
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -295,7 +335,7 @@ function PasswordForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
       <OwnerProofFields
         account={account}
         purpose="set_password"
@@ -322,7 +362,7 @@ function EmailForm({
   onCancel,
 }: FormProps & { account: AccountIdentity; options: AuthOptions | null }) {
   const t = useT();
-  const { error, setError, busy, run } = useAction();
+  const { error, code, setError, busy, run } = useAction();
   const [proof, setProof] = useState<OwnerProof>({});
   const [email, setEmail] = useState('');
   function submit(event: FormEvent) {
@@ -338,7 +378,7 @@ function EmailForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
       <AccountField id="new-email" label={t('security.newEmail')}>
         <input
           id="new-email"
@@ -407,11 +447,11 @@ function PhoneForm({
 
 function DeleteForm({
   account,
-  siteKey,
+  options,
   onCancel,
-}: FormProps & { account: AccountIdentity; siteKey?: string | null }) {
+}: FormProps & { account: AccountIdentity; options: AuthOptions | null }) {
   const t = useT();
-  const { error, setError, busy, run } = useAction();
+  const { error, code, setError, busy, run } = useAction();
   const [proof, setProof] = useState<OwnerProof>({});
   const [confirm, setConfirm] = useState('');
   function submit(event: FormEvent) {
@@ -424,7 +464,7 @@ function DeleteForm({
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      <ActionError error={error} code={code} provider={options?.sign_in_provider} />
       <AccountField
         id="delete-confirm"
         label={t('security.typeToConfirm', { label: account.label })}
@@ -444,7 +484,7 @@ function DeleteForm({
         proof={proof}
         onProof={setProof}
         onError={setError}
-        siteKey={siteKey}
+        siteKey={options?.turnstile_site_key}
       />
       <FormActions
         submit={t('security.delete')}
@@ -552,7 +592,7 @@ function PhoneRow({ account, options, onChanged }: RowProps) {
 
 function PasswordRow({ account, options, onChanged }: RowProps) {
   const t = useT();
-  if (!account.has_password && !account.phone) return null;
+  if (!account.has_password && !account.phone && !account.provider_linked) return null;
   return (
     <AccountRow
       label={t('security.passwordLabel')}
@@ -562,6 +602,119 @@ function PasswordRow({ account, options, onChanged }: RowProps) {
       form={(props) => (
         <PasswordForm account={account} options={options} onChanged={onChanged} {...props} />
       )}
+    />
+  );
+}
+
+/**
+ * Proven as for any change of how the account signs in, off to the provider
+ * to sign in there; the callback links the account the owner signs in with to
+ * this one and returns to this page.
+ */
+function ProviderLinkForm({
+  account,
+  options,
+  name,
+  onCancel,
+}: FormProps & { account: AccountIdentity; options: AuthOptions | null; name: string }) {
+  const t = useT();
+  const { error, setError, busy, run } = useAction(
+    useProviderRefusal('providerSignIn.linkStartFailed'),
+  );
+  const [proof, setProof] = useState<OwnerProof>({});
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      const trip = departure(await startProviderLink(proof));
+      if (!trip.moved) rememberProviderTrip({ kind: 'link', returnTo: window.location.pathname });
+      leaveFor(trip.to);
+    });
+  }
+  return (
+    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
+      {error && <AccountNotice error>{error}</AccountNotice>}
+      <p className="text-sm text-muted">{t('providerSignIn.linkExplain', { name })}</p>
+      <OwnerProofFields
+        account={account}
+        purpose="link_provider"
+        proof={proof}
+        onProof={setProof}
+        onError={setError}
+        siteKey={options?.turnstile_site_key}
+      />
+      <FormActions
+        submit={t('providerSignIn.linkContinue', { name })}
+        busy={busy}
+        onCancel={onCancel}
+      />
+    </form>
+  );
+}
+
+/** Unlinks the provider's account; the server refuses while it is the only way to sign in. */
+function ProviderUnlinkForm({
+  name,
+  onChanged,
+  onDone,
+  onCancel,
+}: FormProps & { name: string; onChanged: () => void }) {
+  const t = useT();
+  const { error, busy, run } = useAction(useProviderRefusal('common.failed'));
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void run(async () => {
+      await unlinkProvider();
+      onDone(t('providerSignIn.unlinked', { name }));
+      onChanged();
+    });
+  }
+  return (
+    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
+      {error && <AccountNotice error>{error}</AccountNotice>}
+      <p className="text-sm text-muted">{t('providerSignIn.unlinkExplain', { name })}</p>
+      <FormActions submit={t('providerSignIn.unlink')} busy={busy} danger onCancel={onCancel} />
+    </form>
+  );
+}
+
+/** The provider's account, linked or not. Says once that a link was just made. */
+function ProviderLinkRow({ account, options, name, onChanged }: RowProps & { name: string }) {
+  const t = useT();
+  const [justLinked] = useState(arrivedLinked);
+  useEffect(() => {
+    if (justLinked) clearLinkedFlag();
+  }, [justLinked]);
+  const linked = account.provider_linked === true;
+  return (
+    <AccountRow
+      label={name}
+      value={
+        linked ? <Badge ok>{t('providerSignIn.linked')}</Badge> : t('providerSignIn.notLinked')
+      }
+      action={linked ? t('providerSignIn.unlink') : t('providerSignIn.link')}
+      actionName={t(linked ? 'providerSignIn.unlinkName' : 'providerSignIn.linkName', { name })}
+      initialNotice={justLinked && linked ? t('providerSignIn.linkedNotice', { name }) : null}
+      form={(props) =>
+        linked ? (
+          <ProviderUnlinkForm name={name} onChanged={onChanged} {...props} />
+        ) : (
+          <ProviderLinkForm account={account} options={options} name={name} {...props} />
+        )
+      }
+    />
+  );
+}
+
+/** Only on a deployment with a sign-in provider. */
+function ProviderRow({ account, options, onChanged }: RowProps) {
+  const provider = options?.sign_in_provider;
+  if (!provider) return null;
+  return (
+    <ProviderLinkRow
+      account={account}
+      options={options}
+      name={provider.name}
+      onChanged={onChanged}
     />
   );
 }
@@ -594,6 +747,7 @@ export function AccountSecurity({ isAdmin = false }: { isAdmin?: boolean }) {
         <EmailRow account={account} options={options} />
         <PhoneRow account={account} options={options} onChanged={reload} />
         <PasswordRow account={account} options={options} onChanged={reload} />
+        <ProviderRow account={account} options={options} onChanged={reload} />
       </Panel>
       <Panel label={t('security.dangerZone')}>
         <AccountRow
@@ -602,9 +756,7 @@ export function AccountSecurity({ isAdmin = false }: { isAdmin?: boolean }) {
           action={isAdmin ? undefined : t('security.deleteAction')}
           actionName={t('security.dangerZone')}
           danger
-          form={(props) => (
-            <DeleteForm account={account} siteKey={options?.turnstile_site_key} {...props} />
-          )}
+          form={(props) => <DeleteForm account={account} options={options} {...props} />}
         />
       </Panel>
     </div>

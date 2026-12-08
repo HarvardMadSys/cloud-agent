@@ -61,6 +61,9 @@ export const taskPageEn = {
   // A run of ordinary calls: its list, the toggle that shows each call's input
   // and result, and the mark on a call a subagent made.
   'transcript.calls': 'Tool calls',
+  // A long run's middle chips, folded into one that counts them, and the way back.
+  'transcript.moreCalls': '+{count} more',
+  'transcript.fewerCalls': 'Show fewer',
   'transcript.showCalls.one': 'Show tool call',
   'transcript.showCalls.other': 'Show tool calls',
   'transcript.hideCalls.one': 'Hide tool call',
@@ -158,6 +161,10 @@ export const taskPageEn = {
   // The pane that holds the workspace beside the conversation, and its seam.
   'workspace.region': 'Job workspace',
   'workspace.resize': 'Resize workspace',
+  // Full screen gives the workspace the whole window; Escape gives it back.
+  'workspace.fullScreen': 'Full screen',
+  'workspace.exitFullScreen': 'Exit full screen',
+  'workspace.exitFullScreenTitle': 'Exit full screen · Esc',
 
   'workspaceFiles.region': 'Workspace files',
   'workspaceFiles.unavailable': 'Unavailable',
@@ -175,6 +182,11 @@ export const taskPageEn = {
   'workspaceFiles.selectFile': 'Select a file to preview it here.',
   'workspaceFiles.symlink': 'Symlinks are not previewed.',
   'workspaceFiles.truncated': 'Preview truncated',
+  'workspaceFiles.previewLimited': 'Preview limited to the first {count} lines.',
+  // A Markdown file shows as a document or as its source, as on GitHub.
+  'workspaceFiles.markdownView': 'Markdown view',
+  'workspaceFiles.preview': 'Preview',
+  'workspaceFiles.source': 'Source',
 
   'terminal.region': 'Workspace terminal',
   'terminal.loadFailed': 'Could not load terminals',

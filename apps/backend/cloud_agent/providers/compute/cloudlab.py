@@ -21,6 +21,7 @@ from xml.etree import ElementTree
 import httpx
 from pydantic import Field, ValidationError, field_validator, model_validator
 
+from cloud_agent.domain.cloudlab import MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import normalize_user_public_key
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.ports.external.compute_provider import (
@@ -40,18 +41,7 @@ from cloud_agent.ports.external.compute_provider import (
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
-from cloud_agent.providers.compute.cloudlab_reservations import (
-    NODE_TYPE_CLUSTERS,
-    SCHEDULE_FIELDS,
-    may_wait,
-    plan,
-    portal_timestamp,
-    reservation_body,
-    reservation_request,
-    schedule_window,
-    slot_refusal,
-    wire_time,
-)
+from cloud_agent.providers.compute.cloudlab_reservations import SCHEDULE_FIELDS, portal_timestamp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -75,7 +65,7 @@ class CloudLabConfig(ComputeValue):
     # Empty preserves the profile's hardware choice for existing allocations.
     node_types: list[
         Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]{1,32}$")]
-    ] = Field(default_factory=list, max_length=20)
+    ] = Field(default_factory=list, max_length=MAX_CLOUDLAB_NODE_TYPES)
     node_type_binding: str = Field(
         default="phystype", min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
     )
@@ -89,9 +79,10 @@ class CloudLabConfig(ComputeValue):
     # marker the registry stores for explicitly unchecked CloudLab SSH.
     # "registration" pins the key supplied by the node's first-boot script.
     host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
-    # Set by an acquisition that found no preferred node free and reserved the
-    # earliest slot: the reservation group it made, which releasing the server
-    # deletes, and when CloudLab starts the experiment.
+    # Set by an earlier release's acquisition that found no preferred node free
+    # and reserved the earliest slot: the reservation group it made, which
+    # releasing the server deletes, and when CloudLab starts the experiment.
+    # Acquisitions no longer reserve.
     reservation_id: str | None = None
     scheduled_start_at: datetime | None = None
 
@@ -462,6 +453,23 @@ def _diagnostic_context(
             context["requested_hardware"] = value
             break
     return context
+
+
+def _attempt_name(
+    name: str, node_types: list[str], node_type: str | None, skipped: tuple[str, ...]
+) -> str:
+    """The experiment name for one submission of an acquisition.
+
+    An acquisition that moves on from an experiment CloudLab could not place
+    submits the next type seconds after deleting it, and CloudLab may still
+    hold the deleted experiment's name while it tears it down. So once a type
+    was skipped, each submission is named after its type's place in the list:
+    a type is tried again only an hour after its experiment was deleted. The
+    first submission keeps the plain name, within CloudLab's 16 characters.
+    """
+    if not skipped or node_type is None or node_type not in node_types:
+        return name
+    return f"{name[:13].rstrip('-')}-{node_types.index(node_type):02d}"
 
 
 def _acquire_payload(
@@ -850,117 +858,48 @@ class CloudLabProvider(ComputeProvider):
             ),
         )
 
-    async def _earliest_fit(
-        self, config: CloudLabConfig, node_type: str, context: dict[str, Any]
-    ) -> datetime | None:
-        """When one node of this type first fits for the experiment's duration.
+    def _candidates(
+        self, config: CloudLabConfig, skip: tuple[str, ...], context: dict[str, Any]
+    ) -> list[str | None]:
+        """The node types to submit, most preferred first.
 
-        None when the type's cluster is unknown here, or the search fails: the
-        type is then submitted unchecked, as it always was. The search only
-        reads; it reserves nothing.
-        """
-        if node_type not in NODE_TYPE_CLUSTERS:
-            return None
-        path = f"/resgroups/search?duration={config.duration}"
-        try:
-            response = await self._request(
-                "POST",
-                path,
-                config.credential_ref,
-                payload=reservation_body(config.project, config.group, node_type),
-                diagnostic_context=context,
-            )
-            data = self._json(response, method="POST", path=path, diagnostic_context=context)
-        except ProviderError:
-            return None
-        return portal_timestamp(data.get("start_at"))
-
-    async def _candidates(
-        self, request: AcquireRequest, config: CloudLabConfig, context: dict[str, Any]
-    ) -> tuple[list[str | None], tuple[str, datetime] | None]:
-        """The node types to submit in order, and the slot to reserve when none fits now.
-
-        An explicit node type binding wins over the preferences and is never
-        replaced; None submits the profile's own hardware choice unchanged.
+        Whether a type has a node free for the experiment's whole duration is
+        known only once CloudLab places the experiment: one whose free nodes
+        other projects have reserved is accepted, then failed within a minute.
+        Its reservation search cannot tell beforehand, since a project whose
+        reservations need approval gets no slot before the next business
+        morning. So the preferences go in order, less the types this
+        acquisition was refused (``skip``). An explicit node type binding wins
+        over them and is never replaced; None submits the profile's own
+        hardware choice unchanged.
         """
         explicit_type = config.bindings.get(config.node_type_binding)
         pinned = explicit_type is not None and (
             not isinstance(explicit_type, str) or bool(explicit_type.strip())
         )
-        if pinned:
-            checked = [explicit_type.strip()] if isinstance(explicit_type, str) else []
-        else:
-            checked = list(config.node_types)
-        candidates: list[str | None] = [] if pinned else list(checked)
-        schedule: tuple[str, datetime] | None = None
-        if checked:
-            order, earliest = await plan(
-                checked, lambda node_type: self._earliest_fit(config, node_type, context)
-            )
-            if not order and earliest is not None:
-                if not may_wait(earliest[1], allowed=request.schedule_when_unavailable):
-                    raise slot_refusal(
-                        *earliest,
-                        self._network_diagnostics(
-                            "POST", "/resgroups/search", context, "reserved_until"
-                        ),
-                    )
-                schedule = earliest
-                order = [earliest[0]]
-            if not pinned:
-                candidates = list(order)
-        return candidates or [None], schedule
-
-    async def _reserve(
-        self,
-        config: CloudLabConfig,
-        schedule: tuple[str, datetime],
-        name: str,
-        context: dict[str, Any],
-        payload: dict[str, Any],
-    ) -> tuple[str, dict[str, str | int | bool]]:
-        """Reserve the slot, then give the experiment request the same window.
-
-        There is no vendor idempotency key here either. A lost response leaves
-        at most a reservation that lapses at its end; the acquisition then
-        becomes unknown, as after a lost create, and never posts again blindly.
-        """
-        node_type, start = schedule
-        body = reservation_request(
-            config.project, config.group, node_type, start, config.duration, name
-        )
-        # The deployed Portal API uses a trailing slash for the collection, as
-        # for experiments: the bare path redirects, which credentials never follow.
-        response = await self._request(
-            "POST", "/resgroups/", config.credential_ref, payload=body, diagnostic_context=context
-        )
-        diagnostics = self._response_diagnostics(
-            response, "POST", "/resgroups/", context, reason_code="reservation_scheduled"
-        )
-        try:
-            data = self._json(
-                response, method="POST", path="/resgroups/", diagnostic_context=context
-            )
-            reservation_id = str(UUID(str(data["id"])))
-        except (ProviderError, KeyError, ValueError):
-            # Accepted, but unreadable: the reservation may exist.
+        if pinned or not config.node_types:
+            return [None]
+        candidates: list[str | None] = [
+            node_type for node_type in config.node_types if node_type not in skip
+        ]
+        if not candidates:
             raise ProviderError(
-                "result_unknown",
-                "CloudLab did not identify the reservation",
-                diagnostics={**diagnostics, "provider_reason_code": "invalid_create_response"},
-            ) from None
-        nodetypes = (data.get("nodetypes") or {}).get("nodetypes") or []
-        diagnostics["reservation_approved"] = bool(
-            nodetypes
-            and all(isinstance(item, dict) and item.get("approved_at") for item in nodetypes)
-        )
-        schedule_window(payload, start, config.duration)
-        return reservation_id, diagnostics
+                "capacity_unavailable",
+                "CloudLab could not place any preferred node type in the last hour.",
+                retryable=True,
+                diagnostics=self._network_diagnostics(
+                    "POST", "/experiments/", context, "preferred_types_refused"
+                ),
+            )
+        return candidates
 
     async def _cancel_reservation(
         self, config: CloudLabConfig, reservation_id: str, context: dict[str, Any]
     ) -> None:
-        """Delete a reservation this adapter made; it lapses at its end otherwise."""
+        """Delete a reservation this adapter made; it lapses at its end otherwise.
+
+        Acquisitions no longer reserve, but servers made before still hold theirs.
+        """
         with suppress(ProviderError):
             await self._request(
                 "DELETE",
@@ -991,15 +930,8 @@ class CloudLabProvider(ComputeProvider):
             operation_id=intent.operation_id,
             allocation_id=intent.allocation_id,
         )
+        candidates = self._candidates(config, request.skip_node_types, context)
         await self._require_profile(config, diagnostic_context=context)
-        candidates, schedule = await self._candidates(request, config, context)
-        reservation_id: str | None = None
-        reservation_diagnostics: dict[str, str | int | bool] = {}
-        if schedule is not None:
-            # A lost response raises result_unknown, as a lost create does.
-            reservation_id, reservation_diagnostics = await self._reserve(
-                config, schedule, name, context, payload
-            )
         for index, node_type in enumerate(candidates):
             selected_bindings = dict(config.bindings)
             response: httpx.Response | None = None
@@ -1009,6 +941,9 @@ class CloudLabProvider(ComputeProvider):
                 payload["bindings"] = _wire_bindings(
                     {**bindings, config.node_type_binding: node_type}
                 )
+            payload["name"] = attempt_name = _attempt_name(
+                name, config.node_types, node_type, request.skip_node_types
+            )
             try:
                 response = await self._request(
                     "POST",
@@ -1039,9 +974,6 @@ class CloudLabProvider(ComputeProvider):
             except ProviderError as exc:
                 if exc.code in {"result_unknown", "invalid_response"}:
                     return ProviderReceipt(outcome="unknown", diagnostics=exc.diagnostics)
-                if reservation_id is not None:
-                    # CloudLab refused the experiment: nothing will use the node.
-                    await self._cancel_reservation(config, reservation_id, context)
                 if exc.code == "capacity_unavailable":
                     if index + 1 < len(candidates):
                         continue
@@ -1063,18 +995,9 @@ class CloudLabProvider(ComputeProvider):
             ref_config = {
                 **validated,
                 "bindings": selected_bindings,
-                "name": name,
+                "name": attempt_name,
                 "external_id": external_id,
             }
-            if schedule is not None and reservation_id is not None:
-                ref_config["reservation_id"] = reservation_id
-                ref_config["scheduled_start_at"] = wire_time(schedule[1])
-                receipt_diagnostics.update(
-                    reserved_node_type=schedule[0],
-                    scheduled_start_at=wire_time(schedule[1]),
-                    reservation_id=reservation_id,
-                    reservation_approved=bool(reservation_diagnostics.get("reservation_approved")),
-                )
             ref = ResourceRef(external_id=external_id, config=ref_config)
             # Save the immutable resource ID and selected type immediately,
             # even if its subsequent status request fails.

@@ -172,10 +172,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
-        "src/components/features/agents/conversation/ChatMessages.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -275,7 +272,8 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
@@ -300,12 +298,6 @@
       "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
       "rules": {
         "complexity": ["error", 52]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": {
-        "complexity": ["error", 56]
       }
     },
     {
@@ -439,23 +431,12 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/ChatMessages.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1052
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
         "max-lines": [
           "error",
           {
-            "max": 869
+            "max": 867
           }
         ]
       }
@@ -488,7 +469,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1111
+            "max": 935
           }
         ]
       }
@@ -522,17 +503,6 @@
           "error",
           {
             "max": 911
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/conversation/useConversationScroll.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 819
           }
         ]
       }

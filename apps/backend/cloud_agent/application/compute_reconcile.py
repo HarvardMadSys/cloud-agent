@@ -116,6 +116,10 @@ _EXPIRY_GRACE = timedelta(minutes=10)
 # Every other operation of the allocation waits for it meanwhile; afterwards
 # it blocks, so a move can start and a retry can send the same target again.
 _EXTENSION_CONFIRMATION = timedelta(minutes=10)
+# How often an operation that found no node free checks again. Nothing is
+# reserved meanwhile, and each check asks the provider about every preferred
+# node type, so it waits longer than other retryable refusals.
+_CAPACITY_RECHECK_SECONDS = 300
 
 
 def _now() -> datetime:
@@ -438,7 +442,9 @@ class ComputeReconciler:
                         ),
                         "blocked_reasons": [{"code": code, "message": str(exc)}],
                     },
-                    retry=30 if retryable else None,
+                    retry=(_CAPACITY_RECHECK_SECONDS if code == "capacity_unavailable" else 30)
+                    if retryable
+                    else None,
                 )
             logger.warning(
                 "compute_operation_needs_attention",
@@ -681,12 +687,12 @@ class ComputeReconciler:
                 retry=60,
             )
             return
+        # The release goes to the Host as the bytes read beside this control
+        # plane: the bootstrap deploys only a stored profile's bundle by its
+        # reference, and the stored profile records this release only once the
+        # Host runs it, so a failed rollout can still restore the stored bundle.
         release_profile = profile.model_copy(
-            update={
-                "source_bundle": str(release.path),
-                "source_sha256": release.digest,
-                "deployment_sha": release.sha,
-            }
+            update={"source_sha256": release.digest, "deployment_sha": release.sha}
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
@@ -708,6 +714,7 @@ class ComputeReconciler:
                     None,
                     prerequisites=False,
                     reenroll=False,
+                    bundle=release.bundle,
                 )
                 if not deployed.ready:
                     await self._recover_failed_release(
@@ -1040,7 +1047,18 @@ class ComputeReconciler:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        if allocation.get("desired_state") != "present" and observation.state != "terminated":
+        # An experiment still waiting for its reserved start has no machine
+        # yet: there is no node scope to compare and no node to record.
+        not_started = (
+            observation.scheduled_start_at is not None
+            and not observation.nodes
+            and not allocation.get("nodes")
+        )
+        if (
+            allocation.get("desired_state") != "present"
+            and observation.state != "terminated"
+            and not not_started
+        ):
             expected = {
                 (node["provider_node_id"], node["instance_identity"])
                 for node in allocation.get("nodes", [])
@@ -1066,7 +1084,9 @@ class ComputeReconciler:
                 "expires_at": observation.expires_at,
                 "expiration_known": observation.lease_known,
                 "scope_complete": observation.scope_complete,
-                "nodes": [
+                "nodes": None
+                if not_started
+                else [
                     {
                         "provider_node_id": node.provider_node_id,
                         "instance_identity": node.instance_identity,
@@ -1172,14 +1192,21 @@ class ComputeReconciler:
         }
 
     async def _checkpoint(
-        self, operation: dict[str, Any], step: str, result: dict[str, Any] | None = None
+        self,
+        operation: dict[str, Any],
+        step: str,
+        result: dict[str, Any] | None = None,
+        *,
+        drop: tuple[str, ...] = (),
     ) -> None:
+        """Save a step and merge ``result``, first removing the ``drop`` keys."""
         if not await self.repository.checkpoint_operation(
-            **self._fence(operation), step=step, result=result
+            **self._fence(operation), step=step, result=result, drop=drop
         ):
             raise StorageConflict(ConflictCode.OPERATION_LEASE_LOST)
         operation["step"] = step
-        operation["result"] = {**operation.get("result", {}), **(result or {})}
+        kept = {k: v for k, v in operation.get("result", {}).items() if k not in drop}
+        operation["result"] = {**kept, **(result or {})}
 
     async def _finish(
         self,

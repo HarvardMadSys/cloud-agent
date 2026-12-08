@@ -11,9 +11,10 @@ serving an API that fails at every call.
 from __future__ import annotations
 
 import asyncio
+import gc
 import inspect
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
@@ -37,7 +38,7 @@ from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.work_signal import WorkSignal
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Coroutine
+    from collections.abc import AsyncIterator, Coroutine, Iterator
 
     import asyncpg
     from fastapi import FastAPI
@@ -358,6 +359,38 @@ async def _shutdown_lifespan(
     return errors
 
 
+@contextmanager
+def _startup_heap_frozen() -> Iterator[None]:
+    """Leave what startup built out of every full garbage collection until shutdown.
+
+    A full (generation-2) collection walks every tracked object while it holds
+    the GIL, on whichever thread runs it, so each one stalls every request in
+    flight. About 226,000 of the objects it walked are startup's: the modules,
+    the routes and their models, the pool, the clients. They last as long as the
+    process and are never garbage, yet walking them was half of each pass. The
+    pass inside a Context read of 50 turns of 1,000 tool calls fell from about
+    200 ms to under 100 ms with them frozen.
+
+    What it costs: a frozen object is never reclaimed as cyclic garbage.
+    Reference counting still frees it, and only what exists now is frozen, so
+    whatever is allocated later is collected as before; something built here
+    and later dropped inside a reference cycle would stay until shutdown. Startup
+    pays one full collection, about 0.1 s, which also clears its own garbage
+    first. Frozen objects leave the long-lived count that paces full passes, so
+    those come about a third more often, each half as long: total collection
+    time fell by about a quarter under mixed load.
+
+    Released at shutdown, so a process that starts the application more than
+    once, as the test suite does, keeps nothing frozen between runs.
+    """
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 @asynccontextmanager
 async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     app: FastAPI, *, background: bool = True, source_control: bool | None = None
@@ -381,12 +414,10 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
 
     import httpx
 
-    from cloud_agent.accounts.config import refuse_retired_configuration
     from cloud_agent.application.profiling_control import (
         PolicySnapshots,
         ProfilingControlService,
     )
-    from cloud_agent.deployment.key_files import refuse_retired_settings_root
     from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
     from cloud_agent.mcp.runtime import close_host, maintain_host_sessions
@@ -402,11 +433,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     from cloud_agent.workers.capacity_history import prune_host_capacity_history
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
-    # Before the database is touched at all: a deployment still configured for
-    # the removed Gateway integration stops here, with the variables named, and
-    # so does one whose settings root key still has its retired name.
-    refuse_retired_configuration()
-    refuse_retired_settings_root()
     dsn = os.environ.get(ENV_DATABASE_URL, "")
     if not dsn:
         raise RuntimeError(f"{ENV_DATABASE_URL} must be set")
@@ -621,7 +647,9 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         local_measurement_writer = MeasurementWriter()
         reset_writer(local_measurement_writer)
         writer_installed = True
-        yield
+        # The last step of startup: everything long-lived is built.
+        with _startup_heap_frozen():
+            yield
     except BaseException as exc:
         primary = exc
         raise

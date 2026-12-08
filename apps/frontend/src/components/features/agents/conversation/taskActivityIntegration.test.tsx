@@ -454,7 +454,13 @@ describe('task and delegation activity in the conversation', () => {
     const rows = toDisplayJob(job, { events }).events;
     render(<EventRow event={rows[0]} />);
     expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-    expect(screen.getByText('review__task: Review the change')).toBeInTheDocument();
+    const chip = screen.getByRole('listitem');
+    expect(chip).toHaveAttribute('title', 'review__task: Review the change · Result received');
+    expect(within(chip).getByText('review__task')).toBeInTheDocument();
+    expect(within(chip).getByText('Review the change')).toBeInTheDocument();
+    // Drawn as a call to its server, not as one that starts a subagent.
+    expect(chip.querySelector('[data-tool-kind]')).toHaveAttribute('data-tool-kind', 'mcp');
+    expect(within(chip).getByText('session ·')).toBeInTheDocument();
     expect(buildActivityOverview(rows).subagents).toEqual([]);
     cleanup();
 

@@ -9,11 +9,14 @@ hosts look for it. ``tests/external`` runs the same steps against real Docker.
 from __future__ import annotations
 
 import errno
+import hashlib
+import io
 import json
 import logging
 import re
 import shlex
 import subprocess
+import tarfile
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -46,6 +49,7 @@ from cloud_agent_host.runtime_images import (
 from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
 from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.runtime_catalog import runtime_release
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
 IMAGE = "freeinference-cloud-agent-job:staging"
@@ -105,6 +109,8 @@ class FakeDocker:
         #: ``--cpus`` above them, and what ``info`` exits with.
         self.ncpu = 8
         self.info_exit = 0
+        #: The sandbox image's architecture, as Docker names it.
+        self.architecture = "amd64"
         #: What listing this deployment's downloaded versions exits with.
         self.held_ls_exit = 0
         #: The daemon's clock, in seconds, and when each container was made,
@@ -118,6 +124,8 @@ class FakeDocker:
         args = argv[1:]
         self.calls.append(args)
         verb = args[0]
+        if args[:4] == ["image", "inspect", "--format", "{{.Architecture}}"]:
+            return self._done(f"{self.architecture}\n")
         if args[:3] == ["image", "inspect", "--format"]:
             # ``{{json .Config.Labels}}`` of each image named.
             return self._done("\n".join(json.dumps(self.labels.get(i)) for i in args[4:]))
@@ -819,6 +827,194 @@ def test_ready_targets_keep_the_short_retry_when_stale_image_removal_times_out(d
     assert downloads._cleanup_due
     assert stale in docker.images
     assert ["rmi", stale] in docker.calls
+
+
+# ── a vendor's release ────────────────────────────────────────────────────
+
+MUSE = "1.4.25-R9361.1"
+
+
+def test_a_vendor_release_is_fetched_at_its_pinned_digest_and_only_asked_its_version(docker):
+    """Meta's file for the image's architecture; nothing of it runs but ``--version``."""
+    docker.scripts_output = f"Muse Code 1.4.25 ({MUSE})\n"
+    probe = Probe()
+    downloads = _downloads(probe)
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = docker.ran("create")
+    asset = runtime_release("muse", MUSE).asset("amd64")
+    assert fetch[fetch.index("-c") + 1] == runtime_downloads._FETCH_RELEASE
+    # Meta's file is the binary itself: no tarball member to take out of it.
+    assert fetch[-6:] == [
+        f"/opt/runtimes/muse/{MUSE}",
+        asset.url,
+        asset.sha256,
+        "468724056",
+        "muse",
+        "",
+    ]
+    assert scripts[scripts.index("--network") + 1] == "none"
+    assert scripts[scripts.index("-c") + 1] == '"$1/bin/$2" --version'
+    assert scripts[-2:] == [f"/opt/runtimes/muse/{MUSE}", "muse"]
+    (checked,) = probe.calls
+    assert (checked["runtime_id"], checked["version"]) == ("muse", MUSE)
+    assert _reported(downloads, MUSE, "muse")["state"] == "ready"
+
+
+def test_a_tarball_release_names_the_one_member_that_is_the_binary(docker):
+    """Google's file is a tarball: the fetch is told which of its members is ``agy``."""
+    docker.scripts_output = "1.5.25\n"
+    downloads = _downloads()
+    downloads.apply([_target("1.5.25", runtime="antigravity")])
+
+    _run_once(downloads)
+
+    fetch, scripts, _clean = docker.ran("create")
+    asset = runtime_release("antigravity", "1.5.25").asset("amd64")
+    assert fetch[-6:] == [
+        "/opt/runtimes/antigravity/1.5.25",
+        asset.url,
+        asset.sha256,
+        "108905425",
+        "agy",
+        "antigravity",
+    ]
+    assert asset.url.endswith("/releases/download/1.5.25/agy_cli_linux_x64.tar.gz")
+    assert scripts[-2:] == ["/opt/runtimes/antigravity/1.5.25", "agy"]
+    assert _reported(downloads, "1.5.25", "antigravity")["state"] == "ready"
+
+
+def test_the_arm64_image_gets_the_arm64_file(docker):
+    docker.architecture = "arm64"
+    docker.scripts_output = f"Muse Code 1.4.25 ({MUSE})\n"
+    downloads = _downloads()
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    _run_once(downloads)
+
+    fetch = docker.ran("create")[0]
+    asset = runtime_release("muse", MUSE).asset("arm64")
+    assert fetch[-5:-2] == [asset.url, asset.sha256, "415897832"]
+    assert asset.url.endswith("file=muse-aarch64-linux")
+
+
+@pytest.mark.parametrize(
+    ("version", "architecture", "error"),
+    [
+        ("1.4.26-R1.1", "amd64", "muse 1.4.26-R1.1 is not a release the catalog pins"),
+        (MUSE, "s390x", f"muse {MUSE} has no release for s390x"),
+    ],
+)
+def test_a_release_the_catalog_has_no_file_for_is_never_fetched(
+    docker, version, architecture, error
+):
+    docker.architecture = architecture
+    downloads = _downloads()
+    downloads.apply([_target(version, runtime="muse")])
+
+    _run_once(downloads)
+
+    report = _reported(downloads, version, "muse")
+    assert (report["state"], report["error"]) == ("failed", error)
+    assert docker.ran("create") == []
+
+
+def test_a_failed_release_fetch_names_its_publisher(docker):
+    docker.fetch_exit = 1
+    docker.fetch_output = "sha256sum: WARNING: 1 computed checksum did NOT match"
+    downloads = _downloads()
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    _run_once(downloads)
+
+    error = _reported(downloads, MUSE, "muse")["error"]
+    assert error.startswith(f"could not download muse {MUSE} from Meta: ")
+    assert "did NOT match" in error
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_the_release_becomes_the_binary_only_if_its_digest_matches(tmp_path, matches):
+    """The fetch script itself, with ``curl`` standing in for the network."""
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "curl").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\n'
+        'printf "the release" > "$out"\n'
+    )
+    (fake / "curl").chmod(0o755)
+    digest = hashlib.sha256(b"the release" if matches else b"another file").hexdigest()
+    prefix = tmp_path / "opt" / "muse" / MUSE
+
+    arguments = [str(prefix), "https://example.test/muse", digest, "100", "muse", ""]
+    ran = subprocess.run(
+        ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments],
+        env={"PATH": f"{fake}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    binary = prefix / "bin" / "muse"
+    if matches:
+        assert ran.returncode == 0, ran.stderr
+        assert binary.read_bytes() == b"the release"
+        assert binary.stat().st_mode & 0o777 == 0o755
+        assert sorted(path.name for path in binary.parent.iterdir()) == ["muse"]
+    else:
+        assert ran.returncode != 0
+        assert not binary.exists()
+
+
+def _tarball(path, members: dict[str, bytes]) -> str:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("members", "kept"),
+    [
+        ({"antigravity": b"the binary", "README": b"not kept"}, b"the binary"),
+        ({"bin/antigravity": b"elsewhere"}, None),
+    ],
+)
+def test_a_tarball_gives_the_binary_its_named_member_and_nothing_else(tmp_path, members, kept):
+    """Only the member the catalog names, streamed to a name the script chooses."""
+    tarball = tmp_path / "release.tar.gz"
+    digest = _tarball(tarball, members)
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "curl").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\n'
+        f'cp "{tarball}" "$out"\n'
+    )
+    (fake / "curl").chmod(0o755)
+    prefix = tmp_path / "opt" / "antigravity" / "1.5.25"
+
+    arguments = [str(prefix), "https://example.test/agy.tar.gz", digest, "100000", "agy"]
+    ran = subprocess.run(
+        ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments, "antigravity"],
+        env={"PATH": f"{fake}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    binary = prefix / "bin" / "agy"
+    if kept is None:
+        assert ran.returncode != 0
+        assert not binary.exists()
+        return
+    assert ran.returncode == 0, ran.stderr
+    assert binary.read_bytes() == kept
+    assert binary.stat().st_mode & 0o777 == 0o755
+    assert sorted(path.name for path in prefix.rglob("*")) == ["agy", "bin"]
 
 
 # ── removing what nothing needs ───────────────────────────────────────────

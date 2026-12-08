@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
 from ..base import (
@@ -136,7 +137,7 @@ class PiRuntime(AgentRuntime):
         env = self._wrapper_env(model_base_url, credential)
         # The relay endpoints go to the bridge extension rather than the CLI:
         # pi is the one runtime whose MCP client is not the CLI.
-        self._accept_mcp(mcp_config, model_base_url=model_base_url, env=env)
+        self._accept_mcp(mcp_config, env=env)
         # models.json wants the model listed under the provider; the wrapper
         # cannot parse it back out of pi's argv without reimplementing pi's
         # option handling, so hand it over explicitly.
@@ -215,7 +216,7 @@ class PiRuntime(AgentRuntime):
         if not line:
             return []
         try:
-            event = json.loads(line)
+            event = parsed_cli_line(line)
         except json.JSONDecodeError:
             return [self._raw(line, "not json")]
         if not isinstance(event, dict):
@@ -484,9 +485,7 @@ class PiRuntime(AgentRuntime):
         self._check_effort(effort)
         return []
 
-    def _accept_mcp(
-        self, config: RuntimeMCPConfig, *, model_base_url: str, env: dict[str, str]
-    ) -> None:
+    def _accept_mcp(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Publish the relay endpoints for the image's own bridge to read.
 
         Both halves hold, and both were checked against the pinned binary
@@ -497,7 +496,7 @@ class PiRuntime(AgentRuntime):
         run with tools and one without, so an injected extension has nowhere to
         hide behind a turn that did not need one.
         """
-        self._wrapper_mcp_env(config, model_base_url=model_base_url, env=env)
+        self._wrapper_mcp_env(config, env=env)
 
     def capabilities(self) -> RuntimeCapabilities:
         """Take the platform's MCP relay, through the image's bridge, and an effort level.

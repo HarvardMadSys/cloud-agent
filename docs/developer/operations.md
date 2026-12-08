@@ -148,13 +148,11 @@ only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
 
 `AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
-it up apart from the database. `AGENT_SESSION_SECRET` is no longer read as a
-root, and a start that still names it without the root key is refused: set
-`AGENT_SETTINGS_ENCRYPTION_KEY` to its **same value** and remove it. Changing the
-root key needs the stored settings re-encrypted and a coordinated listener rollout;
-replacing the environment value alone makes existing ciphertext unreadable. The
-API refuses to replace or reset an existing credential encryption key without a
-separate re-encryption procedure.
+it up apart from the database. Changing the root key needs the stored settings
+re-encrypted and a coordinated listener rollout; replacing the environment value
+alone makes existing ciphertext unreadable. The API refuses to replace or reset
+an existing credential encryption key without a separate re-encryption
+procedure.
 
 Database access, the settings encryption root, recovery authentication, host
 provisioning, networking and listeners, host isolation, build routing, mounted
@@ -673,7 +671,7 @@ never as zero.
 |---|---|---|
 | Claude Code | Anthropic counters per response: uncached input, cache reads, cache writes, output | The three input counters added |
 | pi | The same counters per assistant message | The three input counters added |
-| Codex 0.145.0 | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
+| Codex (0.145.0, 0.174.0) | `thread/tokenUsage/updated` per model call: `inputTokens` (cached included), `cachedInputTokens`, `cacheWriteInputTokens`, `outputTokens`, `reasoningOutputTokens` | `inputTokens` |
 | OpenCode, Kilo | No verified counter shape; any counter they emit is shown as reported | Unknown |
 
 Only Codex reports reasoning tokens, which are part of the output and shown
@@ -846,8 +844,7 @@ the connection's diagnostics mark them unsupported.
   answers requests only.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
-  with an error that asks for its Streamable HTTP address, and a connection
-  saved on that transport fails the same way until it is added again.
+  with an error that asks for its Streamable HTTP address.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
@@ -893,6 +890,12 @@ keep a schema-compatible service and the migrated data; fix forward when a
 downgrade would discard them. MCP credentials share
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` with source control, separated by domain.
 
+A retained chat keeps the agent CLI it started on after the image moves to a
+newer one, so a release's adapters also launch every earlier pinned version. A
+flag only a newer CLI knows goes by the version the turn is stamped with
+(`LaunchContext.runtime_version`): Claude Code is given `--system-prompt-snapshot`
+from 2.1.267, and 2.1.220, which exits on it as an unknown option, is not.
+
 ### Runtime boundaries
 
 Claude Code retries transient inference failures (HTTP 429 and 5xx) within the
@@ -912,10 +915,10 @@ runtime without MCP support is refused at creation.
 
 | Runtime | Pin | How the relay reaches it | Why the repository cannot add servers |
 | --- | --- | --- | --- |
-| `claude-code` | 2.1.220 | `--mcp-config` with the platform's servers | `--strict-mcp-config`, verified against the CLI: without it a committed `.mcp.json` is loaded alongside ours with no approval step |
+| `claude-code` | 2.1.337 | `--mcp-config` with the platform's servers | `--strict-mcp-config`, verified against the CLI: without it a committed `.mcp.json` is loaded alongside ours with no approval step |
 | `opencode` | 1.18.9 | the reviewed `opencode-freeinference` wrapper merges the relay endpoints into the `OPENCODE_CONFIG` it writes | the wrapper exports `OPENCODE_DISABLE_PROJECT_CONFIG`, which covers both `opencode.json` and `.opencode/` |
 | `kilo` | 7.4.17 | the reviewed wrapper configures the authenticated merged relay for run and serve; the live bridge verifies connection before reporting ready | the pinned build patches the legacy MCP loader to honor `KILO_DISABLE_PROJECT_CONFIG`, covering `.kilo/mcp.json` and `.kilocode/mcp.json` alongside the regular project configuration |
-| `codex` | 0.145.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs the deployment's exact relay URL as the sole server identity in `/etc/codex/requirements.toml` before launch; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that one-relay policy with the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
+| `codex` | 0.174.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs two server identities in `/etc/codex/requirements.toml` before launch: `session`, the deployment's exact relay URL, and `sandbox`, the image's MCP gateway at its fixed address; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that policy with one naming the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
 | `pi` | 0.73.1 | the reviewed `pi-mcp-bridge.ts` shipped at `/usr/local/libexec/`, loaded with an explicit `-e` | `--no-extensions` disables every other extension source (the project's `.pi/extensions/`, the global directory, and anything a settings file names), so the explicit path is the only way in. Verified against the pinned binary and against 1.2.0 from `@earendil-works/pi-coding-agent`, the package pi moved to: a repository's own extension does not load, the relay's tools are registered as `<alias>__<tool>`, and a call reaches the upstream. On 1.2.0 the flag also keeps pi's built-in MCP client off, so neither `.pi/mcp.json` nor the config directory's `mcp.json` starts a server, with the project trusted or not |
 
 **Use the runtime's credential-reference syntax.** Claude Code expands
@@ -1382,7 +1385,7 @@ sharding.
 | --- | --- | --- |
 | `AGENT_SANDBOX_BACKEND` | `kata` | Deploy refuses `kata` until the host has the shim and a real container proves it gets its own kernel. `container` is an explicit shared-kernel downgrade. `process` (no isolation) refuses to start unless `AGENT_SANDBOX_ALLOW_UNISOLATED=1` |
 | `AGENT_SANDBOX_IMAGE` | required | Image built from `Dockerfile.agent-sandbox`, or an equivalent deployment-owned image |
-| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | `bridge` | Docker network for the download step of an agent update from Admin Settings. Only npm runs there, with package scripts off and `/bin/false` as its script shell, or, for a vendor's release such as Muse Code, `curl`, which fetches only the HTTPS file pinned by digest: under the sandboxes' runtime on `bridge`, and on Docker's default runtime on any other network, which a Kata guest may not be able to use; the scripts and the check run with no network, under the sandboxes' runtime |
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
@@ -1590,7 +1593,9 @@ First:
 
 1. Release its cloud resources (an attached server without release support can
    be removed once its hosts are disabled).
-2. Delete its retained sandboxes and wait for cleanup to finish.
+2. Delete its retained sandboxes and wait for cleanup to finish. Once the
+   provider confirms the machine is gone, a `lost` sandbox no longer holds the
+   server: it lost its only copy, and its chats never run again.
 3. Clear the default placement pin, running attempts and deployment drains.
 
 Removal also refuses with _The external operation is unresolved_ while the
@@ -1856,8 +1861,7 @@ A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
 stored like a checkpoint.
 
-- **Requirements.** Archives and **Save restorable checkpoints** must be on, and
-  prebuilds go only to hosts that advertise `environment-snapshot-v1`.
+- **Requirements.** Archives and **Save restorable checkpoints** must be on.
 - **Storage.** `cloud-agent/sandbox/env/v1/<sha256(owner)>/<snapshot id>.oci.tar`,
   under the checkpoint rules. The building host keeps the image as
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
@@ -2355,8 +2359,7 @@ deploy/host/sandbox_host.sh down
 
 `deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager,
 the two tunnels and two networks: the stack's own network and the route-less
-relay network. A host environment that still sets the removed inference tunnel
-(`AGENT_GATEWAY_URL`, `AGENT_GATEWAY_HOSTNAME`, `AGENT_TUNNEL_*`) is refused.
+relay network.
 
 | Variable | Notes |
 | --- | --- |
@@ -2912,9 +2915,6 @@ accepted risks.
   saved one (only at the Base URL it was saved with; otherwise
   `422 model_connection_key_required`). It spends one hourly check and writes
   nothing.
-- **Hosts.** Runners advertise `model-connections-v1`, and
-  `model-protocol-translation-v1` when they can run a translated member; a
-  runner without what a turn needs hands it back without spending an attempt.
 - **What a turn does.** The claim carries the Base URL, protocol, credential
   revision and key (masked by the runner), and the residency binds the member to
   that revision. The CLI gets the key in its environment and activation tmpfs,
@@ -3018,8 +3018,11 @@ Configure it under **Admin → Settings → Models → Provider sign-in**. Fill 
 the provider's name, its authorization page URL, its key exchange URL, the
 inference Base URL the connection uses, and up to sixteen model ids.
 Then register `<web app URL>/settings/models/connected` as an allowed callback
-with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set. With any
-of these empty, nothing is offered and both routes refuse. None of these
+with the provider. The web app URL (`AGENT_WEB_BASE_URL`) must be set, to the
+address people use: the owner always comes back to it, so a sign-in started at
+another address the deployment answers on first moves the browser to the same
+page there, where the owner signs in to Cloud Agent again. With any of these
+empty, nothing is offered and both routes refuse. None of these
 settings has an environment variable. This obtains the owner's own key and
 nothing else: it signs no one in to Cloud Agent, decides no admission, and
 never runs during a turn ([AGENTS.md](../../AGENTS.md) §5).
@@ -3051,21 +3054,307 @@ The secret is sent to that host and to no other.
 
 Before you set it:
 
-1. Upgrade every server that has a model relay. Only a server advertising
-   `model-relay-owner-v1` runs such a task, and a task waits until one is
-   free. A deployment with no model relay should leave the secret empty.
+1. Make sure a server has the model relay. Only a server advertising
+   `model-relay-v1` runs such a task, and a task waits until one is free. A
+   deployment with no model relay should leave the secret empty.
 2. Register the same secret with the provider for this deployment. On the
    HybridInference Gateway, add `<web app host>=<secret>` to
    `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
    `API_KEY_AUTHORIZATION_RESERVED_MODELS`.
 3. Add the model ids to the **Models** setting, so new sign-ins list them. An
-   owner who already has the connection adds them on **Settings → Models**.
+   owner who already has the connection is offered them, as described below.
+
+While the secret is set, **Settings → Models** and the composer offer each
+owner the models the provider keeps for this deployment. These are the models
+the provider lists for a connection's saved key with the secret and not
+without it, except those one of the owner's connections already lists. Each
+appears on the connection that can add it, with an **Add** button. Adding one
+verifies that model with the connection's saved key, as saving the connection
+does. It uses one of the owner's hourly checks, and the provider may bill the
+few requests. Nothing is added, and no model runs, until the owner clicks.
+
+Reading the offer runs no model, spends no check and writes nothing. It lists
+the provider's models twice with the saved key, with and without the secret,
+for at most four of the owner's enabled connections on that host. Each
+connection's answer is kept for 15 minutes in each control-plane process, so a
+model the provider starts keeping is offered within about that time. **Not
+now** hides the composer's offer in that browser. **Settings → Models** still
+shows it.
 
 Setting or clearing the secret starts a new agent process on each
 connection's next task; a task already running keeps the way it started.
 The model requests of these tasks pass through the control plane, so allow
 for that traffic. What an owner runs in their own sandbox during a running
 task can reach the provider through the relay too.
+
+#### One click, where the provider makes the account
+
+A provider may instead make the owner's account itself, so that setting up
+models takes one click and the owner never leaves Cloud Agent
+([design](../agents/specs/2026-12-07-model-provider-accounts.md)). The
+composer's set-up notice and **Settings → Models** then show **Set up
+models**. The button and its text do not name the provider. The connection it
+saves is named after the provider, as a sign-in's is.
+
+1. The browser asks `POST /v1/agent/model-sign-in/account`. The control plane
+   takes the owner's setup claim, so a second setup by the same owner in the
+   meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
+   connections and reserves the hourly checks, as a sign-in does before its
+   exchange.
+2. It asks the account creation URL for a key: a JSON POST of `application`,
+   the web app URL's host, and `handle`, with the application secret in
+   `X-Application-Secret`, answered with `{"key": "…"}`. The handle is a random
+   value made for the owner on their first setup and sent unchanged after, so
+   the provider comes back to the account it made. Nothing else about the
+   owner is sent: no email, name or account id. The call follows the same
+   address rules as verification.
+3. The key is verified and the connection saved, as in step 4 above. If no
+   model verifies, or verification times out, nothing is saved. The whole
+   setup ends within seven minutes, inside its claim. The claim is given back
+   however the setup ends, only by the setup that holds it, and lapses after
+   ten minutes if the control plane stopped in the middle.
+
+To turn it on, set **Account creation URL** in the same section, and the
+**Application secret**. The URL must be on the inference Base URL's origin,
+the only place the secret goes. With the secret unset or the URL elsewhere,
+nothing is offered. The authorization page and key exchange URLs are not used
+while the URL is set, and the sign-in routes refuse. On the HybridInference
+Gateway, the URL is `<gateway origin>/v1/auth/application-accounts`, and the
+web app host must be listed in `API_KEY_AUTHORIZATION_ACCOUNT_APPLICATIONS`
+beside its secret in `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`.
+
+The owner is not shown the provider's page, so say in the **Terms** (**Admin →
+Settings → Accounts**) that setting up models makes them an account at the
+provider. Anyone holding the application secret can have the provider make
+accounts and issue keys, so keep it as close as the credential encryption key.
+Erasing a Cloud Agent account erases its handle. The provider's account stays,
+and the provider knows it only by that handle.
+
+## Bring your own subscription
+
+An administrator can let owners run an agent on their own subscription with
+that agent's vendor, instead of on a model connection: Claude Code on a Claude
+plan, Codex on a ChatGPT plan, Grok Build on a Grok plan, Muse Code on a Meta
+account, and Antigravity on a Google account. Grok Build, Muse Code and
+Antigravity run on nothing else. Each agent is switched on by itself under
+**Admin → Settings → Models → Bring your own subscription**, off by
+default, with the model ids owners may choose. Until the administrator lists
+others, those are each vendor's newest models as of December 2026: Claude
+Code's own aliases `opus`, `fable`, `sonnet` and `haiku`; Codex's
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra` and `gpt-6-luna`; `grok-4.7`,
+`grok-4.6` and `grok-4.5`; `muse-wonder-1.0`, `muse-wonder-full-1.0`,
+`muse-spark-1.3` and `muse-ember-1.0`; and Antigravity's `gemini-4-neon`,
+`gemini-4-carbon` and `gemini-4-hydrogen`, by their own ids: an owner chooses
+Antigravity's thinking level apart from the model (see below). Antigravity
+offers its Claude models only to the editors Google names, so none is listed.
+Not every plan includes every one: a model the owner's plan does not include
+fails in the turn with the vendor's answer.
+Turning one off stops new turns on it; a running turn finishes
+([design](../agents/specs/2026-12-05-subscription-sign-in.md)).
+
+The image's Codex 0.174.0 runs Codex's GPT-6 models, which need 0.166.0 or
+later, and on the image's Claude Code 2.1.337 the aliases reach Opus 5.5,
+Fable 5.2, Sonnet 5.5 and Haiku 5.5, which need 2.1.321 or later.
+No image carries Muse Code or Antigravity: an administrator installs each first
+([Installing Muse Code and Antigravity](#installing-muse-code-and-antigravity)).
+
+**Read the vendor's terms before you turn one on.** Whether a hosted service
+may offer this is the vendor's decision, not this setting's. As read on
+2026-12-05:
+
+- Anthropic's [legal and compliance page for Claude
+  Code](https://code.claude.com/docs/en/legal-and-compliance) allows an end
+  user to sign in to the unmodified Claude Code binary with their own Claude
+  subscription, including where a platform hosts Claude Code. It forbids a
+  third party to route requests through Free, Pro, Max or Ultra plan
+  credentials on its users' behalf, or to collect, store or intermediate
+  Claude.ai credentials or session tokens. Running Claude Code in hosted
+  sandboxes or other agent infrastructure requires accepting Anthropic's
+  Commercial Terms, and the host may not remove, disable or restrict Claude
+  Code's sign-in methods. Ask Anthropic sales if any of this is unclear for
+  your deployment.
+- OpenAI's [app-server documentation](https://learn.chatgpt.com/docs/app-server)
+  says that app-server authentication "has never been permitted for commercial
+  or hosted services", and its [Sign in with
+  ChatGPT](https://developers.openai.com/siwc/quickstart) pages ask a paid or
+  remotely hosted app to complete an interest form. Do not offer Codex on
+  ChatGPT plans from a hosted deployment until OpenAI has approved it. An owner
+  must also allow device code sign-in in ChatGPT's security settings.
+- xAI publishes no rule for or against a service hosting Grok Build on its
+  users' own Grok sign-ins, as searched on 2026-12-06: check xAI's own terms of
+  service for your deployment. Grok Build itself is open source (Apache 2.0),
+  which is what lets the sandbox image carry it.
+- Meta's [terms of service](https://dev.meta.ai/legal/terms-of-service) for
+  Muse Code, as updated on 2026-12-02, grant a personal, non-transferable
+  license, keep the subscription credential for use with Muse Code alone, and
+  forbid granting a third party access to the services or making the
+  downloaded software available to one. They say nothing of a service that
+  hosts Muse Code for others, as this one does: each owner's sandbox gets its
+  own copy of Meta's release, and its own login. Get Meta's written
+  permission before installing it on a deployment that serves anyone else.
+  Muse Code's own installer, when Meta refuses a download, says Muse is
+  available to Meta employees: check that your owners' Meta accounts can
+  sign in to it.
+- Google's [Antigravity terms](https://antigravity.google/terms), as read on
+  2026-12-06, permit running the unmodified Antigravity through its supported
+  interfaces, such as wrapping it with a third-party interface or running its
+  CLI headless, as this service does. They forbid using its credentials (such
+  as OAuth tokens) directly in software outside the Antigravity runtime, and
+  sharing, pooling or reselling one user's entitlements across several users,
+  and say a violation may suspend the account's Antigravity access. From
+  February 2026, Google suspended the Antigravity access of accounts whose
+  sign-in a third-party tool used directly, and lifted those suspensions in
+  March. Google's [terms of service](https://policies.google.com/terms) forbid
+  distributing its software, so no image carries Antigravity.
+
+A deployment never pays for an owner's subscription use: never list a model it
+pays for as a subscription, and never share one owner's login with another.
+
+**How an owner signs in.** The composer lists the offered models as
+*model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
+plan*, *model · your Meta plan* or *model · your Google plan*. They run at Auto
+reasoning only, the agent choosing its own level, except Antigravity's Gemini
+models: for those the composer offers the thinking levels Google documents,
+`low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on Neon and
+Hydrogen. Antigravity's session takes the level apart from the model, as its
+own thinking level, and a level the signed-in session does not offer for the
+model fails the turn rather than run at another. A turn on one runs only its
+own agent, and nothing verifies the models: one the owner's plan does not
+include fails in the turn with the vendor's answer. Prompt rewriting is not
+offered on a subscription.
+
+1. The chat's first turn gives its agent a place in the sandbox. Before the
+   CLI starts, the host runs the CLI's own status command (`claude auth
+   status`, `codex login status`) as the chat's member and reads only its exit
+   status. Without a login the turn fails, with a message that says how to
+   sign in (`subscription_sign_in_required`). Grok Build, Muse Code and
+   Antigravity have no status command: each one's own session refuses to open
+   without a login (`Authentication required`, or Muse Code's `log in to Muse
+   before opening a session`), and the turn fails the same way.
+2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
+   **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
+   in to Google**. A terminal opens that runs the CLI's own login command
+   (`claude auth login --claudeai`, `codex login --device-auth`, `grok login
+   --device-auth`, `muse login`, `agy acp --login`) as the chat's member, with
+   the member's own home: no shell, no environment and no credential of the
+   platform's. Claude Code prints a link and asks for the code claude.ai shows,
+   and Antigravity for the code Google shows; Codex, Grok Build and Muse Code
+   print a link and a one-time code.
+3. The owner sends their message again. The turn starts the CLI with no key,
+   Base URL, relay, meter or translator, and without any variable that would
+   outrank the login (an API key, a token, a cloud provider). The CLI reaches
+   its vendor with the login it holds. Grok Build also starts with its own lock,
+   `GROK_DISABLE_API_KEY_AUTH=1`, which refuses an API key whatever its
+   configuration says, and Muse Code with `--provider meta`, which keeps it on
+   Meta whatever its settings name.
+
+**Where the login is kept.** On the member's own tmpfs,
+`/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID
+can open and which is not part of the sandbox's disk. No checkpoint, lifecycle
+archive, deletion backup or Fork copy carries it out of the sandbox, and the
+control plane never sees it: the terminal relays keystrokes and output, which
+it keeps in memory for replay and does not log. Claude Code is pointed there
+with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
+link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
+keeps the rest of its home (`GROK_HOME`) per chat under the member's home.
+Muse Code keeps all of its configuration, its login included, under
+`XDG_CONFIG_HOME`, which names that directory itself, and keeps its sessions
+(`XDG_DATA_HOME`) per chat under the member's home. Antigravity keeps its Google
+token beside its settings and its index of conversations, in the directory its
+own `--gemini-dir` names, which is that directory itself, as `XDG_CONFIG_HOME`
+is for its secret store. Its conversations are links from there to a directory
+per chat under the member's home (`XDG_DATA_HOME`), so they outlive the sandbox
+and its token does not.
+Before every status check and every sign-in, a step run as the
+member creates the directory, removes the logins of chats its slot held
+before, removes any login file found in the member's home on the disk, and
+links Antigravity's conversations into that home.
+Every launch in a slot, on a subscription or not, also removes those earlier
+logins first, before any plugin installer or CLI runs as the member: a slot a
+deleted chat held may next run another chat, under the same UID. Account
+details the CLI keeps beside its settings (such as the account's email) stay
+in that home.
+
+So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
+default after 30 idle minutes) or moves to another host, the next turn asks the
+owner to sign in again. Each chat signs in for itself. A turn on a subscription
+cannot be forked yet, so it offers no Fork and no side chat: a Fork child is a
+new chat, which needs its own sign-in before its CLI can start, and a Fork
+starts the child's CLI at once.
+
+**What an owner accepts.** The CLI holds the login while it runs, so anything
+that runs as the chat's member during a turn (the agent's own commands, or code
+and instructions it meets) can read it and send it out, as with an owner's own
+key ([accepted owner key exposure](#mcp-prerequisite-and-accepted-owner-key-exposure)).
+A sign-in terminal and a turn of the same chat share the member: a new CLI
+start ends a sign-in still in progress.
+
+**Upgrading an agent on a subscription.** Check that the new version still
+keeps its login where it is pointed: Claude Code in the directory
+`CLAUDE_SECURESTORAGE_CONFIG_DIR` names, Codex by writing `auth.json` in place
+rather than renaming a new file over the link, Grok Build in the file
+`GROK_AUTH_PATH` names, refusing a key under `GROK_DISABLE_API_KEY_AUTH`,
+Muse Code under `XDG_CONFIG_HOME`, staying on Meta under `--provider meta`, and
+Antigravity in the directory `--gemini-dir` names, with its conversations
+nowhere but its `antigravity-cli/conversations`, `brain` and `implicit` there.
+A version that does none of this would put the login on the sandbox's disk, or
+run on something other than the owner's sign-in, which this feature does not
+allow. Grok Build is not updated from Admin: the image pins one release by the
+SHA-256 of each architecture's binary (`deploy/sandbox/install-runtimes.sh`),
+and a new release needs its digests recorded there, with the image's default
+and `SHARED_SANDBOX_RUNTIME_PINS`, in one reviewed change. Agent versions
+offers only the Muse Code and Antigravity releases this deployment pins, each
+by the SHA-256 and size of each architecture's file (`MUSE` and `ANTIGRAVITY`
+in `apps/backend/cloud_agent_shared/runtime_catalog.py`): a new one is a
+reviewed change there.
+
+**What Grok Build, Muse Code and Antigravity do not do yet.** They speak the
+Agent Client Protocol, which has no fork: a chat on any of them offers no Fork,
+no fork from an earlier turn and no side chat, and the control plane refuses a
+Fork asked for anyway. They take no MCP servers or plugins, Grok Build and
+Muse Code no reasoning setting either, and a message sent during a turn waits
+for the turn to end. The platform's
+instructions reach Grok Build when the chat's session is created, Muse Code
+ahead of the session's first message, and stay with that session; Antigravity
+adds them to its system prompt each time its process opens the chat's session.
+Neither Grok Build nor Muse Code starts trusting the workspace folder, so
+neither reads the repository's own `.grok` or Muse settings, rules, skills or
+MCP servers, or its `AGENTS.md`, at startup: trusted, a repository's settings
+could send its requests, and the owner's login, elsewhere. The agent still
+reads `AGENTS.md` like any other file when the task calls for it. Antigravity
+is given no flag that trusts the workspace either. Signed out, it opened none
+of a repository's `.agents` settings, its `AGENTS.md` or its `GEMINI.md` before
+refusing to open a session, only its version control markers and a
+`codeium.yaml`; what it reads once signed in has not been checked. Muse Code's
+own sandbox is off: the chat's sandbox is what isolates it, as it does every
+agent.
+
+After the sandbox stops, Antigravity's conversations are still in the member's
+home, but its index of them, kept with its token on the tmpfs, is not. Whether
+it resumes a chat's conversation then has not been checked with a signed-in
+account: if it refuses, the turn fails with Antigravity's answer, and the chat
+cannot continue.
+
+### Installing Muse Code and Antigravity
+
+No image carries Muse Code or Antigravity, because neither Meta's terms nor
+Google's let one. Under **Admin → Settings → Agent versions**, each one's row
+offers **Install** with the release this deployment pins. Every online server
+then downloads the vendor's file for its architecture over HTTPS (Meta's
+binary, or Google's tarball, of which it keeps only the `antigravity` binary,
+as `agy`), keeps it only if its SHA-256 matches the pin, runs only its
+`--version` with no network, and checks that it refuses to open a session with
+nobody signed in. New chats run it once every online server holds it; until a
+version is installed, a turn on that agent fails with a message that names this
+page. **Not installed**, each row's default, stops new chats from running it
+again; a chat that already ran a version keeps it.
+
+Each chat gets its own copy of the binary in its sandbox's disk: about 470 MB
+on amd64 and 420 MB on arm64 for Muse Code, and 320 MB and 300 MB for
+Antigravity. Every checkpoint and deletion backup of a chat on either carries
+that copy into the deployment's object storage, so budget for it before you
+turn one on. Lifecycle archives do not: they keep only the chat's workspace and
+agent state.
 
 ## Provided models
 
@@ -3121,9 +3410,8 @@ only that forward, plus `AGENT_SANDBOX_MODEL_RELAY_URL` and
 `model-relay-v1`; only those hosts get turns on provided models, and the admin
 page warns while there are none.
 
-1. Make sure at least one host advertises the model relay. Give a server set up
-   before the model tunnel existed a new setup under **Admin → Servers**. A host
-   that **Add server** did not set up needs a `model-tunnel` key of its own
+1. Make sure at least one host advertises the model relay. A host that
+   **Add server** did not set up needs a `model-tunnel` key of its own
    (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, and
    `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:
 

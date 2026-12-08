@@ -20,7 +20,7 @@ import {
   rememberReturn,
 } from '../githubReturn';
 import { useComposerConfig } from './useComposerConfig';
-import { ModelConnectionNotice } from './ModelConnectionNotice';
+import { ModelNotices } from './ModelConnectionNotice';
 import { useOfferedEffort } from './effort';
 import { EffortPicker } from './EffortPicker';
 import { useAuth, useT } from '@/components/providers';
@@ -627,7 +627,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       </div>
 
-      <ModelConnectionNotice config={config} />
+      <ModelNotices config={config} />
 
       {locked ? (
         <div className="mt-5">

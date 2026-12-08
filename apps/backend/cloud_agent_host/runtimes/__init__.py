@@ -22,6 +22,7 @@ under ``tests/fixtures/agent_runtime_streams/`` pin their observed CLI formats;
 version pins and image wrappers live alongside ``deploy/sandbox/``.
 """
 
+from .acp.adapter import AntigravityRuntime, GrokRuntime, MuseRuntime
 from .base import (
     EMPTY_RUNTIME_MCP_CONFIG,
     MCP_SERVERS_ENV,
@@ -37,6 +38,7 @@ from .base import (
     RuntimeEffortUnsupportedError,
     RuntimeMCPConfig,
     RuntimeMCPUnavailableError,
+    SubscriptionBaseUrl,
     TranslatedBaseUrl,
     compat_effort_env,
     compat_launch,
@@ -84,12 +86,15 @@ __all__ = [
     "TOOL_USE",
     "USAGE",
     "AgentRuntime",
+    "AntigravityRuntime",
     "ClaudeCodeRuntime",
     "CodexRuntime",
     "ExactBaseUrl",
+    "GrokRuntime",
     "KiloRuntime",
     "MessagesBaseUrl",
     "MessagesViaChatUrl",
+    "MuseRuntime",
     "NormalizedEvent",
     "OpencodeRuntime",
     "PiRuntime",
@@ -100,6 +105,7 @@ __all__ = [
     "RuntimeEffortUnsupportedError",
     "RuntimeMCPConfig",
     "RuntimeMCPUnavailableError",
+    "SubscriptionBaseUrl",
     "TranslatedBaseUrl",
     "compat_effort_env",
     "compat_launch",

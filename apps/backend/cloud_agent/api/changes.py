@@ -4,11 +4,11 @@ The chat list, the sidebar and an open conversation used to ask for state,
 title and pull request link every few seconds. A tab now holds this stream, one
 tab per browser and account, and relays it to the account's other tabs (each tab
 holds its own where the browser cannot coordinate tabs). The stream
-sends each changed job or thread the moment Postgres says it changed
-(migration ``0031``): its id, its ``revision`` and the values the tab shows.
+sends each changed job or thread the moment Postgres says it changed: its
+id, its ``revision`` and the values the tab shows.
 A thread also carries its goal's ``goal_revision``, so a tab can tell a goal
 written elsewhere from a stored answer (see :func:`_thread`).
-A job's usage is sent when it changes (migration ``0032``), as its usage read
+A job's usage is sent when it changes, as its usage read
 returns it. The message queue and tool approvals are named as hints, and the
 tab reads that one thing again: both are lists. A pull request a turn opened
 arrives on the job itself (``published_pr_url``). Lists still
@@ -23,7 +23,7 @@ changes, so a tab that reads its lists after that misses none, and
 listening. ``live`` in both says whether pushes are flowing at all; while it is
 false a tab keeps reading on its own clock.
 
-It ends after ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
+It ends within ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
 checked when it opens, and the tab's reconnect, whose ``hello`` has it read its
 lists again, is admitted afresh.
 """
@@ -40,6 +40,7 @@ from fastapi.responses import StreamingResponse
 from cloud_agent.api._job_views import _iso
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -62,7 +63,10 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/v1/agent")
 
 #: A comment frame after this long without a frame keeps proxies from reaping
-#: an idle connection.
+#: an idle connection. It is also how the web client tells a live connection
+#: from a dead one: it gives up a stream that delivers nothing for 45 s
+#: (``STREAM_IDLE_TIMEOUT_MS`` in ``apps/frontend/src/lib/api/streamWatchdog.ts``).
+#: Keep this well under that, and raise both together.
 _KEEPALIVE_S = 15.0
 
 _SSE_HEADERS = {
@@ -202,7 +206,7 @@ async def stream_owner_changes(
         clock = asyncio.get_running_loop().time
         # Admission was checked once, for this connection, so the connection
         # does not outlive the cap.
-        closes_at = clock() + OWNER_STREAM_MAX_S
+        closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
             yield _frame("hello", {"live": signal.listening})

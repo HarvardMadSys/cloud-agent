@@ -294,3 +294,43 @@ describe('models the deployment provides', () => {
     });
   });
 });
+
+describe('agents on the owner’s own subscriptions', () => {
+  const SUB = 'sub_claude-code';
+  const subscribed = {
+    ...config,
+    model_connections_enabled: true,
+    subscription_sources: [
+      {
+        id: SUB,
+        name: 'Claude',
+        agent: 'Claude Code',
+        models: ['opus', 'sonnet'],
+        model_runtimes: { opus: ['claude-code'], sonnet: ['claude-code'] },
+        model_efforts: {},
+      },
+    ],
+  } as AgentConfigApi;
+
+  it('lists its models for its own agent only, after the connections', () => {
+    expect(listedChoices(subscribed, 'claude-code')).toEqual([
+      { model: 'opus', connectionId: SUB },
+      { model: 'sonnet', connectionId: SUB },
+    ]);
+    expect(listedChoices(subscribed, 'codex')).toEqual([{ model: 'gpt-5', connectionId: A }]);
+  });
+
+  it('always says a model runs on the owner’s own plan', () => {
+    const picker = modelPicker(
+      subscribed,
+      listedChoices(subscribed, 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+    );
+    expect(picker.optionLabels.opus).toBe('opus · your Claude plan');
+    expect(choiceLabel(config, { model: 'opus', connectionId: SUB }, t)).toBe(
+      'opus · your own subscription',
+    );
+  });
+});

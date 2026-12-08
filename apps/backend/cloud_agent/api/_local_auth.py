@@ -10,12 +10,13 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from fastapi import (
     HTTPException,
     Request,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cloud_agent.accounts.config import (
@@ -35,7 +36,7 @@ from cloud_agent.accounts.policy import (
 from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import (
     AgentConfigurationError,
@@ -157,24 +158,21 @@ _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
 
 
 class LocalAuthRoute(SensitiveRoute):
-    """No caching, input-free validation errors, and the flows' refusals typed."""
+    """No caching, input-free validation errors, and the flows' refusals typed.
+
+    The class also marks its routes' bodies as a person's, so the parameter
+    check (``api/_parameters.py``) refuses NUL and half a surrogate pair in them
+    before the route runs. A route that takes what a machine sends, such as a
+    webhook, belongs on another router. The mark is this class's own: a
+    subclass is not marked unless it sets it too.
+    """
+
+    #: Read by ``api/_parameters.py`` from this class itself: a body here is a person's.
+    body_written_by_a_person: ClassVar[bool] = True
 
     def validation_response(self, exc: Exception) -> Response:
-        """Field and rule only; the refused value is never repeated."""
-        errors: list[dict[str, Any]] = list(getattr(exc, "errors", list)())
-        return JSONResponse(
-            status_code=422,
-            content={
-                "detail": [
-                    {
-                        "loc": list(error.get("loc", ())),
-                        "msg": error.get("msg"),
-                        "type": error.get("type"),
-                    }
-                    for error in errors
-                ]
-            },
-        )
+        """Field and rule only, as every validation answer is: no value is repeated."""
+        return validation_answer(exc.errors() if isinstance(exc, RequestValidationError) else [])
 
     def domain_response(self, exc: Exception) -> Response | None:
         """Translate a flow's refusal into its fixed envelope."""
@@ -440,6 +438,7 @@ def account_identity(record: AccountRecord) -> AccountIdentity:
         identity_verified=record.identity_verified,
         user_name=record.user_name,
         label=record.label,
+        provider_linked=record.provider_key is not None,
     )
 
 

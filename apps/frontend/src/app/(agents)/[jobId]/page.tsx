@@ -8,6 +8,7 @@ import { markConversationRead } from '@/components/features/agents/sidebar/useCo
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { JobDetail } from '@/components/features/agents/JobDetail';
+import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { useAgentJob } from '@/components/features/agents/useAgentJobs';
 
 export default function AgentJobPage() {
@@ -31,6 +32,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
       userId,
     );
   }, [job, jobId, loading, error, userId]);
+  useFoldSidebarWhenSandboxStarts(job);
 
   // Keep the conversation visible while fetching its next turn. This also
   // requires keeping the route mounted when submitting a follow-up.

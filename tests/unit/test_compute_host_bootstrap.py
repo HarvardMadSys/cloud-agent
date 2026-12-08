@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import io
 import json
@@ -13,10 +14,17 @@ import threading
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from tests.support.host_docker import Docker, probe, sandbox, service, work
+from tests.support.sigstore_signing import (
+    Sigstore,
+    attestation_service,
+    provenance_statement,
+    publish_claims,
+)
 
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
@@ -33,6 +41,8 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _REQUIRED_ENV,
     SshHostBootstrap,
 )
+from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
+from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent_host.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
@@ -76,7 +86,7 @@ PREFLIGHT = {
 }
 
 
-def setup(tmp_path, *, unsafe_member=None):
+def setup(tmp_path, *, unsafe_member=None, sandbox_image=None):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         for filename in [
@@ -124,7 +134,9 @@ def setup(tmp_path, *, unsafe_member=None):
         json.dumps(PREFLIGHT),
         json.dumps({"ready": True, "blocked_reasons": []}),
     ]
-    return SshHostBootstrap(transport=transport, resolver=resolver), profile, transport, secrets
+    options = {} if sandbox_image is None else {"sandbox_image": sandbox_image}
+    bootstrap = SshHostBootstrap(transport=transport, resolver=resolver, **options)
+    return bootstrap, profile, transport, secrets
 
 
 @pytest.mark.asyncio
@@ -320,6 +332,51 @@ async def test_bundle_digest_and_archive_paths_are_verified_before_upload(tmp_pa
     bootstrap, profile, transport, _ = setup(tmp_path, unsafe_member=member)
     with pytest.raises(ProviderError, match="unsafe path"):
         await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
+    assert transport.run.await_count == 1
+
+
+def _host_bundle(source: bytes) -> bytes:
+    """A host recipe archive whose files all hold ``source``."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for filename in [
+            "deploy/host/sandbox_host.sh",
+            "deploy/host/setup_kata_runtime.sh",
+            "deploy/host/docker-compose.sandbox.yml",
+            "pyproject.toml",
+        ]:
+            member = tarfile.TarInfo(filename)
+            member.size, member.mode = len(source), 0o755
+            archive.addfile(member, io.BytesIO(source))
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_a_host_release_installs_the_bundle_it_is_given_not_the_stored_one(tmp_path):
+    """An upgrade rolls out the control plane's release before any stored profile records it."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    release = _host_bundle(b"# the control plane's release\n")
+    profile = profile.model_copy(
+        update={"source_sha256": hashlib.sha256(release).hexdigest(), "deployment_sha": "c" * 40}
+    )
+    result = await bootstrap.deploy(
+        NODE, profile, INTENT, None, prerequisites=False, bundle=release
+    )
+    assert result.ready
+    stdin = transport.run.call_args.kwargs["stdin"]
+    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
+        assert archive.extractfile("pyproject.toml").read() == b"# the control plane's release\n"
+        env = dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+    assert env["AGENT_DEPLOYMENT_SHA"] == "c" * 40
+
+
+@pytest.mark.asyncio
+async def test_a_given_bundle_is_held_to_the_profiles_digest(tmp_path):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    with pytest.raises(ProviderError, match="digest"):
+        await bootstrap.deploy(NODE, profile, INTENT, None, bundle=_host_bundle(b"# other\n"))
     assert transport.run.await_count == 1
 
 
@@ -1253,7 +1310,7 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
         "AGENT_COMPUTE_SECRET_KEY",
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         "AGENT_CONTROL_TOKEN_SECRET",
-        "AGENT_SESSION_SECRET",
+        "AGENT_SETTINGS_ENCRYPTION_KEY",
         "AGENT_LOCAL_SESSION_SECRET",
         "AGENT_SMTP_PASSWORD",
     ],
@@ -1269,26 +1326,121 @@ async def test_deployment_environment_rejects_unrelated_and_control_plane_author
     assert transport.run.await_count == 1
 
 
-@pytest.mark.asyncio
-async def test_a_template_can_name_the_sandbox_image_published_for_the_deployed_commit(tmp_path):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
+_PUBLISHED = "ghcr.io/harvardmadsys/cloud-agent-sandbox"
+_SANDBOX_DIGEST = "sha256:" + "d" * 64
+
+
+@pytest.fixture(scope="module")
+def sigstore() -> Sigstore:
+    return Sigstore()
+
+
+def _pull_the_published_image(secrets: dict[str, str]) -> None:
+    """A template naming the image published for whichever commit is deployed."""
     secrets["stored-profile:pilot:environment"] += (
-        "\nAGENT_SANDBOX_IMAGE=ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}"
+        f"\nAGENT_SANDBOX_IMAGE={_PUBLISHED}:sandbox-{{deployment_sha}}"
         "\nAGENT_SANDBOX_IMAGE_PULL=true"
     )
+
+
+def _deployed_environment(transport: AsyncMock) -> dict[str, str | None]:
+    stdin = transport.run.call_args.kwargs["stdin"]
+    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
+        return dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+
+
+def _published_image(sigstore: Sigstore, tmp_path: Path, *, built_from: str):
+    """GHCR, whose ``sandbox-<deployed commit>`` tag names ``_SANDBOX_DIGEST``, and
+    GitHub, keeping the publish workflow's attestation that it built that digest
+    from ``built_from``; checked by Sigstore's real verifier."""
+    deployed = "a" * 40
+
+    def registry(request: httpx.Request) -> httpx.Response:
+        assert request.method == "HEAD"
+        assert str(request.url) == (
+            "https://ghcr.io/v2/harvardmadsys/cloud-agent-sandbox/manifests/sandbox-" + deployed
+        )
+        return httpx.Response(200, headers={"docker-content-digest": _SANDBOX_DIGEST})
+
+    attestation = sigstore.bundle(provenance_statement(_SANDBOX_DIGEST), publish_claims(built_from))
+    transport, _ = attestation_service({_SANDBOX_DIGEST: [attestation]}, fallback=registry)
+    return functools.partial(
+        pin_sandbox_image,
+        transport=transport,
+        provenance=SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_pulling_host_is_given_the_digest_proven_for_the_deployed_commit(
+    sigstore, tmp_path
+):
+    """The template names the deployed commit's tag; the Host is given the digest
+    behind it, once the publish workflow's attestation proves it built that
+    digest from that commit. The tag itself never reaches the Host."""
+    bootstrap, profile, transport, secrets = setup(
+        tmp_path, sandbox_image=_published_image(sigstore, tmp_path, built_from="a" * 40)
+    )
+    _pull_the_published_image(secrets)
 
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
 
     assert result.ready
-    stdin = transport.run.call_args.kwargs["stdin"]
-    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
-        env = dotenv_values(
-            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
-        )
-    assert env["AGENT_SANDBOX_IMAGE"] == (
-        "ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-" + profile.deployment_sha
-    )
+    env = _deployed_environment(transport)
+    assert env["AGENT_SANDBOX_IMAGE"] == f"{_PUBLISHED}@{_SANDBOX_DIGEST}"
     assert env["AGENT_SANDBOX_IMAGE_PULL"] == "true"
+
+
+@pytest.mark.asyncio
+async def test_a_tag_moved_to_an_image_built_from_another_commit_is_never_deployed(
+    sigstore, tmp_path
+):
+    bootstrap, profile, transport, secrets = setup(
+        tmp_path, sandbox_image=_published_image(sigstore, tmp_path, built_from="b" * 40)
+    )
+    _pull_the_published_image(secrets)
+
+    with pytest.raises(ProviderError, match="was not deployed") as refused:
+        await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert refused.value.code == "sandbox_image_unverified"
+    assert not refused.value.retryable
+    # The preflight ran; nothing was installed.
+    assert transport.run.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retryable", [True, False])
+async def test_an_image_that_cannot_be_proven_stops_the_deploy(tmp_path, retryable):
+    """No tag to fall back to: the deploy waits for the proof, or is blocked."""
+    prove = AsyncMock(side_effect=ProvenanceRefused("GitHub answered 503", retryable=retryable))
+    bootstrap, profile, transport, secrets = setup(tmp_path, sandbox_image=prove)
+    _pull_the_published_image(secrets)
+
+    with pytest.raises(ProviderError, match="GitHub answered 503") as refused:
+        await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert refused.value.code == "sandbox_image_unverified"
+    assert refused.value.retryable is retryable
+    prove.assert_awaited_once_with(
+        f"{_PUBLISHED}:sandbox-{profile.deployment_sha}", profile.deployment_sha
+    )
+    assert transport.run.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_host_that_builds_its_sandbox_image_needs_no_proof(tmp_path):
+    prove = AsyncMock(side_effect=AssertionError("a built image is not looked up"))
+    bootstrap, profile, transport, secrets = setup(tmp_path, sandbox_image=prove)
+    secrets["stored-profile:pilot:environment"] += "\nAGENT_SANDBOX_IMAGE=cloud-agent-sandbox:pilot"
+
+    result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert result.ready
+    prove.assert_not_awaited()
+    assert _deployed_environment(transport)["AGENT_SANDBOX_IMAGE"] == "cloud-agent-sandbox:pilot"
 
 
 @pytest.mark.asyncio
@@ -1302,25 +1454,6 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
         assert "AGENT_MCP_TUNNEL_SSH_DESTINATION" in env
         assert "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION" in env
         assert not any("agent_tunnel-" in name for name in archive.getnames())
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stale",
-    [
-        "AGENT_AUTH_MODE=local",
-        "AGENT_AUTH_MODE=gateway",
-        "AGENT_GATEWAY_URL=http://inference:8080",
-        "AGENT_TUNNEL_SSH_DESTINATION=tunnel@inference.example",
-        "AGENT_TUNNEL_SSH_KEY=/keys/inference",
-    ],
-)
-async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["stored-profile:pilot:environment"] += "\n" + stale
-    with pytest.raises(ProviderError, match="removed Gateway inference relay"):
-        await bootstrap._archive(profile, INTENT, None)
-    transport.run.assert_not_awaited()
 
 
 @pytest.mark.asyncio

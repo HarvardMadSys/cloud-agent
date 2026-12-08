@@ -154,7 +154,8 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
             "terminated",
             "absent",
         }:
-            for fact in observation.get("nodes", []):
+            # None: the provider reported no node facts (a reserved start still to come).
+            for fact in observation.get("nodes") or []:
                 existing = nodes.get(fact["provider_node_id"], {})
                 nodes[fact["provider_node_id"]] = {
                     "id": existing.get("id", "fixture-" + fact["provider_node_id"]),
@@ -838,25 +839,24 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("requested_by", "may_wait"),
-    [
-        ("admin:a", True),
-        ("admin-token", True),
-        ("system:cloudlab-autoscaler", False),
-        ("compute-rotation", False),
-    ],
-)
-async def test_only_an_administrators_provision_may_wait_for_a_reserved_slot(
-    monkeypatch, requested_by, may_wait
+@pytest.mark.parametrize("requested_by", ["admin:a", "admin-token", "system:cloudlab-autoscaler"])
+async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(
+    monkeypatch, requested_by
 ):
-    """Automatic acquisitions want capacity now; an administrator would rather wait."""
+    """Nothing is reserved, for an administrator's server either: it waits and asks
+    again. Every check searches each preferred type, so not every 30 seconds."""
     h = harness(monkeypatch)
     h.operation["requested_by"] = requested_by
-    h.provider.acquire.return_value = ProviderReceipt(outcome="pending", resource=REF)
-    h.provider.inspect.return_value = observed(state="pending")
+    h.provider.acquire.side_effect = ProviderError(
+        "capacity_unavailable",
+        "No preferred CloudLab node type is free now.",
+        retryable=True,
+    )
     await h.reconciler.execute(h.operation)
-    assert h.provider.acquire.await_args.args[0].schedule_when_unavailable is may_wait
+    finished = h.repository.finish_operation.await_args.kwargs
+    assert finished["state"] == "waiting"
+    assert finished["retry_after_seconds"] == 300
+    assert finished["result"]["blocked_reasons"][0]["code"] == "capacity_unavailable"
 
 
 @pytest.mark.asyncio
@@ -1172,9 +1172,10 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, ma
     deployed = h.bootstrap.deploy.await_args
     assert deployed.args[1].deployment_sha == release.sha
     assert deployed.args[1].source_sha256 == release.digest
-    assert deployed.args[1].source_bundle == str(release.path)
+    # The release's own bytes go out; the profile still names its stored bundle.
+    assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False}
+    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,

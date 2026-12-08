@@ -70,9 +70,11 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -104,6 +106,16 @@ def runtime_version_unavailable(job: ClaimedJob, backend: SandboxBackend) -> str
     """
     version = job.runtime_version
     if not version:
+        release = release_runtimes().get(job.runtime)
+        if release is not None:
+            # No image carries it, so there is no default to fall back on.
+            vendor = subscription_vendor(job.runtime)
+            agent = vendor.agent if vendor is not None else job.runtime
+            return (
+                f"{agent} is not installed on this server. An admin installs it from "
+                f"Settings → Agent versions, which downloads {release.publisher}'s release "
+                "to every server."
+            )
         # No selection reached this attempt: the image default is exactly right.
         return None
     available = (
@@ -816,8 +828,13 @@ class _SharedLiveAttempt:
             self._abandon_before_finish(lost=False, detail=self.failure_detail)
             self.finish_attempt("failed", self.failure_detail, base_sha=self.base_sha)
             return 1
-        if self.lease.get("resident_state") != "live" and not self.retained.has_binary(
-            self.runtime.binary
+        # A release no image carries is on no PATH until its member starts and
+        # copies the version in (``runtime_install``): the version check above
+        # is the whole of its preflight.
+        if (
+            self.lease.get("resident_state") != "live"
+            and self.job.runtime not in release_runtimes()
+            and not self.retained.has_binary(self.runtime.binary)
         ):
             self.failure_detail = f"runtime binary {self.runtime.binary!r} is not installed"
             self._abandon_before_finish(lost=False, detail=self.failure_detail)
@@ -938,8 +955,13 @@ class _SharedLiveAttempt:
             runtime_version=job.runtime_version,
         )
         credential = str(residency.get("credential") or "")
-        if not credential:
+        # A turn on its owner's own vendor sign-in has none: its CLI holds the
+        # owner's login in its member's home.
+        subscription = job.model_connection is not None and job.model_connection.subscription
+        if not credential and not subscription:
             raise SandboxError("control plane returned no shared residency credential")
+        if credential and subscription:
+            raise SandboxError("control plane returned a credential for a subscription turn")
         # The residency's: this process serves later turns' tools without a restart.
         mcp_credential = str(residency.get("mcp_credential") or "") if job.mcp_bindings else ""
         if job.mcp_bindings and not mcp_credential:

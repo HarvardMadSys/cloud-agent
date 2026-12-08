@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import pytest_asyncio
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
 from cloud_agent.domain.model_connections import ModelConnectionConflict
 from cloud_agent.domain.operator_models import ModelPrices
@@ -396,10 +397,11 @@ async def test_a_turn_on_an_owner_connection_resolves_to_no_provided_connection(
 
 
 async def _owner_connection(store, *, owner: str) -> dict[str, Any]:
+    await admit_owner(store, owner)
     return await store.model_connections.create_model_connection(
         user_id=owner,
         values={
-            "id": "mconn_" + ("1" if owner == "user-1" else "2") * 32,
+            "id": "mconn_" + ("1" if owner == OWNER_ID else "2") * 32,
             "name": "Mine",
             "base_url": "https://provider.example/v1",
             "models": ["m1"],
@@ -416,7 +418,7 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
 ) -> None:
     """While a secret keeps the key out of the sandbox, the relay serves the owner's own."""
     await _enabled(models)
-    job, claim, sandbox = await _reserve_shared_chat(credential_store)
+    job, claim, sandbox = await _reserve_shared_chat(credential_store, user_id=OWNER_ID)
     mine = await _owner_connection(credential_store, owner=job["user_id"])
     async with credential_db.acquire() as conn:
         await conn.execute(
@@ -473,8 +475,7 @@ async def test_a_turn_naming_somebody_elses_connection_resolves_to_none_of_it(
 ) -> None:
     """The relay reads an owner connection as the turn's owner, and as nobody else."""
     job, _claim, sandbox = await _reserve_shared_chat(credential_store)
-    other = "user-2" if job["user_id"] != "user-2" else "user-3"
-    theirs = await _owner_connection(credential_store, owner=other)
+    theirs = await _owner_connection(credential_store, owner=OTHER_OWNER_ID)
     async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET model_connection_id = $2 WHERE id = $1", job["id"], theirs["id"]

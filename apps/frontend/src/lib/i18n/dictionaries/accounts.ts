@@ -1,11 +1,13 @@
 import { accountAdminEn } from './accountAdmin';
 import { accountParityEn } from './accountParity';
+import { providerSignInEn } from './providerSignIn';
 import { termsReaderEn } from './termsReader';
 
 export const accountsEn = {
   ...accountParityEn,
   ...termsReaderEn,
   ...accountAdminEn,
+  ...providerSignInEn,
   'common.loading': 'Loading…',
   'common.retry': 'Retry',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',

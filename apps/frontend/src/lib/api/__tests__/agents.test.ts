@@ -644,7 +644,8 @@ describe('agents api', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/jobs/job%2Fone/terminals/term%2F1/stream?after=7',
-      { headers: { Accept: 'text/event-stream' }, signal: undefined },
+      // The connection's own signal (`streamWatchdog.test.ts`).
+      { headers: { Accept: 'text/event-stream' }, signal: expect.any(AbortSignal) },
     );
     expect(onReset).toHaveBeenCalledWith({ seq: 8, reason: 'output_truncated' });
     expect(onOutput).toHaveBeenCalledWith({ seq: 9, data: 'aGk=' });

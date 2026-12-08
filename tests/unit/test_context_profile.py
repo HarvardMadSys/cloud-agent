@@ -249,27 +249,6 @@ def test_pi_usage_adds_the_cache_back_into_the_prompt():
     assert profile["summary"]["compacted_after_latest"] is True
 
 
-def test_pi_raw_compaction_before_classification_keeps_what_it_can():
-    clipped = '{"type":"compaction_end","reason":"overflow","result":{"summary":"' + "s" * 3900
-    whole = json.dumps(
-        {
-            "type": "compaction_end",
-            "reason": "manual",
-            "result": {"tokensBefore": 77},
-            "aborted": False,
-        }
-    )
-    profile = _profile(
-        _events(
-            ("raw", {"reason": "unknown type 'compaction_end'", "raw_text": clipped}),
-            ("raw", {"reason": "unknown type 'compaction_end'", "raw_text": whole}),
-        )
-    )
-    unknown, known = profile["compactions"]
-    assert unknown["trigger"] == "overflow" and unknown["completed"] is None
-    assert known["trigger"] == "manual" and known["pre_tokens"] == 77 and known["completed"] is True
-
-
 def _bridge(event: dict[str, Any]) -> dict[str, Any]:
     return {"raw_text": json.dumps({"bridge": "event", "turn_id": "x", "event": event})}
 

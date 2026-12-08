@@ -5,10 +5,10 @@ agent. Read it first.
 
 ## 1. What this is
 
-Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo) in
-sandboxed containers against a user's repository. When the owner asks, the
-agent pushes a branch and opens a pull request itself, as that owner, through
-the platform's GitHub relay.
+Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo, Grok
+Build) in sandboxed containers against a user's repository. When the owner
+asks, the agent pushes a branch and opens a pull request itself, as that owner,
+through the platform's GitHub relay.
 
 It began inside the HybridInference LLM gateway
 (`HarvardMadSys/hybridInference`) and is now a separate service with its own
@@ -41,19 +41,20 @@ implementation package imports the other (shared facts live in
 callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
-`apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision builds on it: most add to the schema, and a few drop what no code
-reads any more. The baseline replaced the first chain of revisions before the
-service took real traffic: that chain carried the gateway's schema and
-compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design.
+`apps/backend/migrations/versions/0141_schema_baseline.py`, which runs the
+statements of its parts under `versions/baseline/`, one part per domain. Every
+later revision builds on it. The baseline replaced the revisions before it
+while the service was unreleased: it creates exactly the schema they left,
+under the id of the last of them, so a database already there upgrades from it
+unchanged. Neither the baseline nor its parts are ever edited: a change to the
+schema is a new revision. The baseline's docstring records the design, and git
+history keeps the revisions it replaced.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/deployment/identity_namespace.py` | Binds an empty database to the account system once, and refuses a Gateway-era one |
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
@@ -154,16 +155,27 @@ move out of HybridInference and are retired.
    transport credential an operator chooses to share (SMTP) is configuration,
    not identity.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
-   Gateway sign-in, admission, grant or catalog. They were removed
-   ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)), and
-   a configuration that names them is refused at startup. Signing in at a
-   model provider to get the owner's own key (`api/model_sign_in.py`) is none
-   of these, as long as it meets the four conditions in its
+   Gateway sign-in, admission, grant or catalog: they were removed. Signing in
+   at a model provider to get the owner's own key (`api/model_sign_in.py`) is
+   none of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
    a change that breaks one of them changes this rule. The one secret a
    deployment may send that provider with its requests
    (`application/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+   A provider that makes the owner's account itself, in one click
+   (`model_sign_in.account_url`), is also sent one random handle per owner,
+   made for this alone and the same on every setup, so that it comes back to
+   the account it made. It is never matched to anything else there, and says
+   nothing about who the owner is here
+   ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
+   Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
+   which a Gateway's identity service may be, is allowed while it meets the
+   three conditions in its
+   [design](docs/agents/specs/2026-12-06-provider-sign-in.md#agentsmd--5): it
+   only proves who is signing in, it links an account only through that
+   sign-in, and it is optional, configured by URL through a contract any
+   service can implement. A change that breaks one of them changes this rule.
 
 ## 6. Key concepts
 
@@ -266,7 +278,9 @@ design change, not a configuration.
   On a provided model the sandbox holds only a placeholder
   ([Provided models](#provided-models)). So does it on an owner's connection
   to the sign-in provider while the deployment holds a secret for that
-  provider ([Owner model connections](#owner-model-connections)).
+  provider ([Owner model connections](#owner-model-connections)). On an
+  agent's own subscription the member's CLI holds its owner's vendor login
+  instead ([Bring your own subscription](#bring-your-own-subscription)).
 
 ### GitHub
 
@@ -375,7 +389,8 @@ entered, or a saved key only at the exact Base URL it was saved with.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,
-Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Codex and Claude
+Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Grok Build runs
+on no connection, only on its owner's own sign-in. Codex and Claude
 Code may also use a model verified only for Chat Completions, through a
 member-private translator: a loopback service forked as the same member UID,
 bound to that one upstream, key and model, and dying with the CLI. It answers
@@ -408,12 +423,24 @@ connection whose Base URL is on that provider's origin is *relayed*, however
 it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
-calls to that origin carry the secret too. It goes to that origin and nowhere
-else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+calls to that origin carry the secret too, all but one listing of the read
+below, and so does the request that has the provider make an owner's account
+(`model_sign_in.account_url`, which must be on that origin). It goes to that
+origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model
 ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+
+**Kept models.** What the provider keeps for this deployment is what it lists
+for a connection's saved key with the secret and not without it. While the
+secret is set, an owner's Models page and composer read that for at most four
+of the owner's live, enabled connections on that origin, and offer each model
+none of the owner's connections lists. The read lists twice with the saved key,
+at its exact saved Base URL, under the form listing's rules. It runs no model,
+writes nothing and spends no hourly check: each connection's answer is kept in
+the process for 15 minutes instead. An offer adds nothing. Adding one is the
+owner's click, an edit that verifies that model like any other.
 
 **Changes.** A verified new key or Base URL replaces every model's facts. That
 change, disabling or deleting closes every process still running on the old
@@ -460,6 +487,41 @@ sixteen) to every admitted owner alike, with no setup on their part
   owner's connection, on the administrator's explicit action, and write nothing
   unless at least one model has an agent that can use it. Every change is in
   the admin audit trail, without the key.
+
+### Bring your own subscription
+
+An administrator may let owners run an agent on their own vendor subscription
+(Claude Code on a Claude plan, Codex on a ChatGPT plan, Grok Build on a Grok
+plan) instead of a model connection. Each agent is off by default, and the vendor's terms decide whether
+a deployment may turn it on
+([operations](docs/developer/operations.md#bring-your-own-subscription)).
+
+- The owner signs in with the agent's own, unmodified CLI and its own login
+  command, run as the chat's member in a terminal the platform only relays.
+  Cloud Agent never reads, stores, copies or forwards the login, never takes a
+  token pasted into a form, and never calls a vendor with it. A subscription
+  turn starts the CLI with no key, Base URL, relay, meter or translator, and
+  without any variable that would outrank the login.
+- The login is kept on the member's own tmpfs, never on the sandbox's disk, so
+  no checkpoint, archive, deletion backup or Fork copy carries it out of the
+  sandbox. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;
+  Codex's `auth.json` is a link there, which holds only because Codex writes
+  that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`.
+  A pinned CLI that moves its login, or renames a new file over the link,
+  breaks this boundary: check both on every upgrade.
+- Before the CLI starts, the host runs the CLI's own status command as the
+  member and reads only its exit status. Grok Build has none: its session
+  refuses to open without a login.
+- Grok Build runs on nothing else, from a release the image pins by the SHA-256
+  of each architecture's binary, with `GROK_DISABLE_API_KEY_AUTH=1` so it
+  refuses any key. It never trusts the workspace folder, so a repository's own
+  Grok settings cannot redirect its requests or its login. Its protocol (ACP)
+  has no fork: its chats offer none, and the control plane refuses one.
+- The deployment never pays for subscription use and never shares one owner's
+  login with another; a slot keeps only its current chat's login.
+- Accepted: anything that runs as the member during a turn can read the
+  owner's login and send it out, as with an owner's own key; a login is lost
+  when the sandbox stops, and the owner signs in again.
 
 ### Isolation and the Docker socket
 

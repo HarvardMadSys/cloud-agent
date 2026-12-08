@@ -7,6 +7,7 @@ import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 const CATEGORY_NAMES = new Map([
   ['Appearance', 'General'],
   ['Sign-in', 'General'],
+  ['Sign-in provider', 'Accounts'],
   ['Attachments', 'Content'],
   ['Skills', 'Content'],
   ['Task titles', 'Content'],
@@ -17,22 +18,23 @@ const CATEGORY_NAMES = new Map([
 ]);
 
 /**
- * Categories in the order administrators reach for them: what a deployment is
- * called and who may use it first, service internals last. Categories not
- * listed here follow, in the order the registry first names them.
+ * Categories in the order the settings navigation groups them (see
+ * settingsGroups.ts): the workspace itself, then integrations, sandbox
+ * servers and system internals. Categories not listed here follow, in the
+ * order the registry first names them.
  */
 const CATEGORY_ORDER = [
   'General',
   'Accounts',
+  'Content',
   'Source control',
   'MCP',
   'Web search',
-  'Content',
+  'Sandbox',
+  'Agent versions',
+  'CloudLab',
   'Security',
   'Operations',
-  'Agent versions',
-  'Sandbox',
-  'CloudLab',
 ];
 
 interface SettingGroup {
@@ -120,6 +122,19 @@ const SETTING_GROUPS: SettingGroup[] = [
   {
     title: 'Captcha',
     keys: ['accounts.turnstile_site_key', 'accounts.turnstile_secret_key'],
+  },
+  // Sign-in provider (its own registry category, on the Accounts tab)
+  {
+    title: 'Sign-in provider',
+    keys: [
+      'sign_in_provider.name',
+      'sign_in_provider.authorize_url',
+      'sign_in_provider.token_url',
+      'sign_in_provider.jwks_url',
+      'sign_in_provider.issuer',
+      'sign_in_provider.client_id',
+      'sign_in_provider.approve_new_accounts',
+    ],
   },
   {
     title: 'Sign-in and sign-up limits',
@@ -336,9 +351,26 @@ const SETTING_GROUPS: SettingGroup[] = [
       'model_sign_in.name',
       'model_sign_in.authorize_url',
       'model_sign_in.key_url',
+      'model_sign_in.account_url',
       'model_sign_in.base_url',
       'model_sign_in.models',
       'model_sign_in.secret',
+    ],
+  },
+  // Bring your own subscription (on the Models tab)
+  {
+    title: 'Bring your own subscription',
+    keys: [
+      'subscription.claude_code.enabled',
+      'subscription.claude_code.models',
+      'subscription.codex.enabled',
+      'subscription.codex.models',
+      'subscription.grok.enabled',
+      'subscription.grok.models',
+      'subscription.muse.enabled',
+      'subscription.muse.models',
+      'subscription.antigravity.enabled',
+      'subscription.antigravity.models',
     ],
   },
 ];
@@ -381,6 +413,10 @@ export const HOSTED_CATEGORIES: ReadonlyMap<
   ['Sandbox', { tab: 'sandbox', section: 'Sandbox', title: 'Sandbox execution' }],
   ['CloudLab', { tab: 'cloudlab', section: 'CloudLab', title: 'Compute services' }],
   ['Model sign-in', { tab: 'models', section: 'Models', title: 'Provider sign-in' }],
+  [
+    'Bring your own subscription',
+    { tab: 'models', section: 'Models', title: 'Bring your own subscription' },
+  ],
 ]);
 
 /** The settings tab that shows an application settings category. */

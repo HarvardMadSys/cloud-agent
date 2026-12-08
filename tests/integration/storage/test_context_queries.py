@@ -141,6 +141,71 @@ async def test_profiles_are_decoded_off_the_event_loop(ledger_db, ledger_store, 
     assert len(threads) == 2 and threading.main_thread() not in threads
 
 
+async def test_dna_and_compositions_are_built_off_the_event_loop(
+    ledger_db, ledger_store, monkeypatch
+):
+    """Locating requests, banding a window and composing a request: not on the loop.
+
+    Each walks the whole conversation or every row its read returned; the
+    routes then serve what was built there.
+    """
+    [first, second] = await _thread(ledger_db, ledger_store, "athr_threads", turns=2)
+    await _events(
+        ledger_db,
+        first,
+        [
+            _claude("msg_1", 1000),
+            ("tool_use", {"name": "Read", "id": "toolu_1", "input": {"file_path": "a.py"}}),
+            ("tool_result", {"tool_use_id": "toolu_1", "content": "x" * 50}),
+            _claude("msg_2", 2000),
+        ],
+    )
+    await _events(ledger_db, second, [_claude("msg_3", 3000)])
+    threads: dict[str, list[threading.Thread]] = {}
+
+    def record(name: str) -> None:
+        built = getattr(context_queries, name)
+
+        def recorded(*args):
+            threads.setdefault(name, []).append(threading.current_thread())
+            return built(*args)
+
+        monkeypatch.setattr(context_queries, name, recorded)
+
+    for name in ("_window_requests", "_window_bands", "_located_request", "_composition"):
+        record(name)
+    queries = ledger_store.context_queries
+    bands = await queries.dna_bands(job_id=first, user_id=OWNER, first=0, last=2)
+    assert bands is not None and [r.index for r in bands.requests] == [0, 1, 2]
+    event_id = bands.requests[1].event_id
+    composition = await queries.request_composition(job_id=first, user_id=OWNER, event_id=event_id)
+    assert composition is not None and composition.request.event_id == event_id
+    assert sorted(threads) == sorted(
+        ["_window_requests", "_window_bands", "_located_request", "_composition"]
+    )
+    assert threading.main_thread() not in {t for ran in threads.values() for t in ran}
+
+    use_session_secret(monkeypatch)
+    app = FastAPI()
+    app.include_router(context_api.router)
+
+    class _Owners:
+        async def agent_access(self, owner):
+            return {"user_id": owner, "allowed": True, "permissions": ["agent.use"]}
+
+    app.dependency_overrides[get_owner_directory] = lambda: _Owners()
+    ledger_store.local_accounts = SESSIONS
+    app.dependency_overrides[get_storage] = lambda: ledger_store
+    headers = {"Authorization": f"Bearer {SESSIONS.sign_in(OWNER)}"}
+    base = f"/v1/agent/jobs/{first}/thread/context"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        dna = await http.get(f"{base}/dna", params={"from": 0, "to": 2}, headers=headers)
+        request = await http.get(f"{base}/requests/{event_id}", headers=headers)
+    assert dna.status_code == request.status_code == 200
+    assert dna.json() == bands.model_dump(mode="json")
+    assert request.json() == composition.model_dump(mode="json")
+
+
 async def test_insights_rank_page_and_report_unprofiled_attempts(ledger_db, ledger_store):
     for index, peak in enumerate([5_000, 90_000, 40_000]):
         [job] = await _thread(

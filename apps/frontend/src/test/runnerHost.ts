@@ -9,7 +9,6 @@ export function runnerHost(overrides: Partial<AgentRunnerHost> = {}): AgentRunne
     drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
     host: 'runner-a',
     active: false,
-    last_worker_id: null,
     first_seen_at: '2026-09-11T12:00:00Z',
     last_seen_at: '2026-09-11T12:00:00Z',
     seconds_since_seen: 1,
