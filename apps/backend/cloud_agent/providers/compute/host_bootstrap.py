@@ -30,6 +30,8 @@ from cloud_agent.ports.external.host_bootstrap import (
 )
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 from cloud_agent.providers.compute.release_scripts import _INVENTORY, _QUIESCE
+from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
+from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused
 from cloud_agent.providers.compute.ssh import known_hosts_line
 from cloud_agent.providers.compute.transfer_scripts import (
     _AUTHORIZE_TRANSFER,
@@ -39,6 +41,8 @@ from cloud_agent.providers.compute.transfer_scripts import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from pydantic import SecretStr
 
     from cloud_agent.ports.external.compute_provider import (
@@ -792,9 +796,18 @@ def _check_single_line(values: dict[str, str | None]) -> None:
 class SshHostBootstrap:
     """Install and verify the existing host deployment recipe through SSH."""
 
-    def __init__(self, *, transport: SshTransport, resolver: SecretResolver) -> None:
+    def __init__(
+        self,
+        *,
+        transport: SshTransport,
+        resolver: SecretResolver,
+        sandbox_image: Callable[[str, str], Awaitable[str]] = pin_sandbox_image,
+    ) -> None:
         self._transport = transport
         self._resolver = resolver
+        # (reference, deployment commit) -> the proven digest a pulling Host
+        # runs; raises ProvenanceRefused. See `_pinned_sandbox_image`.
+        self._sandbox_image = sandbox_image
 
     @staticmethod
     def _connection(node: NodeObservation) -> SshConnection:
@@ -939,12 +952,17 @@ class SshHostBootstrap:
             "allocation_id": intent.allocation_id,
             "deploy_root": profile.deploy_root,
             # Lets a template name the image published for exactly this
-            # commit, e.g. `...cloud-agent-sandbox:sandbox-{deployment_sha}`.
+            # commit, e.g. `...cloud-agent-sandbox:sandbox-{deployment_sha}`,
+            # which `_pinned_sandbox_image` turns into the digest it proves.
             "deployment_sha": profile.deployment_sha,
         }.items():
             template = template.replace("{" + key + "}", value)
         values = dict(dotenv_values(stream=io.StringIO(template), interpolate=False))
         _check_host_environment(values)
+        if values.get("AGENT_SANDBOX_IMAGE_PULL") == "true":
+            values["AGENT_SANDBOX_IMAGE"] = await self._pinned_sandbox_image(
+                values.get("AGENT_SANDBOX_IMAGE") or "", profile.deployment_sha
+            )
         values.update(
             {
                 "COMPOSE_PROJECT": intent.project,
@@ -993,6 +1011,24 @@ class SshHostBootstrap:
                         "Relay credentials must refer to this profile's dedicated deployed files",
                     )
         return await asyncio.to_thread(_repack, source, assets)
+
+    async def _pinned_sandbox_image(self, reference: str, commit: str) -> str:
+        """The digest a Host that pulls its sandbox image is given in place of ``reference``.
+
+        A Host that pulls runs whatever its `.env` names, and a tag names
+        whatever was last pushed to it. So the Host is given a digest, and only
+        one whose attestation proves this repository's publish workflow built it
+        from the commit being deployed. Nothing falls back to the tag: a
+        refusal stops the deploy before anything reaches the node.
+        """
+        try:
+            return await self._sandbox_image(reference, commit)
+        except ProvenanceRefused as exc:
+            raise ProviderError(
+                "sandbox_image_unverified",
+                f"The sandbox image was not deployed: {exc}",
+                retryable=exc.retryable,
+            ) from None
 
     async def deploy(
         self,

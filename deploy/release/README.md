@@ -162,7 +162,11 @@ from its label. Repository names and tags are storage conventions.
 
 After its smoke test passes, each digest is also tagged, for example
 `control-<sha>`, `web-root-<sha>` or `sandbox-<sha>`, to help people inspect
-images. Tags such as `buildcache-sandbox-2026-w42` are the publication
+images. A run on `dev` for the commit it built also attests the sandbox's build
+provenance with Sigstore: a Host is given a sandbox digest only when that
+attestation names it for the commit being deployed
+([automatic setup](../../docs/developer/operations-compute.md#automatic-setup)).
+Tags such as `buildcache-sandbox-2026-w42` are the publication
 workflow's layer cache, a new one each ISO week; unchanged layers keep their
 digests, so a host on the previous release pulls only what changed. When
 moving images between registries, check that the copy keeps the original
