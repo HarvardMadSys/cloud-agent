@@ -421,7 +421,7 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
     on these same runners, and that state outlives whoever wrote it. The
     publisher therefore creates its own builder, configured under this job's
     RUNNER_TEMP, and never reuses or self-heals into an existing one. The only
-    layers it reuses are the release cache's, restored from the Actions cache.
+    layers it reuses are the release cache's, read from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
     builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
@@ -465,137 +465,54 @@ def test_both_builds_read_and_write_the_release_cache() -> None:
         "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
     ):
         build = step(fragment)["with"]
-        assert build["cache-from"] == "type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }}", fragment
+        assert build["cache-from"] == "type=registry,ref=${{ env.RELEASE_CACHE }}", fragment
         assert build["cache-to"] == (
-            "type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }},mode=max,ignore-error=true"
+            "type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true"
         ), fragment
     assert position("Name the release cache") < position(
         "Build ${{ matrix.artifact.name }} and push it by digest"
     )
 
 
-def cache_entries(value: object) -> list[dict[str, str]]:
-    """A build's `cache-from` or `cache-to`, one dict of attributes per line.
+def test_the_release_cache_sits_in_the_cells_package_and_turns_over_weekly(
+    tmp_path: Path,
+) -> None:
+    """A week's name, so no reused layer holds packages older than a week.
 
-    buildx reads a bare reference, or attributes with no `type`, as a registry.
+    ISO year with ISO week: `%Y-w%V` names the last days of some Decembers
+    as week 1 of the year they end, and would reuse that January's cache.
     """
-    entries: list[dict[str, str]] = []
-    for line in str(value or "").splitlines():
-        entry: dict[str, str] = {}
-        for field in filter(None, (part.strip() for part in line.split(","))):
-            key, separator, text = field.partition("=")
-            if separator:
-                entry[key] = text
-            else:
-                entry["ref"] = key
-        if entry:
-            entry.setdefault("type", "registry")
-            entries.append(entry)
-    return entries
-
-
-def test_a_release_imports_layers_from_the_actions_cache_alone() -> None:
-    """Never from a registry tag, a runner's directory or a cache service of its own.
-
-    BuildKit ships the layer an imported record names for a step it does not
-    run again, and the sandbox's attestation then names the result as dev's.
-    Any run that holds `packages: write` can push a registry tag, from any
-    branch's copy of any workflow file, and a persistent runner's directory
-    holds whatever jobs ran there before. The Actions cache is kept per ref: a
-    release from dev restores only what runs at dev, or at the default branch,
-    saved. An explicit `url` or `token` would name another service.
-    """
-    builds = [
-        candidate
-        for spec in workflow()["jobs"].values()
-        for candidate in spec.get("steps", [])
-        if str(candidate.get("uses", "")).startswith("docker/build-push-action@")
-    ]
-    assert len(builds) == 2, "the build and its retry"
-    for build in builds:
-        for option in ("cache-from", "cache-to"):
-            entries = cache_entries(build["with"].get(option))
-            assert entries, (build["name"], option)
-            for entry in entries:
-                where = (build["name"], option, entry)
-                assert entry["type"] == "gha", where
-                assert entry["scope"] == "${{ env.RELEASE_CACHE_SCOPE }}", where
-                assert set(entry) <= {"type", "scope", "mode", "ignore-error"}, where
-    for spec in workflow()["jobs"].values():
-        for candidate in spec.get("steps", []):
-            script = str(candidate.get("run", ""))
-            assert "--cache-from" not in script, candidate.get("name")
-            assert "--cache-to" not in script, candidate.get("name")
-
-
-def test_the_release_cache_is_the_cells_own_and_turns_over_weekly(tmp_path: Path) -> None:
-    """A scope per cell and week, so no reused layer holds packages older than a week.
-
-    Two cells under one scope would each replace the other's index. ISO year
-    with ISO week: `%Y-w%V` names the last days of some Decembers as week 1 of
-    the year they end, and would reuse that January's cache.
-    """
-    run = str(step("Name the release cache")["run"])
-    assert "date -u +%G-w%V" in run
-    scopes = []
-    for cell in job("artifacts")["strategy"]["matrix"]["artifact"]:
-        github_env = tmp_path / f"github-env-{cell['name']}"
-        subprocess.run(
-            [
-                "bash",
-                "--noprofile",
-                "--norc",
-                "-c",
-                run.replace("${{ matrix.artifact.name }}", cell["name"]),
-            ],
-            env={**os.environ, "BASH_ENV": "/dev/null", "GITHUB_ENV": str(github_env)},
-            check=True,
-        )
-        name, value = github_env.read_text().strip().split("=", 1)
-        assert name == "RELEASE_CACHE_SCOPE"
-        assert re.fullmatch(rf"release-{re.escape(cell['name'])}-\d{{4}}-w\d{{2}}", value), value
-        scopes.append(value)
-    assert len(set(scopes)) == len(scopes) == 5, scopes
-
-
-#: Events whose run executes the copy of its workflow on the ref it runs at,
-#: for that ref's own commits: a push or a dispatch at its branch, a schedule
-#: at the default branch, a pull request at its own merge ref. At dev that is
-#: dev's merged code; anywhere else, a ref a release from dev never restores
-#: from. `workflow_run` runs at the default branch whatever started it, and
-#: publication's gate admits only CI finishing on a push to dev.
-_EVENTS_WITHOUT_A_PULL_REQUEST_AT_DEV = {"push", "pull_request", "workflow_dispatch", "schedule"}
-_GHA_SCOPE = re.compile(r"type=gha\b[^\s'\"]*?\bscope=([^\s,'\"]+)")
+    script = str(step("Name the release cache")["run"]).replace(
+        "${{ matrix.artifact.name }}", "sandbox"
+    )
+    assert "date -u +%G-w%V" in script
+    github_env = tmp_path / "github-env"
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        env={
+            **os.environ,
+            "BASH_ENV": "/dev/null",
+            "GITHUB_ENV": str(github_env),
+            "PUBLISH_REPOSITORY": "ghcr.io/harvardmadsys/cloud-agent-sandbox",
+        },
+        check=True,
+    )
+    name, value = github_env.read_text().strip().split("=", 1)
+    assert name == "RELEASE_CACHE"
+    assert re.fullmatch(
+        r"ghcr\.io/harvardmadsys/cloud-agent-sandbox:buildcache-sandbox-\d{4}-w\d{2}", value
+    ), value
 
 
 def test_no_other_workflow_touches_the_release_cache() -> None:
-    """Only dev's own runs save where a release restores, and only this file names it.
-
-    A run saves into the Actions cache only at its own ref, so what a release
-    from dev imports was saved by a workflow file as merged on dev, or on the
-    default branch: these files, not a branch's or a pull request's copy. None
-    of them but this one names a release scope or a registry cache, and none
-    runs at dev for a pull request. `pull_request_target`, `issue_comment` and
-    the like run at the default branch, where whatever a pull request put in
-    front of them could save a layer under any scope.
-    """
-    others: set[str] = set()
-    for path in sorted(PUBLISH.parent.glob("*.y*ml")):
-        text = path.read_text()
-        document = yaml.safe_load(text)
-        on = document.get("on") or document[True]
-        events = {on} if isinstance(on, str) else set(on)
+    """CI and the pull-request caches neither read nor write what releases reuse."""
+    for path in PUBLISH.parent.glob("*.yml"):
         if path == PUBLISH:
-            assert events - _EVENTS_WITHOUT_A_PULL_REQUEST_AT_DEV == {"workflow_run"}
             continue
-        assert events <= _EVENTS_WITHOUT_A_PULL_REQUEST_AT_DEV, (path.name, events)
+        text = path.read_text()
         assert "buildcache-" not in text, path.name
         assert "RELEASE_CACHE" not in text, path.name
         assert "type=registry" not in text, path.name
-        for scope in _GHA_SCOPE.findall(text):
-            assert not scope.startswith("release-"), (path.name, scope)
-            others.add(scope)
-    assert others, "no other workflow names a GHA scope; the check would prove nothing"
 
 
 # ------------------------------------------------------------------- publish

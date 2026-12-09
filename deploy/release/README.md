@@ -166,16 +166,12 @@ images. A run on `dev` for the commit it built also attests the sandbox's build
 provenance with Sigstore: a Host is given a sandbox digest only when that
 attestation names it for the commit being deployed
 ([automatic setup](../../docs/developer/operations-compute.md#automatic-setup)).
-The publication workflow keeps its layer cache in the repository's Actions
-cache rather than in these packages, under a new scope for each artifact every
-ISO week, and a release from `dev` reads only what runs on `dev` or the default
-branch saved there. Unchanged layers keep their digests, so a host on the
-previous release pulls only what changed. `buildcache-*` tags that earlier
-releases left in the packages are no longer read or written, and can be
-deleted. When moving images between registries, check that the copy keeps the
-original index digest: a recreated or converted index has a new digest and
-needs a reviewed lock update. Keep old addresses until the rollback window
-closes.
+Tags such as `buildcache-sandbox-2026-w42` are the publication
+workflow's layer cache, a new one each ISO week; unchanged layers keep their
+digests, so a host on the previous release pulls only what changed. When
+moving images between registries, check that the copy keeps the original
+index digest: a recreated or converted index has a new digest and needs a
+reviewed lock update. Keep old addresses until the rollback window closes.
 
 ## Deployment protocol
 
