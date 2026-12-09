@@ -401,6 +401,7 @@ def _save_snapshot(
     container is committed and uploaded by the sandbox manager, which holds
     the bucket's credentials.
     """
+    from cloud_agent_host.environment_process import PHASE_UIDS
     from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
     from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 
@@ -414,6 +415,14 @@ def _save_snapshot(
         binding_id=bound.binding_id,
         snapshot_id=str(target["snapshot_id"]),
     )
+    # The setup script ran as the installer, in the sandbox group, so it could
+    # rewrite .git (core.sharedRepository=group) and swap a tracked directory
+    # for a link. Run as the installer too, the removal deletes only what the
+    # setup script could have deleted itself, however a link or a doctored
+    # index steers it; as the sandbox user, it could reach that user's own
+    # files, such as its home, which every workspace started from the snapshot
+    # keeps. And its Git runs no command the configuration names, such as an
+    # fsmonitor (SANDBOX_GIT_ENV).
     removed = manager.exec_capture(
         spec,
         [
@@ -424,7 +433,7 @@ def _save_snapshot(
         env=dict(SANDBOX_GIT_ENV),
         workdir="/workspace",
         timeout_s=300,
-        user_uid=manager.backend.uid,
+        user_uid=PHASE_UIDS["setup"],
         user_gid=manager.backend.gid,
         expected_container_id=container_id,
     )
