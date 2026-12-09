@@ -16,6 +16,7 @@ import {
   AgentStrip,
   ClosingSection,
   ContinuitySection,
+  LearnSection,
   ReviewSection,
   StackSection,
 } from './LandingSections';
@@ -119,6 +120,7 @@ export function LandingPage() {
         />
         <AgentStrip />
         <ReviewSection />
+        <LearnSection />
         <ContinuitySection />
         <StackSection />
         <ClosingSection

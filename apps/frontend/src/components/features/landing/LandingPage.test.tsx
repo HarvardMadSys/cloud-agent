@@ -75,6 +75,26 @@ describe('the signed-out home page', () => {
       expect(within(agents).getByText(name)).toBeInTheDocument();
   });
 
+  it('shows what agents learn, your own key or plan, and the sandbox you come back to', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const learn = screen.getByRole('region', { name: /Say it once/ });
+    for (const name of [
+      'Memory it manages itself',
+      'Prompts that arrive complete',
+      'A portrait of how you work',
+    ])
+      expect(within(learn).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    const stack = screen.getByRole('region', { name: 'Your stack comes with you.' });
+    expect(
+      within(stack).getByRole('heading', { level: 3, name: 'Bring your key or your plan' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
+      'from any device',
+    );
+  });
+
   it('offers only sign-in when sign-up is closed', async () => {
     vi.mocked(getAuthOptions).mockResolvedValue(options({ signup_enabled: false }));
     render(<LandingPage />);
@@ -106,6 +126,7 @@ describe('the signed-out home page', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('云端跑任务，回来审代码。');
     expect(screen.getAllByRole('link', { name: '注册' })[0]).toHaveAttribute('href', '/signup');
     expect(message()).toHaveTextContent('给 CSV 导出补上测试，包括空文件的情况。');
+    expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
