@@ -46,6 +46,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, settings_environment
 from cloud_agent.source_control.github_app import (
     AppConfig,
+    GitHubApiUrlUnusable,
     GitHubAppCredentials,
     GitHubAppError,
     build_app_jwt,
@@ -302,8 +303,10 @@ class GitHubAppProvider:
     def _build(self) -> GitHubAppCredentials:
         try:
             config = AppConfig.from_env(self._env)
+        except GitHubApiUrlUnusable as exc:
+            raise _LoadFailed("api_url_unusable") from exc
         except GitHubAppError as exc:
-            # `from_env` raises for one thing: a key file it could not read.
+            # Otherwise `from_env` raises for one thing: a key file it could not read.
             reason = "key_file_unreadable" if isinstance(exc.__cause__, OSError) else "unexpected"
             raise _LoadFailed(reason) from exc
         if config is None:

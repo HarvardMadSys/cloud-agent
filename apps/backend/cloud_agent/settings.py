@@ -26,10 +26,12 @@ from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
     InvalidSetting as InvalidSetting,
+    RefusedSettingKept,
     Setting,
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
     SettingValue,
+    _github_api_url,
     _github_install_url,
     _gitlab_redirect_uri,
     _numeric,
@@ -324,6 +326,14 @@ SETTINGS: tuple[Setting, ...] = (
         "https://api.github.com",
         env="AGENT_GITHUB_API",
         url=True,
+        https_only=True,
+        check=_github_api_url,
+        hint="Use an https:// address without a user name, password, query or fragment.",
+        keep_refused_saved_value=True,
+        description=(
+            "Where the control plane sends GitHub App, token and repository requests, and "
+            "with them the App's credentials and owners' tokens. Only https:// is accepted."
+        ),
     ),
     Setting(
         "gitlab_client_id",
@@ -784,6 +794,8 @@ def _decode(
     each described in ``problems`` rather than refusing every setting at once.
     A stored value short of a newer minimum length is kept: it is the key
     everything was signed or encrypted with, and the default is no key at all.
+    So is a refused value of a setting marked ``keep_refused_saved_value``:
+    its default is another destination, and its reader refuses the value.
     ``changed`` keys stay strict, so an update cannot save what this refuses.
     Decryption failures and unencrypted secrets always raise.
     """
@@ -809,6 +821,11 @@ def _decode(
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
+                values[setting.key] = value
+            elif isinstance(exc, RefusedSettingKept):
+                problems.append(
+                    f"{exc}; the saved value is kept, and is not used until it is replaced"
+                )
                 values[setting.key] = value
             else:
                 problems.append(f"{exc}; using the default instead")

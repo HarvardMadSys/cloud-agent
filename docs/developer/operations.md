@@ -86,9 +86,10 @@ brings one back.
 
 The import refuses an `AGENT_CONTROL_TOKEN_SECRET` or
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` shorter than 32 bytes, an
-`AGENT_GITHUB_APP_INSTALL_URL` that is not an `https://github.com` URL, and an
-`AGENT_GITLAB_OAUTH_REDIRECT_URI` that is not HTTPS (HTTP on localhost is
-allowed). The listener stops with an error naming the variable before anything is
+`AGENT_GITHUB_APP_INSTALL_URL` that is not an `https://github.com` URL, an
+`AGENT_GITHUB_API` that is not an `https://` address without a user name,
+password, query or fragment, and an `AGENT_GITLAB_OAUTH_REDIRECT_URI` that is
+not HTTPS (HTTP on localhost is allowed). The listener stops with an error naming the variable before anything is
 written, so rolling back is safe. Replacing the control key means re-enrolling
 hosts, and a new encryption key orphans saved user connections.
 
@@ -96,7 +97,10 @@ When a release narrows what a setting accepts, a saved value it refuses does not
 stop the listeners. Each logs `saved setting not applied as stored: …` once per
 settings revision, naming the key but never the value, and uses the built-in
 default. A signing key, encryption key or service token below a new minimum
-length stays in use until you replace it. Save a valid value or confirm
+length stays in use until you replace it. A GitHub API URL that is not HTTPS,
+or carries a user name, password, query or fragment, is kept instead of the
+default, which would send GitHub credentials somewhere you never chose: GitHub
+stays unavailable until you replace it. Save a valid value or confirm
 **Restore default** to clear the warning. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
@@ -1204,8 +1208,11 @@ control plane (issue #47):
   answers `503 source_control_unavailable` with `Retry-After: 30`, and queued jobs
   and goal wakeups wait without spending retries.
 - The log has one `ERROR` event, `source_control_load_failed`, with a `reason`
-  (`key_file_unreadable`, `key_missing`, `key_invalid`, `unexpected`) and, for a
-  file, its path and the OS error. It repeats only when the reason changes.
+  (`key_file_unreadable`, `key_missing`, `key_invalid`, `api_url_unusable`,
+  `unexpected`) and, for a file, its path and the OS error. It repeats only when
+  the reason changes. `api_url_unusable` means the GitHub API URL is not an
+  `https://` address without a user name, password, query or fragment: every
+  App request carries a credential, so none is sent until the URL is replaced.
   Queued jobs that cannot start also fire the `queue_not_starting` alert.
 - The key is read again every 30 seconds, so fixing the file in place recovers
   within a minute (`source_control_load_recovered`). Changing the host path of

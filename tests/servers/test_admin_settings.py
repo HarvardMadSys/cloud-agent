@@ -260,6 +260,39 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "http://github.example.org/api/v3",
+        f"https://x-access-token:{SECRET}@github.example.org/api/v3",
+        "https://github.example.org/api/v3#" + SECRET,
+    ],
+)
+async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
+    monkeypatch, url
+) -> None:
+    """The App's JWT, installation tokens and owners' tokens all go to this URL."""
+    monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
+    repository, audit = FakeSettings(), FakeAudit()
+    app = FastAPI()
+    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.include_router(admin_settings.router)
+    install_admin_no_store(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.put(
+            "/admin/agent/settings", headers=ADMIN, json={"settings": {"github_api_url": url}}
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"] == {
+        "type": "invalid_setting",
+        "setting": "github_api_url",
+        "message": "Invalid value for GitHub API URL (github_api_url). Use an https:// "
+        "address without a user name, password, query or fragment.",
+    }
+    assert SECRET not in response.text
+    assert repository.updates == audit.calls == []
+
+
+@pytest.mark.parametrize(
     "body",
     [{"settings": SECRET}, {"settings": {}, "unexpected": SECRET}, [SECRET]],
 )

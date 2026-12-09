@@ -40,6 +40,14 @@ class SettingTooShort(InvalidSetting):
     """A value shorter than its setting's minimum length; otherwise acceptable."""
 
 
+class RefusedSettingKept(InvalidSetting):
+    """A saved value its setting now refuses, kept because its default is elsewhere.
+
+    Raised only for a setting with ``keep_refused_saved_value``: its reader
+    refuses the kept value, so nothing is sent until it is replaced.
+    """
+
+
 class SettingsRevisionConflict(Exception):
     """Settings were saved after the revision an update was reviewed against."""
 
@@ -97,6 +105,12 @@ class Setting:
     #: unparsable or out-of-range environment value. The import keeps doing
     #: that rather than stopping the control plane on an old value.
     invalid_env_uses_default: bool = False
+    #: A saved value this registry now refuses is kept, and reported, rather
+    #: than replaced by the default. For a destination its reader sends
+    #: credentials to, whose default is another destination: the default would
+    #: send them somewhere the administrator never chose. The reader refuses
+    #: the kept value instead, so nothing is sent until it is replaced.
+    keep_refused_saved_value: bool = False
 
     @property
     def storage_key(self) -> str:
@@ -137,7 +151,10 @@ class Setting:
             )
         if not valid:
             hint = f". {self.refusal_hint}" if self.refusal_hint else ""
-            raise InvalidSetting(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
+            refusal = (
+                RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
+            )
+            raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
         # Last, and its own error: a stored key saved before its minimum
         # existed is still the key everything was signed or encrypted with.
         if (
@@ -256,7 +273,7 @@ def _private_host(host: str) -> bool:
         return bool(host) and "." not in host
 
 
-# The code that uses these two refuses anything else, so the editor asks it
+# The code that uses these three refuses anything else, so the editor asks it
 # rather than keeping a second copy of the rule.
 def _github_install_url(value: str) -> bool:
     from cloud_agent.source_control.source_control import github_install_url_is_usable
@@ -268,6 +285,13 @@ def _gitlab_redirect_uri(value: str) -> bool:
     from cloud_agent.source_control.source_control import gitlab_redirect_uri_is_usable
 
     return not value or gitlab_redirect_uri_is_usable(value)
+
+
+def _github_api_url(value: str) -> bool:
+    # Never empty: the App has no request to make without an API to send it to.
+    from cloud_agent.source_control.source_control import github_api_url_is_usable
+
+    return github_api_url_is_usable(value)
 
 
 def _numeric(
