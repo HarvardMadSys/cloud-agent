@@ -602,6 +602,79 @@ async def test_a_listed_model_cannot_route_to_an_unlisted_one(routing) -> None:
 
 
 @pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("/v1/chat/completions", "model=model-9"),
+        ("/v1/chat/completions", "mod%65l=model-9"),
+        ("/v1/chat/completions", "MODEL=model-9"),
+        ("/v1/chat/completions", "mode%4C=model-9"),
+        # Even the model the body names: the body alone names it.
+        ("/v1/chat/completions", "model=model-1"),
+        ("/v1/chat/completions", "stream=true&model=model-9"),
+        # A server that splits fields at ``;`` reads a model here too.
+        ("/v1/chat/completions", "stream=true;model=model-9"),
+        ("/v1/chat/completions", "fallbacks=model-9"),
+        ("/v1/chat/completions", "user%5Fconfig=x"),
+        # A long s folds to ``s``, as in a body's field names.
+        ("/v1/chat/completions", "model%C5%BF=model-9"),
+        ("/v1/responses", "model=model-9"),
+        ("/v1/messages", "beta=true&model=model-9"),
+    ],
+)
+async def test_a_model_in_the_query_is_refused(path, query) -> None:
+    """LiteLLM's proxy serves a Chat Completions request the model its query names.
+
+    Over the body's: the relay would admit ``model-1``, record it at
+    ``model-1``'s prices, and the gateway serve ``model-9`` with the
+    deployment's key.
+    """
+    store, provider = _Store(), _Provider()
+    body = {"model": "model-1", "max_tokens": 8, "messages": []}
+    response = await _send(store, provider, path=f"{path}?{query}", json=body)
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_not_allowed"
+    assert provider.requests == [] and store.charges == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "sent"),
+    [
+        # What Claude Code sends, and nothing beside it.
+        ("POST", "/v1/messages?beta=true", "/v1/messages?beta=true"),
+        ("POST", "/v1/messages?beta=true&x-debug=1&api-version=2", "/v1/messages?beta=true"),
+        ("POST", "/v1/messages/count_tokens?beta=true&a=b", "/v1/messages/count_tokens?beta=true"),
+        # Written again as the parameter's own name, escaped.
+        ("POST", "/v1/messages?be%74a=true", "/v1/messages?beta=true"),
+        # An OpenAI client sends none.
+        ("POST", "/v1/chat/completions?api-version=2024-10-21&stream=1", "/v1/chat/completions"),
+        ("POST", "/v1/chat/completions?beta=true", "/v1/chat/completions"),
+        ("POST", "/v1/responses?include=reasoning", "/v1/responses"),
+        # A listing's pages and Codex's catalog, but not a gateway's other views.
+        (
+            "GET",
+            "/v1/models?limit=1000&after_id=model-1&client_version=0.174.0&scope=expand&team_id=t",
+            "/v1/models?limit=1000&after_id=model-1&client_version=0.174.0",
+        ),
+    ],
+)
+async def test_only_the_query_parameters_an_agent_cli_sends_go_on(method, path, sent) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, method, path)
+    assert response.status_code == 200
+    [request] = provider.requests
+    assert request.url.raw_path.decode() == sent
+
+
+async def test_a_parameter_passed_on_cannot_carry_another() -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, path="/v1/messages?beta=true%26model%3Dmodel-9")
+    assert response.status_code == 200
+    [request] = provider.requests
+    # Still one parameter, its value escaped as it came.
+    assert list(request.url.params.multi_items()) == [("beta", "true&model=model-9")]
+
+
+@pytest.mark.parametrize(
     "body",
     [
         b'{"model": "model-1", "Model": "model-9"}',
