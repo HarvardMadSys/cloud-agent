@@ -1,10 +1,9 @@
 """The archive-request route over HTTP: who gets a signed request, and who is refused.
 
-The store is a fake that answers the host credential and the entitlement
-questions as configured. The signer is the real one, signing with the AWS
-documentation key, and what it returns is sent to
+The route is served as :mod:`tests.support.archive_requests` sets it up: a
+store answering the host credential and the entitlement questions as each test
+sets them, and the real signer, whose requests are sent to
 :class:`tests.support.fake_s3.FakeS3`, which checks the signature as S3 does.
-Bucket versioning is stubbed: its own rules are tested with the signer.
 """
 
 from __future__ import annotations
@@ -12,25 +11,20 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
-from typing import Any
 
 import httpx
 import pytest
 import pytest_asyncio
-from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.fake_s3 import ACCESS_KEY_ID, SECRET_ACCESS_KEY, FakeS3
-from tests.support.storage import AllCapabilities
-
-from cloud_agent.api import host_archive_requests
-from cloud_agent.api.deps import get_storage
-from cloud_agent.api.host_archive_requests import get_archive_signer
-from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ONLINE, hash_secret
-from cloud_agent.sandbox_archive.archive_signer import (
-    ArchiveSigner,
-    ArchiveStorageUnavailable,
-    ArchiveVersioningDisabled,
+from tests.support.archive_requests import (
+    POLICY,
+    ArchiveHostStore,
+    StubVersioning,
+    archive_request_app,
 )
+from tests.support.fake_s3 import FakeS3
+
+from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
@@ -54,62 +48,6 @@ PUT = {
     "if_none_match": True,
 }
 HEAD = {"action": "head_object", "key": KEY}
-POLICY = SandboxArchivePolicy(
-    enabled=True,
-    bucket="archive-bucket",
-    region="us-west-2",
-    aws_access_key_id=ACCESS_KEY_ID,
-    aws_secret_access_key=SECRET_ACCESS_KEY,
-    revision=4,
-)
-
-
-class ArchiveHostStore(AllCapabilities):
-    """A host row, the archive policy, and the entitlement answers."""
-
-    def __init__(self, credential: str) -> None:
-        self.row = {
-            "host": "runner-a",
-            "status": HOST_ONLINE,
-            "credential_hash": hash_secret(credential),
-        }
-        self.policy: SandboxArchivePolicy | Exception = POLICY
-        self.holds = True
-        self.asked: list[str] = []
-
-    async def authenticate_host(self, *, host: str, credential_hash: str) -> dict[str, Any] | None:
-        if self.row is None or host != self.row["host"] or self.row["status"] == HOST_DISABLED:
-            return None
-        return dict(self.row) if credential_hash == self.row["credential_hash"] else None
-
-    async def sandbox_archive_policy(self) -> SandboxArchivePolicy:
-        if isinstance(self.policy, Exception):
-            raise self.policy
-        return self.policy
-
-    async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool:
-        self.asked.append(f"holds_sandbox {host} {sandbox_sha256[:8]} g{generation}")
-        return self.holds
-
-    async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
-        self.asked.append(f"restoring_checkpoint {host} {version_id}")
-        return True
-
-
-class StubVersioning(ArchiveSigner):
-    """The real signer, with the bucket's versioning answer set by the test."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.answer = "Enabled"
-        self.asked = 0
-
-    def require_versioning(self, policy: SandboxArchivePolicy) -> None:
-        self.asked += 1
-        if self.answer == "unreachable":
-            raise ArchiveStorageUnavailable("S3 did not answer")
-        if self.answer != "Enabled":
-            raise ArchiveVersioningDisabled("archive bucket versioning is not enabled")
 
 
 @pytest_asyncio.fixture()
@@ -120,10 +58,7 @@ async def host_api(monkeypatch: pytest.MonkeyPatch):
     credential = mint_host_token(host="runner-a")
     store = ArchiveHostStore(credential)
     signer = StubVersioning()
-    app = FastAPI()
-    app.include_router(host_archive_requests.router)
-    app.dependency_overrides[get_storage] = lambda: store
-    app.dependency_overrides[get_archive_signer] = lambda: signer
+    app = archive_request_app(store, signer)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client, store, signer, {"Authorization": f"Bearer {credential}"}
 
