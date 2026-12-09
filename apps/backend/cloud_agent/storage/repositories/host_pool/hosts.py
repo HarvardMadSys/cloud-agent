@@ -21,6 +21,7 @@ from cloud_agent.storage._sql.compute_admission import (
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
+    cancel_enroll_tokens,
     lock_revocation_rows,
     release_late_covered_sandboxes,
     revoke_host_credentials,
@@ -295,6 +296,14 @@ class HostAdminMixin(HostPoolBase):
         host disappears, so its expiry marks that chat LOST and fails
         already-queued descendants instead. Covered stopped groups still move.
 
+        A removal deletes the enrollment tokens issued for the host's name
+        (``cancel_enroll_tokens``), when it is requested and again when the
+        host is revoked. Registering upserts and clears a pending removal, so
+        a token left over from before would otherwise cancel a waiting
+        removal, or enrol a removed machine again. A token issued while the
+        removal waits enrols the machine until the removal completes; after
+        that, enrolling it again takes a new one.
+
         Disabling rather than deleting. The row is what
         ``agent_attempts.host_id`` points at, and what an operator reads when
         asking where a job ran; #1158's ``forget`` is still there for the
@@ -354,6 +363,7 @@ class HostAdminMixin(HostPoolBase):
                     host,
                     leaves_unmoved,
                 )
+                await cancel_enroll_tokens(conn, [host])
                 return "moving_out"
             # A running turn may leave a group running here that this count
             # did not see: one it is restoring, or a covered one it claimed
@@ -384,6 +394,7 @@ class HostAdminMixin(HostPoolBase):
                 moving,
                 leaves_unmoved,
             )
+            await cancel_enroll_tokens(conn, [host])
             return "moving_out" if moving else "draining"
         return "ok"
 
