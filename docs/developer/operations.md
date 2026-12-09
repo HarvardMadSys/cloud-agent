@@ -932,7 +932,9 @@ runtime without MCP support is refused at creation.
 bearer token and gets 401. The adapters in
 `apps/backend/cloud_agent_host/runtimes/` choose the address, and the CLI
 adapters in `deploy/sandbox/` write the reference. The token travels in the
-environment, never in argv or a configuration file.
+environment, never in argv or a configuration file. The `sandbox` server's
+entry references `AGENT_MCP_SANDBOX_TOKEN` instead, in the same syntax
+([sandbox MCP servers](#sandbox-mcp-servers)).
 
 ### What `--strict-mcp-config` is holding shut
 
@@ -1005,10 +1007,14 @@ Chrome DevTools presets drive that browser.
 - **How it runs.** Before launching a member's CLI, the host writes the slot's
   admission as root, starts the image's MCP gateway, `cloud-agent-mcp`, as
   `agent-mcp` (uid 10003) on `http://127.0.0.1:47801/mcp`, then starts the
-  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). The CLI reaches the
-  servers as the MCP server `sandbox`, with its relay token. A server affects
-  only its own slot, and a failure leaves the chat without those tools but still
-  runs the turn.
+  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). Any member of the
+  group could listen on that port first, so the gateway's start fails unless
+  the kernel's socket table shows `agent-mcp` alone listening there. The CLI
+  reaches the servers as the MCP server `sandbox` with a token that opens the
+  gateway alone, in `AGENT_MCP_SANDBOX_TOKEN`, never with its relay token, and
+  it is told of that server only when every step succeeded for its launch. A
+  server affects only its own slot, and a failure leaves the chat without
+  those tools, with a warning in the host's log, but still runs the turn.
 - **No approval step.** The relay's per-tool policies do not apply: a sandbox
   server can do what the agent's shell can. Changes take effect at the next
   turn.
@@ -1017,7 +1023,10 @@ Chrome DevTools presets drive that browser.
   and `/run/agent-mcp-slots/<slot>/<alias>.log` are readable as
   `agent-mcp-<slot>`; admissions are in `/run/agent-mcp-admissions`. When a CLI
   lists a slot's tools, the gateway reports them to the relay
-  (`cloud_agent/sandbox_tools`), and the connection's card shows them.
+  (`cloud_agent/sandbox_tools`) with the member's relay credential, which the
+  host hands it on start and which it keeps in
+  `/run/agent-mcp/report-<slot>.json`, readable only as `agent-mcp`; the
+  connection's card shows them.
 
 ## Sandbox incidents
 

@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -22,14 +24,18 @@ from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, 
 from cloud_agent_shared.sandbox_mcp import (
     ALIAS_PATTERN,
     SANDBOX_MCP_COMMANDS,
+    SANDBOX_MCP_TOKEN_PREFIX,
     SANDBOX_MCP_URL,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GATEWAY = REPO_ROOT / "deploy" / "sandbox" / "cloud-agent-mcp"
 DOCKERFILE = REPO_ROOT / "deploy" / "sandbox" / "Dockerfile.agent-sandbox"
-TOKEN = "member-mcp-credential-" + "7" * 24
-OTHER = "other-member-credential-" + "9" * 24
+#: Members' gateway tokens (cloud_agent_host.sandbox_mcp.gateway_token).
+TOKEN = "asm.member-gateway-token-" + "7" * 24
+OTHER = "asm.other-member-token-" + "9" * 24
+#: A member's relay credential: what its CLI sends the relay, and never this gateway.
+RELAY_CREDENTIAL = "amr.member-relay-credential-" + "5" * 24
 
 
 def _load_gateway():
@@ -97,6 +103,7 @@ def test_the_gateway_and_the_platform_agree_on_its_contract():
     assert gateway.GATEWAY_UID == MCP_SERVICE_UID
     assert gateway.RUNNER_UID_BASE == MCP_RUNNER_UID_BASE
     assert gateway.ADMISSION_OWNER_UID == 0
+    assert gateway.TOKEN_PREFIX == SANDBOX_MCP_TOKEN_PREFIX
 
 
 @pytest.mark.parametrize(
@@ -175,6 +182,24 @@ def test_only_the_digest_is_kept_and_it_selects_the_slot(paths):
     assert admissions.for_token("") is None
 
 
+def test_a_relay_credential_opens_nothing_here_even_where_an_admission_names_it(paths):
+    """SBX-1: the gateway took a member's relay credential, which opens the relay too.
+
+    A CLI sends it to the relay alone, and a gateway token never looks like
+    one, so it is refused before any admission is compared.
+    """
+    _admit(paths, 0, _server("one"), token=RELAY_CREDENTIAL)
+    admissions = gateway.Admissions(paths)
+    assert admissions.get(0) is not None
+    assert admissions.for_token(RELAY_CREDENTIAL) is None
+
+    async def scenario():
+        response, _ = await _rpc(gateway.Gateway(paths), "ping", token=RELAY_CREDENTIAL)
+        assert response.status == "401 Unauthorized"
+
+    asyncio.run(scenario())
+
+
 def test_an_admission_is_written_only_as_its_owner(paths, monkeypatch):
     monkeypatch.setattr(gateway, "ADMISSION_OWNER_UID", os.getuid() + 1)
     with pytest.raises(gateway.GatewayError, match="written as uid"):
@@ -214,6 +239,143 @@ def test_each_process_starts_only_as_its_own_user(paths, monkeypatch):
         gateway.service_start(paths)
     with pytest.raises(gateway.GatewayError, match="runs as uid"):
         gateway.runner_start(paths, 0, idle_s=60)
+
+
+# -- who listens on the gateway's address ------------------------------------------
+
+
+def _table(tmp_path, name, *sockets):
+    """A socket table as the kernel writes one: a header, then a line per socket."""
+    path = tmp_path / name
+    lines = [
+        "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt"
+        "   uid  timeout inode"
+    ]
+    for number, (local, remote, state, uid) in enumerate(sockets):
+        lines.append(
+            f"   {number}: {local} {remote} {state} 00000000:00000000 00:00000000 00000000"
+            f" {uid:>5}        0 {9000 + number} 1 0000000000000000 100 0 0 10 0"
+        )
+    path.write_text("\n".join(lines) + "\n")
+    return str(path)
+
+
+def test_the_kernels_tables_say_who_listens_on_a_port(tmp_path):
+    v4 = _table(
+        tmp_path,
+        "tcp",
+        ("0100007F:BAB9", "00000000:0000", "0A", 10003),
+        ("0100007F:BAB9", "0100007F:9C40", "01", 11001),  # a connection, not a listener
+        ("00000000:1F90", "00000000:0000", "0A", 11001),  # another port
+    )
+    v6 = _table(tmp_path, "tcp6", ("0" * 32 + ":BAB9", "0" * 32 + ":0000", "0A", 11002))
+    absent = str(tmp_path / "no-ipv6")
+
+    assert gateway.listeners(47801, (v4, v6, absent)) == [("0100007F", 10003), ("0" * 32, 11002)]
+
+
+def test_the_kernel_names_this_user_as_its_own_listeners_owner():
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        assert ("0100007F", os.getuid()) in gateway.listeners(port)
+
+
+_MAPPED_LOOPBACK = "0000000000000000FFFF0000" + "0100007F"
+
+
+@pytest.mark.parametrize(
+    ("held", "refusal"),
+    [
+        ([("0100007F", "gateway")], None),
+        # Addresses a connection to 127.0.0.1 never reaches: 127.0.0.2 and ::1.
+        (
+            [
+                ("0100007F", "gateway"),
+                ("0200007F", "member"),
+                ("00000000000000000000000001000000", "member"),
+            ],
+            None,
+        ),
+        ([], "not listening"),
+        # A member got there first: the gateway could not listen at all.
+        ([("0100007F", "member")], "also listens"),
+        # A member listening where a connection to the address can land.
+        ([("0100007F", "gateway"), ("00000000", "member")], "also listens"),
+        ([("0100007F", "gateway"), ("0" * 32, "member")], "also listens"),
+        ([("0100007F", "gateway"), (_MAPPED_LOOPBACK, "member")], "also listens"),
+    ],
+)
+def test_the_gateway_counts_as_started_only_alone_on_its_address(monkeypatch, held, refusal):
+    uids = {"gateway": os.getuid(), "member": os.getuid() + 1001}
+    sockets = [(address, uids[who]) for address, who in held]
+    monkeypatch.setattr(gateway, "listeners", lambda port: sockets if port == 47801 else [])
+    if refusal is None:
+        gateway.confirm_listener()
+    else:
+        with pytest.raises(gateway.GatewayError, match=refusal):
+            gateway.confirm_listener()
+
+
+def test_a_gateway_start_fails_while_another_user_listens_on_its_address(paths, monkeypatch):
+    """Its own record says it runs; the kernel says who would take a CLI's connection."""
+    monkeypatch.setattr(gateway, "_running", lambda *_: {"pid": 1})
+    monkeypatch.setattr(gateway, "listeners", lambda _port: [("00000000", os.getuid() + 1)])
+    with pytest.raises(gateway.GatewayError, match="also listens"):
+        gateway.service_start(paths)
+
+
+# -- the relay credential the gateway reports with --------------------------------------
+
+
+def _bound(token=TOKEN, credential=RELAY_CREDENTIAL):
+    return {"token_sha256": hashlib.sha256(token.encode()).hexdigest(), "credential": credential}
+
+
+def test_the_gateway_keeps_each_relay_credential_to_itself_and_drops_stale_ones(paths, monkeypatch):
+    monkeypatch.setattr(gateway, "_running", lambda *_: {"pid": 1})
+    confirmed = []
+    monkeypatch.setattr(gateway, "confirm_listener", lambda: confirmed.append(True))
+    _admit(paths, 0, _server("one"))
+    _admit(paths, 1, _server("two"), token=OTHER)
+
+    gateway.service_start(paths, 1, _bound(OTHER, "amr.other-relay-credential"))
+    gateway.service_start(paths, 0, _bound())
+
+    assert os.stat(paths.state).st_mode & 0o777 == 0o700
+    assert os.stat(paths.report_credential(0)).st_mode & 0o777 == 0o600
+    assert gateway.read_report_credential(paths.report_credential(0)) == (
+        _bound()["token_sha256"],
+        RELAY_CREDENTIAL,
+    )
+    assert os.path.exists(paths.report_credential(1))
+    assert len(confirmed) == 2  # every start asks the kernel who listens
+    # Slot 1 passes to another member: its earlier member's goes at the next start.
+    _admit(paths, 1, _server("two"), token="asm.next-member-token-" + "3" * 24)
+    gateway.service_start(paths, 0, _bound())
+    assert not os.path.exists(paths.report_credential(1))
+    # A start for a slot needs its credential, one printable token.
+    for document in (None, {"token_sha256": "0" * 64}, _bound(credential="two words")):
+        with pytest.raises(gateway.GatewayError):
+            gateway.service_start(paths, 0, document)
+
+
+def test_service_start_reads_a_slots_relay_credential_on_stdin_never_as_an_argument(
+    monkeypatch,
+):
+    started = []
+    monkeypatch.setattr(
+        gateway,
+        "service_start",
+        lambda _paths, slot=None, report=None: started.append((slot, report)) or {},
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(_bound())))
+    assert gateway.main(["cloud-agent-mcp", "service", "start", "3"]) == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO("not read"))
+    assert gateway.main(["cloud-agent-mcp", "service", "start"]) == 0
+    assert started == [(3, _bound()), (None, None)]
+    assert gateway.main(["cloud-agent-mcp", "service", "start", "3", RELAY_CREDENTIAL]) == 64
 
 
 # -- a slot's runner ----------------------------------------------------------------
@@ -438,8 +600,8 @@ def test_only_a_failure_nobody_asked_for_is_journalled(served):
     }
     crash = next(entry for entry in entries if entry["phase"] == "crashed")
     assert crash["exit_code"] == 3 and crash["kind"] == "mcp_server_failed"
-    # Each names the member it happened to by its credential's digest, as the
-    # admission held it then: the host never guesses from the slot.
+    # Each names the member it happened to by its gateway token's digest, as
+    # the admission held it then: the host never guesses from the slot.
     assert {entry["member"] for entry in entries} == {hashlib.sha256(TOKEN.encode()).hexdigest()}
     assert [entry["seq"] for entry in entries] == list(range(1, len(entries) + 1))
     assert len({entry["journal"] for entry in entries}) == 1
@@ -448,8 +610,8 @@ def test_only_a_failure_nobody_asked_for_is_journalled(served):
 
 # -- whose failure it was, from the real journal ----------------------------------------
 
-OLD_TOKEN = "old-member-credential-" + "1" * 24
-NEW_TOKEN = "new-member-credential-" + "2" * 24
+OLD_TOKEN = "asm.old-member-token-" + "1" * 24
+NEW_TOKEN = "asm.new-member-token-" + "2" * 24
 
 
 def _digest(token):
@@ -736,6 +898,12 @@ def test_the_runner_writes_the_hosts_secrets_privately(served, monkeypatch):
         gateway.runner_start(served, 0, idle_s=60, secrets={"secrets": {"files": {"K": 1}}})
 
 
+def _give_relay_credential(paths, slot, document, mode=0o600):
+    """As ``service start <slot>`` stores it: in the gateway's own directory."""
+    gateway.ensure_private_dir(paths.state)
+    gateway.write_file(paths.report_credential(slot), json.dumps(document), mode)
+
+
 def test_tools_are_reported_to_the_relay_once_per_change(paths, monkeypatch):
     sent = []
     outcomes = iter([False, True, True])
@@ -748,20 +916,50 @@ def test_tools_are_reported_to_the_relay_once_per_change(paths, monkeypatch):
     admission = gateway.parse_admission(
         0, {**_admission(_server()), "report_url": "https://cp.example/v1/agent/mcp"}
     )
+    _give_relay_credential(paths, 0, _bound())
     tools = {"files": [{"name": "echo"}]}
 
     async def scenario():
         gw = gateway.Gateway(paths)
         for listed in (tools, tools, tools, {"files": []}):
-            gw.report(admission, TOKEN, listed)
+            gw.report(admission, listed)
             await asyncio.gather(*gw._reports)
 
     asyncio.run(scenario())
     # The first report failed and is sent again; an unchanged one is not.
     assert [body["params"]["servers"] for _, _, body in sent] == [tools, tools, {"files": []}]
     url, token, body = sent[0]
-    assert (url, token) == ("https://cp.example/v1/agent/mcp", TOKEN)
+    # With the relay credential the host gave, never the token the CLI sent here.
+    assert (url, token) == ("https://cp.example/v1/agent/mcp", RELAY_CREDENTIAL)
     assert body["method"] == gateway.REPORT_METHOD == "cloud_agent/sandbox_tools"
+
+
+def test_a_slots_tools_are_reported_only_with_the_credential_given_for_its_admission(
+    paths, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(gateway, "_post_report", lambda _url, token, _body: not sent.append(token))
+    admission = gateway.parse_admission(
+        0, {**_admission(_server()), "report_url": "https://cp.example/v1/agent/mcp"}
+    )
+
+    def report():
+        async def scenario():
+            gw = gateway.Gateway(paths)
+            gw.report(admission, {"files": []})
+            await asyncio.gather(*gw._reports)
+
+        asyncio.run(scenario())
+
+    report()  # none given yet
+    _give_relay_credential(paths, 0, _bound(token=OTHER))  # the slot's earlier member's
+    report()
+    _give_relay_credential(paths, 0, _bound(), mode=0o640)  # one others could read
+    report()
+    assert sent == []
+    _give_relay_credential(paths, 0, _bound())
+    report()
+    assert sent == [RELAY_CREDENTIAL]
 
 
 @pytest.mark.parametrize(("reply", "accepted"), [({"result": {}}, True), ({"error": {}}, False)])

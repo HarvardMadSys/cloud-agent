@@ -13,7 +13,6 @@ from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 from ..base import (
     COMPAT_ORIGIN,
     EMPTY_RUNTIME_MCP_CONFIG,
-    MCP_TOKEN_ENV,
     AgentRuntime,
     ResponsesViaChatUrl,
     RuntimeCapabilities,
@@ -22,6 +21,7 @@ from ..base import (
     SubscriptionBaseUrl,
     compat_cli_credential,
     compat_launch,
+    mcp_token_env,
     openai_base_url,
 )
 
@@ -236,7 +236,7 @@ class CodexRuntime(AgentRuntime):
         ]
         env = {
             "CODEX_API_KEY": cli_credential,
-            MCP_TOKEN_ENV: mcp_config.credential,
+            **self.mcp_tokens(mcp_config),
             "OPENAI_BASE_URL": base_url,
             "OPENAI_API_KEY": cli_credential,
         }
@@ -289,7 +289,7 @@ class CodexRuntime(AgentRuntime):
             'forced_login_method="chatgpt"',
             "app-server",
         ]
-        env = {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
+        env = {**self.mcp_tokens(mcp_config), "CODEX_HOME": session_state_dir}
         for name in CODEX_SUBSCRIPTION.clear_env:
             env.pop(name, None)
         return argv, env
@@ -311,7 +311,11 @@ class CodexRuntime(AgentRuntime):
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
     def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
-        """The authenticated relay entry, as a ``-c`` override; empty without servers."""
+        """The authenticated relay entry, as a ``-c`` override; empty without servers.
+
+        Each entry names the variable its own token is in: the sandbox
+        gateway's is not the relay's (:func:`mcp_token_env`).
+        """
         endpoints = self.relay_urls(config)
         entries = []
         for name, url in endpoints.items():
@@ -325,7 +329,7 @@ class CodexRuntime(AgentRuntime):
             )
             entries.append(
                 f"{name} = {{ url = {json.dumps(url)}, "
-                f'bearer_token_env_var = "{MCP_TOKEN_ENV}", '
+                f'bearer_token_env_var = "{mcp_token_env(name)}", '
                 f"{startup}, tool_timeout_sec = 1560 }}"
             )
         return ["-c", "mcp_servers = { " + ", ".join(entries) + " }"]

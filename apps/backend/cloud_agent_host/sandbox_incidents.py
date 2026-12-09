@@ -28,10 +28,10 @@ makes the replay a no-op. A restarted host loses what it had not sent.
 A member-scoped row (an MCP program, which runs per slot) carries the
 ``thread_id`` of the member it happened to. A slot is reused, so that is not
 read off the slot when the journal is read: the runner journals the digest of
-the credential of the member it served (its admission's ``token_sha256``), and
-the host knows whose credential that was from admitting it
-(:data:`MEMBER_CREDENTIALS`). A failure whose credential the host never
-admitted, or has forgotten since it restarted, is attributed to nobody and not
+the gateway token of the member it served (its admission's ``token_sha256``),
+and the host knows whose token that was from admitting it
+(:data:`MEMBER_CREDENTIALS`). A failure whose token the host never admitted,
+or has forgotten since it restarted, is attributed to nobody and not
 recorded.
 """
 
@@ -152,13 +152,14 @@ class _Window:
 
 
 class MemberCredentials:
-    """Whose credential each admitted digest is, per sandbox; bounded. Thread-safe.
+    """Whose gateway token each admitted digest is, per sandbox; bounded. Thread-safe.
 
-    The host admits a member's MCP servers with that member's credential
+    The host admits a member's MCP servers under the digest of that member's
+    gateway token, which it derives from the member's credential
     (``cloud_agent_host.sandbox_mcp``), so it knows then, and only then, which
     chat a digest belongs to and which slot it was admitted to. A digest is one
-    residency's: a member that comes back has a new one, so an old failure
-    keeps its old owner however its slot was reused.
+    residency's: a member that comes back has a new credential, so a new token,
+    and an old failure keeps its old owner however its slot was reused.
     """
 
     def __init__(self, limit: int = MAX_MEMBER_CREDENTIALS) -> None:
@@ -176,7 +177,7 @@ class MemberCredentials:
                 self._members.popitem(last=False)
 
     def thread(self, sandbox_id: str, digest: str) -> str | None:
-        """The chat whose credential ``digest`` is, in that sandbox; ``None`` if unknown."""
+        """The chat whose gateway token ``digest`` is, in that sandbox; ``None`` if unknown."""
         with self._lock:
             found = self._members.get((sandbox_id, digest))
         return None if found is None else found[0]
@@ -665,8 +666,8 @@ class SandboxIncidents:
         member = entry.get("member")
         if _slot_of(path) is None or not isinstance(alias, str) or phase not in MCP_PHASES:
             return
-        # Whose failure it was is fixed by the credential the runner served
-        # then, never by who holds the slot now; an unknown one is nobody's.
+        # Whose failure it was is fixed by the token the runner served then,
+        # never by who holds the slot now; an unknown one is nobody's.
         thread_id = self._members.thread(target.sandbox_id, member) if member else None
         self.outbox.observe(
             target.sandbox_id,

@@ -218,6 +218,34 @@ def test_command_reaper_refuses_a_stale_start_receipt(tmp_path):
         sibling.wait()
 
 
+@pytest.mark.parametrize("pid", ["0", "1", "01"])
+def test_command_reaper_refuses_a_receipt_naming_init_or_every_process(tmp_path, pid):
+    """``kill -TERM -1`` would signal everything the reaper may: as Kata's guest root, all.
+
+    The receipt names a UID that owns no process here, so even a reaper
+    without this fence would only have skipped it, never signalled anything:
+    it exited 0 where it now refuses.
+    """
+    unowned = os.stat("/proc/1").st_uid + 54321
+    pidfile = tmp_path / "command-init.pid"
+    pidfile.write_text(f"{pid} 1\n")
+    result = subprocess.run(
+        [
+            "/bin/sh",
+            "-c",
+            ChatSandboxManager._member_reaper_script('"$2"'),
+            "sh",
+            str(unowned),
+            str(pidfile),
+        ],
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+    assert result.returncode == 126
+    assert not pidfile.exists()
+
+
 def test_newline_free_stderr_retains_only_a_byte_bounded_tail():
     process = ProcessBackend(acknowledged_unsafe=True).spawn(
         SandboxSpec(

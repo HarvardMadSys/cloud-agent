@@ -559,6 +559,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_COMPAT_UPSTREAM_RELAY",
             "AGENT_LIVE_SESSION_ID",
             "AGENT_LIVE_WORKDIR",
+            "AGENT_MCP_SANDBOX_TOKEN",
             "AGENT_MCP_SERVERS",
             "AGENT_MCP_TOKEN",
             "AGENT_PLUGIN_PATHS",

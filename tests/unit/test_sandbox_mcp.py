@@ -7,10 +7,12 @@ import json
 import logging
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from tests.support.owners import launch_connection
+from tests.unit.test_deploy_config import _MCP_WRAPPERS, _run_mcp_wrapper
 
 from cloud_agent.mcp import sandbox_servers
 from cloud_agent.mcp.launch import LaunchPlanError, build_launch_plan
@@ -26,10 +28,12 @@ from cloud_agent.mcp.models import (
 )
 from cloud_agent.mcp.registry import ResolvedConnection
 from cloud_agent.schemas.workers import WorkerClaimResponse
-from cloud_agent_host import sandbox_mcp
+from cloud_agent_host import resident_transport, sandbox_mcp
 from cloud_agent_host.claimed_job import ClaimedJob
+from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import MCP_RUNNER_UID_BASE, MCP_SERVICE_UID
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.launch import inference as inference_facet
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
 from cloud_agent_host.resident_transport import (
     ResidentLaunch,
@@ -37,8 +41,11 @@ from cloud_agent_host.resident_transport import (
     ResidentTransportFactory,
 )
 from cloud_agent_host.runtimes.base import AgentRuntime, RuntimeMCPConfig
+from cloud_agent_host.runtimes.claude import member as claude_member
+from cloud_agent_host.runtimes.claude.adapter import ClaudeCodeRuntime
 from cloud_agent_host.runtimes.codex.adapter import CodexRuntime
 from cloud_agent_shared.sandbox_mcp import (
+    SANDBOX_MCP_TOKEN_PREFIX,
     SANDBOX_MCP_URL,
     SandboxMcpServer,
     parse_sandbox_mcp_servers,
@@ -235,7 +242,8 @@ def test_the_host_remembers_whose_credential_it_admitted(monkeypatch):
 
     members = MemberCredentials()
     monkeypatch.setattr(sandbox_mcp, "MEMBER_CREDENTIALS", members)
-    digest = hashlib.sha256(b"cred").hexdigest()
+    # The digest the admission names, and the runner journals: the gateway token's.
+    digest = hashlib.sha256(sandbox_mcp.gateway_token("cred").encode()).hexdigest()
 
     sandbox_mcp.admit_sandbox_mcp(
         _Manager(), _spec(), slot_id=2, credential="cred", servers=(PLAYWRIGHT,), thread_id="t-1"
@@ -253,24 +261,47 @@ def test_the_host_remembers_whose_credential_it_admitted(monkeypatch):
 def test_the_host_admits_as_root_then_starts_the_gateway_then_the_slots_runner():
     manager = _Manager()
 
-    assert sandbox_mcp.admit_sandbox_mcp(
+    token = sandbox_mcp.admit_sandbox_mcp(
         manager, _spec(), slot_id=2, credential="cred", servers=(PLAYWRIGHT,)
     )
 
+    # What the CLI opens the gateway with: the gateway's own token, not the credential.
+    assert token == sandbox_mcp.gateway_token("cred")
+    assert token.startswith(SANDBOX_MCP_TOKEN_PREFIX) and token != "cred"
     assert _steps(manager) == [
         (["admit", "2"], 0),
-        # The gateway holds the fixed address before any server can start.
-        (["service", "start"], MCP_SERVICE_UID),
+        # The gateway holds its address before any server can start, and is
+        # handed the relay credential it reports with, on stdin.
+        (["service", "start", "2"], MCP_SERVICE_UID),
         (["runner", "start", "2"], MCP_RUNNER_UID_BASE + 2),
     ]
+    digest = hashlib.sha256(token.encode()).hexdigest()
     admit_kwargs = manager.calls[0][1]
     assert admit_kwargs["user_gid"] == 0
     assert json.loads(admit_kwargs["input_bytes"]) == {
-        "token_sha256": hashlib.sha256(b"cred").hexdigest(),
+        "token_sha256": digest,
         "servers": [PLAYWRIGHT.admission()],
     }
     assert b"cred" not in admit_kwargs["input_bytes"]
+    # The gateway alone gets the relay credential, bound to the admission it
+    # reports that slot's tools for, on stdin.
+    assert json.loads(manager.calls[1][1]["input_bytes"]) == {
+        "token_sha256": digest,
+        "credential": "cred",
+    }
     assert json.loads(manager.calls[2][1]["input_bytes"]) == {"secrets": {"playwright": {}}}
+
+
+def test_a_gateway_token_is_the_gateways_alone():
+    """Derived, so the turn masks it too; one-way, so it gives away no relay credential."""
+    token = sandbox_mcp.gateway_token("amr.residency-credential")
+    assert token == sandbox_mcp.gateway_token("amr.residency-credential")
+    assert token != sandbox_mcp.gateway_token("amr.another-residency")
+    assert token.startswith(SANDBOX_MCP_TOKEN_PREFIX) and len(token) == 68
+    assert sandbox_mcp.gateway_token("") == ""
+    # An admission names a gateway token's digest, never a relay credential's.
+    with pytest.raises(ValueError, match="never a relay credential"):
+        sandbox_mcp.admission("amr.residency-credential", (PLAYWRIGHT,))
 
 
 def test_a_programs_keys_reach_its_runner_and_never_the_admission():
@@ -301,7 +332,9 @@ def test_a_programs_keys_reach_its_runner_and_never_the_admission():
         "API_KEY": "secret://API_KEY",
         "REGION": "${REGION}",
     }
-    assert manager.calls[1][1]["input_bytes"] is None  # the gateway gets nothing
+    # The gateway gets the relay credential it reports with, and no key.
+    assert set(json.loads(manager.calls[1][1]["input_bytes"])) == {"token_sha256", "credential"}
+    assert b"sealed-key" not in manager.calls[1][1]["input_bytes"]
     assert json.loads(manager.calls[2][1]["input_bytes"]) == {
         "secrets": {
             "search": {"API_KEY": "sealed-key", "REGION": "eu", "SITE_URL": "https://a.example"}
@@ -360,9 +393,11 @@ def test_a_failed_revoke_is_tried_again_at_the_next_launch():
 )
 def test_an_admission_that_fails_never_blocks_the_member(manager, logged, caplog):
     with caplog.at_level(logging.WARNING):
-        assert not sandbox_mcp.admit_sandbox_mcp(
+        token = sandbox_mcp.admit_sandbox_mcp(
             manager, _spec(), slot_id=0, credential="c", servers=(PLAYWRIGHT,)
         )
+    # No token: the CLI is not told of the gateway.
+    assert token == ""
     assert logged in caplog.text
 
 
@@ -408,41 +443,234 @@ def test_a_changed_server_list_restarts_the_member():
     assert "mcp" in held.incompatible_fields(_launch(sandbox_mcp_servers=(pinned_again,)))
 
 
-@pytest.mark.parametrize("servers", [(), (PLAYWRIGHT,)])
-def test_the_cli_is_told_of_the_gateway_only_with_servers(servers):
+@pytest.mark.parametrize("token", ["", "asm.gateway-token"])
+def test_the_cli_is_told_of_the_gateway_only_with_the_token_its_admission_returned(token):
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))
     spec = SimpleNamespace(container_name="c", runtime_id="claude-code")
-    context = ResidentTransportFactory(manager)._launch_context(
-        spec, _launch(sandbox_mcp_servers=servers), credential="grant"
+    factory = ResidentTransportFactory(manager)
+    context = factory._launch_context(
+        spec,
+        _launch(sandbox_mcp_servers=(PLAYWRIGHT,)),
+        credential="grant",
+        sandbox_mcp_token=token,
     )
 
-    assert context.mcp_config.sandbox is bool(servers)
+    assert context.mcp_config.sandbox is bool(token)
+    assert context.mcp_config.sandbox_credential == token
     endpoints = AgentRuntime.relay_urls(context.mcp_config)
-    assert ("sandbox" in endpoints) is bool(servers)
-    if servers:
+    assert ("sandbox" in endpoints) is bool(token)
+    if token:
         assert endpoints["sandbox"] == SANDBOX_MCP_URL
-
-
-def test_every_dialect_reaches_the_gateway_with_the_relays_one_header():
-    config = RuntimeMCPConfig(
-        server_ids=("memory",), base_url="http://relay:1", credential="c", sandbox=True
+    # A launch without tools has no relay to reach, and is told of no gateway either.
+    without_tools = factory._launch_context(
+        spec,
+        _launch(mcp_server_ids=(), sandbox_mcp_servers=(PLAYWRIGHT,)),
+        credential="grant",
+        sandbox_mcp_token=token,
     )
+    assert not without_tools.mcp_config.sandbox
+
+
+class _Sandbox(_Manager):
+    """A sandbox a member's launch opens in, whose gateway step ``fail_at`` fails."""
+
+    def __init__(self, fail_at=None):
+        super().__init__(fail_at)
+        self.backend = SimpleNamespace(gid=10001, base_env=dict)
+        self.spawned = []
+
+    def exec_capture(self, spec, argv, **kwargs):
+        if argv[0] != sandbox_mcp.GATEWAY:  # the browser service, which starts
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
+        return super().exec_capture(spec, argv, **kwargs)
+
+    def spawn(self, _spec, argv, **_kwargs):
+        self.spawned.append(argv)
+        return SimpleNamespace()
+
+    def reap_member_processes(self, *_args, **_kwargs):
+        return None
+
+    def await_member_launch(self, *_args, **_kwargs):
+        return None
+
+    def ensure_mcp_helpers(self, *_args):
+        return None
+
+
+@pytest.mark.parametrize("fail_at", [None, "admit", "service", "runner"])
+def test_the_cli_reaches_the_gateway_only_once_this_launch_started_it(monkeypatch, caplog, fail_at):
+    """SBX-1: a failed gateway start was ignored, so the CLI sent its credential to a squatter.
+
+    A member that listens on the gateway's loopback port first makes the
+    gateway's start fail. The CLI was told of the gateway all the same, and
+    sent its relay credential, which also opens the relay, to that member.
+    Now a failed step leaves the CLI without the ``sandbox`` server, the
+    member still starts, and what the CLI sends the gateway is a token for
+    it alone.
+    """
+    sandbox = _Sandbox(fail_at)
+    contexts = []
+    monkeypatch.setattr(claude_member, "prepare_member_state", lambda *_args: None)
+    monkeypatch.setattr(inference_facet, "install_compat_helper", lambda *_args: None)
+
+    def launch_live(context):
+        contexts.append(context)
+        return SimpleNamespace(
+            ensure_started=lambda **_kwargs: context.spawn_live(["claude"], {}),
+            process_alive=lambda: True,
+        )
+
+    monkeypatch.setattr(
+        resident_transport, "get_driver", lambda _runtime: SimpleNamespace(launch_live=launch_live)
+    )
+    spec = ChatSandboxSpec(
+        thread_id="athr",
+        sandbox_id="asbx",
+        generation=1,
+        runtime_id="claude-code",
+        resident_slot_capacity=4,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        ResidentTransportFactory(sandbox).open(spec, _launch(sandbox_mcp_servers=(PLAYWRIGHT,)))
+
+    # The member's CLI starts either way (behind its request meter, on a direct plan).
+    assert [argv[-1] for argv in sandbox.spawned] == ["claude"]
+    [context] = contexts
+    config = context.mcp_config
+    endpoints = AgentRuntime._mcp_endpoints(config)
+    tokens = AgentRuntime.mcp_tokens(config)
+    assert tokens["AGENT_MCP_TOKEN"] == "mcp-cred"
+    if fail_at is None:
+        assert endpoints["sandbox"]["url"] == SANDBOX_MCP_URL
+        assert endpoints["sandbox"]["headers"] == {
+            "Authorization": "Bearer ${AGENT_MCP_SANDBOX_TOKEN}"
+        }
+        assert tokens["AGENT_MCP_SANDBOX_TOKEN"] == sandbox_mcp.gateway_token("mcp-cred")
+    else:
+        assert "sandbox" not in endpoints and set(endpoints) == {"session"}
+        assert tokens["AGENT_MCP_SANDBOX_TOKEN"] == ""
+        assert "its CLI starts without the sandbox server" in caplog.text
+    # The relay's credential reaches the relay's entry alone.
+    assert "mcp-cred" not in json.dumps(endpoints)
+    assert tokens["AGENT_MCP_SANDBOX_TOKEN"] != "mcp-cred"
+
+
+def test_every_dialect_reaches_the_gateway_with_its_own_token_never_the_relays():
+    config = RuntimeMCPConfig(
+        server_ids=("memory",),
+        base_url="http://relay:1",
+        credential="relay-credential",
+        sandbox_credential="asm.gateway-token",
+    )
+    assert "asm.gateway-token" not in repr(config)
 
     claude = AgentRuntime._mcp_endpoints(config)
     assert claude["sandbox"]["url"] == SANDBOX_MCP_URL
-    assert claude["sandbox"]["headers"] == claude["session"]["headers"]
+    assert claude["sandbox"]["headers"] == {"Authorization": "Bearer ${AGENT_MCP_SANDBOX_TOKEN}"}
+    assert claude["session"]["headers"] == {"Authorization": "Bearer ${AGENT_MCP_TOKEN}"}
+    _argv, claude_env = ClaudeCodeRuntime().prepare_live(
+        workdir="/workspace",
+        model="m",
+        model_base_url="http://gateway:1",
+        credential="inference",
+        mcp_config=config,
+    )
+    assert claude_env["AGENT_MCP_TOKEN"] == "relay-credential"
+    assert claude_env["AGENT_MCP_SANDBOX_TOKEN"] == "asm.gateway-token"
 
     codex = CodexRuntime()._mcp_args(config)
     assert codex[0] == "-c"
     assert (
-        f'sandbox = {{ url = "{SANDBOX_MCP_URL}", bearer_token_env_var = "AGENT_MCP_TOKEN", required = false, startup_timeout_sec = 180'
+        f'sandbox = {{ url = "{SANDBOX_MCP_URL}", bearer_token_env_var = "AGENT_MCP_SANDBOX_TOKEN", required = false, startup_timeout_sec = 180'
         in codex[1]
     )
-    assert "session = {" in codex[1] and "required = true, startup_timeout_sec = 30" in codex[1]
+    assert (
+        'bearer_token_env_var = "AGENT_MCP_TOKEN", required = true, startup_timeout_sec = 30'
+        in codex[1]
+    )
+    _argv, codex_env = CodexRuntime().prepare_live(
+        workdir="/workspace",
+        model="m",
+        model_base_url="http://gateway:1",
+        credential="inference",
+        mcp_config=config,
+    )
+    assert codex_env["AGENT_MCP_SANDBOX_TOKEN"] == "asm.gateway-token"
+    assert codex_env["AGENT_MCP_TOKEN"] == "relay-credential"
 
     env: dict[str, str] = {}
     AgentRuntime._wrapper_mcp_env(CodexRuntime(), config, env=env)
     assert json.loads(env["AGENT_MCP_SERVERS"])["sandbox"] == SANDBOX_MCP_URL
+    assert env["AGENT_MCP_SANDBOX_TOKEN"] == "asm.gateway-token"
+    assert env["AGENT_MCP_TOKEN"] == "relay-credential"
+
+    # Without the gateway's token, no dialect is told of it, and the variable is empty.
+    plain = RuntimeMCPConfig(server_ids=("memory",), base_url="http://relay:1", credential="c")
+    assert "sandbox" not in AgentRuntime._mcp_endpoints(plain)
+    assert "sandbox = {" not in CodexRuntime()._mcp_args(plain)[1]
+    env = {}
+    AgentRuntime._wrapper_mcp_env(CodexRuntime(), plain, env=env)
+    assert "sandbox" not in json.loads(env["AGENT_MCP_SERVERS"])
+    assert env["AGENT_MCP_SANDBOX_TOKEN"] == ""
+
+
+#: What the host sets for a wrapper told of the gateway (AgentRuntime._wrapper_mcp_env).
+_BOTH_SERVERS = json.dumps(
+    {"session": "http://agent-mcp:8000/v1/agent/mcp", "sandbox": SANDBOX_MCP_URL}
+)
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_sends_the_sandbox_gateway_its_own_token_never_the_relays(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """The OpenCode family's wrappers write the token references themselves.
+
+    The gateway's entry, ``sandbox``, references the gateway's own token, and
+    only the relay's entry references the relay's: what reaches the loopback
+    address opens nothing else.
+    """
+    result, seen = _run_mcp_wrapper(
+        tmp_path,
+        wrapper,
+        prefix,
+        model_var,
+        config_var,
+        AGENT_MCP_SERVERS=_BOTH_SERVERS,
+        AGENT_MCP_TOKEN="ajt.mcp.attempt.token",
+        AGENT_MCP_SANDBOX_TOKEN="asm.gateway.token",
+    )
+    assert result.returncode == 0, result.stderr
+
+    written = Path(seen["env"][config_var]).read_text()
+    config = json.loads(written)
+    assert {alias: entry["headers"]["Authorization"] for alias, entry in config["mcp"].items()} == {
+        "session": "Bearer {env:AGENT_MCP_TOKEN}",
+        "sandbox": "Bearer {env:AGENT_MCP_SANDBOX_TOKEN}",
+    }
+    assert config["mcp"]["sandbox"]["url"] == SANDBOX_MCP_URL
+    assert "ajt.mcp.attempt.token" not in written and "asm.gateway.token" not in written
+
+
+@pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
+def test_the_wrapper_refuses_a_sandbox_entry_without_the_gateways_token(
+    tmp_path, name, wrapper, prefix, model_var, config_var
+):
+    """The relay's token is never the fallback for the gateway's: a named refusal."""
+    result, _seen = _run_mcp_wrapper(
+        tmp_path,
+        wrapper,
+        prefix,
+        model_var,
+        config_var,
+        AGENT_MCP_SERVERS=_BOTH_SERVERS,
+        AGENT_MCP_TOKEN="ajt.mcp.attempt.token",
+        AGENT_MCP_SANDBOX_TOKEN="",
+    )
+    assert result.returncode == 64
+    assert "AGENT_MCP_SANDBOX_TOKEN" in result.stderr
 
 
 # -- a program's keys, and package extras --------------------------------------------

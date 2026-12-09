@@ -19,7 +19,9 @@
  * the map this bridge reads holds a single URL: one entry per connection would
  * register each connection's tools once per connection, and the alias this
  * bridge prefixes onto a tool name is the relay's own namespace, not a second
- * one the sandbox invented.
+ * one the sandbox invented. The sandbox's own MCP gateway, when the host
+ * started it for this run, is one more entry, `sandbox`, reached with a token
+ * of its own: its address is a loopback port, so it is never sent the relay's.
  *
  * Two properties are worth stating because the alternative is silent:
  *
@@ -40,6 +42,13 @@ const MCP_SERVERS_ENV = "AGENT_MCP_SERVERS";
 
 /** The `mcp`-scoped job token, referenced here rather than in any config. */
 const MCP_TOKEN_ENV = "AGENT_MCP_TOKEN";
+
+/**
+ * The sandbox MCP gateway's own token, for its entry alone. Kept in step with
+ * `SANDBOX_MCP_TOKEN_ENV` and `SANDBOX_MCP_SERVER_NAME` on the host.
+ */
+const SANDBOX_MCP_TOKEN_ENV = "AGENT_MCP_SANDBOX_TOKEN";
+const SANDBOX_MCP_SERVER_NAME = "sandbox";
 
 /** The JSON-RPC methods this bridge uses. */
 const INITIALIZE = "initialize";
@@ -427,14 +436,20 @@ export default async function bridge(pi: ExtensionAPI): Promise<void> {
   const aliases = Object.keys(endpoints ?? {});
   if (aliases.length === 0) return;
 
-  const token = process.env[MCP_TOKEN_ENV] || "";
-  if (!token) {
-    throw new Error(
-      `${MCP_SERVERS_ENV} names ${aliases.length} connection(s) but ${MCP_TOKEN_ENV} is empty`,
-    );
+  const tokens: Record<string, string> = {
+    [MCP_TOKEN_ENV]: process.env[MCP_TOKEN_ENV] || "",
+    [SANDBOX_MCP_TOKEN_ENV]: process.env[SANDBOX_MCP_TOKEN_ENV] || "",
+  };
+  const tokenEnv = (alias: string): string =>
+    alias === SANDBOX_MCP_SERVER_NAME ? SANDBOX_MCP_TOKEN_ENV : MCP_TOKEN_ENV;
+  for (const alias of aliases) {
+    if (!tokens[tokenEnv(alias)]) {
+      throw new Error(`${MCP_SERVERS_ENV} names ${alias} but ${tokenEnv(alias)} is empty`);
+    }
   }
 
   for (const alias of aliases) {
+    const token = tokens[tokenEnv(alias)];
     const connection = new RelayConnection(alias, String(endpoints[alias]), token);
     const tools = await connection.listTools();
     for (const tool of tools) {

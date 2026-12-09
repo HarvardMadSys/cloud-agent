@@ -1793,6 +1793,10 @@ def test_the_pi_bridge_only_ever_reads_its_endpoints_from_the_environment():
     assert 'MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"' in source
     assert "process.env[MCP_SERVERS_ENV]" in source
     assert "process.env[MCP_TOKEN_ENV]" in source
+    # The sandbox's own gateway, a loopback address, gets a token of its own.
+    assert 'SANDBOX_MCP_TOKEN_ENV = "AGENT_MCP_SANDBOX_TOKEN"' in source
+    assert 'SANDBOX_MCP_SERVER_NAME = "sandbox"' in source
+    assert "process.env[SANDBOX_MCP_TOKEN_ENV]" in source
     # No literal endpoint of any kind: every URL the bridge dials comes from
     # the environment the control plane wrote.
     assert "http://" not in source and "https://" not in source

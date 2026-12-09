@@ -347,6 +347,7 @@ listener restarts. The MCP tunnel is a host setting
 | `AGENT_MCP_ALLOW_PLAIN_HTTP` | Whether a user-added MCP connection may use `http://`. Off by default, because the credential would travel in the clear; it is separate from the private-target switch because it is a separate risk. |
 | `AGENT_MCP_SERVERS` | **Not operator-set.** The runner publishes the relay endpoints under this name, as one JSON object of `{alias: url}`, for the image's CLI wrappers to merge into their CLI's MCP configuration. A hand-set value would point a sandbox at servers nobody connected. |
 | `AGENT_MCP_TOKEN` | **Not operator-set.** The generated sandbox runtime config references `${AGENT_MCP_TOKEN}` for the relay credential the runner injects at launch, the chat process's residency credential. A hand-set value would be a static tool credential shared by every job. |
+| `AGENT_MCP_SANDBOX_TOKEN` | **Not operator-set.** The generated sandbox runtime config references it for the MCP server `sandbox`, the sandbox's own MCP gateway on a loopback port, and never sends that server the relay credential. The host sets it at launch only when it started the gateway for that launch, to a token derived from the chat process's MCP credential that opens the gateway alone; otherwise it is empty and the CLI is not told of the gateway. A hand-set value opens nothing. |
 
 ### Model connections
 
