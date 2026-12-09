@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="282" viewBox="0 0 880 282" role="img" aria-labelledby="title desc">
+  <title id="title">Automatic prompt optimization</title>
+  <desc id="desc">You write a short draft; Rewrite prompt turns it into a full prompt with an objective, requirements, a deliverable and success criteria, which you review before pressing Run; the agent then receives your memories ahead of the prompt. The homepage suggests what recent requests left out.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
+    .title { font-size: 13px; font-weight: 600; }
+    .strong { font-weight: 600; }
+    .small { font-size: 12px; }
+    .label { font-size: 12px; font-weight: 600; }
+    .f-card { fill: #f6f8fa; } .f-box { fill: #ffffff; } .s-bd { stroke: #d1d9e0; }
+    .f-fg { fill: #1f2328; } .f-mu { fill: #59636e; } .s-mu { stroke: #59636e; } .f-faint { fill: #d1d9e0; }
+    .s-wire { stroke: #8c959f; } .f-wire { fill: #8c959f; }
+    .f-b { fill: #0969da; } .f-bs { fill: #ddf4ff; } .s-b { stroke: #0969da; } .s-bm { stroke: #54aeff; }
+    .f-p { fill: #8250df; } .f-ps { fill: #fbefff; } .s-p { stroke: #8250df; } .s-pm { stroke: #c297ff; }
+    .f-y { fill: #9a6700; } .f-ys { fill: #fff8c5; } .s-y { stroke: #9a6700; }
+    .f-on { fill: #ffffff; } .s-on { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .f-card { fill: #151b23; } .f-box { fill: #0d1117; } .s-bd { stroke: #3d444d; }
+      .f-fg { fill: #f0f6fc; } .f-mu { fill: #9198a1; } .s-mu { stroke: #9198a1; } .f-faint { fill: #3d444d; }
+      .s-wire { stroke: #656c76; } .f-wire { fill: #656c76; }
+      .f-b { fill: #4493f8; } .f-bs { fill: #121d2f; } .s-b { stroke: #4493f8; } .s-bm { stroke: #1f6feb; }
+      .f-p { fill: #ab7df8; } .f-ps { fill: #1b1729; } .s-p { stroke: #ab7df8; } .s-pm { stroke: #8957e5; }
+      .f-y { fill: #d29922; } .f-ys { fill: #272115; } .s-y { stroke: #d29922; }
+      .f-on { fill: #0d1117; } .s-on { stroke: #0d1117; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" class="f-wire"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="281" rx="12" class="f-card s-bd"/>
+
+  <!-- You write -->
+  <rect x="24.5" y="20.5" width="195" height="185" rx="10" class="f-box s-bd"/>
+  <text x="40" y="44" class="title f-fg">You write</text>
+  <rect x="40.5" y="56.5" width="163" height="60" rx="8" class="f-box s-bd"/>
+  <text x="54" y="80" class="f-fg">Fix the flaky</text>
+  <text x="54" y="96" class="f-fg">login test</text>
+  <rect x="40.5" y="128.5" width="139" height="26" rx="6" class="f-bs s-bm"/>
+  <path d="M55 135 L56.8 139.7 L61.5 141.5 L56.8 143.3 L55 148 L53.2 143.3 L48.5 141.5 L53.2 139.7 Z" class="f-b"/>
+  <text x="67" y="146" class="strong f-b">Rewrite prompt</text>
+  <rect x="40.5" y="168.5" width="12" height="12" rx="3" class="f-b"/>
+  <path d="M43.5 174.5 L46 177 L50 172" class="s-on" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="178.5" class="small f-mu">Ask clarification</text>
+  <text x="60" y="192.5" class="small f-mu">questions first</text>
+
+  <!-- arrow: rewritten -->
+  <text x="266" y="110" text-anchor="middle" class="small f-mu">rewritten</text>
+  <path d="M226 120 H306" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+
+  <!-- You review -->
+  <rect x="312.5" y="20.5" width="223" height="185" rx="10" class="f-box s-bd"/>
+  <text x="328" y="44" class="title f-fg">You review</text>
+  <text x="328" y="68" class="label f-b">Objective</text>
+  <rect x="328" y="75" width="164" height="5" rx="2.5" class="f-faint"/>
+  <text x="328" y="98" class="label f-b">Requirements</text>
+  <rect x="328" y="105" width="180" height="5" rx="2.5" class="f-faint"/>
+  <rect x="328" y="114" width="132" height="5" rx="2.5" class="f-faint"/>
+  <text x="328" y="137" class="label f-b">Deliverable</text>
+  <rect x="328" y="144" width="148" height="5" rx="2.5" class="f-faint"/>
+  <text x="328" y="167" class="label f-b">Success criteria</text>
+  <rect x="328" y="174" width="104" height="5" rx="2.5" class="f-faint"/>
+  <rect x="466" y="166" width="54" height="26" rx="6" class="f-b"/>
+  <text x="493" y="183.5" text-anchor="middle" class="strong f-on">Run</text>
+
+  <!-- arrow: memories added -->
+  <text x="582" y="110" text-anchor="middle" class="small strong f-p">+ memories</text>
+  <path d="M542 120 H622" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+
+  <!-- The agent receives -->
+  <rect x="628.5" y="20.5" width="227" height="185" rx="10" class="f-box s-bd"/>
+  <text x="644" y="44" class="title f-fg">The agent receives</text>
+  <rect x="644.5" y="56.5" width="195" height="56" rx="6" class="f-ps s-pm"/>
+  <text x="656" y="73" class="label f-p">Memories</text>
+  <circle cx="660" cy="85" r="2.5" class="f-p"/>
+  <text x="668" y="89" class="small f-fg">Run make check</text>
+  <circle cx="660" cy="100" r="2.5" class="f-p"/>
+  <text x="668" y="104" class="small f-fg">Reply in Chinese</text>
+  <rect x="644.5" y="120.5" width="195" height="72" rx="6" class="f-bs s-bm"/>
+  <text x="656" y="137" class="label f-b">Your prompt</text>
+  <rect x="656" y="146" width="150" height="5" rx="2.5" class="f-b" opacity="0.3"/>
+  <rect x="656" y="156" width="168" height="5" rx="2.5" class="f-b" opacity="0.3"/>
+  <rect x="656" y="166" width="124" height="5" rx="2.5" class="f-b" opacity="0.3"/>
+  <rect x="656" y="176" width="88" height="5" rx="2.5" class="f-b" opacity="0.3"/>
+
+  <!-- homepage suggestions -->
+  <rect x="24.5" y="219.5" width="831" height="42" rx="10" class="f-box s-bd"/>
+  <path d="M46 230 C40.5 230 37 234.2 37 238.6 C37 241.6 38.6 243.6 40.4 245.2 C41.4 246.1 41.9 247.2 41.9 248.4 V249.5 H50.1 V248.4 C50.1 247.2 50.6 246.1 51.6 245.2 C53.4 243.6 55 241.6 55 238.6 C55 234.2 51.5 230 46 230 Z" class="f-ys s-y" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M42.5 252.5 H49.5" class="s-y" stroke-width="1.6" stroke-linecap="round"/>
+  <text x="64" y="245" class="strong f-fg">On the homepage</text>
+  <rect x="208.5" y="228.5" width="165" height="24" rx="12" class="f-card s-bd"/>
+  <text x="291" y="244.5" text-anchor="middle" class="f-fg">Make success explicit</text>
+  <rect x="383.5" y="228.5" width="225" height="24" rx="12" class="f-card s-bd"/>
+  <text x="496" y="244.5" text-anchor="middle" class="f-fg">Include a failure reproduction</text>
+  <rect x="618.5" y="228.5" width="197" height="24" rx="12" class="f-card s-bd"/>
+  <text x="717" y="244.5" text-anchor="middle" class="f-fg">Give reviews a clear scope</text>
+</svg>

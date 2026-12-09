@@ -18,6 +18,8 @@ opens a pull request as you when asked.
 
 ## Why Cloud Agent
 
+![Five tiles: manages its own memory, completes your prompts, runs the real CLIs, keeps the sandbox, isolates every task](.github/readme/overview.svg)
+
 - **It manages its own memory.** Agents save lasting rules as you work, and
   every later task follows them. Cloud Agent scopes, deduplicates, and retires
   those memories itself. See [Automatic memory management](#automatic-memory-management).
@@ -41,6 +43,8 @@ You should not have to repeat yourself to an agent, or maintain a rules file by
 hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
 `make check` before every commit".
 
+![A memory is saved, scoped, kept current, bounded at 30 per scope, and restorable for 90 days](.github/readme/memory.svg)
+
 | What happens | How |
 |---|---|
 | **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. All five CLIs get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. |
@@ -55,6 +59,8 @@ memory, clear a scope, or turn a scope off.
 ## Automatic prompt optimization
 
 You write a short request; the agent receives a complete one.
+
+![A short draft is rewritten into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
 
 - **Your memories are added for you.** When a task starts, the control plane
   puts the repository's and your active memories ahead of your request,
@@ -83,12 +89,18 @@ memory limits and API.
 
 - **Fork.** Branch a chat into a second chat that shares the workspace and runs
   in parallel with its own process and credentials.
+
+  ![A fork shares the chat's container and /workspace, with its own CLI process, native session and credentials](.github/readme/fork.svg)
+
 - **Pull requests.** Ask in the chat and the agent commits, pushes a branch,
   and opens the pull request itself, as you. Its git and `gh` reach GitHub
   through a relay that keeps your GitHub token in the control plane and lets
   the agent act only on the conversation's repository. **Review** starts an
   independent reviewer; **Watch PR and merge** follows checks and reviews
   until the pull request merges.
+
+  ![git and gh hold a placeholder; the GitHub relay swaps in your token for the chat's repository, and the pull request opens as you](.github/readme/pull-requests.svg)
+
 - **Reusable environments.** Configure a repository's variables, secrets, setup
   scripts, and actions once, test them, and reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers. Sandboxes
