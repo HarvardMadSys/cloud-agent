@@ -1294,8 +1294,21 @@ To turn it on:
    `10001:10001` and `0400`, or run `sudo chown 10001:10001 <dir>/relay.key` as
    the script prints. Move `ca.key` out of `<dir>` before you mount it.
 3. Enable the `github-relay` Compose profile on the control plane and on each
-   host, and give each host's `github-tunnel` its own SSH key, limited by
-   `permitopen` to the relay's port (`AGENT_GITHUB_TUNNEL_*`).
+   host. Give each host's `github-tunnel` (`AGENT_GITHUB_TUNNEL_*`) its own SSH
+   key and its own account on the control-plane machine; automatic setup does
+   not create this one. The account's `authorized_keys` holds one line, which
+   allows only the forward to the relay's port (8443 unless
+   `AGENT_GITHUB_RELAY_PORT` moves it):
+
+   ```text
+   command="",restrict,port-forwarding,permitopen="127.0.0.1:8443" ssh-ed25519 AAAA... github
+   ```
+
+   Give the account the GitHub relay's `Match User` block from
+   [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example)
+   as well. `permitopen` limits only local TCP forwards: without the block, the
+   key could still reach Unix sockets on that machine and listen on its
+   loopback.
 4. Set **Agent commit co-author** under **Admin → Settings → Source control**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
@@ -2403,8 +2416,9 @@ therefore names its single reverse listener: the control-plane machine's Docker
 bridge gateway and this host's `AGENT_SANDBOX_MANAGER_REVERSE_PORT`. Each account
 also gets its `Match User` block from
 [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example).
-The MCP block sets `AllowTcpForwarding local` and `PermitListen none`; the
-control block allows its one `PermitListen` with `GatewayPorts clientspecified`.
+The relay blocks (MCP, model and GitHub) set `AllowTcpForwarding local`,
+`AllowStreamLocalForwarding no` and `PermitListen none`; the control block
+allows its one `PermitListen` with `GatewayPorts clientspecified`.
 Install the blocks before any other `Match` block that could apply to these
 accounts, run `sshd -t`, and confirm each account with
 `sshd -T -C user=<account>,host=localhost,addr=127.0.0.1` before reloading sshd.
@@ -3425,9 +3439,11 @@ only that forward, plus `AGENT_SANDBOX_MODEL_RELAY_URL` and
 page warns while there are none.
 
 1. Make sure at least one host advertises the model relay. A host that
-   **Add server** did not set up needs a `model-tunnel` key of its own
-   (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, and
-   `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:
+   **Add server** did not set up needs
+   `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000` and a `model-tunnel`
+   key of its own (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one
+   forward by this line and the model relay's `Match User` block in
+   [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example):
 
    ```text
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models

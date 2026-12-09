@@ -13,13 +13,21 @@
 #   cloud-agent-mcp        control-plane machine  -L to the MCP-only listener
 #   cloud-agent-control    control-plane machine  -L to the main API, and one
 #                                                 -R for the sandbox manager route back
+#   cloud-agent-model      control-plane machine  -L to the model relay's listener
+#   cloud-agent-github     control-plane machine  -L to the GitHub relay's listener
+#
+# Automatic setup makes the first three; the GitHub relay's account is always
+# made by hand.
 #
 # Each account's ~/.ssh/authorized_keys holds exactly one line. `port-forwarding`
 # re-enables remote as well as local forwarding after `restrict`, and
-# `permitopen` limits only the local destination. The MCP relay account is
-# refused remote forwarding by its block below:
+# `permitopen` limits only the local destination, not Unix-socket forwarding.
+# The relay accounts (MCP, model, GitHub) are refused remote forwarding,
+# Unix-socket forwarding and a shell by their blocks below:
 #
 #   command="",restrict,port-forwarding,permitopen="127.0.0.1:8001" ssh-ed25519 AAAA... mcp
+#   command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... model
+#   command="",restrict,port-forwarding,permitopen="127.0.0.1:8443" ssh-ed25519 AAAA... github
 #
 # The control key also names its single reverse listener: the control-plane
 # machine's Docker bridge gateway and this host's own reverse port. A bind
@@ -72,6 +80,50 @@ Match User cloud-agent-control
     PermitOpen 127.0.0.1:8000
     PermitListen 172.24.0.1:18092
     GatewayPorts clientspecified
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AuthenticationMethods publickey
+    AuthorizedKeysFile .ssh/authorized_keys
+    ForceCommand /usr/sbin/nologin
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTTY no
+    PermitUserRC no
+    PermitTunnel no
+
+# Model relay: one local forward to the model relay's listener.
+Match User cloud-agent-model
+    AllowTcpForwarding local
+    DisableForwarding no
+    AllowStreamLocalForwarding no
+    PermitOpen 127.0.0.1:8002
+    PermitListen none
+    GatewayPorts no
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PubkeyAuthentication yes
+    AuthenticationMethods publickey
+    AuthorizedKeysFile .ssh/authorized_keys
+    ForceCommand /usr/sbin/nologin
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTTY no
+    PermitUserRC no
+    PermitTunnel no
+
+# GitHub relay: one local forward to the GitHub relay's TLS listener (8443
+# unless AGENT_GITHUB_RELAY_PORT moves it). Without this block its key, whose
+# permitopen limits only local TCP forwards, could still reach any Unix socket
+# the account can open, and listen on the machine's loopback to take over a
+# port another tunnel or service uses while that one restarts.
+Match User cloud-agent-github
+    AllowTcpForwarding local
+    DisableForwarding no
+    AllowStreamLocalForwarding no
+    PermitOpen 127.0.0.1:8443
+    PermitListen none
+    GatewayPorts no
     PasswordAuthentication no
     KbdInteractiveAuthentication no
     PubkeyAuthentication yes

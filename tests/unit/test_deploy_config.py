@@ -788,7 +788,10 @@ def test_only_the_control_tunnel_key_may_listen_and_only_where_it_must(compose: 
     (`permitlisten="none"` is not something OpenSSH accepts on a key line).
     """
     control = _tunnel_remote_port(compose, "control-plane-tunnel")
-    relays = {_tunnel_remote_port(compose, name) for name in ("mcp-tunnel", "model-tunnel")}
+    relays = {
+        _tunnel_remote_port(compose, name)
+        for name in ("mcp-tunnel", "model-tunnel", "github-tunnel")
+    }
     documented_controls = set()
     for path in _KEY_LINE_DOCS:
         rel = path.relative_to(REPO_ROOT)
@@ -822,8 +825,9 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
 
     Automatic setup writes one ``Match User`` block per tunnel account and
     reads it back. The reference an operator copies instead must not drift
-    from it: relay accounts forward locally only and listen nowhere, and the
-    control account's single listener is the one its key line also names.
+    from it: relay accounts (the GitHub relay's, which only an operator makes,
+    included) forward locally only and listen nowhere, and the control
+    account's single listener is the one its key line also names.
     """
     namespace: dict = {"__name__": "reference_sshd_policy"}
     exec(compile(_REMOTE_SCRIPT, "setup_tunnels", "exec"), namespace)
@@ -840,13 +844,17 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
             f"{_SSHD_REFERENCE.name}: {account} differs from the generated policy"
         )
         if listen == "none":
+            # One local forward: no Unix socket, no shell.
             assert settings["allowtcpforwarding"] == "local"
+            assert settings["allowstreamlocalforwarding"] == "no"
+            assert settings["forcecommand"] == "/usr/sbin/nologin"
             relay_ports.add(port)
         else:
             reverse[port] = listen
 
-    assert relay_ports == {_tunnel_remote_port(compose, "mcp-tunnel")}, (
-        "the relay account needs its own block refusing remote forwards"
+    relays = ("mcp-tunnel", "model-tunnel", "github-tunnel")
+    assert relay_ports == {_tunnel_remote_port(compose, name) for name in relays}, (
+        "each relay account (MCP, model, GitHub) needs its own block refusing remote forwards"
     )
     control = _tunnel_remote_port(compose, "control-plane-tunnel")
     assert list(reverse) == [control], "exactly one account, the control one, may listen"
@@ -861,6 +869,11 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
     assert (
         "deploy/host/sshd-tunnels.conf.example"
         in (REPO_ROOT / "docs/developer/operations.md").read_text()
+    )
+    github = f"127.0.0.1:{_tunnel_remote_port(compose, 'github-tunnel')}"
+    keys = _key_lines(REPO_ROOT / "docs/developer/operations.md")
+    assert any(key.get("permitopen") == github and "restrict" in key for key in keys), (
+        "operations.md must give the GitHub relay's key `restrict` and its one forward"
     )
 
 
