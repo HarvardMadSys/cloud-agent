@@ -8,7 +8,7 @@ import struct
 import zlib
 
 import pytest
-from PIL import Image, PngImagePlugin
+from PIL import Image, PngImagePlugin, UnidentifiedImageError
 from pydantic import ValidationError
 
 from cloud_agent.profile.user_profile import (
@@ -74,6 +74,60 @@ def test_a_jpeg_holding_several_pictures_is_accepted_as_its_first():
 def test_invalid_or_mislabeled_uploads_are_refused(value):
     with pytest.raises(ValueError):
         sanitize_profile_image(value)
+
+
+def offered_to_other_parsers(monkeypatch):
+    """Make every Pillow format but PNG, JPEG and WebP note the bytes it is offered."""
+    Image.init()
+    offered = []
+    for name, (factory, _accept) in list(Image.OPEN.items()):
+        if name not in {"PNG", "JPEG", "WEBP"}:
+
+            def decline(prefix, name=name):
+                offered.append(name)
+                return False
+
+            monkeypatch.setitem(Image.OPEN, name, (factory, decline))
+    return offered
+
+
+def test_no_parser_but_an_accepted_formats_reads_an_upload(monkeypatch):
+    """Left to choose, Pillow offers the bytes to every format it knows.
+
+    The first format that claims them parses them before the sanitizer compares
+    the result with the declared type, so each of those parsers would be
+    reachable by anyone who can upload a picture.
+    """
+    accepted = [
+        data_url(picture()),
+        data_url(picture("JPEG"), "image/jpeg"),
+        data_url(picture("WEBP"), "image/webp"),
+    ]
+    foreign = [
+        data_url(picture("GIF")),
+        data_url(picture("BMP"), "image/jpeg"),
+        data_url(picture("TIFF"), "image/webp"),
+        data_url(b"P1\n1 1\n0\n"),
+    ]
+    gif = picture("GIF")
+    offered = offered_to_other_parsers(monkeypatch)
+    for value in accepted:
+        sanitize_profile_image(value)
+    for value in foreign:
+        with pytest.raises(ValueError, match="Choose a valid PNG, JPEG, or WebP image"):
+            sanitize_profile_image(value)
+    assert offered == []
+    # Unrestricted, Pillow offers the same bytes to the other formats.
+    with pytest.raises(UnidentifiedImageError):
+        Image.open(io.BytesIO(gif))
+    assert "GIF" in offered
+
+
+@pytest.mark.parametrize("format", ["GIF", "BMP", "TIFF"])
+def test_a_picture_in_another_format_is_not_identified_at_all(format):
+    # Refused as no PNG, JPEG or WebP, not parsed and then found mislabeled.
+    with pytest.raises(ValueError, match="Choose a valid PNG, JPEG, or WebP image"):
+        sanitize_profile_image(data_url(picture(format)))
 
 
 def test_rejects_oversized_files_and_pixel_bombs_before_decoding():
