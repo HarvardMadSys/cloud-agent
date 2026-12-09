@@ -674,6 +674,34 @@ async def test_repository_metadata_uses_configured_github_api(monkeypatch):
     assert urls == ["https://github.example.org/api/v3/repos/org/repo/commits/dev"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "api_base",
+    ["http://github.example.org/api/v3", "https://user:password@github.example.org/api/v3"],
+)
+async def test_repository_metadata_is_never_read_from_an_unusable_github_api(monkeypatch, api_base):
+    """No repository token is read, and no request is made, for a URL the App refuses."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from fastapi import HTTPException
+
+    from cloud_agent.environments import environment_source
+
+    def unexpected(**_kwargs):
+        raise AssertionError("no request may be made")
+
+    monkeypatch.setattr(httpx, "AsyncClient", unexpected)
+    credentials = SimpleNamespace(
+        config=SimpleNamespace(api_base=api_base),
+        token_for=AsyncMock(return_value="scoped-example"),
+    )
+    with pytest.raises(HTTPException) as refused:
+        await environment_source._get("org/repo", "/commits/dev", credentials)
+    assert refused.value.status_code == 503
+    credentials.token_for.assert_not_awaited()
+
+
 @pytest.mark.parametrize("legacy_value", [None, "false", "true"])
 def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch, legacy_value):
     from cloud_agent import settings

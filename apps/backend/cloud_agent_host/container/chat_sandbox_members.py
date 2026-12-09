@@ -21,7 +21,13 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.bounded_output import OutputPump, TextTail, protocol_lines, text_chunks
+from cloud_agent_host.bounded_output import (
+    OutputPump,
+    TextTail,
+    capture_bounded,
+    protocol_lines,
+    text_chunks,
+)
 from cloud_agent_host.container import chat_sandbox_writers as writers
 from cloud_agent_host.container.chat_sandbox_exec import spawn_target
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -57,6 +63,10 @@ if TYPE_CHECKING:
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"
+#: What one bounded exec holds of each output stream unless its caller asks
+#: for more stdout. Replies read this way are receipts, censuses and small
+#: JSON documents of a few kilobytes; stderr is only ever an error's excerpt.
+EXEC_CAPTURE_LIMIT_BYTES = 1024 * 1024
 _UNPRIVILEGED_EXEC = ("/usr/bin/setpriv", "--no-new-privs", "--")
 # A sandbox environment reaches ``docker exec`` by name (``--env KEY``), its
 # value through the Docker CLI's own environment, so a member's inference or
@@ -665,8 +675,18 @@ class MemberExecMixin(GuestRootExec):
         user_gid: int | None = None,
         observer: StageObserver | None = None,
         expected_container_id: str | None = None,
+        max_stdout_bytes: int = EXEC_CAPTURE_LIMIT_BYTES,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one bounded command and capture bytes without opening a host path.
+
+        The capture holds at most ``max_stdout_bytes`` of stdout and
+        :data:`EXEC_CAPTURE_LIMIT_BYTES` of stderr. What a command prints is
+        not its program's alone to bound: it may print files the sandbox
+        controls, and any process running as the exec's user can write to its
+        pipes. A command that passes a limit is killed, and
+        :class:`~cloud_agent_host.bounded_output.OutputLimitExceeded` reports
+        it with the stream's tail. A caller whose honest reply is larger
+        passes its own bound.
 
         ``observer`` times the exec as one stage covering the attach, the
         process start and the command's own run. That is a combination and is
@@ -692,14 +712,14 @@ class MemberExecMixin(GuestRootExec):
         )
         try:
             with substage(observer, "exec"):
-                result = subprocess.run(
+                result = capture_bounded(
                     command,
                     env=self.exec_client_env(env),
                     input=input_bytes,
                     stdin=stdin,
-                    capture_output=True,
                     timeout=timeout_s,
-                    check=False,
+                    max_stdout_bytes=max_stdout_bytes,
+                    max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
                 )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
@@ -954,6 +974,7 @@ class _RetainedExecProcess(SandboxProcess):
 
 
 __all__ = [
+    "EXEC_CAPTURE_LIMIT_BYTES",
     "MEMBER_REAPER_TARGET",
     "MemberExecMixin",
     "member_inference_env_path",

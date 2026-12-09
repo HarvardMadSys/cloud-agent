@@ -354,7 +354,7 @@ _ROUTES = [
         ("account", "signed in", "bind code"),
         "POST",
         "/v1/auth/account/phone",
-        {"phone": _PHONE, "code": "{code}"},
+        {"phone": _PHONE, "code": "{code}", "password": PASSWORD},
         200,
         id="bind-phone",
     ),

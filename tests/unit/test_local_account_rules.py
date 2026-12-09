@@ -11,6 +11,7 @@ from cloud_agent.domain.accounts import (
     AccountRecord,
     AccountTransitionRefused,
     WaitlistNotResubmittable,
+    keeps_a_way_in,
     may_sign_in,
     permissions_for,
     plan_admin_action,
@@ -168,3 +169,32 @@ def test_applying_is_idempotent_while_pending_and_explicit_after_a_refusal():
     assert plan_waitlist_submission(_account(admission_status="revoked")) is True
     with pytest.raises(WaitlistNotResubmittable):
         plan_waitlist_submission(_account(admission_status="approved"))
+
+
+_PHONE = "+8613800138000"
+_PROVIDER = "https://gateway.example gateway-a"
+
+
+@pytest.mark.parametrize(
+    ("changes", "without", "kept"),
+    [
+        # A password signs in with a verified email or a login name to give with it.
+        ({"has_password": True, "phone": _PHONE}, "phone", True),
+        ({"has_password": True, "provider_key": _PROVIDER}, "provider", True),
+        (
+            {"has_password": True, "email": None, "login_name": "ops", "phone": _PHONE},
+            "phone",
+            True,
+        ),
+        ({"has_password": True, "email_verified": False, "phone": _PHONE}, "phone", False),
+        ({"has_password": True, "email": None, "phone": _PHONE}, "phone", False),
+        # Without one, the other way in has to stay.
+        ({"email": None, "phone": _PHONE, "provider_key": _PROVIDER}, "phone", True),
+        ({"email": None, "phone": _PHONE, "provider_key": _PROVIDER}, "provider", True),
+        ({"email": None, "phone": _PHONE}, "phone", False),
+        ({"email": None, "provider_key": _PROVIDER}, "provider", False),
+        ({"phone": _PHONE}, "phone", False),
+    ],
+)
+def test_a_way_in_goes_only_while_another_remains(changes, without, kept):
+    assert keeps_a_way_in(_account(**changes), without=without) is kept

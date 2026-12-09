@@ -206,7 +206,8 @@ that model and API and that the agent's CLI can send
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's
 included. The model relay records the tokens and listed-price cost of each
-provided-model request but limits nothing. The Usage pages show the tokens
+provided-model request but limits nobody's use; it bounds only what it holds at
+once. The Usage pages show the tokens
 agents reported for calls attributable to a turn (`runtime_reported`), which
 may undercount the provider's bill. If a task seems to need a budget field,
 stop: having none is a settled decision.
@@ -220,7 +221,8 @@ process.
 **Host.** A machine in the pool running the host agent. It registers with a
 one-time enrollment token, heartbeats, and claims jobs it has the capacity and
 capabilities for. Hosts are added and removed without redeploying the control
-plane.
+plane. Enrolling a name again replaces its credential and, as removing a host
+does, ends the leases of every turn and residency the machine it replaced held.
 
 **Sandbox.** A sandbox group is one retained container and its workspace. Each
 chat is a member with its own native session and CLI process; Fork adds a
@@ -272,6 +274,9 @@ design change, not a configuration.
   share one writable workspace, `.git` included, so code a member plants there
   (a Git hook, `core.fsmonitor`, a build or test script) runs with the
   credentials of whichever member executes it next.
+- A member's CLI sends its MCP credential to the sandbox MCP gateway's fixed
+  loopback address only after this launch's admission and gateway start
+  succeeded, and the gateway does not start while another user listens there.
 - Accepted: a member sandbox holds its owner's provider key for the turn it
   runs, and code or instructions it meets may send the key out. It is the
   owner's own key and quota, and grants no MCP or platform-management authority
@@ -293,18 +298,37 @@ the residency serves a running turn, the relay sends requests about the
 conversation's repository, and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
-reads it: one with a dot segment, or with an escaped character in the segments
-that name a repository. In the conversation's repository it also refuses
-branch deletion and tags; any other API write it does not list; reads of the
-repository's administration, its secrets, variables and secret-scanning
-alerts, and its unpublished vulnerability data (security advisories, code
-scanning, Dependabot and vulnerability alerts); an API path with an empty
-segment or a backslash; and anything but git's smart HTTP protocol at its Git
-address. Commits are authored as the owner; the owner's token and refresh
+reads it: one with a dot segment, a fragment or a control character, or with
+an escaped character in the segments that name a repository. In the
+conversation's repository it also refuses branch deletion and tags; any other
+API write it does not list; reads of the repository's administration, its
+secrets, variables and secret-scanning alerts, and its unpublished
+vulnerability data (security advisories, code scanning, Dependabot and
+vulnerability alerts), also with whitespace or a `;` parameter beside the
+name; an API path with an empty or a dot segment, also with whitespace or a
+`;` parameter beside it, or a backslash; and anything but git's smart HTTP
+protocol at its Git address. A chat may have 32 requests at GitHub
+at once, and requests without a placeholder 500 together; past either, the
+relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
 ([operations](docs/developer/operations.md#the-github-relay)).
+
+An agent cannot change a workflow file or dispatch a workflow: the App has no
+`workflows` permission, so GitHub refuses a push that creates or changes a file
+under `.github/workflows/`, and the relay refuses a dispatch. Accepted: a push
+still runs the repository's existing workflows on the pushed code, with
+whatever secrets and token permissions those workflows give it, so deploy
+credentials belong in protected environments. An administrator who grants the
+App `workflows` themselves accepts that a sandbox can then run any workflow it
+writes with the repository's secrets.
+
+Accepted: reviewing a pull request is on the relay's allowlist, approving and
+dismissing reviews included, so an agent can approve, or dismiss a review of,
+any pull request in the conversation's repository as its owner, another
+person's included. Where the owner's approval counts toward required reviews,
+an agent's approval satisfies them.
 
 ### Owner environment credentials
 
@@ -339,8 +363,9 @@ trust domain for its environments, as for a repository they can all push to
   run time, so the installation is the same for everyone.
 - A binding records the member's access generation. Every read that hands its
   values to a container (each turn's claim, terminals, actions, Fork,
-  preparation, tests) refuses once the member has left or the team is deleted.
-  A value already read cannot be taken back: rotate it.
+  preparation, tests) refuses once the member has left or the team is deleted,
+  and so does an open terminal's input, resize, list and stream; only closing
+  it is still allowed. A value already read cannot be taken back: rotate it.
 
 ### Owner SSH servers
 
@@ -462,7 +487,9 @@ sixteen) to every admitted owner alike, with no setup on their part
   host, sandbox, response, log or audit row. A turn's claim marks the
   connection *relayed* and carries no key. The member's CLI is launched at the
   connection's path on its host's model tunnel and holds its residency's
-  `amd.` placeholder, which no provider accepts.
+  `amd.` placeholder, which no provider accepts. The saved key goes only to
+  the Base URL it was saved with: an edit that changes the Base URL must send
+  the key again, and is refused before any provider call otherwise.
 - Only the model relay accepts the placeholder, on a listener of its own that
   serves nothing else, and only while the residency is the chat's hot one,
   serving a running, leased, unstopped turn on an enrolled host, on that
@@ -473,13 +500,29 @@ sixteen) to every admitted owner alike, with no setup on their part
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
-  calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so no sandbox presents a provider key
-  here. Nothing falls back between a provided connection and an owner's own.
+  calls, matched whole, with only the query parameters those CLIs send. A
+  request whose body names a model, a token count included, goes on only for
+  a model the connection lists and an agent can use there, and names no
+  other. The relay refuses any credential but its own placeholder, so no
+  sandbox presents a provider key here, and sends the key the way the
+  connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
+  bearer token otherwise), however the CLI carried its placeholder; on the one
+  listing path both APIs share (a Base URL ending `/v1`), the way the CLI
+  carried it. Of the provider's answer only the headers the CLIs read go back:
+  its type, request ids, retry and rate-limit headers, never a cookie or the
+  key's organization or project. A provider's `401` marks the key refused only
+  when the provider also refuses it on its model listing, which nothing from
+  the sandbox is part of and which one key's `401`s ask at most once a minute.
+  Nothing falls back between a provided connection and an owner's own.
   The one owner connection it serves is a relayed one, with that owner's own
   key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
-  key bound what the deployment spends.
+  key bound what the deployment spends. What a sandbox can make the relay hold
+  at once is bounded instead: a request's turn is checked before any of its
+  body is read, and requests in flight, per residency and in all, the body
+  bytes held and the time a body takes to arrive are capped, answered 429 with
+  `Retry-After` (408 for a late body). A large body is decoded in a process of
+  its own, so none pauses the relay's other answers.
 - Accepted: an owner can relay their own running turn's requests to something
   outside the sandbox, under their own name and up to the key's own limits;
   one owner's heavy use spends the key's budget for every owner; a sibling can
@@ -553,6 +596,12 @@ a deployment may turn it on
 - Public multi-tenant use requires Kata isolation, non-root, dropped
   capabilities, seccomp and resource limits. Plain Docker containers are for
   trusted internal repositories only.
+- The Sandbox Manager is one process for every group on a host. What it
+  reads back from a sandbox is held to a byte bound: a bounded exec
+  (`exec_capture`) keeps at most 1 MiB of each stream, unless its caller names
+  the larger bound its honest reply needs, and stops a command that writes
+  past it. A script that walks a tree the sandbox controls discards what
+  `find` prints about it.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host

@@ -9490,6 +9490,42 @@
         "title": "BindEmailResponse",
         "type": "object"
       },
+      "BindPhoneRequest": {
+        "additionalProperties": false,
+        "description": "Bind a number with the ``bind`` code sent to it, confirmed with the password.\n\nThe account has no number yet, so no code to it can confirm the change: an\naccount without a password confirms it by a recent sign-in with the\nidentity provider instead.",
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "BindPhoneRequest",
+        "type": "object"
+      },
       "BindingRequest": {
         "additionalProperties": false,
         "description": "One connection's selection for a session.",
@@ -18650,7 +18686,7 @@
       },
       "OperatorModelConnectionUpdate": {
         "additionalProperties": false,
-        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL reads the provider's listing again and verifies\nevery model it lists before anything is saved.",
+        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL reads the provider's listing again and verifies\nevery model it lists before anything is saved. A new Base URL needs\n``api_key`` sent with it, even when the key itself is unchanged.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -19652,7 +19688,9 @@
               "delete_account",
               "bind_email",
               "set_password",
-              "link_provider"
+              "link_provider",
+              "unlink_provider",
+              "remove_phone"
             ],
             "title": "Purpose",
             "type": "string"
@@ -20776,6 +20814,39 @@
           "expected_revision"
         ],
         "title": "RemoveComputeRequest",
+        "type": "object"
+      },
+      "RemovePhoneRequest": {
+        "additionalProperties": false,
+        "description": "Remove the phone number, confirmed with the password or a ``remove_phone`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "RemovePhoneRequest",
         "type": "object"
       },
       "RenameTeamRequest": {
@@ -25859,6 +25930,39 @@
           "method"
         ],
         "title": "TurnStorageIoResources",
+        "type": "object"
+      },
+      "UnlinkProviderRequest": {
+        "additionalProperties": false,
+        "description": "Unlink the identity provider, confirmed with the password or an ``unlink_provider`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "UnlinkProviderRequest",
         "type": "object"
       },
       "UpdateCloudLabAutoscaling": {
@@ -32079,7 +32183,7 @@
         ]
       },
       "patch": {
-        "description": "Rename, rotate the key of, move, enable or disable a provided connection.\n\nA new key or Base URL reads the provider's listing with it and verifies\nevery model it lists; the edit is committed only if that passes and the\nconnection did not change meanwhile (409). A field sent with the value it\nalready has is not a change.",
+        "description": "Rename, rotate the key of, move, enable or disable a provided connection.\n\nA new key or Base URL reads the provider's listing with it and verifies\nevery model it lists; the edit is committed only if that passes and the\nconnection did not change meanwhile (409). A new Base URL is accepted only\nwith the key sent alongside it, the stored one included (422\n``operator_model_connection_key_required`` otherwise): the stored key is\nnever sent to an endpoint it was not saved with. A field sent with the\nvalue it already has is not a change.",
         "operationId": "update_connection_admin_agent_operator_model_connections__connection_id__patch",
         "parameters": [
           {
@@ -40504,7 +40608,7 @@
     },
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}": {
       "delete": {
-        "description": "Idempotently kill an interactive terminal, even while a new job runs.",
+        "description": "Idempotently kill an interactive terminal, even while a new job runs.\n\nEven for an owner who left the team whose environment the chat runs:\nclosing the shell that holds its values is what they may still do.",
         "operationId": "delete_agent_job_terminal_v1_agent_jobs__job_id__terminals__terminal_id__delete",
         "parameters": [
           {
@@ -51128,14 +51232,54 @@
       }
     },
     "/v1/auth/account/phone": {
+      "delete": {
+        "description": "Remove the phone number while another way to sign in remains.\n\nConfirmed as any change of how the account signs in: with the password,\nor for an account without one a ``remove_phone`` code sent to the number\nitself. Every other session of the account ends, as when the provider is\nunlinked: a session the number's codes opened cannot be told from the\nothers. An account with a password removes its number even while phone\nsign-in is off.",
+        "operationId": "remove_phone_v1_auth_account_phone_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovePhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Phone",
+        "tags": [
+          "auth"
+        ]
+      },
       "post": {
-        "description": "Bind a phone number to an account that has none, with a ``bind`` code.",
+        "description": "Bind a phone number to an account that has none, with a ``bind`` code.\n\nA number is another way into the account, so binding one is confirmed as\nlinking the identity provider is: with the password, or for an account\nthat signs in only with the provider a recent sign-in with it. A session\nalone does not get to add one. The owner is confirmed before the code is\nspent, and an account that has a number removes it first.",
         "operationId": "bind_phone_v1_auth_account_phone_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PhoneVerifyRequest"
+                "$ref": "#/components/schemas/BindPhoneRequest"
               }
             }
           },
@@ -51171,8 +51315,18 @@
     },
     "/v1/auth/account/provider": {
       "delete": {
-        "description": "Unlink the identity provider while another way to sign in remains.\n\nEvery other session of the account ends, as when the password changes:\na session the provider opened cannot be told from the others, and an\nowner unlinks when that provider account may no longer be theirs alone.",
+        "description": "Unlink the identity provider while another way to sign in remains.\n\nConfirmed as linking it is: with the password, or for an account without\none an ``unlink_provider`` code sent to its number. A session alone does\nnot get to take a way in away from the owner. Every other session of the\naccount ends, as when the password changes: a session the provider opened\ncannot be told from the others, and an owner unlinks when that provider\naccount may no longer be theirs alone.",
         "operationId": "unlink_provider_v1_auth_account_provider_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -51183,6 +51337,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Unlink Provider",
@@ -51747,7 +51911,7 @@
     },
     "/v1/auth/setup/admin": {
       "post": {
-        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out; the\ncode's 60 random bits are what make guessing it hopeless.",
+        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out. A\nrequest without a client address of its own counts in no window at all:\nthe code's 60 random bits are what make guessing it hopeless.",
         "operationId": "create_setup_admin_v1_auth_setup_admin_post",
         "requestBody": {
           "content": {

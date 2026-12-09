@@ -160,9 +160,13 @@ Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a rec
 you own; the alert timings are under Advanced there. Queue alerts send JSON with
 `text`, `event`, `deployment_sha` and aggregate `queue` counts, never prompts,
 repository names, job IDs, credentials or logs; chat providers may need an
-adapter. Redirects are refused, and a failed delivery is logged without the URL
-and does not affect requests. Notifications follow state changes, repeat at most
-every 30 minutes while unchanged, and retry a failed delivery the next minute.
+adapter. The receiver must be on a public address: a URL whose host resolves to
+loopback, a private or link-local network, the cloud metadata service or a block
+in `AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before every
+delivery, and each delivery connects only to the addresses just checked.
+Redirects are refused, and a failed delivery is logged without the URL and does
+not affect requests. Notifications follow state changes, repeat at most every 30
+minutes while unchanged, and retry a failed delivery the next minute.
 Deployment-workflow alerts belong to the downstream distribution.
 
 ## Recovery boundaries

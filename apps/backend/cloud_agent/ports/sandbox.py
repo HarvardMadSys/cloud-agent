@@ -52,6 +52,9 @@ class TerminalControlRoute:
     #: ``host`` and ``sandbox_manager_url``, as ``host_for_job`` returns them,
     #: or ``None`` when the job names no host.
     host: dict[str, Any] | None
+    #: Whether the chat runs a team's environment whose owner is no longer the
+    #: member who bound it: they left, or left and rejoined, or the team is gone.
+    team_access_revoked: bool = False
 
 
 class SandboxRepository(Protocol):

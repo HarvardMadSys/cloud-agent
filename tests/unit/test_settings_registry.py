@@ -355,7 +355,8 @@ async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch
 
 
 @pytest.mark.parametrize(
-    "key", ["compute.cloudlab_api_url", "compute.registration_url", "mcp_registry_url"]
+    "key",
+    ["compute.cloudlab_api_url", "compute.registration_url", "mcp_registry_url", "github_api_url"],
 )
 @pytest.mark.parametrize("url", ["http://example.com", "https://example.com?token=sensitive"])
 def test_https_integrations_refuse_unusable_urls(key, url):
@@ -419,6 +420,11 @@ def test_a_refused_link_names_its_setting_and_says_what_would_save(key):
             "https://example.com/apps",
             "Use an https://github.com address.",
         ),
+        (
+            "github_api_url",
+            "http://github.example.org/api/v3",
+            "Use an https:// address without a user name, password, query or fragment.",
+        ),
     ],
 )
 def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
@@ -426,6 +432,80 @@ def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
     with pytest.raises(ValueError) as cause:
         settings.encode_changes({key: value})
     assert str(cause.value) == f"Invalid value for {label} ({key}). {hint}"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.github.com",
+        "https://x-access-token:sensitive@api.github.com",
+        "https://sensitive@api.github.com",
+        "https://api.github.com?",
+        "https://api.github.com#sensitive",
+        "https://api.github.com\\@example.com",
+        "https:///api/v3",
+        "https://github.example.org:sensitive/api/v3",
+        "",
+    ],
+)
+def test_the_github_api_url_takes_https_and_nothing_its_credentials_could_leak_through(url):
+    """Every request to it carries the App's JWT, an installation token or an owner's token."""
+    with pytest.raises(settings.InvalidSetting) as cause:
+        settings.encode_changes({"github_api_url": url})
+    assert cause.value.key == "github_api_url"
+    assert "sensitive" not in str(cause.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://api.github.com",
+        "https://github.example.org/api/v3",
+        "https://github.example.org:8443/api/v3/",
+    ],
+)
+def test_the_github_api_url_takes_github_and_github_enterprise_server(url):
+    encoded = settings.encode_changes({"github_api_url": url})
+    settings.apply_settings(1, {**settings.initial_settings(), **encoded})
+    assert settings.setting_env("AGENT_GITHUB_API") == url
+
+
+def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_app(caplog):
+    """Its default is github.com: replacing it would send the App's credentials there.
+
+    The value is kept and reported by key, never by value, and the App refuses
+    to load with it, so nothing is sent until an administrator replaces it.
+    """
+    from cloud_agent.source_control.github_app import AppConfig, GitHubApiUrlUnusable
+
+    stored = {**settings.initial_settings(), "github_api_url": "http://github.example.org/api/v3"}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+
+    settings.apply_settings(1, stored)
+
+    assert settings.setting_env("AGENT_GITHUB_API") == "http://github.example.org/api/v3"
+    [logged] = _warnings(caplog)
+    assert "github_api_url" in logged and "github.example.org" not in logged
+    with pytest.raises(GitHubApiUrlUnusable):
+        AppConfig.from_env(
+            {
+                **settings.settings_environment(),
+                "AGENT_GITHUB_APP_ID": "12345",
+                "AGENT_GITHUB_APP_PRIVATE_KEY": "a configured key",
+            }
+        )
+    # Another setting still saves; this one only as a URL the App can use.
+    settings.validate_settings_update(
+        stored, {**stored, **settings.encode_changes({"max_attempts": 3})}
+    )
+    with pytest.raises(settings.InvalidSetting):
+        settings.validate_settings_update(stored, {**stored, "github_api_url": ""})
+
+
+def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
+    monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
+    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API URL"):
+        settings.initial_settings()
 
 
 def test_what_an_operator_reads_names_no_one_deployment():
@@ -610,6 +690,106 @@ def test_existing_credential_encryption_keys_cannot_be_reset_or_replaced(key):
         replacement = {**encoded, **settings.encode_changes({key: change})}
         with pytest.raises(ValueError, match="re-encrypting stored credentials"):
             settings.validate_settings_update(encoded, replacement)
+
+
+def _saved_smtp() -> dict[str, Any]:
+    """A mail transport saved with its password, as the editor's first save leaves it."""
+    return {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "accounts.smtp_host": "smtp.example.edu",
+                "accounts.smtp_port": 587,
+                "accounts.smtp_username": "mailer",
+                "accounts.smtp_password": "test-smtp-password",
+            }
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
+        ({"accounts.smtp_port": 2525}, "SMTP port"),
+        ({"accounts.smtp_security": "none"}, "SMTP security"),
+        ({"accounts.smtp_host": None}, "SMTP host"),
+        (
+            {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
+            "SMTP host and SMTP port",
+        ),
+    ],
+)
+def test_a_saved_smtp_password_is_not_sent_to_a_new_destination_unentered(change, named):
+    """It is write-only: a new host, port or security needs it entered again, or cleared."""
+    stored = _saved_smtp()
+    moved = {**stored, **settings.encode_changes(change)}
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "accounts.smtp_password"
+    assert f"to change {named}:" in str(refused.value)
+    assert "smtp.elsewhere.example" not in str(refused.value)
+    for password in ("test-smtp-password", None):
+        entered = {
+            **moved,
+            **settings.encode_changes({"accounts.smtp_password": password}),
+        }
+        settings.validate_settings_update(stored, entered)
+
+
+def test_an_smtp_password_never_saved_or_not_sent_elsewhere_asks_for_nothing():
+    stored = _saved_smtp()
+    for change in ({"accounts.smtp_username": "other"}, {"accounts.smtp_from": "a@b.example"}):
+        settings.validate_settings_update(stored, {**stored, **settings.encode_changes(change)})
+    unsent = {**stored, **settings.encode_changes({"accounts.smtp_password": None})}
+    settings.validate_settings_update(
+        unsent, {**unsent, **settings.encode_changes({"accounts.smtp_host": "smtp.new.example"})}
+    )
+
+
+def test_a_saved_provider_application_secret_stays_with_its_base_url():
+    stored = {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "model_sign_in.base_url": "https://models.example/v1",
+                "model_sign_in.secret": "test-application-secret-of-32-bytes-or-more",
+            }
+        ),
+    }
+    moved = {
+        **stored,
+        **settings.encode_changes({"model_sign_in.base_url": "https://elsewhere.example/v1"}),
+    }
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "model_sign_in.secret"
+    entered = {
+        **moved,
+        **settings.encode_changes(
+            {"model_sign_in.secret": "test-application-secret-of-32-bytes-or-more"}
+        ),
+    }
+    settings.validate_settings_update(stored, entered)
+
+
+def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
+    bound = [definition for definition in settings.SETTINGS if definition.sent_to]
+    assert {definition.key for definition in bound} >= {
+        "accounts.smtp_password",
+        "model_sign_in.secret",
+    }
+    for definition in bound:
+        assert definition.secret
+        assert set(definition.sent_to) <= set(settings.SETTINGS_BY_KEY)
+    view = settings.settings_response(1, settings.initial_settings())
+    definitions = {definition["key"]: definition for definition in view["definitions"]}
+    assert definitions["accounts.smtp_password"]["sent_to"] == [
+        "accounts.smtp_host",
+        "accounts.smtp_port",
+        "accounts.smtp_security",
+    ]
+    assert "sent_to" not in definitions["accounts.smtp_host"]
 
 
 async def test_public_site_settings_expose_only_display_allowlist():

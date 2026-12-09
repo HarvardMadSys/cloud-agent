@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
+from cloud_agent.storage._sql.subscription_logins import REMEMBERED_COPIES, forget_sql
 from cloud_agent_shared.subscriptions import subscription_source_id
 
 if TYPE_CHECKING:
@@ -22,10 +23,6 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports.subscription_logins import KeepOutcome
-
-#: How many copies a row remembers having held, newest first. A chat gives one
-#: again at the end of its next turn, far fewer changes later than this.
-REMEMBERED_COPIES = 32
 
 _LOCKED_ROW = (
     "SELECT login_digest, previous_digests FROM agent_subscription_logins "
@@ -171,9 +168,7 @@ class PostgresSubscriptionLoginRepository:
             # The copy goes; its SHA-256 is remembered, so the same file
             # given again by a chat changes nothing.
             forgotten = await conn.fetchval(
-                "UPDATE agent_subscription_logins "
-                "SET previous_digests = (ARRAY[login_digest] || previous_digests)[1:$3::int], "
-                "login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
+                f"UPDATE agent_subscription_logins {forget_sql('$3')} "
                 "WHERE user_id = $1 AND runtime = $2 AND login_ciphertext IS NOT NULL "
                 "RETURNING TRUE",
                 user_id,
@@ -193,9 +188,7 @@ class PostgresSubscriptionLoginRepository:
             return 0
         async with self._pool.acquire() as conn:
             status = await conn.execute(
-                "UPDATE agent_subscription_logins "
-                "SET previous_digests = (ARRAY[login_digest] || previous_digests)[1:$2::int], "
-                "login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
+                f"UPDATE agent_subscription_logins {forget_sql('$2')} "
                 "WHERE runtime = ANY($1::text[]) AND login_ciphertext IS NOT NULL",
                 list(runtimes),
                 REMEMBERED_COPIES,

@@ -240,7 +240,9 @@ async def test_cloudlab_attach_collects_full_node_scope_and_manifest_vm_ssh_port
 
 
 @pytest.mark.asyncio
-async def test_cloudlab_explicitly_allows_ssh_without_host_key_verification():
+async def test_cloudlab_still_reads_a_server_saved_with_unchecked_ssh():
+    """Its connection says the key is unchecked: the host bootstrap refuses to set it up."""
+
     def respond(request):
         if request.url.path.endswith("/manifests"):
             return httpx.Response(

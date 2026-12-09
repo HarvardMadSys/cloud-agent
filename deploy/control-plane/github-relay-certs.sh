@@ -10,10 +10,15 @@
 #   relay.pem  the relay's certificate, for the github-relay service.
 #   relay.key  its key, for the github-relay service only.
 #
-# The CA is name-constrained to github.com and api.github.com (critical
-# nameConstraints), so even its own key cannot sign a certificate a member would
-# accept for any other name. Re-run to rotate; then redeploy the relay and the
-# hosts' CA file together.
+# The CA is name-constrained (critical nameConstraints) to DNS:github.com and
+# DNS:api.github.com. A DNS name constraint admits the name and every name
+# under it (RFC 5280, 4.2.1.10), so a member accepts what this CA signs for
+# github.com and any name under it, such as codeload.github.com, but for no
+# name in another domain. No constraint can admit api.github.com and refuse the
+# rest of github.com: api.github.com is one of those names. That is accepted
+# because the CA's key signs relay.pem here and nothing else. Nothing at
+# runtime needs it, so keep it offline, or delete it: rotating makes a new CA.
+# Re-run to rotate; then redeploy the relay and the hosts' CA file together.
 set -eu
 
 out="${1:?usage: github-relay-certs.sh <output-dir>}"

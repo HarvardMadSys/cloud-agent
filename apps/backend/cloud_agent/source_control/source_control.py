@@ -281,6 +281,28 @@ def github_install_url_is_usable(base_url: str) -> bool:
     )
 
 
+def github_api_url_is_usable(api_base: str) -> bool:
+    """Whether the GitHub App may send its credentials to this API base URL.
+
+    Every request there carries one: the App's signed JWT, an installation
+    token, an owner's token or the App's OAuth client secret. So the base is
+    HTTPS to a named host, with no user name or password, and no query or
+    fragment that a request's path would be appended to; a path of its own is
+    allowed. Also the settings editor's rule for the saved value, so a URL
+    that saves is one the App uses.
+    """
+    if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in api_base) or any(
+        char in api_base for char in "@?#\\"
+    ):
+        return False
+    parsed = urlparse(api_base)
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and bool(parsed.hostname)
+
+
 def github_authorization_url(base_url: str, *, state: str) -> str:
     """Add state to an operator-configured GitHub authorization URL safely."""
     if not github_install_url_is_usable(base_url):

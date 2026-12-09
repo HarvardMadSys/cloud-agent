@@ -6,14 +6,18 @@ at ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
 
 - A code is bound to a purpose (``signup``, ``login``, ``bind``, and the owner
   confirmations ``delete_account``, ``bind_email``, ``set_password``,
-  ``link_provider``), to the number and to the account it concerns. It is reserved before the message is
-  sent and usable only once the provider accepted it.
+  ``link_provider``, ``unlink_provider``, ``remove_phone``), to the number and
+  to the account it concerns. It is reserved before the message is sent and
+  usable only once the provider accepted it.
 - Asking for a code never says whether the number has an account: a code is
   sent only where it can be used (a login code to a registered number, a
   sign-up code to a free one, an owner code to the account's own number),
   and every request answers the same.
-- Binding adds a number to an account without one. HybridInference has no
-  way to remove or replace a bound number, and neither has this.
+- Binding adds a number to an account without one, once its owner is
+  confirmed as for any change of how the account signs in. HybridInference
+  has no way to remove or replace a bound number; here the owner removes it,
+  confirmed the same way, while another way in remains, and may then bind
+  another.
 - A phone-only account has no password; it signs in with a code, and gives a
   ``set_password`` code to choose a first one.
 """
@@ -42,7 +46,16 @@ if TYPE_CHECKING:
     from cloud_agent.application.accounts import LocalAccountFlows
 
 #: Purposes that confirm a signed-in owner; their codes go only to its own number.
-OWNER_PURPOSES = frozenset({"delete_account", "bind_email", "set_password", "link_provider"})
+OWNER_PURPOSES = frozenset(
+    {
+        "delete_account",
+        "bind_email",
+        "set_password",
+        "link_provider",
+        "unlink_provider",
+        "remove_phone",
+    }
+)
 #: Purposes that need a signed-in account.
 ACCOUNT_PURPOSES = OWNER_PURPOSES | {"bind"}
 
@@ -244,7 +257,7 @@ class PhoneFlows:
         )
 
     async def bind(self, account_id: str, phone: str, code: str) -> None:
-        """Bind a number proven by a ``bind`` code.
+        """Bind a number proven by a ``bind`` code; the caller confirmed the owner.
 
         Raises:
             InvalidPhoneCode: The code does not verify.

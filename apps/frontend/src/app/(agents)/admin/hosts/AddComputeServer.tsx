@@ -183,21 +183,9 @@ export default function AddComputeServer({
   const storageId = useId();
   const [account, setAccount] = useState(() => initialCredential(provider, connections));
   const sshProvider = catalog.providers.find((item) => item.id === 'existing_ssh');
-  const hostKeySourceField = provider?.fields.find((field) => field.key === 'host_key_source');
-  const supportsUncheckedCloudLabSsh =
-    provider?.id === 'cloudlab' &&
-    hostKeySourceField?.default === 'none' &&
-    hostKeySourceField.options?.some((option) => option.value === 'none') === true;
-  const deploymentSshProvider =
-    supportsUncheckedCloudLabSsh && sshProvider
-      ? { ...sshProvider, connection_fields: [] }
-      : sshProvider;
   const [ssh, setSsh] = useState(() => initialCredential(sshProvider, connections));
   const deploymentConfigured = catalog.deployment_profiles.length > 0;
   const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
-  const skipsCloudLabHostKeyCheck =
-    supportsUncheckedCloudLabSsh &&
-    (mode === 'attach' || values.host_key_source !== 'registration');
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +209,14 @@ export default function AddComputeServer({
   const resourceFields = mainFields.filter((field) => !field.section);
   const templateFields = mainFields.filter((field) => field.section === 'template');
   const accessFields = mainFields.filter((field) => field.section === 'access');
+  // A node that registers its host key at first boot is checked against that
+  // key alone, so its SSH key needs no verified host keys. Every other node is
+  // checked against the keys saved on the SSH key.
+  const registersHostKey =
+    fields.some((field) => field.key === 'host_key_source') &&
+    values.host_key_source === 'registration';
+  const deploymentSshProvider =
+    registersHostKey && sshProvider ? { ...sshProvider, connection_fields: [] } : sshProvider;
   const cloud = provider?.id !== 'existing_ssh';
   const needsSshKey = provider?.requires_ssh_connection;
   const canObserve = mode === 'attach' && provider?.capabilities.import;
@@ -526,7 +522,7 @@ export default function AddComputeServer({
                 connections={availableConnections}
                 value={ssh}
                 onChange={setSsh}
-                suppressUnverified={supportsUncheckedCloudLabSsh}
+                suppressUnverified={registersHostKey}
                 serverName={name}
                 error={sshError}
               />
@@ -547,11 +543,6 @@ export default function AddComputeServer({
                 />
               </>
             ) : null}
-            {skipsCloudLabHostKeyCheck && (
-              <p className="text-sm text-amber-700 dark:text-amber-300">
-                CloudLab SSH host identity will not be verified.
-              </p>
-            )}
           </Section>
         )}
         {(advancedFields.length > 0 || canObserve) && (

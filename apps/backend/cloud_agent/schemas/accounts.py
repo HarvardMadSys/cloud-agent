@@ -138,7 +138,15 @@ class PhoneCodeRequest(_Request):
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
     purpose: Literal[
-        "signup", "login", "bind", "delete_account", "bind_email", "set_password", "link_provider"
+        "signup",
+        "login",
+        "bind",
+        "delete_account",
+        "bind_email",
+        "set_password",
+        "link_provider",
+        "unlink_provider",
+        "remove_phone",
     ]
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
@@ -155,6 +163,17 @@ class PhoneVerifyRequest(_Request):
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
     code: str = Field(pattern=_CODE_PATTERN)
+
+
+class BindPhoneRequest(PhoneVerifyRequest):
+    """Bind a number with the ``bind`` code sent to it, confirmed with the password.
+
+    The account has no number yet, so no code to it can confirm the change: an
+    account without a password confirms it by a recent sign-in with the
+    identity provider instead.
+    """
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class PhoneSignupRequest(PhoneVerifyRequest):
@@ -196,6 +215,20 @@ class ProviderStartRequest(_Request):
 
 class ProviderLinkRequest(_Request):
     """Link the identity provider, confirmed with the password or a ``link_provider`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class UnlinkProviderRequest(_Request):
+    """Unlink the identity provider, confirmed with the password or an ``unlink_provider`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class RemovePhoneRequest(_Request):
+    """Remove the phone number, confirmed with the password or a ``remove_phone`` code."""
 
     password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
     phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
@@ -572,6 +605,7 @@ __all__ = [
     "AuthOptionsResponse",
     "BindEmailRequest",
     "BindEmailResponse",
+    "BindPhoneRequest",
     "BroadcastDetailResponse",
     "BroadcastEntry",
     "BroadcastPreviewRequest",
@@ -605,6 +639,7 @@ __all__ = [
     "ProviderRedirectResponse",
     "ProviderStartRequest",
     "PurgedResponse",
+    "RemovePhoneRequest",
     "ResetPasswordRequest",
     "ResetPasswordResponse",
     "SetupAdminRequest",
@@ -617,6 +652,7 @@ __all__ = [
     "SwitchAccountRequest",
     "TokenRequest",
     "TransferTeamRequest",
+    "UnlinkProviderRequest",
     "WaitlistEntry",
     "WaitlistSubmitRequest",
 ]

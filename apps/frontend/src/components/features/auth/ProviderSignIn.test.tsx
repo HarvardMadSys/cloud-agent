@@ -40,6 +40,7 @@ vi.mock('@/lib/api/accountSelf', () => ({
   deleteOwnAccount: vi.fn(),
   startProviderLink: vi.fn(),
   unlinkProvider: vi.fn(),
+  removePhone: vi.fn(),
 }));
 
 const PLAIN: AuthOptions = {
@@ -340,7 +341,7 @@ describe('the provider on the Account page', () => {
     expect(takeProviderTrip()).toBeNull();
   });
 
-  it('unlinks, and shows the account as it is now', async () => {
+  it('unlinks once the owner proves it, and shows the account as it is now', async () => {
     vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
     vi.mocked(self.getOwnAccount)
       .mockResolvedValueOnce({ ...IDENTITY, provider_linked: true })
@@ -352,15 +353,50 @@ describe('the provider on the Account page', () => {
     expect(
       screen.getByText(/will no longer sign in to this account, and its other sessions/),
     ).toBeVisible();
+    // A session alone does not take a way in away: the form asks for the password.
+    fireEvent.change(screen.getByLabelText('Current password'), {
+      target: { value: 'Oldpass123' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Unlink' }));
     expect(
       await screen.findByText(
         'Example Inference is unlinked. This account’s other sessions were signed out.',
       ),
     ).toBeVisible();
-    expect(self.unlinkProvider).toHaveBeenCalledTimes(1);
+    expect(self.unlinkProvider).toHaveBeenCalledWith({ password: 'Oldpass123' });
     expect(await screen.findByText('Not linked')).toBeVisible();
     expect(self.getOwnAccount).toHaveBeenCalledTimes(2);
+  });
+
+  it('unlinks an account without a password by a code sent to its phone', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(WITH_PROVIDER);
+    vi.mocked(self.getOwnAccount).mockResolvedValue({
+      ...IDENTITY,
+      email: null,
+      has_password: false,
+      phone: '+8613800000000',
+      provider_linked: true,
+      label: '+8613800000000',
+    });
+    vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
+    vi.mocked(self.unlinkProvider).mockResolvedValue({ ...IDENTITY, provider_linked: false });
+    render(<AccountSecurity />);
+    await open('Unlink Example Inference');
+    const form = screen.getByRole('group', { name: 'Unlink Example Inference' });
+    expect(within(form).queryByLabelText('Current password')).toBeNull();
+    fireEvent.click(within(form).getByRole('button', { name: 'Send code' }));
+    await waitFor(() =>
+      expect(api.sendPhoneCode).toHaveBeenCalledWith(
+        '+8613800000000',
+        'unlink_provider',
+        undefined,
+      ),
+    );
+    fireEvent.change(within(form).getByLabelText('Verification code'), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Unlink' }));
+    await waitFor(() => expect(self.unlinkProvider).toHaveBeenCalledWith({ phone_code: '123456' }));
   });
 
   it('keeps the only way to sign in, saying why', async () => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -24,7 +25,7 @@ from test_shared_session_supervisor import (
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident_transport import FORK_JOURNAL_MAX_BYTES, ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import member as codex_member
 
 
@@ -459,3 +460,49 @@ def test_codex_rollout_rebase_ignores_the_member_python_environment(tmp_path: Pa
 
     assert not marker.exists()
     assert _child_rollout_path(child) == str(child / "sessions/rollout.jsonl")
+
+
+def test_the_rollout_inventory_and_its_journal_hold_every_child_it_may_name():
+    """An inventory names up to 4,096 children; Codex's ids are ASCII.
+
+    The inventory's exec holds every one at the longest id it accepts, and so
+    does the journal that carries them into a recovery.
+    """
+    children = sorted(f"{index:04d}" + "x" * 252 for index in range(4096))
+    inventory = json.dumps(children, separators=(",", ":")).encode()
+    calls: list[dict[str, object]] = []
+
+    class _Inventory:
+        backend = SimpleNamespace(gid=MEMBER_UID_BASE)
+
+        def exec_capture(self, _spec, _argv, **options):
+            calls.append(options)
+            return SimpleNamespace(returncode=0, stdout=inventory, stderr=b"")
+
+    source_launch = replace(
+        _launch("athr_source", native_session_id="native-source", slot=0), runtime_id="codex"
+    )
+    found = codex_member.fork_children(
+        _Inventory(),  # type: ignore[arg-type]
+        _spec(),
+        source_launch,
+        source_id="native-source",
+    )
+    journal = {
+        "operation_id": "o" * 256,
+        "sandbox_id": "s" * 256,
+        "sandbox_generation": 2**31,
+        "runtime_id": "codex",
+        "runtime_version": "v" * 256,
+        "source_session_id": "n" * 256,
+        "source_native_turn_no": 2**31,
+        "target_thread_id": "t" * 256,
+        "target_slot_id": 63,
+        "state": "preparing",
+        "source_child_session_ids": children,
+    }
+
+    assert found == set(children)
+    assert len(inventory) <= calls[0]["max_stdout_bytes"] == codex_member.INVENTORY_MAX_BYTES
+    encoded = json.dumps(journal, sort_keys=True, separators=(",", ":")).encode()
+    assert len(encoded) <= FORK_JOURNAL_MAX_BYTES

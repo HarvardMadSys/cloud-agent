@@ -46,9 +46,15 @@ from cloud_agent_host.github_relay_env import relay_configured
 from cloud_agent_host.kept_logins import sync_kept_login
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facet import PrepareContext
-from cloud_agent_host.launch.facets import PREPARE_ORDER, facet_differences, launch_facets
+from cloud_agent_host.launch.facets import (
+    PREPARE_AT_SPAWN,
+    PREPARE_BEFORE_LAUNCH,
+    facet_differences,
+    launch_facets,
+)
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
+from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
@@ -107,6 +113,11 @@ _SLOT_FIELDS = ("slot_id",)
 # in the container writable layer (not tmpfs or a host mount), so docker stop /
 # start preserves it just like /workspace and /agent-state.
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
+#: The most a native Fork's journal holds: a Codex journal carries the rollout
+#: inventory it was prepared with, and the rest is a few identifiers.
+FORK_JOURNAL_MAX_BYTES = codex_member.INVENTORY_MAX_BYTES + 64 * 1024
+#: The journal read's exit status for a path that is not a regular file.
+_JOURNAL_NOT_A_FILE = 3
 
 
 def _login_entries(runtime_id: str) -> str:
@@ -437,6 +448,7 @@ class ResidentTransportFactory:
         driver = get_driver(runtime_id)
         state_dir = member_state_dir(launch)
         preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
+        sandbox_served = self._prepare_before_launch(spec, launch)
         context = self._launch_context(
             spec,
             launch,
@@ -445,6 +457,7 @@ class ResidentTransportFactory:
             state_dir=state_dir,
             member_processes_reaped=member_processes_reaped,
             preparation=preparation,
+            sandbox_served=sandbox_served,
         )
         if launch.plugins:
             # Every installer finds its slot reaped and its home prepared.
@@ -605,15 +618,32 @@ class ResidentTransportFactory:
                     + result.stderr.decode("utf-8", "replace")[-300:]
                 )
 
-    def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
-        """Run each facet's trusted step before the first spawn.
+    def _prepare_before_launch(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> bool:
+        """Run the facets whose steps decide what the CLI is told; whether its sandbox servers are served.
 
-        In :data:`~cloud_agent_host.launch.facets.PREPARE_ORDER`: the browser
-        service, sandbox MCP admission, the runtime's helpers (its CLI
-        package's), then the compatibility helper.
+        In :data:`~cloud_agent_host.launch.facets.PREPARE_BEFORE_LAUNCH`: the
+        browser service, then sandbox MCP admission, which starts the gateway
+        and the slot's runner. Neither runs as the member, so they need not
+        wait for its reap.
         """
         context = PrepareContext(self._manager, spec, launch.slot_id)
-        for kind in PREPARE_ORDER:
+        served = False
+        for kind in PREPARE_BEFORE_LAUNCH:
+            facet = launch.facet(kind)
+            if isinstance(facet, SandboxMcpFacet):
+                served = facet.admit(context)
+            else:
+                facet.prepare(context)
+        return served
+
+    def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
+        """Run each remaining facet's trusted step before the first spawn.
+
+        In :data:`~cloud_agent_host.launch.facets.PREPARE_AT_SPAWN`: the
+        runtime's helpers (its CLI package's), then the compatibility helper.
+        """
+        context = PrepareContext(self._manager, spec, launch.slot_id)
+        for kind in PREPARE_AT_SPAWN:
             launch.facet(kind).prepare(context)
 
     def _member_env(self, launch: ResidentLaunch) -> tuple[dict[str, str], str]:
@@ -707,11 +737,14 @@ class ResidentTransportFactory:
         state_dir: str | None = None,
         member_processes_reaped: bool = False,
         preparation: MemberPreparation | None = None,
+        sandbox_served: bool = False,
     ) -> LaunchContext:
         """Build one member-isolated launch seam used by live and fork probes.
 
         ``preparation`` holds what the member's UID still has to do before its
         CLI starts; the first spawn adds its own steps and runs them all.
+        ``sandbox_served`` says this launch's sandbox MCP servers were admitted
+        and their gateway holds its address; the CLI is told of them only then.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         runtime_id = launch.runtime_id
@@ -831,8 +864,10 @@ class ResidentTransportFactory:
                 base_url=launch.mcp_base_url if mcp_enabled else "",
                 credential=launch.mcp_credential if mcp_enabled else "",
                 # The gateway authenticates the relay's credential, so a launch
-                # with no relay has none to reach it with.
-                sandbox=mcp_enabled and bool(launch.sandbox_mcp_servers),
+                # with no relay has none to reach it with. And only a launch
+                # whose servers this host admitted and whose gateway holds the
+                # fixed address is pointed at it: the CLI sends that credential.
+                sandbox=mcp_enabled and bool(launch.sandbox_mcp_servers) and sandbox_served,
             ),
             state_dir=CHAT_STATE_DIR,
             session_state_dir=state_dir or CHAT_STATE_DIR,
@@ -1037,9 +1072,16 @@ class ResidentTransportFactory:
         operation_id: str,
     ) -> dict[str, object] | None:
         path = f"{PLATFORM_STATE_DIR}/session-forks/{self._journal_key(operation_id)}.json"
+        # A journal is a regular file this account wrote. Anything else at its
+        # path, a link to a device or a FIFO among them, is refused unread,
+        # and no more than one byte past a journal's bound is ever read.
+        script = (
+            f'test ! -L "$1" || exit {_JOURNAL_NOT_A_FILE}; test -e "$1" || exit 0; '
+            f'test -f "$1" || exit {_JOURNAL_NOT_A_FILE}; exec head -c "$2" -- "$1"'
+        )
         result = self._manager.exec_capture(
             spec,
-            ["/bin/sh", "-c", 'test ! -e "$1" || cat -- "$1"', "sh", path],
+            ["/bin/sh", "-c", script, "sh", path, str(FORK_JOURNAL_MAX_BYTES + 1)],
             workdir="/",
             timeout_s=15,
             # The sandbox drops every Linux capability. UID 0 therefore does
@@ -1048,11 +1090,16 @@ class ResidentTransportFactory:
             # for the platform journal instead of assuming root bypasses DAC.
             user_uid=self._manager.backend.uid,
             user_gid=self._manager.backend.gid,
+            max_stdout_bytes=FORK_JOURNAL_MAX_BYTES + 1,
         )
+        if result.returncode == _JOURNAL_NOT_A_FILE:
+            raise DriverError("native fork journal is not a regular file")
         if result.returncode != 0:
             raise DriverError("native fork journal could not be read")
         if not result.stdout:
             return None
+        if len(result.stdout) > FORK_JOURNAL_MAX_BYTES:
+            raise DriverError("native fork journal is larger than a journal can be")
         try:
             value = json.loads(result.stdout.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1070,6 +1117,9 @@ class ResidentTransportFactory:
         directory = f"{PLATFORM_STATE_DIR}/session-forks"
         path = f"{directory}/{self._journal_key(operation_id)}.json"
         payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        if len(payload) > FORK_JOURNAL_MAX_BYTES:
+            # Its read would refuse it, and the Fork could not be recovered.
+            raise DriverError("native fork journal would be larger than a journal can be")
         script = (
             'set -eu; directory="$1"; target="$2"; '
             'umask 077; mkdir -p -- "$directory"; chmod 0700 -- "$directory"; '
@@ -1104,6 +1154,7 @@ class ResidentTransportFactory:
 
 
 __all__ = [
+    "FORK_JOURNAL_MAX_BYTES",
     "ResidentLaunch",
     "ResidentTransport",
     "ResidentTransportFactory",

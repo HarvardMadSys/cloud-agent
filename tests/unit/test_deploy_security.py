@@ -80,6 +80,32 @@ def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
     assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
 
 
+def test_publication_never_asks_for_or_names_a_self_hosted_pool() -> None:
+    """Its jobs hold publishing credentials; the pools' machines are shared and persist.
+
+    Without the pool choice, how many self-hosted runners are online cannot
+    move a publish job, and no label of theirs appears anywhere in the file.
+    `test_ci_workflow_policy.py` evaluates where each job and cell then runs.
+    """
+    workflow = yaml.safe_load((WORKFLOW_DIR / "publish.yml").read_text())
+    # Comments, the workflow's and its scripts', may say why; the jobs may not
+    # use any of these.
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "run" in step:
+                lines = str(step["run"]).splitlines()
+                step["run"] = [line for line in lines if not line.lstrip().startswith("#")]
+    document = json.dumps(workflow)
+    for marker in (
+        "runner-pools",
+        "RUNNER_POOLS_TOKEN",
+        "self-hosted",
+        "chameleon",
+        "image-verify",
+    ):
+        assert marker not in document, marker
+
+
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     job = workflow["jobs"]["kata"]

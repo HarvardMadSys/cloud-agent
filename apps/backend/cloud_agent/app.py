@@ -542,7 +542,10 @@ def create_model_relay_app() -> FastAPI:
             finally:
                 # While the database is still open: a charge not written yet
                 # gets one last try before the process goes.
-                await model_relay.close_pending()
+                try:
+                    await model_relay.close_pending()
+                finally:
+                    model_relay.close_limits()
 
     app = FastAPI(
         title="Cloud Agent — model relay",

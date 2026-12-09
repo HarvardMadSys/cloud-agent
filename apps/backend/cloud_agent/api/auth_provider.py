@@ -25,7 +25,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from cloud_agent.accounts.config import session_cookie_is_secure, signup_flag_enabled
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
-    client_bucket,
+    address_windows,
     enforce_rate_limits,
     local_accounts,
     local_flows,
@@ -120,7 +120,7 @@ async def start_provider_sign_in(
     provider, callback = provider_flow.ready_provider()
     require_terms(body.accepted_tos)
     await enforce_rate_limits(
-        request, [("provider_start_ip", client_bucket(request), FIFTEEN_MIN, STARTS_PER_WINDOW)]
+        request, address_windows(request, ("provider_start_ip", FIFTEEN_MIN, STARTS_PER_WINDOW))
     )
     value = _flow_cookie(request) or secrets.token_urlsafe(32)
     url = await provider_flow.begin(
@@ -193,7 +193,7 @@ async def finish_provider_sign_in(
     """Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it."""
     provider, callback = provider_flow.ready_provider()
     await enforce_rate_limits(
-        request, [("provider_finish_ip", client_bucket(request), FIFTEEN_MIN, FINISHES_PER_WINDOW)]
+        request, address_windows(request, ("provider_finish_ip", FIFTEEN_MIN, FINISHES_PER_WINDOW))
     )
     owner = await local_session_owner(request, request.headers.get("authorization"))
     flow, verifier = await provider_flow.consume(

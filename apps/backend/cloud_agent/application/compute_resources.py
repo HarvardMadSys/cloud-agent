@@ -1182,7 +1182,7 @@ class ComputeCommands:
                 value = defaults.get(key)
                 if key not in effective and value is not None and value != "":
                     effective[key] = value
-        config = entry.configuration(effective, connection_id, ssh_connection_id)
+        config = entry.configuration(effective, connection_id, ssh_connection_id, mode=mode)
         return entry, entry.provider.validate_config(mode, config)
 
     @staticmethod

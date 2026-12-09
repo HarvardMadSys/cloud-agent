@@ -29,7 +29,8 @@ function usesCloudLabHostKeyPolicy(
 
 function cloudLabHostKeyPolicyMessage(allocation: ComputeAllocation): string | null {
   if (allocation.ssh_host_key_policy === 'unchecked') {
-    return 'SSH host-key checking is disabled for this CloudLab server.';
+    // Saved by an earlier release; setup sends no Host credential to it.
+    return 'SSH host-key checking is off for this CloudLab server, so its Host cannot be installed or updated. Release the server and add it again.';
   }
   if (allocation.ssh_host_key_policy === 'registration') {
     return 'This CloudLab server registers its SSH host key at first boot.';

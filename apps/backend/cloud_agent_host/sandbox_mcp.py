@@ -16,8 +16,17 @@ member's MCP credential, which the CLI sends to the gateway as it does to the
 relay (cloud_agent_shared.sandbox_mcp).
 
 An admission that fails leaves the member without its sandbox servers, not
-without its chat: the CLI is still told of the ``sandbox`` server, finds it
-refusing, and reports that server as failed, and the host logs why.
+without its chat: the host logs why, and that launch's CLI is not told of the
+``sandbox`` server at all. Told of it anyway, the CLI would send its MCP
+credential to whatever held the gateway's fixed address, and a sibling
+member's process could have taken it before the gateway did; the gateway's
+own start refuses an address another user holds for the same reason.
+
+The gateway still starts at the first launch that names sandbox servers, not
+with the container. A gateway that exits later frees the address all the
+same, so its start has to check the address either way; and one started with
+every container would hold memory within the limit of each sandbox, those
+that run no sandbox server included.
 
 A launch that names no sandbox servers removes the slot's admission, so a
 server the user turned off is not reachable by any CLI in the slot, even with

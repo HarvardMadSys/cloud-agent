@@ -75,8 +75,9 @@ class CloudLabConfig(ComputeValue):
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
     # "known_hosts": every node key must already be in the administrator's
-    # verified list, unless the trust reference is the reserved unchecked
-    # marker the registry stores for explicitly unchecked CloudLab SSH.
+    # verified list. A server saved while unchecked SSH was offered has the
+    # reserved unchecked marker as its trust reference instead; the host
+    # bootstrap refuses to install or update a Host over it.
     # "registration" pins the key supplied by the node's first-boot script.
     host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
     # Set by an earlier release's acquisition that found no preferred node free
