@@ -36,19 +36,22 @@ remember the rules you gave them earlier.
   on your ChatGPT plan, Grok Build on your Grok plan, Muse Code on your Meta
   account, or Antigravity on your Google account; the last three run on
   nothing else. You sign in from the chat's **Terminal** tab with the agent's
-  own login. The login stays in the running sandbox's memory, never on its
-  disk or in the control plane, so you sign in again after the sandbox stops,
-  and the deployment never pays for your turns. An administrator turns each
-  agent on; each is off by default, because the vendor's terms decide whether
-  a deployment may offer it. See
+  own login. The login is kept on the running sandbox's tmpfs, not on its
+  disk, and never reaches the control plane, so you sign in again once the
+  sandbox stops (after 30 idle minutes by default). The deployment never pays
+  for your turns. An administrator turns each agent on; each is off by
+  default, because the vendor's terms decide whether a deployment may offer
+  it. See
   [Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription).
 - **A persisted sandbox you can start from anywhere.** A chat keeps its
   container, workspace, and the agent's native session, and no timeout
-  deletes them: start a task, close the tab, and continue it later from any
-  browser, where a follow-up resumes the same session instead of replaying a
-  transcript. With sandbox archives on, each clean stop also saves a
-  restorable checkpoint to S3, so when a host leaves, the next turn of each
-  stopped chat it held restores that sandbox on another host. See
+  deletes them: an idle sandbox stops after 30 minutes by default, and the
+  next turn starts it again. Start a task, close the tab, and continue it
+  later from any browser; a follow-up resumes the same session instead of
+  replaying a transcript. With sandbox archives on, each clean stop also
+  saves a restorable checkpoint to S3 unless an administrator turns
+  checkpoints off, so when a host leaves, the next turn of each stopped chat
+  it held restores that sandbox on another host. See
   [Restorable checkpoints](docs/developer/operations.md#restorable-checkpoints).
 - **It isolates every task.** In the production configuration, each sandbox
   group runs under Kata Containers with its own guest kernel, and only a host
@@ -197,8 +200,8 @@ covers configuration, logs, and parallel stacks.
 
 The [developer README](docs/README.md) explains how Cloud Agent works, how to
 set up a checkout and run its checks, and where every guide and design record
-lives. Read it and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull
-request.
+lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
+[repository rules](AGENTS.md) before opening a pull request.
 
 ## Questions and bug reports
 
