@@ -819,6 +819,17 @@ Of the optional protocol capabilities, the platform answers only `roots`. When a
 server offers elicitation, sampling, resource subscriptions, tasks or MCP Apps,
 the connection's diagnostics mark them unsupported.
 
+Discovery runs when a connection is tested
+(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the Integrations
+page calls), and it is bounded, because the relay reloads the stored snapshot
+with every message it routes to that server. The whole discovery, connecting
+included, has 240 seconds. It keeps at most 2,000 entries per surface (tools,
+resources, resource templates, prompts) and 4,000 in all, at most 4 MiB of
+them, and reads at most 16 MiB across all pages. An entry without a name, URI
+or URI template is dropped before it counts. A catalogue past a bound is
+refused, not cut short: the test fails with a message that names the bound,
+the connection is marked failed, and its earlier snapshot is not replaced.
+
 ### Authorization and routing
 
 - **Nothing is reachable by name.** A tool name's prefix is a _binding alias_
