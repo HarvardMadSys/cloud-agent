@@ -8,6 +8,7 @@ restrictions are also required in GitHub: a fork can propose workflow edits.
 from __future__ import annotations
 
 import ast
+import base64
 import json
 import os
 import re
@@ -415,12 +416,93 @@ def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
         assert "--locked" in command.split(), command
 
 
-def test_checkouts_leave_no_token_in_the_unreviewed_repository() -> None:
-    for document in (_document(), _cache_document()):
-        for name, job in document["jobs"].items():
-            for step in job["steps"]:
-                if str(step.get("uses", "")).startswith("actions/checkout@"):
-                    assert step.get("with", {}).get("persist-credentials") is False, name
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_no_checkout_leaves_its_token_for_the_steps_after_it(workflow: Path) -> None:
+    """A persisted token is one every later step can read and use.
+
+    actions/checkout keeps it in a credentials file that git reads in the
+    workspace. In a pull request's jobs the next steps are unreviewed code;
+    in publication they are dependencies running beside `packages: write`
+    or `contents: write`. No job fetches or pushes after its checkout but
+    sync-main's, and that push is handed the token itself (below).
+    """
+    checkouts = [
+        (name, step)
+        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    ]
+    assert checkouts, f"{workflow.name} checks nothing out; the check would prove nothing"
+    for name, step in checkouts:
+        assert step.get("with", {}).get("persist-credentials") is False, (workflow.name, name)
+
+
+_RECORDING_GIT = r"""#!/bin/sh
+{
+  printf 'call\n'
+  printf 'argv %s\n' "$*"
+  printf 'count %s\n' "${GIT_CONFIG_COUNT:-}"
+  printf 'key %s\n' "${GIT_CONFIG_KEY_0:-}"
+  printf 'value %s\n' "${GIT_CONFIG_VALUE_0:-}"
+} >> "$GIT_CALLS"
+if [ "$1" = rev-parse ]; then echo 0123456789abcdef0123456789abcdef01234567; fi
+exit 0
+"""
+
+
+def test_sync_main_hands_its_token_to_the_push_alone(tmp_path: Path) -> None:
+    """The fast-forward pushes with the header checkout would have persisted.
+
+    Run with a recording git: the push alone carries it, in git's environment
+    for that one command, never in an argument (any account on a shared runner
+    can read a process's arguments) and never in a file.
+    """
+    sync = yaml.safe_load(WORKFLOW.with_name("sync-main.yml").read_text())["jobs"]["sync"]
+    step = next(s for s in sync["steps"] if s.get("name") == "Fast-forward main to dev")
+    assert step["env"] == {"PUSH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+    script = step["run"]
+    assert "${{" not in script, "the token reaches the script through its environment"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(_RECORDING_GIT)
+    (bin_dir / "git").chmod(0o755)
+    calls = tmp_path / "git-calls"
+    # Longer than base64 writes on one line, so a wrapped header would show.
+    token = "ghs_" + "recorded0123456789" * 6
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG")}
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        cwd=tmp_path,
+        env={
+            **inherited,
+            "BASH_ENV": "/dev/null",
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GIT_CALLS": str(calls),
+            "PUSH_TOKEN": token,
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    records = [
+        {key: value for key, _, value in (line.partition(" ") for line in block.splitlines())}
+        for block in calls.read_text().split("call\n")[1:]
+    ]
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    pushes = [record for record in records if record["argv"].startswith("push")]
+    assert [record["argv"] for record in pushes] == ["push origin main"]
+    assert pushes[0]["count"] == "1"
+    assert pushes[0]["key"] == "http.https://github.com/.extraheader"
+    assert pushes[0]["value"] == f"AUTHORIZATION: basic {basic}"
+    for record in records:
+        assert token not in record["argv"] and basic not in record["argv"], record["argv"]
+        if record is not pushes[0]:
+            assert record["count"] == record["value"] == "", record["argv"]
+    # The runner masks the header; nothing else names it or the token.
+    printed = result.stdout.replace(f"::add-mask::{basic}\n", "") + result.stderr
+    assert token not in printed and basic not in printed
 
 
 @pytest.mark.parametrize(

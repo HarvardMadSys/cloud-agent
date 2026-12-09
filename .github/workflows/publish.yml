@@ -107,6 +107,7 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
+          persist-credentials: false
 
       # Self-hosted when a runner of the pool is online, hosted otherwise; the
       # jobs below run where this says. dev's copy of the action, checked out
@@ -262,10 +263,13 @@ jobs:
             build_args: ""
           # END GENERATED ARTIFACT MATRIX
     steps:
+      # Nothing after the checkout fetches or pushes, so it keeps no token for
+      # the steps that follow, which run the smoke and its dependencies.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Named per run, artifact included: several cells land on the same
       # Docker host, and the cleanup below removes containers by this label.
@@ -608,6 +612,7 @@ jobs:
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Name this acceptance
         run: |
@@ -801,10 +806,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The release is made through the API, with github-script's own token,
+      # and nothing here pushes: the checkout keeps no `contents: write` token
+      # for `uv sync` and the notes step to find.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.commit.outputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Isolate uv cache dir
         run: |
