@@ -335,6 +335,26 @@ class AddServerRequest(ComputeRequest):
         return None if value is None else validate_sandbox_storage_path(value)
 
 
+class CheckServerRequest(ComputeRequest):
+    """Check an existing SSH machine against server setup before it is added.
+
+    The fields are those of the server it would add. Only a machine that
+    exists before it is added can be checked: CloudLab's nodes do not.
+    """
+
+    provider_id: Literal["existing_ssh"]
+    connection_id: str = Field(min_length=1, max_length=128)
+    configuration: dict[str, Any] = Field(default_factory=dict)
+    deployment_profile: str | None = Field(default=None, min_length=1, max_length=120)
+    sandbox_storage_path: str | None = Field(default=None, max_length=4096)
+
+    @field_validator("sandbox_storage_path")
+    @classmethod
+    def validate_storage_path(cls, value: str | None) -> str | None:
+        """An omitted value checks the selected deployment profile's storage."""
+        return None if value is None else validate_sandbox_storage_path(value)
+
+
 class ImportComputeRequest(ComputeRequest):
     """Observe an explicitly named existing cloud allocation without deploying."""
 
