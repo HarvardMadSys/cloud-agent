@@ -19,7 +19,7 @@ remember the rules you gave them earlier.
 
 ## Why Cloud Agent
 
-![Six tiles: manages its own memory, completes your prompts, reflects how you work, runs the real CLIs, keeps the sandbox, isolates every task](.github/readme/overview.svg)
+![Six tiles: manages its own memory, completes your prompts, reflects how you work, bring your own subscription, start from anywhere in a persisted sandbox, isolates every task](.github/readme/overview.svg)
 
 - **It manages its own memory.** Claude Code, Codex, pi, OpenCode, and Kilo
   save lasting rules as you work, and every later task on any of the five
@@ -32,14 +32,27 @@ remember the rules you gave them earlier.
   work in, and vibe-coding feedback points out what your recent requests left
   unsaid. See
   [User portrait and vibe-coding feedback](#user-portrait-and-vibe-coding-feedback).
-- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, and Kilo run
-  natively at pinned versions, with their own sessions, tools, and plugins.
-  Grok Build, Muse Code, and Antigravity run natively at pinned versions too,
-  but only on your own subscription with their vendor, and without memory, MCP
-  tools, or Fork yet.
-- **It keeps the sandbox.** A chat keeps its container, workspace, and native
-  CLI session, so a follow-up continues the session instead of replaying a
-  transcript.
+- **Bring your own subscription.** Run Claude Code on your Claude plan, Codex
+  on your ChatGPT plan, Grok Build on your Grok plan, Muse Code on your Meta
+  account, or Antigravity on your Google account; the last three run on
+  nothing else. You sign in from the chat's **Terminal** tab with the agent's
+  own login. The login is kept on the running sandbox's tmpfs, not on its
+  disk, and never reaches the control plane, so you sign in again once the
+  sandbox stops (after 30 idle minutes by default). The deployment never pays
+  for your turns. An administrator turns each agent on; each is off by
+  default, because the vendor's terms decide whether a deployment may offer
+  it. See
+  [Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription).
+- **A persisted sandbox you can start from anywhere.** A chat keeps its
+  container, workspace, and the agent's native session, and no timeout
+  deletes them: an idle sandbox stops after 30 minutes by default, and the
+  next turn starts it again. Start a task, close the tab, and continue it
+  later from any browser; a follow-up resumes the same session instead of
+  replaying a transcript. With sandbox archives on, each clean stop also
+  saves a restorable checkpoint to S3 unless an administrator turns
+  checkpoints off, so when a host leaves, the next turn of each stopped chat
+  it held restores that sandbox on another host. See
+  [Restorable checkpoints](docs/developer/operations.md#restorable-checkpoints).
 - **It isolates every task.** In the production configuration, each sandbox
   group runs under Kata Containers with its own guest kernel, and only a host
   that attests Kata can claim its work. Plain Docker containers, which the
@@ -86,11 +99,8 @@ You write a short request; the agent receives a complete one.
 A rewrite is one call on your selected model connection: your provider bills
 it, or it counts toward your use of a model the deployment provides. The draft
 is not stored or logged. Each account may start 30 rewrites an hour, counted
-per control-plane process, and run one at a time.
-[The owner web app](docs/developer/web-app.md#prompt-rewrite) documents the
-rewrite API, and
-[Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
-memory limits and API.
+per control-plane process, and run one at a time. A task on your own
+subscription has no model connection, so it offers no rewrite.
 
 ## User portrait and vibe-coding feedback
 
@@ -112,14 +122,14 @@ projects and reflects back how you work.
 
 Both come from English keyword rules over your own words, not a model call.
 Nothing is stored, and memory settings do not affect them.
-[The owner web app](docs/developer/web-app.md#avatars-and-home-suggestions)
-documents the API.
 
 ## More features
 
 - **Fork.** Branch a chat into a second chat that shares the workspace and runs
-  in parallel with its own process and credentials. Chats on Grok Build, Muse
-  Code, and Antigravity cannot be forked: their protocol (ACP) has no fork.
+  in parallel with its own process and credentials. Chats on your own
+  subscription cannot be forked yet, since a fork would need a sign-in of its
+  own, and the protocol Grok Build, Muse Code, and Antigravity speak (ACP) has
+  no fork.
 
   ![A fork shares the chat's container and /workspace, with its own CLI process, native session and credentials](.github/readme/fork.svg)
 
@@ -136,16 +146,12 @@ documents the API.
   scripts, and actions once, test them, and reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers. Sandboxes
   reach them through a scoped relay, with approvals for held tool calls.
+  Grok Build, Muse Code, and Antigravity have no MCP relay yet.
 - **Workspace tools.** Browse and open files, run a terminal, and receive
   desktop notifications.
-- **Your models, the deployment's, or your own subscription.** A task runs on
-  a model connection: one its owner adds with their own provider key, or one
-  the deployment provides. An administrator can also let owners run Claude
-  Code, Codex, Grok Build, Muse Code, or Antigravity on their own subscription
-  with that agent's vendor; each is off by default, because the vendor's terms
-  decide whether a deployment may offer it. Grok Build, Muse Code, and
-  Antigravity run on nothing else. See
-  [Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription).
+- **Your models or the deployment's.** Off your own subscription, a task runs
+  on a model connection: one its owner adds with their own provider key, or
+  one the deployment provides.
 - **Administration.** Manage accounts and the waiting list, settings,
   integrations, sandboxes, hosts, and optional server provisioning from an
   admin dashboard.
@@ -184,97 +190,24 @@ runs sandboxes as plain Docker containers, not under Kata, and verifies
 integration and the account and session lifecycle, not model quality or
 production isolation. To deploy for real, follow
 [Running self-hosted](docs/developer/operations.md#running-self-hosted) and
-[Before a job can run for real](docs/developer/operations.md#before-a-job-can-run-for-real).
-The [local guide](deploy/local/README.md) covers configuration, logs, and
-parallel stacks.
-
-To work on the code, install Python 3.12 and [uv](https://github.com/astral-sh/uv):
-
-```bash
-make setup-dev
-make check   # format, lint, type-check, and test the backend
-```
-
-The frontend uses Node.js 22; the
-[developer guide](docs/developer/development.md#run-the-relevant-checks) lists
-the checks for each area.
-
-## How it works
-
-```mermaid
-flowchart TD
-    Browser[Browser] --> Web[Next.js web app and BFF]
-    Web --> Control[Control plane: API, scheduling, relays]
-    Control --> Database[(Agent-owned PostgreSQL)]
-    Host[Enrolled host: runner and sandbox manager] <-->|Claims, heartbeats, workspace| Control
-    Host -->|Container lifecycle| Sandbox[Retained sandbox group: shared workspace, native CLI sessions]
-    Sandbox -->|The owner's provider key, over public HTTPS| Provider[The owner's model provider]
-    Sandbox -->|The owner's own subscription sign-in, over public HTTPS| Vendor[The agent's vendor]
-    Sandbox -->|A placeholder, for a model the deployment provides| ModelRelay[Control plane model relay]
-    ModelRelay -->|The deployment's provider key| Provided[The deployment's model provider]
-    Sandbox -->|Scoped tool credential via relay| MCP[Control plane MCP-only listener]
-    Sandbox -->|git and gh with a placeholder credential| GitHubRelay[Control plane GitHub relay]
-    GitHubRelay -->|The owner's GitHub token| GitHub[GitHub]
-    Sandbox -->|TCP 80 and 443 under host rules| Public[Public IPv4 destinations]
-```
-
-The web app, control plane, and hosts are deployed separately.
-
-- **Scheduling.** A host enrolls once, then claims work and reports its
-  capacity through heartbeats. A **job** is one turn of a chat: a user message
-  and the agent's work on it. An **attempt** is one execution of a job on one
-  host, under a lease that fences out stale writes.
-- **Sandboxes.** A new chat creates a retained container with one member. Its
-  writable layer holds the workspace and the CLI's native state, so follow-ups
-  reach the live CLI process, or resume its native session in a replacement
-  process. Fork adds a member to the same group. See
-  [native conversation recall](docs/developer/context-recall.md) for the
-  context states and their limits.
-- **Accounts.** Cloud Agent keeps its own accounts, admitted through a waiting
-  list.
-- **Models and cost.** The owner's provider keeps the API key's quota and
-  bill, and there is no per-task dollar budget. For models the deployment
-  provides, an administrator saves a provider's endpoint and key once, and
-  every admitted owner runs on the models that key lists, within the key's
-  own budget at the provider. That key stays in the control plane. A turn on
-  an owner's own subscription runs within that plan's limits, and the
-  deployment never pays for it. The Usage pages show the tokens agents
-  reported, not a provider bill.
-- **Credentials.** A member sandbox holds the owner's provider key for the
-  turn it runs (on a provided model, a placeholder only the model relay
-  accepts; on the owner's own subscription, the login they signed in with,
-  kept on tmpfs rather than the sandbox's disk), a scoped MCP token, and,
-  when the GitHub relay is configured, a placeholder only the GitHub relay
-  accepts. Its network is limited to public HTTP(S), one DNS resolver, its
-  relays, and the SSH servers its owner enabled.
-
-Read [SECURITY.md](SECURITY.md) and the
+[Before a job can run for real](docs/developer/operations.md#before-a-job-can-run-for-real),
+and read [SECURITY.md](SECURITY.md) and the
 [sandbox network runbook](docs/developer/operations.md#the-sandbox-network)
-before deploying for untrusted users.
+before deploying for untrusted users. The [local guide](deploy/local/README.md)
+covers configuration, logs, and parallel stacks.
 
-## Documentation
+## For developers
 
-| If you want to | Read |
-|---|---|
-| Set up a checkout and run checks | [Developer guide](docs/developer/development.md) |
-| Find the module that owns a change | [Code structure](docs/developer/code-structure.md) |
-| Deploy and operate a self-hosted instance | [Operations runbook](docs/developer/operations.md) |
-| Look up a configuration value | [ENVIRONMENT.md](ENVIRONMENT.md) |
-| Build and deploy a release | [Release guide](deploy/release/README.md) |
-| Learn the rules and APIs behind a web app feature | [The owner web app](docs/developer/web-app.md) |
-| Browse every guide and the design records | [Documentation index](docs/README.md) |
+The [developer README](docs/README.md) explains how Cloud Agent works, how to
+set up a checkout and run its checks, and where every guide and design record
+lives. Read it, [CONTRIBUTING.md](CONTRIBUTING.md), and the
+[repository rules](AGENTS.md) before opening a pull request.
 
-Read the [developer documentation online](https://doc.agent.hybridinference.org/), also in
-[Simplified Chinese](https://doc.agent.hybridinference.org/zh_CN/).
-The [sources](docs/developer/index.md) live in this repository; `make docs` builds
-the site locally.
+## Questions and bug reports
 
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[repository rules](AGENTS.md) before opening a pull request. Report bugs and
-ask questions in [GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues);
-report vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
+Report bugs and ask questions in
+[GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues); report
+vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
