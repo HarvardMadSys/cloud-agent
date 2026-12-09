@@ -179,6 +179,9 @@ system, control plane, database, an enrolled host, and the six agent CLIs the
 sandbox image pins; no image carries Muse Code or Antigravity, which an
 administrator installs under **Admin → Settings → Agent versions**
 ([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
+Like Grok Build, they take no model connection: each runs only on its owner's
+own sign-in, once an administrator turns it on
+([Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription)).
 Create the first administrator at `/setup/administrator` with the code the
 control plane logs (`./deploy/local/dev.sh smoke` does it for you).
 `./deploy/local/dev.sh stop` stops it and keeps its database and sandboxes for
