@@ -133,9 +133,11 @@ half to five seconds before it claims again.
 
 CI runs the candidate check on the real Kata host for reviewed `dev` commits
 before `CI Gate` permits a release, using uniquely tagged images and never the
-deployed stack; pull-request code does not run on that machine. A local Docker
-test is not evidence that the Kata-host check passed: use the named CI job's
-result.
+deployed stack. The workflow sends no pull request to that machine, but a pull
+request can edit the workflow; until the runner groups are restricted, the
+machine's job-started hook is what refuses one from a fork ([Runners and
+forks](development.md#runners-and-forks)). A local Docker test is not evidence
+that the Kata-host check passed: use the named CI job's result.
 
 ## Detection after deployment
 

@@ -301,11 +301,14 @@ Their accounts have no sudo, so a job cannot install what its machine lacks,
 and fails instead. Provision every machine before it takes jobs, and again when
 a job needs something new. `sudo deploy/ci-runner/provision.sh` installs the
 job tools, Chromium's runtime libraries, Docker with buildx and compose, the
-vhost modules and Kata at its pinned version, and puts the runner accounts in
-the `docker` group. It never restarts Docker or a runner, so it is safe on a
-busy machine. `deploy/ci-runner/provision.sh --check` changes nothing: it
-reports what the machine still lacks, a missing `/dev/kvm` or less than 40 GiB
-of free disk included, and exits non-zero until the machine can take every job.
+vhost modules and Kata at its pinned version, puts the runner accounts in the
+`docker` group, and installs the job-started hook described below. It never
+restarts Docker or a runner, so it is safe on a busy machine; a runner picks up
+its new group and hook when it next starts, so restart each one once it is
+idle. `deploy/ci-runner/provision.sh --check` changes nothing: it reports what
+the machine still lacks, a missing `/dev/kvm`, less than 40 GiB of free disk or
+a runner whose `.env` does not name the hook included, and exits non-zero until
+the machine can take every job.
 
 A fork can edit workflow files, so the runner expressions checked in here are
 not a security boundary. The boundary is GitHub's runner-group configuration,
@@ -329,6 +332,28 @@ trusted CI and publication in a separate restricted repository, or replace them
 with credential-free single-job disposable runners. Fork approval alone is not
 enough: approving a test run must never grant access to publication's hosts or
 credentials.
+
+Until the runner groups are restricted, the runners refuse a fork's code
+themselves. Every runner that `provision.sh` set up runs
+[`deploy/ci-runner/job-started.sh`](../../deploy/ci-runner/job-started.sh), from
+a root-owned copy no job can change, before each job's first step, whichever
+repository sent the job. The hook refuses a `pull_request`,
+`pull_request_target`, `pull_request_review` or `pull_request_review_comment`
+job whose pull request comes from another repository or a deleted one, a
+`workflow_run` job that such a pull request's run triggered, and either kind
+when it cannot read the event payload. A refused job fails, and the hook ends
+the runner's worker process so that no `if: always()` step or action pre-step
+runs either. Every other job runs: pushes, dispatches, schedules, merge queues,
+and pull requests from this repository's own branches, whose authors can push
+here anyway and may send jobs to the pools by design.
+
+The hook is an interim measure and protects only the runners that load it. The
+`image-verify-arm64` runners, which `provision.sh` does not set up, need it
+installed by hand, root-owned, and named in each runner's `.env` as
+`ACTIONS_RUNNER_HOOK_JOB_STARTED`. It does not read events that run the default
+branch's workflow, such as `issue_comment`, so such a workflow must not check
+out a pull request's code on these runners. The administrator work above,
+approval for every outside contributor included, remains required.
 
 ## Changing an API
 

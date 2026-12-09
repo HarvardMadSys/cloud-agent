@@ -31,7 +31,14 @@
 #   * the vhost modules a Kata VM needs, and Kata itself through
 #     deploy/host/setup_kata_runtime.sh, at the version that script pins;
 #   * membership of the `docker` group for every runner account it finds or
-#     is given (a runner picks the group up when it next restarts).
+#     is given (a runner picks the group up when it next restarts);
+#   * the job-started hook deploy/ci-runner/job-started.sh, root's alone at
+#     /usr/local/libexec/ci-runner/job-started.sh, named as
+#     ACTIONS_RUNNER_HOOK_JOB_STARTED in the .env of every runner it finds
+#     (a runner reads its .env when it next restarts). The hook refuses every
+#     job for a pull request from another repository: the docker group makes
+#     a job root here, and until the organization's runner groups keep fork
+#     pull requests off this fleet (issue #464), nothing else does.
 #
 # Deliberately left alone: Node, Python versions and uv come from the setup
 # actions into each runner's own tool cache, and one of the other repositories
@@ -64,8 +71,8 @@ MIN_DOCKER_MAJOR=23
 # What jobs run on the host, by the evidence in each repository's workflows:
 #   git, openssh-client    actions/checkout; cloud-agent's two-node Host move test
 #   make                   `make docs-verify`, `make test-db`, `make rag-ingest`
-#   python3, python3-venv  stdlib scripts run before any setup action, and the
-#                          Kata installer's lock helper
+#   python3, python3-venv  stdlib scripts run before any setup action, the Kata
+#                          installer's lock helper, and the job-started hook
 #   build-essential, pkg-config  a dependency that resolves to an sdist is
 #                          compiled on the runner
 #   curl, ca-certificates, gnupg  downloads, and Codecov's uploader signature
@@ -100,6 +107,14 @@ KATA_MODULES=(vhost_vsock vhost_net)
 MODULES_FILE="${ROOT}/etc/modules-load.d/ci-runner-kata.conf"
 KVM_DEVICE="${ROOT}/dev/kvm"
 VSOCK_DEVICE="${ROOT}/dev/vhost-vsock"
+
+# The job-started hook: its source here, where the install puts it, and the
+# .env setting that names it to a runner. Outside every runner's directory, as
+# GitHub asks, and root's alone, so no job can change it.
+HOOK_SOURCE="${SCRIPT_DIR}/job-started.sh"
+HOOK_PATH=/usr/local/libexec/ci-runner/job-started.sh
+HOOK_FILE="${ROOT}${HOOK_PATH}"
+HOOK_SETTING=ACTIONS_RUNNER_HOOK_JOB_STARTED
 
 RUNNER_USERS=()
 PROBLEMS=()
@@ -207,6 +222,56 @@ in_docker_group() {
   [[ " $(id -nG "$1") " == *" docker "* ]]
 }
 
+# Runner directories, each with the .env its runner reads when it starts: the
+# working directory of every runner service, and every configured runner (a
+# directory with a .runner file) under /home or in a --runner-user's home.
+# Root's runners count here: the hook matters most there.
+runner_dirs() {
+  local unit dir user home marker
+  {
+    if command -v systemctl >/dev/null; then
+      while read -r unit _; do
+        dir="$(systemctl show -p WorkingDirectory --value "$unit" 2>/dev/null || true)"
+        if [[ -n "$dir" && -d "${ROOT}${dir}" ]]; then
+          printf '%s\n' "${ROOT}${dir%/}"
+        fi
+      done < <(systemctl list-units --type=service --all --plain --no-legend 'actions.runner.*' 2>/dev/null || true)
+    fi
+    for user in "${RUNNER_USERS[@]}"; do
+      home="$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)"
+      [[ -n "$home" ]] || continue
+      for marker in "${ROOT}${home}"/actions-runner*/.runner "${ROOT}${home}"/*/actions-runner*/.runner; do
+        if [[ -e "$marker" ]]; then
+          dirname "$marker"
+        fi
+      done
+    done
+    for marker in "${ROOT}"/home/*/actions-runner*/.runner "${ROOT}"/home/*/*/actions-runner*/.runner; do
+      if [[ -e "$marker" ]]; then
+        dirname "$marker"
+      fi
+    done
+  } | awk 'NF && !seen[$0]++'
+}
+
+# The hook a runner's .env names, as the runner reads it: it sets each line's
+# variable in turn, named by the text before the line's first `=` and not
+# trimmed, so the last line for the hook wins, and an empty value unsets it.
+hook_setting() {
+  [[ -f "$1" ]] || return 0
+  awk -v name="$HOOK_SETTING" '
+    { split_at = index($0, "=") }
+    split_at > 1 && substr($0, 1, split_at - 1) == name { value = substr($0, split_at + 1) }
+    END { print value }
+  ' "$1"
+}
+
+# Owned by root, and writable by no one else.
+root_only() {
+  [[ "$(stat -c %U "$1" 2>/dev/null)" == root ]] &&
+    [[ -z "$(find "$1" -maxdepth 0 -perm /022 2>/dev/null)" ]]
+}
+
 # ── Install ──────────────────────────────────────────────────────────────
 
 install_packages() {
@@ -263,6 +328,65 @@ grant_docker() {
   fi
 }
 
+# A runner's .env with the hook named on its last line and every other line
+# kept as it was.
+env_with_hook() {
+  if [[ -f "$1" ]]; then
+    awk -v name="$HOOK_SETTING" 'substr($0, 1, index($0, "=") - 1) != name' "$1"
+  fi
+  printf '%s=%s\n' "$HOOK_SETTING" "$HOOK_PATH"
+}
+
+install_hook() {
+  local dir="${HOOK_FILE%/*}" new runner env previous named=()
+  [[ -r "$HOOK_SOURCE" ]] || die "${HOOK_SOURCE} is missing: run this from a checkout of the repository"
+  mkdir -p "$dir"
+  chown root:root "$dir"
+  chmod 0755 "$dir"
+  if ! cmp -s "$HOOK_SOURCE" "$HOOK_FILE"; then
+    # Renamed into place, so a job starting meanwhile runs one version whole.
+    new="$(mktemp "${dir}/.job-started.XXXXXX")"
+    cat "$HOOK_SOURCE" >"$new"
+    chmod 0755 "$new"
+    chown root:root "$new"
+    mv -fT "$new" "$HOOK_FILE"
+    log "installed the job-started hook at ${HOOK_PATH}"
+  fi
+  chown root:root "$HOOK_FILE"
+  chmod 0755 "$HOOK_FILE"
+
+  while read -r runner; do
+    [[ -n "$runner" ]] || continue
+    env="${runner}/.env"
+    if [[ -L "$env" || (-e "$env" && ! -f "$env") ]]; then
+      warn "${env} is not a regular file, so it was left alone: set ${HOOK_SETTING}=${HOOK_PATH} in it by hand"
+      continue
+    fi
+    if [[ -f "$env" ]] && env_with_hook "$env" | cmp -s - "$env"; then
+      continue
+    fi
+    previous="$(hook_setting "$env")"
+    new="$(mktemp "${runner}/.env.XXXXXX")"
+    env_with_hook "$env" >"$new"
+    # The runner account keeps its .env: the runner's own env.sh edits it.
+    if [[ -f "$env" ]]; then
+      chmod --reference="$env" "$new"
+      chown --reference="$env" "$new"
+    else
+      chmod 0644 "$new"
+      chown --reference="$runner" "$new"
+    fi
+    mv -fT "$new" "$env"
+    named+=("$runner")
+    if [[ -n "$previous" && "$previous" != "$HOOK_PATH" ]]; then
+      warn "${env} named another job-started hook, ${previous}; it now names ${HOOK_PATH}"
+    fi
+  done < <(runner_dirs)
+  if ((${#named[@]})); then
+    warn "named the job-started hook in the .env of ${named[*]}; a runner reads its .env only when it starts, so restart them (./svc.sh stop && ./svc.sh start) once idle"
+  fi
+}
+
 load_kata_modules() {
   if [[ ! -e "$KVM_DEVICE" ]]; then
     warn "no ${KVM_DEVICE}: skipping the Kata modules and runtime (the report says what to do)"
@@ -295,6 +419,7 @@ cmd_install() {
   install_packages
   install_docker
   grant_docker
+  install_hook
   load_kata_modules
   install_kata
   cmd_check
@@ -374,6 +499,39 @@ check_runner_users() {
   ((found)) || warn "found no runner account; name it with --runner-user to check its docker group"
 }
 
+# Reads each runner's .env, not the running runner: one that has not restarted
+# since its .env changed still runs without the hook.
+check_hook() {
+  local runner env value found=0
+  if [[ ! -f "$HOOK_FILE" ]]; then
+    problem "the job-started hook ${HOOK_PATH} is not installed (the install does it)"
+  elif ! cmp -s "$HOOK_SOURCE" "$HOOK_FILE"; then
+    problem "the job-started hook ${HOOK_PATH} differs from deploy/ci-runner/job-started.sh in this checkout (the install replaces it)"
+  elif ! root_only "${HOOK_FILE%/*}" || ! root_only "$HOOK_FILE"; then
+    problem "the job-started hook ${HOOK_PATH} or its directory is not root's alone (the install makes it so)"
+  else
+    log "job-started hook ${HOOK_PATH}: as in this checkout, root's alone"
+  fi
+  while read -r runner; do
+    [[ -n "$runner" ]] || continue
+    found=1
+    env="${runner}/.env"
+    if [[ -e "$env" && ! -r "$env" ]]; then
+      problem "cannot read ${env}: run the report as root"
+      continue
+    fi
+    value="$(hook_setting "$env")"
+    if [[ "$value" == "$HOOK_PATH" ]]; then
+      log "runner ${runner} names the job-started hook in its .env"
+    elif [[ -z "$value" ]]; then
+      problem "runner ${runner} has no job-started hook: its .env does not set ${HOOK_SETTING} (the install does)"
+    else
+      problem "runner ${runner} names the job-started hook ${value}, not ${HOOK_PATH} (the install replaces it)"
+    fi
+  done < <(runner_dirs)
+  ((found)) || warn "found no runner directory; name its account with --runner-user to check its job-started hook"
+}
+
 check_disk() {
   local paths=() path mounts=" " line size free mount root
   if root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null)" && [[ -n "$root" ]]; then
@@ -417,6 +575,7 @@ cmd_check() {
   check_docker
   check_kata
   check_runner_users
+  check_hook
   check_disk
   if ((${#PROBLEMS[@]})); then
     printf '[ci-runner] NOT READY: %d problem(s) above.\n' "${#PROBLEMS[@]}" >&2
@@ -427,8 +586,8 @@ cmd_check() {
 
 # ── Arguments ────────────────────────────────────────────────────────────
 
-# Lines 2-45 are the header above `set -Eeuo pipefail`.
-usage() { sed -n '2,45p' "$0"; }
+# Lines 2-52 are the header above `set -Eeuo pipefail`.
+usage() { sed -n '2,52p' "$0"; }
 
 MODE=install
 while (($#)); do
