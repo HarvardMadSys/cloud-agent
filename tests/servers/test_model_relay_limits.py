@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import signal
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -425,6 +426,46 @@ async def test_the_lane_decodes_in_a_process_of_its_own_and_starts_again_once_it
         await lane.read(body)
     assert await lane.read(body) == read_model_request(body)
     assert _worker(lane).pid != first.pid
+
+
+async def test_a_body_that_ends_the_lane_fails_alone_and_the_next_gets_a_new_process() -> None:
+    """Bodies wait their turn outside the process, so its end costs only the one it held."""
+    # raise_signal stands in for decoding: SIGKILL ends the process the way
+    # running out of memory does, and SIGCONT answers at once.
+    lane = ReadLane(reader=signal.raise_signal)  # type: ignore[arg-type]
+    try:
+        assert await lane.read(signal.SIGCONT) is None  # type: ignore[arg-type]
+        first = _worker(lane)
+        ending = asyncio.ensure_future(lane.read(signal.SIGKILL))  # type: ignore[arg-type]
+        waiting = [
+            asyncio.ensure_future(lane.read(signal.SIGCONT))  # type: ignore[arg-type]
+            for _ in range(3)
+        ]
+        with pytest.raises(ReadFailed):
+            await ending
+        assert await asyncio.wait_for(asyncio.gather(*waiting), 60) == [None, None, None]
+        assert _worker(lane).pid != first.pid
+    finally:
+        lane.close()
+
+
+async def test_a_body_past_the_deadline_is_refused_and_its_process_ended() -> None:
+    """A decode that does not end holds the lane no longer than the deadline."""
+    lane = ReadLane(reader=time.sleep)  # type: ignore[arg-type]
+    try:
+        assert await lane.read(0) is None  # type: ignore[arg-type]
+        first = _worker(lane)
+        lane._deadline_s = 0.2
+        with pytest.raises(ReadFailed):
+            await lane.read(600)  # type: ignore[arg-type]
+        # Ended, not left sleeping beside the next body's process.
+        first.join(10)
+        assert first.exitcode is not None
+        lane._deadline_s = 60.0
+        assert await lane.read(0) is None  # type: ignore[arg-type]
+        assert _worker(lane).pid != first.pid
+    finally:
+        lane.close()
 
 
 async def test_a_residency_has_one_body_in_the_lane_at_a_time() -> None:

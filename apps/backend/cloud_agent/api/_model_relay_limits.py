@@ -17,7 +17,9 @@ try again:
   not all arrived within :data:`BODY_DEADLINE_S`.
 - **Decoding them.** A body larger than :data:`INLINE_READ_BYTES` is decoded
   in a process of its own (:class:`ReadLane`), one body at a time, and one per
-  residency at a time.
+  residency at a time. The bodies waiting for it wait here, not in the
+  process's queue, so a process that ends, or that is ended for passing
+  :data:`READ_DEADLINE_S`, costs only the body it was decoding.
 
 Per process and in memory, like the event-stream ceiling
 (``api._stream_slots``): what is protected is this process's memory and
@@ -38,7 +40,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.model_request import read_model_request
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable
+    from collections.abc import Callable, Hashable
 
     from cloud_agent.domain.model_request import ModelRequest
 
@@ -73,6 +75,10 @@ BODY_DEADLINE_S = 120.0
 #: its shape, which is what the rest of a request costs the relay. A body of
 #: text this size takes a tenth of that.
 INLINE_READ_BYTES = 16 * 1024
+#: How long the lane may spend on one body before its process is ended and the
+#: body answered 503. The slowest shapes of the largest body (millions of
+#: small objects, or of empty arrays) decode in under three seconds.
+READ_DEADLINE_S = 30.0
 #: Long enough for one of the residency's calls to end, or for a body read
 #: meanwhile to be sent on.
 RETRY_AFTER_S = 5
@@ -102,41 +108,84 @@ class ReadLane:
     that needs more memory than the machine has ends that process, not the
     relay. One process: decoding takes many times a body's size, so one at a
     time bounds what is held.
+
+    Bodies take turns here, on the event loop, and the process is handed one
+    only once it has answered the last. Every body the process holds when it
+    ends fails with it, so it never holds a body but the one it is decoding:
+    a body that ends it, or that it is ended for taking past
+    ``deadline_s``, fails alone, and the next body gets a new process.
     """
 
-    def __init__(self) -> None:
-        """Start nothing until a body needs it."""
+    def __init__(
+        self,
+        *,
+        deadline_s: float = READ_DEADLINE_S,
+        reader: Callable[[bytes], ModelRequest] = read_model_request,
+    ) -> None:
+        """Start nothing until a body needs it; ``reader``, a module's own function, decodes."""
         self._executor: ProcessPoolExecutor | None = None
+        self._deadline_s = deadline_s
+        self._reader = reader
+        # Made on the loop that first reads: a lock waited on is bound to it.
+        self._turn: asyncio.Lock | None = None
+        self._turn_loop: asyncio.AbstractEventLoop | None = None
 
     async def read(self, body: bytes) -> ModelRequest:
         """What the relay needs of ``body``, decoded in the lane's process.
 
         Raises:
-            ReadFailed: the process ended before it answered (it is started
-                again for the next body), or could not be started.
+            ReadFailed: the process ended before it answered, or was ended
+                for passing the deadline (it is started again for the next
+                body), or could not be started.
         """
-        executor = self._executor
-        try:
-            if executor is None:
-                executor = self._executor = ProcessPoolExecutor(
-                    max_workers=1,
-                    mp_context=multiprocessing.get_context("spawn"),
-                    initializer=_lane_started,
-                )
-            return await asyncio.get_running_loop().run_in_executor(
-                executor, read_model_request, body
-            )
-        except (BrokenExecutor, OSError, MemoryError) as error:
-            if executor is not None and self._executor is executor:
-                self._executor = None
-                executor.shutdown(wait=False, cancel_futures=True)
-            raise ReadFailed from error
+        async with self._turn_on(asyncio.get_running_loop()):
+            executor = self._executor
+            try:
+                if executor is None:
+                    executor = self._executor = ProcessPoolExecutor(
+                        max_workers=1,
+                        mp_context=multiprocessing.get_context("spawn"),
+                        initializer=_lane_started,
+                    )
+                async with asyncio.timeout(self._deadline_s):
+                    return await asyncio.get_running_loop().run_in_executor(
+                        executor, self._reader, body
+                    )
+            except (BrokenExecutor, OSError, MemoryError, TimeoutError) as error:
+                self._discard(executor)
+                raise ReadFailed from error
+            except asyncio.CancelledError:
+                # Left decoding, the process would hold the next body behind it.
+                self._discard(executor)
+                raise
 
     def close(self) -> None:
         """End the lane's process, if one was started."""
         executor, self._executor = self._executor, None
         if executor is not None:
             executor.shutdown(wait=False, cancel_futures=True)
+
+    def _discard(self, executor: ProcessPoolExecutor | None) -> None:
+        if executor is not None and self._executor is executor:
+            self._executor = None
+            _end(executor)
+
+    def _turn_on(self, loop: asyncio.AbstractEventLoop) -> asyncio.Lock:
+        if self._turn is None or self._turn_loop is not loop:
+            self._turn, self._turn_loop = asyncio.Lock(), loop
+        return self._turn
+
+
+def _end(executor: ProcessPoolExecutor) -> None:
+    """End ``executor`` and its process now, even one still decoding.
+
+    Shutting down alone would leave a process past the deadline decoding, and
+    holding the memory that takes, beside the one started for the next body.
+    """
+    for process in list((getattr(executor, "_processes", None) or {}).values()):
+        with contextlib.suppress(OSError, ValueError):
+            process.kill()
+    executor.shutdown(wait=False, cancel_futures=True)
 
 
 def _lane_started() -> None:
@@ -283,6 +332,7 @@ __all__ = [
     "MAX_BODY_BYTES",
     "MAX_BODY_BYTES_HELD",
     "MAX_IN_FLIGHT",
+    "READ_DEADLINE_S",
     "RESIDENCY_MAX_BODY_BYTES",
     "RESIDENCY_MAX_IN_FLIGHT",
     "RETRY_AFTER_S",
