@@ -51911,7 +51911,7 @@
     },
     "/v1/auth/setup/admin": {
       "post": {
-        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out; the\ncode's 60 random bits are what make guessing it hopeless.",
+        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out. A\nrequest without a client address of its own counts in no window at all:\nthe code's 60 random bits are what make guessing it hopeless.",
         "operationId": "create_setup_admin_v1_auth_setup_admin_post",
         "requestBody": {
           "content": {

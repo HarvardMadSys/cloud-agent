@@ -464,9 +464,8 @@ async def create_setup_admin(
     and is verified, approved and an administrator at once. Only a wrong code
     counts against its own per-address limit (ten in 15 minutes), so junk sent
     from an address the operator shares cannot lock the operator out. A
-    request without a client address of its own counts in no window at all
-    (``address_windows``): the code's 60 random bits are what make guessing
-    it hopeless.
+    request without a client address of its own counts in no window at all:
+    the code's 60 random bits are what make guessing it hopeless.
     """
     accounts = local_accounts(request)
     login_name = normalize_login_name(body.login_name)
