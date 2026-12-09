@@ -380,6 +380,32 @@ def test_every_dependency_sync_refuses_a_stale_lock(workflow: Path) -> None:
         assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_every_uv_install_is_the_release_ci_pins(workflow: Path) -> None:
+    """setup-uv without a `version` installs whichever uv release is newest that day.
+
+    The jobs that only `uv run` install uv too, and some hold more than a
+    read-only token while it runs: publication's cells beside `packages: write`
+    and the signing identity, CI's trusted cells on the persistent runners. So
+    every install names the one version CI pins, whether or not its job syncs.
+    """
+    document = yaml.safe_load(workflow.read_text())
+    installs = [
+        (name, step)
+        for name, job in document["jobs"].items()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    for name, step in installs:
+        assert step.get("with", {}).get("version") == "${{ env.UV_VERSION }}", (
+            f"{workflow.name}: {name}"
+        )
+    if installs:
+        assert document["env"]["UV_VERSION"] == _document()["env"]["UV_VERSION"]
+    if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
+        assert installs, f"{workflow.name} installs no uv; the check would prove nothing"
+
+
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
     """`make ci` is the local copy of these jobs; it must fail where they fail."""
     launcher = (WORKFLOW.parents[2] / "scripts/ci-local.sh").read_text()

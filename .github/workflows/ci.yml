@@ -1357,6 +1357,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
@@ -1655,6 +1656,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
@@ -1756,6 +1758,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 

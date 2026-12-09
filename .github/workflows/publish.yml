@@ -474,9 +474,12 @@ jobs:
         run: |
           echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
 
+      # The uv CI pins, not whichever release setup-uv would fetch today: this
+      # job holds `packages: write` and the signing identity while uv runs.
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
