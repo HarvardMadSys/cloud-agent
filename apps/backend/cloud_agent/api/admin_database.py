@@ -11,11 +11,12 @@ administrators cannot inherit one another's pgAdmin sessions.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import SplitResult, quote, urljoin, urlsplit, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -90,6 +91,13 @@ _HOP_HEADERS = {
     "upgrade",
     "server",
 }
+#: A host name a browser reads as it is spelled: dot-separated labels of ASCII
+#: letters, digits and hyphens. The last label is not a number, because a
+#: browser reads a host that ends in one as an IPv4 address in any notation.
+_PLAIN_HOST = re.compile(r"(?:[a-z0-9-]+\.)*(?![0-9]+\Z|0x[0-9a-f]*\Z)[a-z0-9-]+")
+#: Escapes that a browser (a dot) or a proxy in front of the Agent (a dot, a
+#: slash or a backslash) may decode before it resolves dot segments.
+_ESCAPED_SEPARATOR = re.compile(r"%(?:2e|2f|5c)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -298,16 +306,74 @@ def _cookie(header: str, config: PgAdminConfig) -> list[tuple[bytes, bytes]]:
     return result
 
 
-def _location(location: str, config: PgAdminConfig) -> str:
-    parsed = urlsplit(location)
-    if parsed.netloc and parsed.netloc not in {config.host, config.upstream.netloc.decode()}:
+def _within(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(f"{prefix}/")
+
+
+def _without_dot_segments(path: str) -> str:
+    """Resolve the ``.`` and ``..`` segments of an absolute path, as RFC 3986 does."""
+    segments: list[str] = []
+    for segment in path.split("/")[1:]:
+        if segment == "..":
+            if segments:
+                segments.pop()
+        elif segment != ".":
+            segments.append(segment)
+    if path.endswith(("/.", "/..")):
+        segments.append("")
+    return "/" + "/".join(segments)
+
+
+def _elsewhere(target: SplitResult, config: PgAdminConfig) -> bool:
+    """Whether a browser can read ``target`` only as another host's address.
+
+    Only a plainly spelled host counts. A browser decodes an escaped host, maps
+    an international one and reads a number as an IPv4 address, so a host
+    spelled any other way could be this one, and is treated as this one.
+    """
+    host = target.hostname or ""
+    ours = {urlsplit(config.public_url).hostname, config.upstream.host}
+    return _PLAIN_HOST.fullmatch(host) is not None and host not in ours
+
+
+def _location(location: str, config: PgAdminConfig, requested: str) -> str:
+    """Keep a redirect to this origin under the pgAdmin path.
+
+    After a redirect, CSP checks the next address's scheme, host and port but
+    not its path, so the policy of :func:`_isolation` holds only while every
+    redirect stays under the pgAdmin path. The address is read as the browser
+    reads it: resolved against ``requested``, the address the browser asked
+    for, and without dot segments. pgAdmin's own address from its root, which
+    ``X-Script-Name`` did not prefix, gains the prefix. Any other address
+    outside the path, or one a browser or a proxy could read another way (with
+    a backslash, or an escaped dot or separator), becomes pgAdmin's root. An
+    address on another host passes unchanged: CSP refuses it by its host.
+    """
+    root = f"{config.public_path}/"
+    if "\\" in location:
+        # A browser reads it as a slash; Python's parser does not.
+        return root
+    try:
+        written, target = urlsplit(location), urlsplit(urljoin(requested, location))
+    except ValueError:
+        # Such as an unclosed IPv6 bracket, which no browser follows either.
+        return root
+    if _elsewhere(target, config):
         return location
-    if not parsed.path.startswith("/"):
-        return location
-    path = parsed.path
-    if path != config.public_path and not path.startswith(f"{config.public_path}/"):
-        path = f"{config.public_path}{path}"
-    return urlunsplit(("", "", path, parsed.query, parsed.fragment))
+    if not written.path.startswith("/"):
+        path = target.path
+    elif _within(written.path, config.public_path):
+        path = written.path
+    else:
+        path = f"{config.public_path}{written.path}"
+    if not path.startswith("/"):
+        # A bare origin, or another scheme's address such as ``mailto:x``.
+        return root
+    path = _without_dot_segments(path)
+    rest = path.removeprefix(config.public_path)
+    if not _within(path, config.public_path) or _ESCAPED_SEPARATOR.search(rest):
+        return root
+    return urlunsplit(("", "", path, target.query, target.fragment))
 
 
 def _isolation(config: PgAdminConfig) -> list[tuple[bytes, bytes]]:
@@ -522,6 +588,8 @@ async def pgadmin_proxy(
     excluded = _HOP_HEADERS | {
         value.strip().lower() for value in upstream.headers.get("connection", "").split(",")
     }
+    # The address the browser asked for, which a relative redirect resolves against.
+    requested = f"{config.public_url}/{quote(path)}?{request.url.query}"
     headers = []
     for name, value in upstream.headers.multi_items():
         # pgAdmin's own Content-Security-Policy is kept and enforced beside ours.
@@ -531,7 +599,7 @@ async def pgadmin_proxy(
             headers.extend(_cookie(value, config))
         else:
             if name == "location":
-                value = _location(value, config)
+                value = _location(value, config, requested)
             headers.append((name.encode("latin-1"), value.encode("latin-1")))
     response.raw_headers = [
         *headers,
