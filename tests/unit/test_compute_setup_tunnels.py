@@ -842,8 +842,12 @@ class Machine:
         self.calls.append(argv)
         stdout, failed = "", False
         if argv[:2] == [str(self.nft), "-f"]:
+            # nft applies a file whole or not at all.
             failed = self.refuse_load
-            self.loaded = None if failed else Path(argv[2]).read_text()
+            if not failed:
+                self.loaded = Path(argv[2]).read_text()
+        elif argv[:3] == [str(self.nft), "delete", "table"]:
+            self.loaded = None
         elif argv[:2] == [str(self.nft), "-j"]:
             listing = _listing(self.namespace["firewall_gateways"](self.loaded))
             self.tamper(listing["nftables"])
@@ -980,7 +984,35 @@ def test_the_firewall_read_back_refuses_what_setup_did_not_write(tmp_path, tampe
     with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
         namespace["ensure_firewall"]("172.20.0.1")
     assert not machine.rules.exists()
+    assert machine.loaded is None
     assert machine.systemd() == []
+
+
+@pytest.mark.parametrize("failing", ["read back", "boot unit"])
+def test_a_failed_step_leaves_the_file_and_the_loaded_table_as_it_found_them(tmp_path, failing):
+    """What nft loaded is undone with the file, the boot unit's step included."""
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    namespace["ensure_firewall"]("172.20.0.1")
+    installed = machine.rules.read_text()
+    assert machine.loaded == installed
+
+    if failing == "read back":
+        machine.tamper = lambda items: items.pop(4)
+    else:
+        namespace["systemctl"] = lambda args: namespace["refuse"]("tunnel_firewall_failed")
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.21.0.1")
+    assert machine.rules.read_text() == installed
+    assert machine.loaded == installed
+
+    # Where no earlier setup left a file, the table goes with the file.
+    machine.rules.unlink()
+    machine.loaded = None
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.21.0.1")
+    assert not machine.rules.exists()
+    assert machine.loaded is None
 
 
 def test_the_firewall_never_drops_a_port_sshd_listens_on(tmp_path):

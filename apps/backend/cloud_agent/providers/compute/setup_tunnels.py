@@ -762,19 +762,34 @@ def ensure_firewall(gateway):
     previous = path.read_text() if path.exists() else None
     gateways = firewall_gateways(previous) | {str(ipaddress.IPv4Address(gateway))}
     content = firewall_rules(gateways, ssh_ports())
+    loaded = False
     try:
         if content != previous:
             atomic_write(path, content, 0, 0, 0o644)
         # The file the unit loads at boot, so this load proves that one too.
         nft(['-f', FIREWALL_RULES])
+        loaded = True
         verify_firewall(gateways)
+        persist_firewall()
     except BaseException:
+        # Leave the file and the loaded table as this step found them. nft
+        # applies a file whole or not at all, so only a load that succeeded is
+        # undone: the earlier file is loaded again, or without one the table
+        # goes. The unit loads that same file at boot, or fails without it.
         if previous is None:
             path.unlink(missing_ok=True)
         elif content != previous:
             atomic_write(path, previous, 0, 0, 0o644)
+        if loaded:
+            if previous is None:
+                undo = ['delete', 'table', 'ip', FIREWALL_TABLE]
+            else:
+                undo = ['-f', FIREWALL_RULES]
+            try:
+                subprocess.run([NFT, *undo], capture_output=True, text=True, timeout=20)
+            except Exception:
+                pass
         raise
-    persist_firewall()
 
 def provision(params):
     expected = entries(params)
