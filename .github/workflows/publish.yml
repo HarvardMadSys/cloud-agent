@@ -294,28 +294,50 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/docker-config"
           echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"
 
-      # Layers earlier releases built, under a tag in this cell's own package.
-      # Before it, every release rebuilt every layer cold, and no build is
-      # byte-reproducible: three releases on 2026-10-14 whose sandbox inputs
-      # were identical each pushed 1.4GB of new sandbox layers, the cell spent
-      # 169s building and pushing them, and staging spent 30s pulling them
-      # again. A layer whose inputs did not change now keeps its digest, so the
-      # registry already holds it and a host that runs the previous release
-      # already has it.
+      # Layers earlier releases built, kept in the Actions cache under a scope
+      # of this cell's own. Before it, every release rebuilt every layer cold,
+      # and no build is byte-reproducible: three releases on 2026-10-14 whose
+      # sandbox inputs were identical each pushed 1.4GB of new sandbox layers,
+      # the cell spent 169s building and pushing them, and staging spent 30s
+      # pulling them again. A layer whose inputs did not change now keeps its
+      # digest, so the registry already holds it and a host that runs the
+      # previous release already has it.
       #
-      # Only this job writes the cache: it alone has `packages: write`. CI and
-      # pull requests neither read nor write it, and a fork's token is
-      # read-only. Someone with write access could write it from an edited
-      # workflow, but they can already dispatch an edited copy of this file
-      # with these credentials (see the header), so that boundary is unchanged.
-      # Cache mounts are not exported, and the builder is still fresh.
+      # BuildKit takes an imported record at its word: one that maps an
+      # unchanged step to a planted layer ships that layer, and for the sandbox
+      # the attestation below then names the result as built by dev's copy of
+      # this file. So nothing but dev's own runs may write what a release
+      # imports. A registry tag cannot promise that: any run that holds
+      # `packages: write` can push one, from any branch's copy of any workflow
+      # file. The Actions cache is kept per ref, and the cache service holds
+      # every job to it: a run saves only at its own ref, and restores only
+      # what was saved there or at the default branch (a pull request also
+      # reads its base branch's). A release from dev therefore restores only
+      # what runs at dev or at the default branch saved, each from a workflow
+      # file as merged on that branch. A branch push, a pull request or a
+      # dispatch from another branch saves at its own ref, which a release from
+      # dev never reads.
       #
-      # A new name every ISO week. A cached `apt-get install` keeps the
+      # No `permissions:` key governs the cache: every job at those refs can
+      # save where this one restores, CI's and pr-caches.yml's as well as this
+      # one, and so can whatever those jobs install and run. A release trusts
+      # them too, not this workflow alone. Cache mounts are not exported, and
+      # the builder is still fresh.
+      #
+      # The repository's Actions cache is capped, at 10 GB by default, and
+      # every workflow's entries share it, pr-caches.yml's uv, npm and sandbox
+      # layers among them. An entry nobody restores for 7 days is deleted, and
+      # past the cap the least recently used go first. BuildKit checks that a
+      # record's layers are still there before it uses the record, and builds
+      # the step again when one is gone, so an eviction costs a release time,
+      # never a wrong layer.
+      #
+      # A new scope every ISO week. A cached `apt-get install` keeps the
       # packages it fetched, so the first release of each week builds cold and
       # no reused layer is more than a week old.
       - name: Name the release cache
         run: |
-          echo "RELEASE_CACHE=${PUBLISH_REPOSITORY}:buildcache-${{ matrix.artifact.name }}-$(date -u +%G-w%V)" >> "${GITHUB_ENV}"
+          echo "RELEASE_CACHE_SCOPE=release-${{ matrix.artifact.name }}-$(date -u +%G-w%V)" >> "${GITHUB_ENV}"
 
       # Authenticated base-image pulls: the anonymous allowance is per IP and
       # shared with the other repository's CI, and it ran out twice in one day.
@@ -342,7 +364,7 @@ jobs:
       # on these same runners, and that builder's layer cache and cache mounts
       # outlive the jobs that wrote them. A release is built only from the
       # vetted tree and the registries; the one layer state it reuses is the
-      # release cache named below, which it reads from the registry.
+      # release cache named above, which it restores from the Actions cache.
       #
       # The name carries the runner as well as the run, attempt and cell:
       # buildx names the buildkitd container after the builder alone, and
@@ -401,8 +423,8 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           platforms: linux/${{ matrix.artifact.arch }}
           outputs: type=image,name=${{ env.PUBLISH_REPOSITORY }},name-canonical=true,push-by-digest=true,push=true
-          cache-from: type=registry,ref=${{ env.RELEASE_CACHE }}
-          cache-to: type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true
+          cache-from: type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }}
+          cache-to: type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }},mode=max,ignore-error=true
           build-args: |
             SOURCE_COMMIT=${{ env.SHA }}
             ${{ matrix.artifact.build_args }}
@@ -417,8 +439,8 @@ jobs:
           file: ${{ matrix.artifact.dockerfile }}
           platforms: linux/${{ matrix.artifact.arch }}
           outputs: type=image,name=${{ env.PUBLISH_REPOSITORY }},name-canonical=true,push-by-digest=true,push=true
-          cache-from: type=registry,ref=${{ env.RELEASE_CACHE }}
-          cache-to: type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true
+          cache-from: type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }}
+          cache-to: type=gha,scope=${{ env.RELEASE_CACHE_SCOPE }},mode=max,ignore-error=true
           build-args: |
             SOURCE_COMMIT=${{ env.SHA }}
             ${{ matrix.artifact.build_args }}

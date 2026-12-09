@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 23:09+0000\n"
+"POT-Creation-Date: 2026-12-09 03:41+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -751,15 +751,20 @@ msgid ""
 "persist, anonymous registry pulls and no secrets. Pushes to `dev` and "
 "`main`, authorized manual dispatches, publication and synchronization "
 "prefer the self-hosted pools: the first job of each workflow asks the API"
-" whether a `chameleon` or `image-verify-arm64` runner is online, and "
-"jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm` when none is. "
-"Listing runners needs the `RUNNER_POOLS_TOKEN` secret (Administration: "
-"read); without it every such job runs hosted. The x64 image cells and "
-"Real-Kata qualification use `chameleon` only. Each publish job "
-"builds in a fresh builder under its own `RUNNER_TEMP`. The only layers a "
-"release reuses are its own registry cache, a `buildcache-<artifact>-<ISO "
-"week>` tag that only the publish workflow writes, so the first release "
-"each week builds cold."
+" whether a `chameleon` or `image-verify-arm64` runner is online, and jobs"
+" fall back to `ubuntu-24.04` or `ubuntu-24.04-arm` when none is. Listing "
+"runners needs the `RUNNER_POOLS_TOKEN` secret (Administration: read); "
+"without it every such job runs hosted. The x64 image cells and Real-Kata "
+"qualification use `chameleon` only. Each publish job builds in a fresh "
+"builder under its own `RUNNER_TEMP`. The only layers a release reuses are"
+" its own, kept in the Actions cache under a `release-<artifact>-<ISO "
+"week>` scope, so the first release each week builds cold. A run saves "
+"into the Actions cache only at its own ref, and a release from `dev` "
+"restores only what runs on `dev` or the default branch saved: no other "
+"branch, pull request or dispatch can plant a layer there, though every "
+"job on `dev` can, whatever its `permissions:`. The release cache shares "
+"the repository's cache limit, 10 GB by default, with the pull-request "
+"caches, and a layer evicted from it is built again."
 msgstr ""
 "每个 pull request，无论来自 fork 还是本仓库的分支，都在可丢弃的 GitHub 托管虚拟机上运行（ARM64 产物用 "
 "`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只拿到只读令牌（checkout "
@@ -767,35 +772,38 @@ msgstr ""
 " 池：每个工作流的第一个任务通过 API 查询是否有在线的 `chameleon` 或 `image-verify-arm64` "
 "runner，没有时任务回退到 `ubuntu-24.04` 或 `ubuntu-24.04-arm`。列出 runner 需要 "
 "`RUNNER_POOLS_TOKEN` 机密（Administration: read）；没有它时这些任务全部在托管虚拟机上运行。x64 "
-"镜像任务和真实 Kata 资格验证只使用 `chameleon`。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 "
-"builder 构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 "
-"`buildcache-<artifact>-<ISO week>` 标签，所以每周的第一次发布会从头构建。"
+"镜像任务和真实 Kata 资格验证只使用 `chameleon`。每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
+"构建。发布唯一复用的镜像层是它自己的，保存在 Actions 缓存的 `release-<artifact>-<ISO week>` "
+"作用域下，所以每周的第一次发布会从头构建。一次运行只在它自己的 ref 下写入 Actions 缓存，而从 `dev` 发起的发布只恢复 "
+"`dev` 或默认分支上的运行保存的内容：其他分支、pull request 或手动触发都无法在那里植入镜像层，但 `dev` "
+"上的每个任务都可以，无论它的 `permissions:` 如何设置。发布缓存与 pull request 的缓存共用仓库的缓存上限（默认 10 "
+"GB），从中被淘汰的镜像层会重新构建。"
 
-#: ../developer/development.md:292
+#: ../developer/development.md:297
 msgid ""
 "The `chameleon` runners are shared: other repositories of the "
 "organization send jobs to the same label, and GitHub gives each job to "
 "whichever runner is idle. Their accounts have no sudo, so a job cannot "
-"install what"
-" its machine lacks, and fails instead. Provision every machine before it "
-"takes jobs, and again when a job needs something new. `sudo deploy/ci-"
-"runner/provision.sh` installs the job tools, Chromium's runtime "
-"libraries, Docker with buildx and compose, the vhost modules and Kata at "
-"its pinned version, and puts the runner accounts in the `docker` group. "
-"It never restarts Docker or a runner, so it is safe on a busy machine. "
-"`deploy/ci-runner/provision.sh --check` changes nothing: it reports what "
-"the machine still lacks, a missing `/dev/kvm` or less than 40 GiB of free"
-" disk included, and exits non-zero until the machine can take every job."
+"install what its machine lacks, and fails instead. Provision every "
+"machine before it takes jobs, and again when a job needs something new. "
+"`sudo deploy/ci-runner/provision.sh` installs the job tools, Chromium's "
+"runtime libraries, Docker with buildx and compose, the vhost modules and "
+"Kata at its pinned version, and puts the runner accounts in the `docker` "
+"group. It never restarts Docker or a runner, so it is safe on a busy "
+"machine. `deploy/ci-runner/provision.sh --check` changes nothing: it "
+"reports what the machine still lacks, a missing `/dev/kvm` or less than "
+"40 GiB of free disk included, and exits non-zero until the machine can "
+"take every job."
 msgstr ""
-"`chameleon` runner 是共享的：本组织的其他仓库也把任务发给同一个标签，"
-"GitHub 把每个任务交给当时空闲的 runner。这些账户没有 sudo，所以任务无法安装机器缺少的东西，只会失败。"
-"每台机器都要在接收任务之前配置好，任务需要新东西时也要重新配置。`sudo deploy/ci-"
-"runner/provision.sh` 会安装任务用到的工具、Chromium 的运行库、带 buildx 和 compose 的 "
+"`chameleon` runner 是共享的：本组织的其他仓库也把任务发给同一个标签，GitHub 把每个任务交给当时空闲的 "
+"runner。这些账户没有 "
+"sudo，所以任务无法安装机器缺少的东西，只会失败。每台机器都要在接收任务之前配置好，任务需要新东西时也要重新配置。`sudo deploy"
+"/ci-runner/provision.sh` 会安装任务用到的工具、Chromium 的运行库、带 buildx 和 compose 的 "
 "Docker、vhost 模块以及固定版本的 Kata，并把 runner 账户加入 `docker` 组。它从不重启 Docker 或 "
 "runner，所以在繁忙的机器上运行也是安全的。`deploy/ci-runner/provision.sh --check` "
 "不做任何改动：它报告机器还缺少什么，包括缺少 `/dev/kvm` 或可用磁盘不足 40 GiB，并在机器能接收所有任务之前以非零状态退出。"
 
-#: ../developer/development.md:305
+#: ../developer/development.md:310
 msgid ""
 "A fork can edit workflow files, so the runner expressions checked in here"
 " are not a security boundary. The boundary is GitHub's runner-group "
@@ -807,13 +815,13 @@ msgstr ""
 "组配置，仓库测试无法设置或验证它；issue [#464](https://github.com/HarvardMadSys/cloud-"
 "agent/issues/464) 跟踪剩余的管理员工作："
 
-#: ../developer/development.md:298
+#: ../developer/development.md:316
 msgid ""
 "Move the persistent pools from the repository into an organization runner"
 " group."
 msgstr "把持久 runner 池从仓库移到组织级的 runner 组。"
 
-#: ../developer/development.md:300
+#: ../developer/development.md:318
 msgid ""
 "Allow that group only the trusted workflow references on `refs/heads/dev`"
 " and `refs/heads/main`, including publication and manual synchronization."
@@ -822,19 +830,19 @@ msgstr ""
 "只允许该组运行 `refs/heads/dev` 和 `refs/heads/main` 上可信的工作流引用，包括发布和手动同步工作流。拒绝 "
 "pull request 的 merge 和 head 引用以及其他所有工作流文件。"
 
-#: ../developer/development.md:303
+#: ../developer/development.md:321
 msgid ""
 "Until then, require approval for fork workflows from every external "
 "contributor, not only first-time ones."
 msgstr "在此之前，要求所有外部贡献者（不只是首次贡献者）的 fork 工作流都必须经过批准。"
 
-#: ../developer/development.md:305
+#: ../developer/development.md:323
 msgid ""
 "Verify with an untrusted fork that edits a workflow to request a "
 "persistent runner: it must stay ineligible."
 msgstr "用一个不受信任的 fork 修改工作流、请求持久 runner 来验证：它必须仍然不符合使用条件。"
 
-#: ../developer/development.md:308
+#: ../developer/development.md:326
 msgid ""
 "If the organization cannot restrict runner groups by workflow reference, "
 "remove the persistent runners from the repository's eligible groups and "
@@ -847,11 +855,11 @@ msgstr ""
 "组中移除，并在一个单独的受限仓库中运行可信的 CI 和发布；或者换成不带凭据、只跑一个任务的可丢弃 runner。仅靠 fork "
 "审批是不够的：批准一次测试运行，绝不能因此获得访问发布主机或凭据的权限。"
 
-#: ../developer/development.md:315
+#: ../developer/development.md:333
 msgid "Changing an API"
 msgstr "修改 API"
 
-#: ../developer/development.md:317
+#: ../developer/development.md:335
 msgid ""
 "`apps/backend/openapi.json` is the committed snapshot of the API this "
 "service serves. The web client's types and contract tests are checked "
@@ -862,7 +870,7 @@ msgstr ""
 "`apps/backend/openapi.json` 是本服务所提供 API 的已提交快照。Web 客户端的类型和契约测试都以它为准，所以路由或"
 " schema 的改动会在审查中体现为这个文件的变化。有意修改之后，在仓库根目录重新生成它并运行接口面测试："
 
-#: ../developer/development.md:339
+#: ../developer/development.md:357
 msgid ""
 "Review the diff and explain its compatibility implications in the pull "
 "request. The surface tests also reject duplicate registrations and "
@@ -872,7 +880,7 @@ msgstr ""
 "审查差异，并在 pull request 中说明兼容性影响。接口面测试还会拒绝重复注册和互相重叠的 agent "
 "接口路由。快照只记录变化；是否兼容由行为测试和审查决定。"
 
-#: ../developer/development.md:344
+#: ../developer/development.md:362
 msgid ""
 "The shared protocols in `apps/backend/cloud_agent_shared/` are a separate"
 " contract between the control plane and hosts. When you change them, "
@@ -881,11 +889,11 @@ msgstr ""
 "`apps/backend/cloud_agent_shared/` "
 "中的共享协议是控制平面与主机之间的另一份契约。修改它时，要一起审查协议版本、能力和运行时版本固定值。"
 
-#: ../developer/development.md:348
+#: ../developer/development.md:366
 msgid "Packaging and documentation"
 msgstr "打包与文档"
 
-#: ../developer/development.md:350
+#: ../developer/development.md:368
 msgid ""
 "When you add or move a package, review package discovery in "
 "`pyproject.toml`, the mypy and linter roots, Docker `COPY` paths, and the"
@@ -898,7 +906,7 @@ msgstr ""
 " `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
 "会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
 
-#: ../developer/development.md:369
+#: ../developer/development.md:374
 msgid ""
 "Schema changes are explicit Alembic revisions on the chain that starts at"
 " `apps/backend/migrations/versions/0141_schema_baseline.py` ([why it "
@@ -915,7 +923,7 @@ msgstr ""
 " 下的各个部分从不修改：schema 的改动总是一个新的修订。服务启动时从不创建或修改 schema，也没有可用于自动生成的 SQLAlchemy"
 " 模型元数据。[数据库 schema](database-schema.md) 逐一说明了每张表，也列出了改动 schema 的步骤。"
 
-#: ../developer/development.md:362
+#: ../developer/development.md:383
 msgid "Update the guide that owns a changed configuration, command or behavior:"
 msgstr "改动了配置、命令或行为时，更新负责它的指南："
 
@@ -967,7 +975,7 @@ msgstr "发布产物与验证"
 msgid "[Release guide](../../deploy/release/README.md)"
 msgstr "[发布指南](../../deploy/release/README.md)"
 
-#: ../developer/development.md:372
+#: ../developer/development.md:393
 #, python-brace-format
 msgid ""
 "This site is built with Sphinx and MyST from `docs/developer/`. List a "
@@ -988,7 +996,7 @@ msgstr ""
 "`make docs-verify`；CI 的 Docs Build "
 "任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
 
-#: ../developer/development.md:382
+#: ../developer/development.md:403
 msgid ""
 "Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
 "rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"

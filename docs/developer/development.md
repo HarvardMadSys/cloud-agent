@@ -285,9 +285,14 @@ first job of each workflow asks the API whether a `chameleon` or
 `RUNNER_POOLS_TOKEN` secret (Administration: read); without it every such job
 runs hosted. The x64 image cells and Real-Kata qualification use
 `chameleon` only. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
-layers a release reuses are its own registry cache, a
-`buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
-so the first release each week builds cold.
+layers a release reuses are its own, kept in the Actions cache under a
+`release-<artifact>-<ISO week>` scope, so the first release each week builds
+cold. A run saves into the Actions cache only at its own ref, and a release
+from `dev` restores only what runs on `dev` or the default branch saved: no
+other branch, pull request or dispatch can plant a layer there, though every
+job on `dev` can, whatever its `permissions:`. The release cache shares the
+repository's cache limit, 10 GB by default, with the pull-request caches, and
+a layer evicted from it is built again.
 
 The `chameleon` runners are shared: other repositories of the organization
 send jobs to the same label, and GitHub gives each job to whichever runner is
