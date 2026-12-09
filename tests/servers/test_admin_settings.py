@@ -298,7 +298,9 @@ async def test_a_github_api_url_its_credentials_could_leak_through_is_refused(
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -421,7 +423,9 @@ async def _save_alert_webhook(
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -483,7 +487,9 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     )
     stored = deepcopy(repository.values)
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
