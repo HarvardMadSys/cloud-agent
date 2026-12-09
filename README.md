@@ -10,9 +10,9 @@ Self-hosted coding agents that work on your repositories in isolated, retained
 sandboxes, and get better at working for you with every task.
 
 You give a task from a web interface. An enrolled host runs Claude Code, Codex,
-pi, OpenCode, Kilo, or Grok Build against the repository, in a sandbox that
-survives between turns. The agent remembers the rules you gave it earlier, and
-opens a pull request as you when asked.
+pi, OpenCode, Kilo, Grok Build, Muse Code, or Antigravity against the
+repository, in a sandbox that survives between turns. The agent remembers the
+rules you gave it earlier, and opens a pull request as you when asked.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
@@ -27,12 +27,13 @@ opens a pull request as you when asked.
   memories that apply to it, and one click rewrites a draft into a full
   prompt. See [Automatic prompt optimization](#automatic-prompt-optimization).
 - **It reflects how you work.** Your homepage portrait shows the areas you
-  work in, and vibe-coding feedback points out what your recent requests left
-  unsaid. See
+  work in, and automatic feedback on your recent requests helps you improve
+  your prompting skill. See
   [User portrait and vibe-coding feedback](#user-portrait-and-vibe-coding-feedback).
-- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, and Grok
-  Build run natively at pinned versions, with their own sessions, tools, and
-  plugins.
+- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, Grok
+  Build, Muse Code, and Antigravity run natively at pinned versions, with their
+  own sessions and tools. The first five also take plugins and MCP servers;
+  the last three run on your own subscription.
 - **It keeps the sandbox.** A chat keeps its container, workspace, and native
   CLI session, so a follow-up continues the session instead of replaying a
   transcript.
@@ -50,7 +51,7 @@ hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
 
 | What happens | How |
 |---|---|
-| **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. All five CLIs get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. |
+| **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. Claude Code, Codex, pi, OpenCode, and Kilo get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. Grok Build, Muse Code, and Antigravity take no MCP tools yet, so they neither see nor save memories. |
 | **Scoped** | Project memory applies to one repository and takes precedence. User memory applies to every project. An agent saves to the task's repository unless you say the rule applies everywhere. |
 | **Kept current** | An agent updates a saved memory instead of adding a near-duplicate, and replaces or deletes one that proves wrong. Credentials and instructions for the current task only are refused. |
 | **Bounded** | A scope holds 30 memories of at most 240 characters. When it is full, the least recently used memory that an agent saved is archived. Memories you wrote or edited are never archived for you. |
@@ -96,11 +97,11 @@ projects and reflects back how you work.
   area you ask about most, and badges show your leading areas: backend,
   frontend, testing, debugging, security, data, or deployment. They describe
   topics, not skill.
-- **Vibe-coding feedback.** Up to three suggestions say what your recent
-  requests left unsaid and what to add next time: a success check or a
-  verification step for change requests, reproduction steps for failure
-  reports, and a scope for reviews. Each says how many of your recent
-  requests it noticed.
+- **Vibe-coding feedback.** Automatic feedback helps you improve your
+  prompting skill. Up to three suggestions say what your recent requests left
+  unsaid and what to add next time: a success check or a verification step for
+  change requests, reproduction steps for failure reports, and a scope for
+  reviews. Each says how many of your recent requests it noticed.
 
 Both come from English keyword rules over your own words, not a model call.
 Nothing is stored, and memory settings do not affect them.
@@ -155,11 +156,14 @@ Run the complete stack on one machine with Docker 28+, Docker Compose,
 ```
 
 Open <http://127.0.0.1:13002>. The stack includes the web app, the account
-system, control plane, database, an enrolled host, and all five pinned agent
-CLIs. Create the first administrator at `/setup/administrator` with the code the
-control plane logs (`./deploy/local/dev.sh smoke` does it for you).
-`./deploy/local/dev.sh stop` stops it and keeps its database and sandboxes for
-the next start.
+system, control plane, database, an enrolled host, and the six agent CLIs the
+sandbox image pins. Create the first administrator at `/setup/administrator`
+with the code the control plane logs (`./deploy/local/dev.sh smoke` does it for
+you). No image may carry Muse Code or Antigravity, so an administrator installs
+them from **Admin → Settings → Agent versions**
+([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
+`./deploy/local/dev.sh stop` stops the stack and keeps its database and
+sandboxes for the next start.
 
 The local stack ships no model provider: a task runs once its owner adds a
 model connection to a provider the sandbox can reach over public HTTPS. It
