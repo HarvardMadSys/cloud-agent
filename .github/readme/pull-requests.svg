@@ -39,7 +39,7 @@
   <text x="228" y="44" text-anchor="end" class="small f-mu">no GitHub token</text>
   <rect x="40.5" y="56.5" width="187" height="56" rx="6" class="f-card s-bd"/>
   <text x="52" y="79" class="mono f-fg"><tspan class="f-mu">$</tspan> git push</text>
-  <text x="52" y="99" class="mono f-fg"><tspan class="f-mu">$</tspan> gh pr create</text>
+  <text x="52" y="99" class="mono f-fg"><tspan class="f-mu">$</tspan> gh api …/pulls</text>
   <rect x="40.5" y="124.5" width="187" height="26" rx="6" class="f-box s-mu" stroke-dasharray="3 2"/>
   <circle cx="53" cy="137.5" r="4.5" class="s-mu" stroke-width="1.5" fill="none"/>
   <path d="M57.5 137.5 H67 M64 137.5 V141" class="s-mu" stroke-width="1.5" fill="none" stroke-linecap="round"/>

@@ -18,15 +18,18 @@ opens a pull request as you when asked.
 
 ## Why Cloud Agent
 
-![Five tiles: manages its own memory, completes your prompts, runs the real CLIs, keeps the sandbox, isolates every task](.github/readme/overview.svg)
+![Six tiles: manages its own memory, completes your prompts, reflects how you work, runs the real CLIs, keeps the sandbox, isolates every task](.github/readme/overview.svg)
 
 - **It manages its own memory.** Agents save lasting rules as you work, and
   every later task follows them. Cloud Agent scopes, deduplicates, and retires
   those memories itself. See [Automatic memory management](#automatic-memory-management).
 - **It completes your prompts.** A short request reaches the agent with the
-  memories that apply to it, one click rewrites a draft into a full prompt,
-  and the homepage points out what your recent requests left unsaid. See
-  [Automatic prompt optimization](#automatic-prompt-optimization).
+  memories that apply to it, and one click rewrites a draft into a full
+  prompt. See [Automatic prompt optimization](#automatic-prompt-optimization).
+- **It reflects how you work.** Your homepage portrait shows the areas you
+  work in, and vibe-coding feedback points out what your recent requests left
+  unsaid. See
+  [User portrait and vibe-coding feedback](#user-portrait-and-vibe-coding-feedback).
 - **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, and Grok
   Build run natively at pinned versions, with their own sessions, tools, and
   plugins.
@@ -72,10 +75,6 @@ You write a short request; the agent receives a complete one.
   inventing facts. With **Ask clarification questions first**, the model asks
   two to four questions and uses your answers. You review the result before
   sending: nothing reaches an agent until you press Run or Send.
-- **The homepage suggests what to add.** It reads your latest 50 requests and
-  shows up to three suggestions: change requests without a success check,
-  failure reports without reproduction steps, and reviews without a stated
-  scope. It uses keyword rules, not a model call, and stores nothing.
 
 A rewrite is one call on your selected model connection: your provider bills
 it, or it counts toward your use of a model the deployment provides. The draft
@@ -84,6 +83,29 @@ is not stored or logged, and each account may start 30 rewrites an hour.
 rewrite API, and
 [Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
 memory limits and API.
+
+## User portrait and vibe-coding feedback
+
+Each time you open the homepage, it reads your latest 50 requests across
+projects and reflects back how you work.
+
+![Your portrait, a companion avatar with badges for your work areas, beside vibe-coding feedback cards for your next request](.github/readme/portrait-feedback.svg)
+
+- **Your portrait.** Without a profile photo, your avatar is a generated
+  companion, fixed for your account. Its habitat takes the color of the work
+  area you ask about most, and badges show your leading areas: backend,
+  frontend, testing, debugging, security, data, or deployment. They describe
+  topics, not skill.
+- **Vibe-coding feedback.** Up to three suggestions say what your recent
+  requests left unsaid and what to add next time: a success check or a
+  verification step for change requests, reproduction steps for failure
+  reports, and a scope for reviews. Each says how many of your recent
+  requests it noticed.
+
+Both come from English keyword rules over your own words, not a model call.
+Nothing is stored, and memory settings do not affect them.
+[The owner web app](docs/developer/web-app.md#avatars-and-home-suggestions)
+documents the API.
 
 ## More features
 

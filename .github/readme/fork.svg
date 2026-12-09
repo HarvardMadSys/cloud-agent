@@ -6,7 +6,7 @@
     .title { font-size: 13px; font-weight: 600; }
     .strong { font-weight: 600; }
     .small { font-size: 12px; }
-    .num { font-size: 11px; font-weight: 600; }
+    .num { font-size: 12px; font-weight: 600; }
     .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
     .f-card { fill: #f6f8fa; } .f-box { fill: #ffffff; } .s-bd { stroke: #d1d9e0; }
     .f-fg { fill: #1f2328; } .f-mu { fill: #59636e; } .s-mu { stroke: #59636e; } .f-faint { fill: #d1d9e0; }

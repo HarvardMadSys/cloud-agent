@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="256" viewBox="0 0 880 256" role="img" aria-labelledby="title desc">
+  <title id="title">User portrait and vibe-coding feedback</title>
+  <desc id="desc">Your portrait: a companion avatar whose habitat takes the color of your leading work area, with badges for your leading work areas. Vibe-coding feedback: suggestion cards that say what your recent requests left out and what to add next time.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
+    .title { font-size: 13px; font-weight: 600; }
+    .f-card { fill: #f6f8fa; } .f-box { fill: #ffffff; } .s-bd { stroke: #d1d9e0; }
+    .f-fg { fill: #1f2328; } .f-mu { fill: #59636e; }
+    .f-ys { fill: #fff8c5; } .s-y { stroke: #9a6700; }
+    @media (prefers-color-scheme: dark) {
+      .f-card { fill: #151b23; } .f-box { fill: #0d1117; } .s-bd { stroke: #3d444d; }
+      .f-fg { fill: #f0f6fc; } .f-mu { fill: #9198a1; }
+      .f-ys { fill: #272115; } .s-y { stroke: #d29922; }
+    }
+  </style>
+  <defs>
+    <clipPath id="avatar"><circle cx="144" cy="122" r="52"/></clipPath>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="255" rx="12" class="f-card s-bd"/>
+
+  <!-- Your portrait: the avatar keeps its own colors in either theme, as the picture does -->
+  <rect x="24.5" y="20.5" width="239" height="215" rx="10" class="f-box s-bd"/>
+  <text x="40" y="44" class="title f-fg">Your portrait</text>
+  <g clip-path="url(#avatar)">
+    <rect x="92" y="70" width="104" height="104" fill="#dfe4f2"/>
+    <circle cx="144" cy="128" r="32" fill="#c7d0ea"/>
+    <ellipse cx="144" cy="160" rx="30" ry="7" fill="#5268A0" opacity="0.55"/>
+    <rect x="126" y="98" width="36" height="58" rx="18" fill="#fbf7ef" stroke="#3d4560" stroke-width="1.6"/>
+    <circle cx="137" cy="116" r="2.6" fill="#2b2f3a"/>
+    <circle cx="151" cy="116" r="2.6" fill="#2b2f3a"/>
+    <ellipse cx="132.5" cy="124" rx="3" ry="2" fill="#f0a8a0" opacity="0.75"/>
+    <ellipse cx="155.5" cy="124" rx="3" ry="2" fill="#f0a8a0" opacity="0.75"/>
+    <path d="M141 123 Q144 126 147 123" fill="none" stroke="#2b2f3a" stroke-width="1.4" stroke-linecap="round"/>
+  </g>
+  <circle cx="144" cy="122" r="52" fill="none" stroke="#5268A0" stroke-opacity="0.45" stroke-width="1.5"/>
+  <!-- leading work area (backend), top right -->
+  <circle cx="188" cy="80" r="17" fill="#5268A0"/>
+  <g transform="translate(177.2 69.2) scale(0.9)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 5L3 12L8 19M16 5L21 12L16 19M14 4L10 20"/>
+  </g>
+  <!-- second work area (testing), left -->
+  <circle cx="100" cy="96" r="13" fill="#377968"/>
+  <g transform="translate(91.6 87.6) scale(0.7)" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM7 12L11 16L17 8"/>
+  </g>
+  <!-- the rest of the mix (debugging, deployment), below -->
+  <circle cx="124" cy="188" r="9.5" fill="#8D7944"/>
+  <g transform="translate(118 182) scale(0.5)" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 8a4 4 0 0 1 4 4v4a4 4 0 0 1-8 0v-4a4 4 0 0 1 4-4ZM9 8V6L7 4M15 8V6L17 4M4 10H8M16 10H20M4 15H8M16 15H20M5 20L8 18M16 18L19 20M12 9V18"/>
+  </g>
+  <circle cx="164" cy="188" r="9.5" fill="#AF684B"/>
+  <g transform="translate(158 182) scale(0.5)" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 19H18C24 19 24 10 19 9C18 2 8 2 6 9C0 9 1 19 7 19ZM12 16V8M9 11L12 8L15 11"/>
+  </g>
+  <text x="144" y="222" text-anchor="middle" class="f-mu">Badges show your work areas</text>
+
+  <!-- Vibe-coding feedback -->
+  <rect x="280.5" y="20.5" width="575" height="215" rx="10" class="f-box s-bd"/>
+  <g transform="translate(304 39) scale(0.72) translate(-46 -241)">
+    <path d="M46 230 C40.5 230 37 234.2 37 238.6 C37 241.6 38.6 243.6 40.4 245.2 C41.4 246.1 41.9 247.2 41.9 248.4 V249.5 H50.1 V248.4 C50.1 247.2 50.6 246.1 51.6 245.2 C53.4 243.6 55 241.6 55 238.6 C55 234.2 51.5 230 46 230 Z" class="f-ys s-y" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M42.5 252.5 H49.5" class="s-y" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <text x="318" y="44" class="title f-fg">Vibe-coding feedback</text>
+  <text x="840" y="44" text-anchor="end" class="f-mu">Suggestions for your next request</text>
+  <rect x="296.5" y="56.5" width="543" height="66" rx="8" class="f-card s-bd"/>
+  <text x="312" y="78" class="title f-fg">Make success explicit</text>
+  <text x="312" y="96" class="f-mu">3 recent change requests did not include clear success checks.</text>
+  <text x="312" y="113" class="f-fg">Include the expected behavior and one edge case in your next change request.</text>
+  <rect x="296.5" y="132.5" width="543" height="66" rx="8" class="f-card s-bd"/>
+  <text x="312" y="154" class="title f-fg">Give reviews a clear scope</text>
+  <text x="312" y="172" class="f-mu">You requested reviews or audits in 4 recent messages.</text>
+  <text x="312" y="189" class="f-fg">Name the files or pull request and the risks you want the review to examine.</text>
+  <text x="296" y="222" class="f-mu">Up to three, from keyword rules over your own words: no model call, nothing stored</text>
+</svg>
