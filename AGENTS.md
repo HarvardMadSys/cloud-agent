@@ -510,7 +510,8 @@ sixteen) to every admitted owner alike, with no setup on their part
   ids, retry and rate-limit headers, never a cookie or the key's organization
   or project. A provider's `401` marks the key refused only when the provider
   also refuses it on its model listing, which nothing from the sandbox is part
-  of. Nothing falls back between a provided connection and an owner's own.
+  of and which one key's `401`s ask at most once a minute. Nothing falls back
+  between a provided connection and an owner's own.
   The one owner connection it serves is a relayed one, with that owner's own
   key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that

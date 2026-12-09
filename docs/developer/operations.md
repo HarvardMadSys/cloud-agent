@@ -3642,8 +3642,10 @@ page warns while there are none.
   `agent_model_relay_charge_unknown` for one that may have landed.
 - **A refused key.** If the provider answers `401`, the relay answers `502`
   and lists the provider's models with the key itself, the way a connection
-  check does, with nothing from the request. Only if that listing is refused
-  with `401` too does it log `agent_model_relay_key_refused` and answer
+  check does, with nothing from the request. One listing at a time answers
+  every `401` on that connection's key, and its answer stands for a minute, so
+  a burst of `401`s costs the provider one listing. Only if that listing is
+  refused with `401` too does it log `agent_model_relay_key_refused` and answer
   `provider_refused_credential`, and the admin page shows since when, until a
   request succeeds or the key is replaced. Otherwise the request, not the key,
   was refused (`provider_refused_request`), and nothing is marked.

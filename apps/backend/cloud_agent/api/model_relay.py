@@ -110,7 +110,7 @@ from cloud_agent.api._model_relay_charges import (
     report,
     write_charge,
 )
-from cloud_agent.api._model_relay_key import key_refused
+from cloud_agent.api._model_relay_key import check_key, key_checks, key_refused
 from cloud_agent.api._model_relay_limits import (
     BODY_DEADLINE_S,
     MAX_BODY_BYTES,
@@ -875,7 +875,10 @@ async def _forward(
 
     async def refused() -> bool | None:
         base_url = str(admitted.connection["base_url"])
-        return await key_refused(client, guard, base_url=base_url, api_key=api_key)
+        return await key_checks(request.app.state).refused(
+            check_key(str(admitted.connection["id"]), base_url, api_key),
+            lambda: key_refused(client, guard, base_url=base_url, api_key=api_key),
+        )
 
     try:
         await _settle(admitted, answer.status_code, refused)

@@ -379,6 +379,99 @@ async def test_an_owners_401_is_still_theirs_to_read_and_checks_nothing() -> Non
     assert [request.method for request in provider.requests] == ["POST"]
 
 
+async def test_a_burst_of_401s_asks_the_provider_about_the_key_once() -> None:
+    """While one check is asked, every other 401 waits for its answer; then the answer stands."""
+    store, provider, burst = _Store(), _Refusing(401, 401), 4
+    refused_all = asyncio.Event()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            # The check is still being asked when the burst's last request is refused.
+            await refused_all.wait()
+        answer = await provider.handle(request)
+        if [sent.method for sent in provider.requests].count("POST") == burst:
+            refused_all.set()
+        return answer
+
+    async with _upstream(handle) as upstream:
+        transport = httpx.ASGITransport(app=_app(store, upstream))
+        async with httpx.AsyncClient(transport=transport, base_url="http://relay") as relay:
+
+            async def send() -> httpx.Response:
+                return await relay.post(
+                    "/v1/chat/completions",
+                    headers={"authorization": f"Bearer {_placeholder()}"},
+                    json={"model": "model-1", "messages": []},
+                )
+
+            async with asyncio.timeout(10):
+                answers = await asyncio.gather(*(send() for _ in range(burst)))
+                answers.append(await send())
+
+    methods = [request.method for request in provider.requests]
+    # One check, asked both ways a connection check asks; the request after it asks none.
+    assert methods.count("GET") == 2
+    assert methods.count("POST") == burst + 1
+    for answer in answers:
+        assert answer.json()["error"]["code"] == "provider_refused_credential"
+
+
+async def test_a_checks_answer_is_kept_for_its_key_and_only_a_while() -> None:
+    now = [0.0]
+    checks = _model_relay_key.KeyChecks(ttl_s=60, clock=lambda: now[0])
+    asked: list[str] = []
+
+    def check(answer: bool | None) -> Any:
+        async def ask() -> bool | None:
+            asked.append("asked")
+            return answer
+
+        return ask
+
+    key = _model_relay_key.check_key("conn_1", "https://provider.example/v1", _KEY)
+    assert await checks.refused(key, check(True)) is True
+    now[0] = 59.0
+    assert await checks.refused(key, check(False)) is True
+    assert len(asked) == 1
+    # A key saved since, or a Base URL, is asked about at once.
+    for other in (
+        _model_relay_key.check_key("conn_1", "https://provider.example/v1", "another-key"),
+        _model_relay_key.check_key("conn_1", "https://elsewhere.example/v1", _KEY),
+        _model_relay_key.check_key("conn_2", "https://provider.example/v1", _KEY),
+    ):
+        assert await checks.refused(other, check(False)) is False
+    assert len(asked) == 4
+    now[0] = 60.0
+    assert await checks.refused(key, check(None)) is None
+    assert len(asked) == 5
+    assert _KEY not in key
+
+
+async def test_a_caller_that_leaves_leaves_the_check_to_the_others() -> None:
+    checks = _model_relay_key.KeyChecks()
+    started, release = asyncio.Event(), asyncio.Event()
+    asked: list[str] = []
+
+    async def ask() -> bool | None:
+        asked.append("asked")
+        started.set()
+        await release.wait()
+        return True
+
+    first = asyncio.create_task(checks.refused("key", ask))
+    await started.wait()
+    second = asyncio.create_task(checks.refused("key", ask))
+    await asyncio.sleep(0)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    release.set()
+    assert await second is True
+    assert asked == ["asked"]
+    assert await checks.refused("key", ask) is True
+    assert asked == ["asked"]
+
+
 async def _answer(*statuses: int | None, wait: float = 0.0) -> tuple[bool | None, list[str]]:
     """What ``key_refused`` makes of a provider answering its listing with ``statuses``."""
     asked: list[str] = []
