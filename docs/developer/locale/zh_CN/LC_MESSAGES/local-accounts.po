@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 06:40+0000\n"
+"POT-Creation-Date: 2026-12-09 07:49+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -913,10 +913,27 @@ msgid ""
 msgstr "每个号码 60 秒一条；每个号码每小时 5 条、每天 10 条；每个地址每小时 20 条、每天 100 条；每个验证码最多校验 5 次"
 
 #: ../developer/local-accounts.md:354
+msgid ""
+"A request from a loopback, private or link-local address is a proxy's or "
+"a local network's, not one client's, and has no per-address windows of "
+"its own (see [The edge and request logs](operations.md#the-edge-and-"
+"request-logs)). Sign-in attempts, mail and phone-code sends from all such"
+" addresses share one window per limit instead, at ten times that limit, "
+"which caps what is spread across many accounts, mailboxes or numbers. "
+"Token redemption, the setup code, phone-code checks and the sign-in "
+"provider count them in none: their tokens and codes cannot be guessed, or"
+" are limited per number, and a shared window would only let one caller "
+"lock everyone out."
+msgstr ""
+"来自回环、私有或链路本地地址的请求属于代理或本地网络，而不是某一个客户端，因此没有自己的按地址窗口（见 [edge "
+"与请求日志](operations.md#the-edge-and-request-"
+"logs)）。来自所有这类地址的登录尝试、邮件和手机验证码发送，改为每项限制共用一个窗口，上限为该限制的十倍，从而限制分散到许多账号、邮箱或号码上的请求。令牌兑换、设置码、手机验证码校验和登录提供方都不为它们设共用窗口：它们的令牌和验证码无法猜中，或已按号码限制，共用窗口只会让一个调用方把所有人锁在外面。"
+
+#: ../developer/local-accounts.md:364
 msgid "The HTTP surface"
 msgstr "HTTP 接口"
 
-#: ../developer/local-accounts.md:356
+#: ../developer/local-accounts.md:366
 #, python-brace-format
 msgid ""
 "Errors use the usual envelope, `{\"detail\": {\"error\": {\"type\", "
@@ -1156,7 +1173,7 @@ msgid ""
 "create, list, detail and cancel"
 msgstr "[群发邮件](#mail-to-accounts)：`POST /preview`、`POST /test`、创建、列表、详情和取消"
 
-#: ../developer/local-accounts.md:379
+#: ../developer/local-accounts.md:389
 msgid ""
 "Mail links carry their token in the URL fragment (`/verify-"
 "email#token=…`, `/reset-password#token=…`), which a browser never sends "
@@ -1171,11 +1188,11 @@ msgstr ""
 "发送令牌；仅仅打开链接不会改变任何东西。每个非安全的 `/v1/auth/*` 请求，无论是否带 "
 "cookie，都要经过跨站写入防护，并且请求体必须是 JSON；否则跨站登录可能把攻击者的账号放进受害者的浏览器。"
 
-#: ../developer/local-accounts.md:387
+#: ../developer/local-accounts.md:397
 msgid "The owner's own changes"
 msgstr "本人的修改"
 
-#: ../developer/local-accounts.md:389
+#: ../developer/local-accounts.md:399
 msgid ""
 "Each change is proven again the way the account signs in: with its "
 "current password, counted against the sign-in limits, or for an account "
@@ -1257,11 +1274,11 @@ msgid ""
 "account in the same browser"
 msgstr "随账号保存；以最近一次选择为准，包括在本浏览器未登录时做出的选择。一个账号的选择不会转移到同一浏览器中的其他账号"
 
-#: ../developer/local-accounts.md:408
+#: ../developer/local-accounts.md:418
 msgid "Deleting and erasing"
 msgstr "删除与擦除"
 
-#: ../developer/local-accounts.md:410
+#: ../developer/local-accounts.md:420
 msgid ""
 "Deleting an account, by its owner or an administrator, marks it "
 "`deleted`. The same transaction revokes every session, takes the account "
@@ -1276,7 +1293,7 @@ msgstr ""
 "](#stopping-an-accounts-work)）。它的数据保留。清理确认完成后，管理员可以恢复该账号：它可以再次登录，但没有 "
 "Agent 访问权限。"
 
-#: ../developer/local-accounts.md:418
+#: ../developer/local-accounts.md:428
 msgid ""
 "An administrator may then erase it, typing its id to confirm. Erasure is "
 "refused with `erase_blocked` until the account is deleted, its "
@@ -1290,7 +1307,7 @@ msgstr ""
 " `erase_blocked` 被拒绝。如果仍有主机需要清理该账号的某次环境运行，清除也会以 `host_cleanup_pending` "
 "被拒绝，并列出相关运行和主机；离线的主机会在重新连接时完成清理。"
 
-#: ../developer/local-accounts.md:425
+#: ../developer/local-accounts.md:435
 msgid ""
 "Teams are settled first. A team the account owns alone is deleted. A team"
 " other members still use refuses erasure (`team_transfer_required`) until"
@@ -1299,7 +1316,7 @@ msgid ""
 "made stays with the team, recorded as the team owner's."
 msgstr "清除前先处理团队。账号独自拥有的团队会被删除。仍有其他成员使用的团队会阻止清除（`team_transfer_required`），直到管理员在该账号的审核面板中把团队移交给某个成员。账号发出的邀请会被撤销，它创建的团队环境留在团队中，记为团队所有者的。"
 
-#: ../developer/local-accounts.md:431
+#: ../developer/local-accounts.md:441
 msgid ""
 "Erasure removes every row of the account's Agent data and never another "
 "owner's row; a row of another owner that refers to the account's data "
@@ -1317,11 +1334,11 @@ msgstr ""
 "数据的每一行，但从不删除其他所有者的行；其他所有者的行如果引用了该账号的数据，清除就会被阻止。标识、密码、会话、令牌、验证码、登录事件和邮件收件记录也会一并删除。管理审计记录保留与该账号有关的每一行。账号行留作已清除的墓碑，所有门禁都拒绝它，且永远不能恢复。清除自身的审计行会列出删除了什么，以及留在存储桶中的沙箱删除归档；这些归档遵循存储桶的保留策略。只记录某人而不拥有行的列中的"
 " ID（团队所有者和创建者、团队审计的操作者和对象、邀请创建者、加入申请的审批人）会保留，但不再指向任何人。"
 
-#: ../developer/local-accounts.md:442
+#: ../developer/local-accounts.md:452
 msgid "Mail to accounts"
 msgstr "发送邮件给账号"
 
-#: ../developer/local-accounts.md:444
+#: ../developer/local-accounts.md:454
 msgid ""
 "Administrators mail active or suspended accounts, chosen by account state"
 " and application state, with a ready-made message (maintenance, "
@@ -1339,7 +1356,7 @@ msgstr ""
 "HTML）。他们先预览收件人数和消息，给自己发一封测试邮件，然后立即发送或定时发送，并确认人数。任何改动都要重新预览。收件人在消息创建时就已确定，只有已验证的地址才会收到。发送方式会拒绝的消息在预览时就会被拒绝并说明原因：腾讯云"
 " SES 只发送审核通过的模板，没有自己模板的消息会走通知模板，其变量限制为 800 字节。SMTP 接受任何消息。"
 
-#: ../developer/local-accounts.md:455
+#: ../developer/local-accounts.md:465
 msgid ""
 "One process at a time sends a message, under a claim another process may "
 "take over once it is 15 minutes old. Each recipient's outcome is recorded"
@@ -1350,11 +1367,11 @@ msgstr ""
 "同一时间只有一个进程发送一条群发消息，它持有一个认领，认领满 15 "
 "分钟后可被其他进程接管。每位收件人的结果在其邮件交出后立即记录，所以停下的发送进程不会重发；最多只有认领易手时正在发送的那一封可能收到两次。在此期间删除的账号会被跳过。"
 
-#: ../developer/local-accounts.md:461
+#: ../developer/local-accounts.md:471
 msgid "Stopping an account's work"
 msgstr "停止账号的工作"
 
-#: ../developer/local-accounts.md:463
+#: ../developer/local-accounts.md:473
 msgid ""
 "Revoking, suspending or deleting an account opens a termination record "
 "(`agent_local_access_terminations`) for the new version in the same "
@@ -1366,7 +1383,7 @@ msgstr ""
 "撤销、停用或删除账号时，会在同一事务中为新版本创建一条终止记录（`agent_local_access_terminations`）。从提交那一刻起，每个新的所有者请求、认领、目标轮次、等待中的消息、residency"
 " 建立和 residency 心跳都会被拒绝，所以此前已获准的 attempt 也无法建立或延长 residency。"
 
-#: ../developer/local-accounts.md:469
+#: ../developer/local-accounts.md:479
 msgid ""
 "`terminate_owner_access` (`application/owner_termination.py`) then stops "
 "the running work through the paths that already end work safely. It "
@@ -1382,7 +1399,7 @@ msgstr ""
 " residency "
 "并关闭被释放的成员进程。在成员全部属于该账号的每个沙箱组中，它冻结组内终端、终止它们，再解除冻结。与其他所有者的对话共享的组从不触碰。"
 
-#: ../developer/local-accounts.md:478
+#: ../developer/local-accounts.md:488
 msgid ""
 "A background pass retries open records every 30 seconds, up to 50 "
 "accounts per pass, under a per-account advisory lock. It closes a record "
@@ -1456,11 +1473,11 @@ msgstr "沙箱组终端与环境操作"
 msgid "Killed by a pass; retried at each check until the host acknowledges"
 msgstr "由清理轮次终止；每次检查都会重试，直到主机确认完成"
 
-#: ../developer/local-accounts.md:496
+#: ../developer/local-accounts.md:506
 msgid "Models"
 msgstr "模型"
 
-#: ../developer/local-accounts.md:498
+#: ../developer/local-accounts.md:508
 msgid ""
 "After approval, an owner adds a model connection under **Settings → "
 "Models** (`/settings/models`): a provider's Base URL, API key and model "
@@ -1476,7 +1493,7 @@ msgstr ""
 "中提供模型。这类模型的密钥留在控制平面，每个获准的所有者都能使用它列出的模型（[Provided models](operations.md"
 "#provided-models)）。"
 
-#: ../developer/local-accounts.md:505
+#: ../developer/local-accounts.md:515
 msgid ""
 "There is no per-account quota or allowance. Costs and limits belong to "
 "the provider key, the owner's or the deployment's, and separate Cloud "
@@ -1487,7 +1504,7 @@ msgstr ""
 "没有按账号的配额或额度。费用和限额都属于服务商密钥（所有者的或部署的）；不同的 Cloud Agent "
 "账号不会因此得到各自的服务商配额：同一服务商账号下的密钥共享该账号的额度。Cloud Agent 的沙箱和并发限制是另外一回事。"
 
-#: ../developer/local-accounts.md:511
+#: ../developer/local-accounts.md:521
 msgid ""
 "`GET /v1/agent/config` lists the provided sources and the owner's usable "
 "connections, and sets `model_connection_required: true` when neither "
@@ -1507,11 +1524,11 @@ msgstr ""
 "运行。验证和密钥处理见[所有者模型连接](operations.md#owner-model-connections)，Usage "
 "页面统计哪些内容见[用量](operations.md#usage)。"
 
-#: ../developer/local-accounts.md:522
+#: ../developer/local-accounts.md:532
 msgid "Reasoning levels"
 msgstr "推理级别"
 
-#: ../developer/local-accounts.md:524
+#: ../developer/local-accounts.md:534
 msgid ""
 "Only the provider's model listings say which reasoning levels a model "
 "takes, per model and per API. Nothing is inferred from a model's name, "
@@ -1532,7 +1549,7 @@ msgstr ""
 "的模型永远不会提供 `none` 这个级别。Anthropic 的 `GET /v1/models?limit=1000` 带有 "
 "`capabilities.effort`，适用于 Anthropic Messages。"
 
-#: ../developer/local-accounts.md:535
+#: ../developer/local-accounts.md:545
 msgid ""
 "Each model and API is then `supported` with its levels, `unsupported` "
 "when the provider declares none, or `unknown` with a reason: `not_read` "
@@ -1551,7 +1568,7 @@ msgstr ""
 "`conflicting_declarations`。OpenAI "
 "自己的列表和大多数自托管服务器什么都不声明，所以它们的模型始终是未知状态。不支持和未知都只留下 Auto 可选，输入框会说明是哪一种情况。"
 
-#: ../developer/local-accounts.md:544
+#: ../developer/local-accounts.md:554
 #, python-brace-format
 msgid ""
 "A save reads both listings for the models it verifies, with the "
@@ -1580,7 +1597,7 @@ msgstr ""
 "`kept_previous_efforts` 为 "
 "true，卡片会说明已保留上次从这份列表读取的结果；如果读到的那份列表改变了级别，卡片会先说明级别已更新。"
 
-#: ../developer/local-accounts.md:560
+#: ../developer/local-accounts.md:570
 msgid ""
 "When a refresh can read neither listing, it writes nothing. It then "
 "answers 404 or 409, as a write does, if the connection was deleted or "
@@ -1589,7 +1606,7 @@ msgstr ""
 "刷新时两份列表都读取失败，就不写入任何内容。这时如果连接在此期间已被删除或改动，刷新会像写入操作一样返回 404 或 409；否则返回 "
 "422，分为以下三种："
 
-#: ../developer/local-accounts.md:564
+#: ../developer/local-accounts.md:574
 msgid ""
 "`model_connection_key_refused` when the provider refused the key, which "
 "saving a new key fixes and a retry does not. The key was refused when "
@@ -1603,7 +1620,7 @@ msgstr ""
 " 401 拒绝了它，都说明密钥被拒绝了。从未读到过的列表拒绝密钥说明不了什么：OpenAI 自己的 Base URL 不管密钥是什么，都会拒绝 "
 "Anthropic 风格的请求。只有一份列表返回 403 也说明不了什么，防火墙或地区封锁同样会返回 403。"
 
-#: ../developer/local-accounts.md:571
+#: ../developer/local-accounts.md:581
 msgid ""
 "`model_connection_listing_unusable` when each listing failed in a way "
 "that reading again with the same key at the same Base URL repeats: no "
@@ -1617,7 +1634,7 @@ msgstr ""
 "501）；拒绝（401/403），但不算作密钥被拒；重定向；读取时不允许使用的地址；请求被拒（400、413 或 422）；或者返回的内容超过 1"
 " MiB 上限。卡片会说明重试也无济于事。"
 
-#: ../developer/local-accounts.md:577
+#: ../developer/local-accounts.md:587
 msgid ""
 "`model_connection_listing_unavailable` when a listing failed in a way "
 "that may pass, such as a timeout, a 5xx, a rate limit (429), an "
@@ -1628,7 +1645,7 @@ msgstr ""
 "`model_connection_listing_unavailable`：某份列表的失败可能是暂时的，比如超时、5xx、限流（429）、意料之外的状态码，或者返回的内容不是模型列表，因为有些网关遇到暂时性错误时也以"
 " 200 状态码返回。卡片会提示稍后重试。"
 
-#: ../developer/local-accounts.md:582
+#: ../developer/local-accounts.md:592
 msgid ""
 "A provided connection has no refresh: a model's levels are read when it "
 "is verified, that is, when the connection is created or gets a new key or"
@@ -1637,7 +1654,7 @@ msgstr ""
 "部署提供的连接没有刷新操作：模型的级别在模型验证时读取，也就是连接创建、换了新密钥或新 Base URL 时，以及 **Read models "
 "again** 加入该模型时。"
 
-#: ../developer/local-accounts.md:586
+#: ../developer/local-accounts.md:596
 msgid ""
 "`GET /v1/agent/config` gives the composer, per model and agent, the "
 "levels it offers besides Auto (`model_efforts`, with a status and "
@@ -1664,7 +1681,7 @@ msgstr ""
 "`offered_efforts`。后续消息像继承模型一样继承上一轮的级别，并按它将要运行的级别检查；`\"auto\"` "
 "会清除继承来的级别。控制平面从不重命名级别，不会把它就近换成别的级别，也不会丢弃它。"
 
-#: ../developer/local-accounts.md:599
+#: ../developer/local-accounts.md:609
 msgid ""
 "Auto adds nothing to the launch, and each CLI then sends its own default:"
 " none, except Claude Code, which sends `output_config.effort: high`. A "
@@ -1690,7 +1707,7 @@ msgstr ""
 "`reasoning_effort` 发送。它从不转发 CLI 自己的字段，所以选 Auto "
 "时服务商收不到任何级别。级别是成员进程启动标识的一部分，所以换了级别的轮次会启动新的成员进程。"
 
-#: ../developer/local-accounts.md:611
+#: ../developer/local-accounts.md:621
 msgid ""
 "Code: "
 "[`domain/model_efforts.py`](../../apps/backend/cloud_agent/domain/model_efforts.py),"
@@ -1703,11 +1720,11 @@ msgstr ""
 " 和 "
 "[`protocol_compat/gate.py`](../../apps/backend/cloud_agent_shared/protocol_compat/gate.py)。"
 
-#: ../developer/local-accounts.md:615
+#: ../developer/local-accounts.md:625
 msgid "Data model and tests"
 msgstr "数据模型与测试"
 
-#: ../developer/local-accounts.md:617
+#: ../developer/local-accounts.md:627
 msgid ""
 "The account tables are `agent_local_*`, created by the schema baseline "
 "(`apps/backend/migrations/versions/baseline/accounts.py`). Sign-in "
@@ -1720,7 +1737,7 @@ msgstr ""
 "`agent_local_*`，由数据库结构基线创建（`apps/backend/migrations/versions/baseline/accounts.py`）。登录标识（`agent_local_login_identities`）和密码（`agent_local_password_credentials`）分开存放。账号"
 " ID 是一个永不改变的 ULID。账号拥有的一切都通过这个 ID（`user_id`）指向它，从不通过邮箱、手机号或角色。"
 
-#: ../developer/local-accounts.md:624
+#: ../developer/local-accounts.md:634
 msgid ""
 "The rules, credentials, mail and parity features have unit tests "
 "(`tests/unit/test_local_account_*.py`, "
@@ -1738,11 +1755,11 @@ msgstr ""
 "Postgres 运行（`make test-db-local`）；其中的模型测试使用假的服务商并禁止其他外部调用，所以不算真实服务商或 Kata"
 " 验收。Web 应用的 `Account*.test.tsx` 文件用模拟的 API 响应覆盖这些页面。"
 
-#: ../developer/local-accounts.md:634
+#: ../developer/local-accounts.md:644
 msgid "Reused code"
 msgstr "复用代码"
 
-#: ../developer/local-accounts.md:636
+#: ../developer/local-accounts.md:646
 msgid ""
 "The password hashing and policy, the sign-up, sign-in, verification and "
 "recovery behavior, the mail templates and the abuse limits are adapted "
@@ -1760,7 +1777,7 @@ msgstr ""
 " Harvard SEAS，与本仓库的许可证和版权方相同）。每个改编的模块都注明了来源文件。没有任何代码导入 `serving.*`，也不共享 "
 "HybridInference 的数据库、会话、密钥或令牌。"
 
-#: ../developer/local-accounts.md:645
+#: ../developer/local-accounts.md:655
 msgid ""
 "Where Cloud Agent differs: a pending account can sign in; signing up with"
 " a registered address changes nothing; a used link is refused; abuse "
