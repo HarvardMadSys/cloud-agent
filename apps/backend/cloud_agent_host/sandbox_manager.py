@@ -23,6 +23,10 @@ import uvicorn
 from fastapi import FastAPI
 
 from cloud_agent_host import sandbox_manager_profiling_policy
+from cloud_agent_host.archive.sandbox_archive_presigned import (
+    PresignedS3ArchiveClient,
+    RelayArchiveSigner,
+)
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archives import safe_archive_error_type
 from cloud_agent_host.archive.sandbox_checkpoints import (
@@ -123,8 +127,15 @@ def _archive_parts(
     retained_manager: ChatSandboxManager | None,
     archive_service: SandboxArchiveService | None,
     archive_controller: SandboxArchiveController | None,
+    *,
+    token: str,
 ) -> tuple[SandboxArchiveController | None, SandboxCheckpointStore | None]:
-    """The archive controller this app uses, and the checkpoint store it built for it."""
+    """The archive controller this app uses, and the checkpoint store it built for it.
+
+    Its S3 requests are signed by the control plane, asked through this
+    host's archive relay with the sandbox manager's own ``token``: the
+    sandbox manager holds no S3 credential and no host credential.
+    """
     if archive_service is not None and archive_controller is not None:
         raise ValueError("sandbox archive service and controller are mutually exclusive")
     if archive_service is not None or archive_controller is not None or retained_manager is None:
@@ -147,6 +158,7 @@ def _archive_parts(
     controller = SandboxArchiveController(
         retained_manager,
         namespace=retained_manager.backend.sandbox_namespace,
+        s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
         initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
     )
@@ -360,7 +372,7 @@ def create_app(
         ChatSandboxManager(sandbox) if isinstance(sandbox, ContainerBackend) else None
     )
     archive_controller, checkpoint_store = _archive_parts(
-        retained_manager, sandbox_archive_service, sandbox_archive_controller
+        retained_manager, sandbox_archive_service, sandbox_archive_controller, token=expected_token
     )
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,

@@ -398,8 +398,8 @@ def _save_snapshot(
 
     The marker names the snapshot, the repository's own files and history are
     removed (a workspace started from it imports its own), and the stopped
-    container is committed and uploaded by the sandbox manager, which holds
-    the bucket's credentials.
+    container is committed and uploaded by the sandbox manager, through
+    requests the control plane signs for this host.
     """
     from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
     from cloud_agent_host.turn.source_preparation import SAFE_DIRECTORY_ENV

@@ -56,6 +56,42 @@ Validating the new `CHECK` reads the table once while holding its lock, which
 the revision waits at most five seconds for. The downgrade accepts `migration`
 again.
 
+### Hosts no longer hold an S3 credential
+
+The control plane now signs each archive request a host makes
+([Archive requests](operations.md#archive-requests)). Each host stack gains the
+`archive-relay` service, built from the runner image, which passes its Sandbox
+Manager's requests on with the host's credential; `sandbox_host.sh up` starts
+it, and the local stack runs it too. A saved access key is no longer sent to
+hosts.
+
+- **Permissions.** Before deploying, grant the control plane's AWS identity, or
+  the saved access key, the permissions listed under
+  [Sandbox archives](operations.md#sandbox-archives), `s3:GetBucketVersioning`
+  included. Once every host runs this release and archives, checkpoint restores
+  and snapshots have worked on it, remove the bucket's permissions from the
+  hosts' own identities. Keep them until then: a rollback to the previous
+  release needs them.
+- **Rollout.** Deploy hosts and the control plane together, as for every
+  release. Until the control plane is replaced, a host of this release has
+  every archive request answered 404 and handles it as a failed S3 request:
+  deferred initial archives and snapshot deletions wait for their next retry, a
+  restore returns its group to `cold` for a later attempt, and a clean stop
+  fails as it would with S3 unreachable. A host of the previous release that
+  uses a saved access key gets the policy without the key from the new control
+  plane: its Sandbox Manager refuses the changed policy, and the host claims
+  nothing until it is redeployed.
+- **Migration.** `0147_host_archive_namespace` adds the nullable
+  `agent_runner_hosts.archive_namespace` column, where the control plane records
+  the one lifecycle archive namespace a host's credential may use, the first
+  named by a lifecycle request granted to it after enrolling (the SHA-256
+  digest of its Compose project name, which is not secret), and changes no row. It waits at most five seconds for the
+  table's lock, which heartbeats contend for, and fails without a change when it
+  cannot get it; apply it again. The control plane being replaced never reads
+  the column, so it serves on this revision until its replacement does. The
+  downgrade drops the column; after the next upgrade, each host records its
+  namespace again with its first lifecycle archive.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:

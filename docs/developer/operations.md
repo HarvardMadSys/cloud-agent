@@ -1756,16 +1756,17 @@ bucket defaults to `freeinference`.
 The card saves, as one revision, the bucket, enabled state, AWS region, the
 credentials, and (under Advanced) the maximum compressed archive size, multipart
 threshold and part size. Uploads send eight parts at a time, so one upload holds
-up to 64 MiB in memory at the default 8 MiB part size. Authenticate with an AWS
-access key or with the workload-identity pair: a customer-managed KMS key ARN and
-the expected 12-digit bucket owner. With an access key the pair is optional, and
-uploads use SSE-S3 unless a KMS key is set. The secret is write-only, encrypted
-at rest, sent to the sandbox manager on the authenticated heartbeat channel and
-kept only in its memory; it never enters a container or the audit row. Updates
-carry the revision last read, so two administrators cannot overwrite each other.
-The API is admin-only `GET` and `PUT` `/admin/agent/sandbox-archive-settings`.
-Do not put the policy or an access key in `.env`. To inspect the policy and its
-rollout in Postgres:
+up to 64 MiB in memory at the default 8 MiB part size. Hosts hold no S3
+credential: the control plane signs every archive request
+([Archive requests](#archive-requests)), with an AWS access key saved here or
+with its own workload identity, which needs the pair of a customer-managed KMS
+key ARN and the expected 12-digit bucket owner. With an access key the pair is
+optional, and uploads use SSE-S3 unless a KMS key is set. The secret is
+write-only and encrypted at rest; only the control plane uses it, and it never
+reaches a host, a container or the audit row. Updates carry the revision last
+read, so two administrators cannot overwrite each other. The API is admin-only
+`GET` and `PUT` `/admin/agent/sandbox-archive-settings`. Do not put the policy
+or an access key in `.env`. To inspect the policy and its rollout in Postgres:
 
 ```sql
 SELECT sandbox_archive_settings,
@@ -1780,8 +1781,9 @@ FROM agent_runner_hosts
 ORDER BY host;
 ```
 
-The bucket must have versioning enabled. Grant the hosts' AWS workload identity,
-or the access key:
+The bucket must have versioning enabled; the control plane checks it before it
+signs a write. Grant the control plane's AWS identity (its workload role, or the
+saved access key):
 
 - `s3:GetBucketVersioning` on `arn:aws:s3:::<bucket>`;
 - `s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` prefix,
@@ -1792,6 +1794,9 @@ or the access key:
 - optionally, for snapshot cleanup, `s3:DeleteObject` and
   `s3:DeleteObjectVersion` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/env/*`
   (see [Environment installation snapshots](#environment-installation-snapshots)).
+
+Hosts need none of these: once every host runs a release with the archive relay,
+remove whatever S3 and KMS access their own identities had to the bucket.
 
 Configure lifecycle retention and access logging on the bucket, with an
 `AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. The card
@@ -1835,8 +1840,8 @@ it, but checkpoints and snapshots are read back by object version, so those in
 the previous bucket cannot be restored. Change it only when no retained group
 still needs a checkpoint from the previous bucket:
 
-1. Keep the previous bucket writable by every host's identity and the saved
-   access key (old and new), with its KMS key usable, until every host has
+1. Keep the previous bucket writable by the control plane's identity and the
+   saved access key (old and new), with its KMS key usable, until every host has
    reported the new revision and no final archive is pending. A stop fenced
    before its host applied the new revision still finishes in the previous
    bucket, and its group refuses every start and deletion until it does.
@@ -1863,6 +1868,63 @@ still needs a checkpoint from the previous bucket:
 A snapshot in the previous bucket stays on offer, but only a host that already
 holds its image can use it; elsewhere the load fails as `unavailable` and the
 group installs in full.
+
+#### Archive requests
+
+The Sandbox Manager does a host's archive I/O without an S3 credential. For each
+batch of S3 requests it is about to make, it asks the host's archive relay
+(`archive-relay` in `deploy/host/docker-compose.sandbox.yml`), which checks the
+Sandbox Manager's token, adds the host's `aht.` credential and forwards the batch
+to `POST /v1/agent/host/archive-requests` through the control-plane tunnel. The
+relay carries these batches and nothing else; it has no Docker socket and no
+place on the relay network. The control plane answers with presigned requests,
+valid for at most 5 minutes, which the Sandbox Manager sends to S3 itself, so
+archive bytes never pass through the control plane.
+
+Each request is one exact operation on one object: `HEAD`; `GET`, whole or a
+byte range, of the version recorded for the object; `PUT` with the SHA-256
+checksum and the encryption signed in; a multipart upload's create, parts,
+complete and abort; or `DELETE` of a snapshot version. An object written once is
+written, by `PUT` or by completing its parts, only with `If-None-Match: *`. The
+bucket, encryption and expected bucket owner come from the policy, never from
+the host. Each key is checked against what the host holds at that moment:
+
+- lifecycle archives of a sandbox it holds, at the generation it holds it;
+- checkpoints written for a group it holds, or read by the host restoring a
+  group from that exact object and version, under the attempt's live lease;
+- environment snapshots it is building, under its build's live lease, one a
+  live attempt of its may start from, or one whose deletion it was handed.
+
+A lifecycle key also names a namespace: the SHA-256 digest of the host's Compose
+project name, which is not secret and which hosts may share. The first
+lifecycle request granted to the host after it enrolls pins its credential to
+the namespace it names, and later requests must name the same; a refused
+request pins nothing. What keeps one host out of another's lifecycle archives
+is the sandbox and generation it must hold, not the namespace.
+
+Anything else refuses the whole batch with 403 `archive_request_refused`, logged
+with the host, action, key and reason. A removed or revoked host's credential
+no longer authenticates, so nothing more is signed for it. The other refusals
+are 409 `archives_disabled`, `archive_policy_changed` (the policy names another
+bucket) and `archive_versioning_disabled`, and 503 `archive_policy_unreadable`
+and `archive_storage_unavailable` (logged as `archive_request_signing_failed`).
+The relay logs `archive_relay_not_enrolled`, `archive_relay_unreachable` and
+`archive_relay_refused`. The Sandbox Manager handles any of these as a failed S3
+request, never as a missing object or a failed condition.
+
+**What a host can still do.** Within these checks, a host can:
+
+- write any number of checkpoint objects under a sandbox it holds, at that
+  generation, since the checkpoint id is its own choice;
+- complete a multipart upload into an object larger than its metadata declares,
+  up to about 51 GiB (at most 820 parts of at most 64 MiB each), since S3 does
+  not compare the declared size with the object it assembles;
+- replace a sandbox's final lifecycle archive, while bucket versioning keeps the
+  older versions;
+- have writes signed for up to a minute after bucket versioning is suspended,
+  since the control plane reuses an `Enabled` answer for 60 seconds;
+- use the URLs it was already given for up to 5 minutes after it is removed or
+  revoked.
 
 #### Restorable checkpoints
 
@@ -1929,7 +1991,8 @@ Sandbox Manager:
 4. loads it, creates the container with the group's limits and network, and
    resumes each native session.
 
-Restores need only the archive permissions hosts already have. Downloads are
+Restores need no permission beyond the archive grant: the control plane signs
+the restoring host's downloads. Downloads are
 unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`. The loaded
 image,
 `freeinference-checkpoint/<sandbox hash>:<checkpoint id>`, is removed with its
@@ -1996,7 +2059,8 @@ stored like a checkpoint.
   confirmation, such as one from a host whose lease ran out and whose deletion
   was handed on, is answered 409 `snapshot_deletion_not_held`; the host logs
   `environment_snapshot_deletion_not_held` and goes on. Without the optional
-  delete permissions, the host logs `environment_snapshot_delete_failed` and
+  delete permissions on the control plane's identity, the host logs
+  `environment_snapshot_delete_failed` and
   retries; as a backstop, give the `cloud-agent/sandbox/env/` prefix a lifecycle
   rule that expires current versions after 30 days and noncurrent ones after 1
   day.
@@ -2450,9 +2514,9 @@ deploy/host/sandbox_host.sh status
 deploy/host/sandbox_host.sh down
 ```
 
-`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager,
-the two tunnels and two networks: the stack's own network and the route-less
-relay network.
+`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager
+and its archive relay ([Archive requests](#archive-requests)), the two tunnels
+and two networks: the stack's own network and the route-less relay network.
 
 | Variable | Notes |
 | --- | --- |

@@ -323,7 +323,7 @@ delete a host whose fence is active
 
 | Table | What a row is | Created in |
 |---|---|---|
-| `agent_runner_hosts` | One host, by its enrollment name: its `status` (`enrolling`, `online`, `draining`, `offline` or `disabled`), the hash of its credential, its slots, capacity and reported settings, its drain fence, and the server node it runs on. | `baseline/hosts.py` |
+| `agent_runner_hosts` | One host, by its enrollment name: its `status` (`enrolling`, `online`, `draining`, `offline` or `disabled`), the hash of its credential, its slots, capacity and reported settings, its drain fence, the server node it runs on, and the lifecycle archive namespace named by the first lifecycle request granted to it since enrolling, the only one its credential may then use (the SHA-256 digest of its Compose project name, which is not secret). | `baseline/hosts.py` |
 | `agent_runner_policy` | The fleet's policy: the host new chats are pinned to, if any, runtime versions, and host, archive and server defaults. The archive's access key is encrypted under the settings root key. | `baseline/hosts.py` |
 | `agent_host_enroll_tokens` | One single-use enrollment token for one host name, stored as its hash and valid for 15 minutes. | `baseline/hosts.py` |
 | `agent_host_admission_holds` | One restriction on what a host may admit (no new groups, or no claims at all), held for one purpose (bootstrap, lease deadline, retirement, rotation, autoscaling or move-out) until that purpose lifts it. A hold never changes the host's status. | `baseline/hosts.py` |

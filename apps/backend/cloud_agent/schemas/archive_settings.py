@@ -68,22 +68,23 @@ class SandboxArchiveSettingsResponse(BaseModel):
 
 
 class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
-    """Heartbeat copy. Includes the secret and omits empty credential fields.
+    """Heartbeat copy: the policy without its access key.
 
-    An unset access key does not appear on the wire. The admin configured flag
-    is not part of this payload.
+    A host holds no S3 credential; the control plane signs each of its
+    archive requests. ``access_key_auth`` says that the policy has a key,
+    which spares it the KMS key and bucket owner a workload identity needs.
+    The admin configured flag is not part of this payload.
     """
 
-    aws_secret_access_key: str = ""
+    access_key_auth: bool = False
 
     @model_serializer(mode="wrap")
-    def _omit_empty_credentials(self, handler: Any) -> dict[str, Any]:
+    def _omit_credentials(self, handler: Any) -> dict[str, Any]:
         data = handler(self)
-        if not data.get("aws_access_key_id"):
-            data.pop("aws_access_key_id", None)
-        if not data.get("aws_secret_access_key"):
-            data.pop("aws_secret_access_key", None)
+        data.pop("aws_access_key_id", None)
         data.pop("aws_secret_access_key_configured", None)
+        if not data.get("access_key_auth"):
+            data.pop("access_key_auth", None)
         # Only an explicit opt-out goes on the wire; omission is the default.
         if not (data.get("enabled") and data.get("checkpoints_enabled") is False):
             data.pop("checkpoints_enabled", None)
@@ -96,17 +97,23 @@ class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
         del core_schema, handler
         schema = SandboxArchiveSettingsResponse.model_json_schema()
         properties = dict(schema["properties"])
+        properties.pop("aws_access_key_id", None)
         properties.pop("aws_secret_access_key_configured", None)
-        properties["aws_secret_access_key"] = {
-            "default": "",
-            "description": "Included only when an access key is configured.",
-            "title": "Aws Secret Access Key",
-            "type": "string",
+        properties["access_key_auth"] = {
+            "default": False,
+            "description": (
+                "Whether the control plane signs with a saved access key. Included only when true."
+            ),
+            "title": "Access Key Auth",
+            "type": "boolean",
         }
         return {
             **schema,
             "title": "HostSandboxArchiveSettings",
-            "description": "Archive policy delivered to a sandbox manager. Empty access-key fields are omitted.",
+            "description": (
+                "Archive policy delivered to a sandbox manager, without an access key: the "
+                "control plane signs every archive request a host makes."
+            ),
             "properties": properties,
         }
 

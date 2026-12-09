@@ -280,6 +280,30 @@ def test_every_docker_socket_holder_is_known_and_read_only(compose: dict) -> Non
         assert all(m.endswith(":ro") for m in mounts), f"{name}: {mounts}"
 
 
+def test_the_host_credential_is_held_by_the_runner_and_read_by_the_archive_relay(
+    compose: dict,
+) -> None:
+    """The credential under the state root is the host's identity to the control plane.
+
+    The runner enrolled for it and keeps it. The archive relay reads it, and
+    cannot change it, to have the sandbox manager's archive requests signed:
+    it answers only the sandbox manager, on the stack's own network. No other
+    service mounts the directory; the sandbox manager gets the archive and
+    receipt children, never the parent the credential sits in.
+    """
+    root = "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}"
+    holders = {
+        name: mounts
+        for name, svc in compose["services"].items()
+        if (mounts := [m for m in _mounts(svc) if m.startswith(f"{root}:")])
+    }
+    assert holders == {"runner": [f"{root}:{root}"], "archive-relay": [f"{root}:{root}:ro"]}
+    relay = compose["services"]["archive-relay"]
+    assert relay["environment"]["AGENT_HOST_CREDENTIAL_FILE"] == f"{root}/credential"
+    assert relay["networks"] == ["internal"]
+    assert "ports" not in relay
+
+
 def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:
     """A defaulted image name is how a host silently runs something else."""
     assert ":?" in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_IMAGE"]

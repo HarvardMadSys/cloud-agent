@@ -11,7 +11,10 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
-from cloud_agent_host.service.runtime_settings import RuntimeSettings
+from cloud_agent_host.service.runtime_settings import (
+    RuntimeSettings,
+    SandboxArchiveRuntimeSettings,
+)
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 
 LOCAL = {
@@ -285,3 +288,32 @@ def test_first_adoption_and_reset_replace_legacy_environment_values():
     settings.apply({})
     assert settings.turn_settings() == LOCAL
     assert settings.report()[0]["terminal_max_sessions"] == 64
+
+
+def test_the_sandbox_manager_is_offered_the_archive_policy_without_an_access_key():
+    """The runner relays the policy alone; the control plane signs the manager's S3 requests."""
+    offered: list[dict] = []
+
+    def sandbox_manager(policy: dict) -> dict:
+        offered.append(policy)
+        return {"applied_revision": policy["revision"]}
+
+    archive = SandboxArchiveRuntimeSettings(sandbox_manager)
+    key_id, secret = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+
+    assert archive.apply(
+        {
+            "enabled": True,
+            "region": "us-east-1",
+            "aws_access_key_id": key_id,
+            "aws_secret_access_key": secret,
+            "revision": 3,
+        }
+    )
+
+    assert archive.ready
+    assert archive.report() == 3
+    [policy] = offered
+    assert key_id not in json.dumps(policy)
+    assert secret not in json.dumps(policy)
+    assert policy["access_key_auth"] is True

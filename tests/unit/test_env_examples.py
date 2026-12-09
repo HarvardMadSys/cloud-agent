@@ -93,7 +93,7 @@ def test_compose_accepts_the_new_token_alone_and_still_rejects_missing_credentia
     rendered = render()
     assert rendered.returncode == 0, rendered.stderr
     services = json.loads(rendered.stdout)["services"]
-    for name in ("sandbox-manager", "runner"):
+    for name in ("sandbox-manager", "runner", "archive-relay"):
         assert (
             services[name]["environment"]["AGENT_SANDBOX_MANAGER_TOKEN"]
             == "test-manager-credential"

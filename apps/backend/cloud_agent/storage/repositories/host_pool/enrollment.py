@@ -206,6 +206,10 @@ class EnrollmentMixin(HostPoolBase):
                     settings_applied = NULL,
                     settings_local = NULL,
                     sandbox_archive_settings_applied_revision = NULL,
+                    -- The lifecycle archive namespace is the replaced
+                    -- runner's deployment; the new one's first lifecycle
+                    -- request records its own.
+                    archive_namespace = NULL,
                     slots_used = (
                         SELECT count(*) FROM agent_attempts
                         WHERE host_id = EXCLUDED.host AND status = 'running'
