@@ -3414,8 +3414,12 @@ control plane's model relay (`create_model_relay_app`, port 8002), which
 resolves the placeholder to the running turn, checks that the turn runs on that
 connection, forwards only the inference and model-listing paths an agent CLI
 calls, for listed models, to the connection's Base URL with the deployment's
-key, and records what the answer says it used. Stop, a finished turn, a rotated
-residency or a removed host takes effect on the next request.
+key, and records what the answer says it used. Of a request's query it forwards
+only what the CLIs send there (`beta=true`, and a listing's `limit`,
+`after_id` and `before_id`), written out again from the values it checked, and
+answers any other parameter with `400 query_not_allowed`: a gateway may read a
+`model` there over the body's. Stop, a finished turn, a rotated residency or a
+removed host takes effect on the next request.
 
 **Models and prices.** The save reads the provider's listing (`GET …/models`) and
 offers what it lists, so limit the key at the provider to the models you want to

@@ -481,11 +481,12 @@ sixteen) to every admitted owner alike, with no setup on their part
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
-  calls, matched whole, for a model the connection lists, and refuses any
-  credential but its own placeholder, so no sandbox presents a provider key
-  here. Nothing falls back between a provided connection and an owner's own.
-  The one owner connection it serves is a relayed one, with that owner's own
-  key ([Owner model connections](#owner-model-connections)).
+  calls, matched whole, with only the query parameters those CLIs send, for a
+  model the connection lists, and refuses any credential but its own
+  placeholder, so no sandbox presents a provider key here. Nothing falls back
+  between a provided connection and an owner's own. The one owner connection
+  it serves is a relayed one, with that owner's own key
+  ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
   key bound what the deployment spends.
 - Accepted: an owner can relay their own running turn's requests to something

@@ -19,17 +19,19 @@ key is what caps spending.
 
 **The relay's routes.** The model relay forwards exactly the inference and
 listing paths an agent CLI calls under the connection's Base URL, matched
-whole, and nothing else under that prefix.
+whole, and nothing else under that prefix; and of a request's query, only the
+parameters those CLIs send on that path.
 
 See "Provided models" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from cloud_agent.domain.model_usage import CHAT, MESSAGES, RESPONSES, TokenUsage
 from cloud_agent_shared.model_connections import anthropic_base_url
@@ -169,6 +171,37 @@ class RelayRoute:
     #: The inference API an answer on this path is read as
     #: (``domain.model_usage``); empty where nothing is recorded.
     api: str = ""
+    #: The query parameters an agent CLI sends on this path, each with the
+    #: pattern its value must match whole (:func:`relay_query`).
+    query: tuple[tuple[str, str], ...] = ()
+
+
+#: The query parameters the agent CLIs send on the relay's paths, with the
+#: values they send. Anthropic's SDK marks each beta endpoint it calls with
+#: ``beta=true``, which Claude Code sends on ``/v1/messages`` and
+#: ``count_tokens``. A listing may carry Claude Code's gateway discovery's
+#: ``limit=1000``, and the SDK's paging, ``after_id`` and ``before_id``, beside
+#: ``beta``. Codex, OpenCode, Kilo and pi send none (as the pinned CLIs did in
+#: 2026-12). A gateway may read any other parameter as an instruction: a
+#: LiteLLM proxy takes a ``model`` there over the one the relay admitted from
+#: the body. A CLI that starts sending another one belongs here.
+_BETA = (("beta", "true"),)
+_LISTED_ID = r"[A-Za-z0-9._:@/+-]{1,256}"
+_LISTING = (
+    *_BETA,
+    ("limit", r"[1-9][0-9]{0,3}"),
+    ("after_id", _LISTED_ID),
+    ("before_id", _LISTED_ID),
+)
+
+
+class RelayQueryRefused(ValueError):
+    """A request's query names a parameter its path does not take, or a value it does not."""
+
+    def __init__(self, parameter: str) -> None:
+        """Name the first ``parameter`` that is refused."""
+        super().__init__(parameter)
+        self.parameter = parameter
 
 
 def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
@@ -185,16 +218,40 @@ def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
     routes: dict[tuple[str, str], RelayRoute] = {
         ("POST", f"{openai}/chat/completions"): RelayRoute(True, anthropic=False, api=CHAT),
         ("POST", f"{openai}/responses"): RelayRoute(True, anthropic=False, api=RESPONSES),
-        ("GET", f"{openai}/models"): RelayRoute(inference=False, anthropic=False),
-        ("POST", f"{anthropic}/v1/messages"): RelayRoute(True, anthropic=True, api=MESSAGES),
+        ("GET", f"{openai}/models"): RelayRoute(False, anthropic=False, query=_LISTING),
+        ("POST", f"{anthropic}/v1/messages"): RelayRoute(
+            True, anthropic=True, api=MESSAGES, query=_BETA
+        ),
         ("POST", f"{anthropic}/v1/messages/count_tokens"): RelayRoute(
-            inference=False, anthropic=True
+            inference=False, anthropic=True, query=_BETA
         ),
     }
     # Claude Code and an OpenAI client both list ``…/v1/models``; where the two
     # spellings are one path, the OpenAI shape already listed above stands.
-    routes.setdefault(("GET", f"{anthropic}/v1/models"), RelayRoute(False, anthropic=True))
+    routes.setdefault(
+        ("GET", f"{anthropic}/v1/models"), RelayRoute(False, anthropic=True, query=_LISTING)
+    )
     return routes.get((method.upper(), raw_path))
+
+
+def relay_query(route: RelayRoute, query: str) -> str:
+    """The query the relay forwards on ``route``, rebuilt from ``query``; or refuse.
+
+    ``query`` is the request's query string as sent. Each of its parameters
+    must be one ``route`` takes, given once, with a value its pattern matches
+    whole; :class:`RelayQueryRefused` names the first that is not. A repeat is
+    refused because a gateway may read the first where this reads the last.
+    The query forwarded is written here from the values read, so the provider
+    reads exactly what was checked, however the request spelled it.
+    """
+    accepted = dict(route.query)
+    read: dict[str, str] = {}
+    for name, value in parse_qsl(query, keep_blank_values=True):
+        pattern = accepted.get(name)
+        if pattern is None or name in read or re.fullmatch(pattern, value) is None:
+            raise RelayQueryRefused(name)
+        read[name] = value
+    return urlencode(list(read.items()))
 
 
 def is_messages_path(raw_path: str) -> bool:
@@ -207,11 +264,13 @@ __all__ = [
     "OPERATOR_CONNECTION_KEY_DOMAIN",
     "TOKENS_PER_PRICE",
     "ModelPrices",
+    "RelayQueryRefused",
     "RelayRoute",
     "first_usable_model",
     "is_messages_path",
     "listed_prices",
     "model_prices",
+    "relay_query",
     "relay_route",
     "request_cost",
 ]

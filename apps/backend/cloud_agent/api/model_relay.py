@@ -24,8 +24,12 @@ agent CLI calls under that URL are forwarded, matched whole
 (:func:`cloud_agent.domain.operator_models.relay_route`), and only for a model
 the connection lists. A credential that is not a placeholder is refused, not
 passed on: no sandbox presents a provider key here. Of a request's headers
-only a short list goes on (``_FORWARDED_HEADERS``): a sandbox borrows the
-deployment's key, not what a header can make that key do.
+only a short list goes on (``_FORWARDED_HEADERS``), and of its query only the
+parameters an agent CLI sends on that path, rewritten from what was checked
+(:func:`cloud_agent.domain.operator_models.relay_query`); any other parameter
+is refused. A sandbox borrows the deployment's key, not what a header or a
+query parameter can make that key do: a gateway may take a ``model`` from the
+query over the one the body names.
 
 **A request's use is recorded here, outside the sandbox.** The answer to an
 inference request names the tokens it used (``domain.model_usage``); when it
@@ -96,7 +100,13 @@ from cloud_agent.application.model_connections import (
 from cloud_agent.application.model_sign_in_secret import secret_headers
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_usage import TokenUsage, UsageReader, estimated_prompt_tokens
-from cloud_agent.domain.operator_models import is_messages_path, relay_route, request_cost
+from cloud_agent.domain.operator_models import (
+    RelayQueryRefused,
+    is_messages_path,
+    relay_query,
+    relay_route,
+    request_cost,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
@@ -258,6 +268,8 @@ class _Admitted:
     caller: dict[str, Any]
     #: The path's route; ``None`` until the caller's connection is known.
     route: RelayRoute | None = None
+    #: The query forwarded with the path, as the relay wrote it; empty for none.
+    query: str = ""
     model: str | None = None
     prices: ModelPrices | None = None
     #: The request's text as input tokens: what is recorded as its input
@@ -619,9 +631,23 @@ async def _admit(
     if route is None:
         raise _Refused(404, "not_found", "This relay does not forward that path.")
     admitted.route = route
+    admitted.query = _query(route, request.url.query)
     if route.inference:
         _admit_inference(admitted, model, document, keys)
     return admitted, presented[0], body
+
+
+def _query(route: RelayRoute, query: str) -> str:
+    """The query to forward with ``route``'s path, or refuse the request."""
+    try:
+        return relay_query(route, query)
+    except RelayQueryRefused as refused:
+        raise _Refused(
+            400,
+            "query_not_allowed",
+            f"This relay does not forward the query parameter {refused.parameter[:64]!r} "
+            "on this path.",
+        ) from None
 
 
 async def _send(
@@ -651,8 +677,7 @@ async def _send(
     except CheckStop:
         raise unreachable from None
     origin = httpx.URL(base_url).copy_with(raw_path=b"/")
-    query = request.url.query
-    target = raw_path + (f"?{query}" if query else "")
+    target = raw_path + (f"?{admitted.query}" if admitted.query else "")
     try:
         upstream = client.build_request(
             request.method,

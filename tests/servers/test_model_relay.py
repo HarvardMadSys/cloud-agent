@@ -547,6 +547,79 @@ async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
     assert provider.requests == [] and store.charges == []
 
 
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        # A LiteLLM proxy takes a ``model`` from the query over the body's.
+        ("/v1/chat/completions", "model=model-9"),
+        ("/v1/responses", "model=model-9"),
+        ("/v1/messages", "beta=true&model=model-9"),
+        ("/v1/messages", "model=model-9&beta=true"),
+        ("/v1/messages/count_tokens", "beta=true&model=model-9"),
+        # Another spelling of ``model`` is still ``model``, and still refused.
+        ("/v1/chat/completions", "%6dodel=model-9"),
+        ("/v1/chat/completions", "Model=model-9"),
+        # Parameters no agent CLI sends, on any path.
+        ("/v1/chat/completions", "api-version=2024-10-21"),
+        ("/v1/chat/completions", "stream=true"),
+        ("/v1/chat/completions", "beta=true"),
+        ("/v1/responses", "limit=1"),
+        ("/v1/messages", "beta=false"),
+        ("/v1/messages", "Beta=true"),
+        ("/v1/messages", "beta"),
+        # A repeat, which a gateway may read the first of.
+        ("/v1/messages", "beta=true&beta=true"),
+        # ``;`` separates nothing here, so the value is not ``true``.
+        ("/v1/messages", "beta=true;model=model-9"),
+    ],
+)
+async def test_a_query_parameter_no_agent_cli_sends_is_refused(path, query) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, path=f"{path}?{query}")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "query_not_allowed"
+    assert provider.requests == [] and store.charges == []
+
+
+async def test_a_refused_query_names_the_parameter() -> None:
+    response = await _send(_Store(), _Provider(), path="/v1/chat/completions?model=model-9")
+    assert "'model'" in response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query"),
+    [
+        ("POST", "/v1/messages", "beta=true"),
+        ("POST", "/v1/messages/count_tokens", "beta=true"),
+        # Claude Code's gateway discovery, and Anthropic's SDK paging a listing.
+        ("GET", "/v1/models", "limit=1000"),
+        ("GET", "/v1/models", "beta=true&limit=20&after_id=model-1&before_id=model-2"),
+    ],
+)
+async def test_the_query_parameters_agent_clis_send_go_on_unchanged(method, path, query) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, method, f"{path}?{query}")
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert str(sent.url) == f"https://provider.example{path}?{query}"
+
+
+async def test_a_request_with_no_query_goes_on_with_none() -> None:
+    store, provider = _Store(), _Provider()
+    for path in ("/v1/chat/completions", "/v1/chat/completions?"):
+        assert (await _send(store, provider, path=path)).status_code == 200
+    assert [request.url.query for request in provider.requests] == [b"", b""]
+
+
+async def test_the_query_forwarded_is_the_relays_own_spelling() -> None:
+    """What the provider reads is what was checked, whatever the request's escapes."""
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, path="/v1/messages?b%65ta=%74rue")
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.url.query == b"beta=true"
+
+
 async def test_the_destination_is_the_connections_whatever_the_request_says() -> None:
     store, provider = _Store(), _Provider()
     await _send(store, provider, headers={"Host": "evil.example", "X-Forwarded-Host": "evil"})

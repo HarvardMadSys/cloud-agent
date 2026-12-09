@@ -9,9 +9,12 @@ import pytest
 from cloud_agent.domain.model_usage import CHAT, MESSAGES, RESPONSES, TokenUsage, UsageReader
 from cloud_agent.domain.operator_models import (
     ModelPrices,
+    RelayQueryRefused,
+    RelayRoute,
     first_usable_model,
     listed_prices,
     model_prices,
+    relay_query,
     relay_route,
     request_cost,
 )
@@ -388,3 +391,58 @@ def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
 )
 def test_the_relay_forwards_nothing_else(method, path) -> None:
     assert relay_route("https://p.example/v1", method, path) is None
+
+
+def _route(method: str, path: str) -> RelayRoute:
+    route = relay_route("https://p.example/v1", method, path)
+    assert route is not None
+    return route
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "forwarded"),
+    [
+        ("POST", "/v1/chat/completions", "", ""),
+        ("POST", "/v1/responses", "", ""),
+        ("POST", "/v1/messages", "", ""),
+        ("POST", "/v1/messages", "beta=true", "beta=true"),
+        ("POST", "/v1/messages/count_tokens", "beta=true", "beta=true"),
+        ("GET", "/v1/models", "limit=1000", "limit=1000"),
+        ("GET", "/v1/models", "beta=true&after_id=m%2F1", "beta=true&after_id=m%2F1"),
+        # Rewritten from the values read: the escapes are the relay's own.
+        ("POST", "/v1/messages", "b%65ta=t%72ue", "beta=true"),
+        ("GET", "/v1/models", "limit=%31%30", "limit=10"),
+        # Nothing between separators is nothing.
+        ("POST", "/v1/messages", "&beta=true&", "beta=true"),
+    ],
+)
+def test_the_relay_forwards_the_query_an_agent_cli_sends(method, path, query, forwarded) -> None:
+    assert relay_query(_route(method, path), query) == forwarded
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query", "refused"),
+    [
+        ("POST", "/v1/chat/completions", "model=m9", "model"),
+        ("POST", "/v1/chat/completions", "beta=true", "beta"),
+        ("POST", "/v1/responses", "limit=1", "limit"),
+        ("POST", "/v1/messages", "beta=true&model=m9", "model"),
+        ("POST", "/v1/messages", "beta=true&beta=true", "beta"),
+        ("POST", "/v1/messages", "beta=1", "beta"),
+        ("POST", "/v1/messages", "beta=", "beta"),
+        ("POST", "/v1/messages", "=true", ""),
+        ("POST", "/v1/messages", "beta=true;model=m9", "beta"),
+        ("POST", "/v1/messages", "BETA=true", "BETA"),
+        ("POST", "/v1/messages/count_tokens", "limit=10", "limit"),
+        ("GET", "/v1/models", "limit=0", "limit"),
+        ("GET", "/v1/models", "limit=10000", "limit"),
+        ("GET", "/v1/models", "limit=-1", "limit"),
+        ("GET", "/v1/models", "after_id=" + "m" * 257, "after_id"),
+        ("GET", "/v1/models", "after_id=m%0A1", "after_id"),
+        ("GET", "/v1/models", "team_id=t1", "team_id"),
+    ],
+)
+def test_the_relay_refuses_any_other_query(method, path, query, refused) -> None:
+    with pytest.raises(RelayQueryRefused) as raised:
+        relay_query(_route(method, path), query)
+    assert raised.value.parameter == refused
