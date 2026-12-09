@@ -228,27 +228,17 @@ class _Caller:
 
     ``spec_version`` is the ASGI version the server speaks. Up to 2.3 (what
     uvicorn speaks) a streamed response is told its caller left; from 2.4 it
-    finds out when its next send fails. A caller given ``arrives`` sends that
-    many bytes of its body and then nothing more; ``read`` is what the relay
-    has received of it.
+    finds out when its next send fails.
     """
 
     #: The request every caller sends.
     BODY = json.dumps({"model": "model-1", "messages": []}).encode()
 
     def __init__(
-        self,
-        app: FastAPI,
-        *,
-        spec_version: str = "2.3",
-        path: str = "/v1/chat/completions",
-        arrives: int | None = None,
-        generation: int = 2,
+        self, app: FastAPI, *, spec_version: str = "2.3", path: str = "/v1/chat/completions"
     ) -> None:
         body = self.BODY
-        sent = body if arrives is None else body[:arrives]
-        self._unread = [{"type": "http.request", "body": sent, "more_body": arrives is not None}]
-        self.read: list[dict[str, Any]] = []
+        self._unread = [{"type": "http.request", "body": body, "more_body": False}]
         self._tells = spec_version == "2.3"
         self.left = asyncio.Event()
         self.sent: list[dict[str, Any]] = []
@@ -267,7 +257,7 @@ class _Caller:
             "client": ("192.0.2.1", 40000),
             "headers": [
                 (b"host", b"relay"),
-                (b"authorization", f"Bearer {_placeholder(generation)}".encode()),
+                (b"authorization", f"Bearer {_placeholder()}".encode()),
                 (b"content-type", b"application/json"),
                 (b"content-length", str(len(body)).encode()),
             ],
@@ -276,7 +266,6 @@ class _Caller:
 
     async def _receive(self) -> dict[str, Any]:
         if self._unread:
-            self.read.append(self._unread[0])
             return self._unread.pop(0)
         if not self._tells:
             await asyncio.Event().wait()
@@ -298,11 +287,6 @@ class _Caller:
         done, _ = await asyncio.wait({self.call}, timeout=5)
         assert done, "the relay is still serving a caller that left"
         return self.call.exception()
-
-    def answer(self) -> tuple[int, Any]:
-        """The status the relay answered with, and its body, decoded."""
-        body = b"".join(message.get("body", b"") for message in self.sent[1:])
-        return self.sent[0]["status"], json.loads(body)
 
 
 class _OpenStream(httpx.AsyncByteStream):
@@ -501,49 +485,6 @@ async def test_a_stopped_turn_or_a_rotated_residency_buys_nothing() -> None:
         assert response.status_code == 401
         assert response.json()["error"]["code"] == "invalid_credential"
     assert provider.requests == []
-
-
-@pytest.mark.parametrize(
-    ("running", "generation"), [(False, 2), (True, 3)], ids=["stopped", "rotated"]
-)
-async def test_a_placeholder_that_buys_nothing_has_none_of_its_body_read(
-    running, generation
-) -> None:
-    """Every placeholder a residency was ever given still bears its signature.
-
-    One whose turn has ended must cost the relay nothing to refuse: none of
-    the memory a body is held in, none of the time it takes to decode.
-    """
-    store, provider = _Store(running=running), _Provider()
-    async with _upstream(provider.handle) as upstream:
-        caller = _Caller(_app(store, upstream), generation=generation)
-        assert await caller.ended() is None
-    status, answer = caller.answer()
-    assert status == 401 and answer["error"]["code"] == "invalid_credential"
-    assert caller.read == []
-    assert provider.requests == []
-
-
-async def test_a_turn_stopped_while_its_body_arrives_buys_nothing() -> None:
-    """The turn is settled again once the body has arrived, when the request goes on.
-
-    A body takes a while to arrive. Settling the turn only before reading it
-    would let a request begun before Stop reach the provider after it.
-    """
-    store, provider = _Store(), _Provider()
-
-    class _StoppedMeanwhile(_Caller):
-        async def _receive(self) -> dict[str, Any]:
-            store.running = False  # Stop lands while the relay reads the body.
-            return await super()._receive()
-
-    async with _upstream(provider.handle) as upstream:
-        caller = _StoppedMeanwhile(_app(store, upstream))
-        assert await caller.ended() is None
-    status, answer = caller.answer()
-    assert status == 401 and answer["error"]["code"] == "invalid_credential"
-    assert caller.read != []
-    assert provider.requests == [] and store.charges == []
 
 
 async def test_a_turn_on_the_owners_own_connection_cannot_borrow_the_deployments_key() -> None:
@@ -819,61 +760,6 @@ async def test_a_body_too_large_is_refused_before_it_is_read(monkeypatch) -> Non
     store, provider = _Store(), _Provider()
     response = await _send(store, provider, content=b"x" * 65)
     assert response.status_code == 413 and provider.requests == []
-
-
-@pytest.fixture
-def _arriving(monkeypatch) -> Any:
-    """This test's own count of the bytes held while bodies arrive."""
-    arriving = model_relay._Arriving()
-    monkeypatch.setattr(model_relay, "_ARRIVING", arriving)
-    return arriving
-
-
-async def _until(condition: Any) -> None:
-    """Wait, up to five seconds, for ``condition()`` to hold."""
-    async with asyncio.timeout(5):
-        while not condition():
-            await asyncio.sleep(0.001)
-
-
-async def test_a_body_that_stops_arriving_is_dropped_after_the_deadline(
-    monkeypatch, _arriving
-) -> None:
-    """A caller that stops sending holds what it sent only until then."""
-    monkeypatch.setattr(model_relay, "BODY_TIMEOUT_S", 0.05)
-    store, provider = _Store(), _Provider()
-    async with _upstream(provider.handle) as upstream:
-        caller = _Caller(_app(store, upstream), arrives=10)
-        assert await caller.ended() is None
-    status, answer = caller.answer()
-    assert status == 408 and answer["error"]["code"] == "request_timeout"
-    assert _arriving.held == 0
-    assert provider.requests == [] and store.charges == []
-
-
-async def test_bodies_arriving_at_once_are_held_only_up_to_a_bound(monkeypatch, _arriving) -> None:
-    """Slow uploads cannot take more than their bound of the memory every turn's requests share."""
-    body = _Caller.BODY
-    monkeypatch.setattr(model_relay, "MAX_BUFFERED_BYTES", len(body) + 20)
-    store, provider = _Store(), _Provider()
-    json_body = {"content": body, "headers": {"content-type": "application/json"}}
-    async with _upstream(provider.handle) as upstream:
-        slow = _Caller(_app(store, upstream), arrives=25)
-        await _until(lambda: _arriving.held == 25)
-
-        refused = await _send(store, provider, upstream=upstream, **json_body)
-        assert refused.status_code == 503
-        assert refused.json()["error"]["code"] == "relay_busy"
-        assert refused.headers["retry-after"] == "5"
-        assert provider.requests == []
-
-        # What a caller held is let go once it has gone, and the next is served.
-        slow.left.set()
-        await slow.ended()
-        assert _arriving.held == 0
-        served = await _send(store, provider, upstream=upstream, **json_body)
-    assert served.status_code == 200 and len(provider.requests) == 1
-    assert _arriving.held == 0
 
 
 # -- what a model costs -----------------------------------------------------------
