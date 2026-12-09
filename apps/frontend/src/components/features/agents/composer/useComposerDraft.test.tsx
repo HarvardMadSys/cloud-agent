@@ -3,6 +3,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  clearComposerDrafts,
   composerDraftStorageKey,
   useComposerDraft,
   useComposerDraftStore,
@@ -184,6 +185,41 @@ describe('composer drafts', () => {
     act(() => anonymous.result.current.setValue('Private to this mounted composer'));
     expect(anonymous.result.current.value).toBe('Private to this mounted composer');
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it('forgets only the signed-out account’s drafts, on screen and saved', () => {
+    const sentElsewhere = vi.fn();
+    const alice = renderHook(() =>
+      useComposerDraft({ userId: 'alice', threadId: 'chat', onSentElsewhere: sentElsewhere }),
+    );
+    const bob = renderHook(() => useComposerDraft({ userId: 'bob', threadId: 'chat' }));
+    act(() => alice.result.current.setValue('Alice’s unsent task'));
+    act(() => bob.result.current.setValue('Bob’s unsent task'));
+    const sent = alice.result.current.capture();
+
+    act(() => clearComposerDrafts('alice'));
+
+    expect(alice.result.current.value).toBe('');
+    expect(sentElsewhere).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(composerDraftStorageKey('alice', 'chat'))).toBeNull();
+    expect(bob.result.current.value).toBe('Bob’s unsent task');
+    expect(localStorage.getItem(composerDraftStorageKey('bob', 'chat'))).not.toBeNull();
+    // A send that answers after the sign-out saves nothing again.
+    act(() => alice.result.current.acknowledge(sent));
+    expect(localStorage.getItem(composerDraftStorageKey('alice', 'chat'))).toBeNull();
+  });
+
+  it('does not bring back a signed-out account’s draft held for another chat', () => {
+    const hook = renderHook((scope) => useComposerDraft(scope), {
+      initialProps: { userId: 'alice', threadId: 'first' },
+    });
+    act(() => hook.result.current.setValue('Held for the first chat'));
+    hook.rerender({ userId: 'alice', threadId: 'second' });
+
+    act(() => clearComposerDrafts('alice'));
+    hook.rerender({ userId: 'alice', threadId: 'first' });
+
+    expect(hook.result.current.value).toBe('');
   });
 });
 
