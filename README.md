@@ -18,13 +18,18 @@ opens a pull request as you when asked.
 
 ## Why Cloud Agent
 
+![Six tiles: manages its own memory, completes your prompts, reflects how you work, runs the real CLIs, keeps the sandbox, isolates every task](.github/readme/overview.svg)
+
 - **It manages its own memory.** Agents save lasting rules as you work, and
   every later task follows them. Cloud Agent scopes, deduplicates, and retires
   those memories itself. See [Automatic memory management](#automatic-memory-management).
 - **It completes your prompts.** A short request reaches the agent with the
-  memories that apply to it, one click rewrites a draft into a full prompt,
-  and the homepage points out what your recent requests left unsaid. See
-  [Automatic prompt optimization](#automatic-prompt-optimization).
+  memories that apply to it, and one click rewrites a draft into a full
+  prompt. See [Automatic prompt optimization](#automatic-prompt-optimization).
+- **It reflects how you work.** Your homepage portrait shows the areas you
+  work in, and vibe-coding feedback points out what your recent requests left
+  unsaid. See
+  [User portrait and vibe-coding feedback](#user-portrait-and-vibe-coding-feedback).
 - **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, and Grok
   Build run natively at pinned versions, with their own sessions, tools, and
   plugins.
@@ -41,6 +46,8 @@ You should not have to repeat yourself to an agent, or maintain a rules file by
 hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
 `make check` before every commit".
 
+![A memory is saved, scoped, kept current, bounded at 30 per scope, and restorable for 90 days](.github/readme/memory.svg)
+
 | What happens | How |
 |---|---|
 | **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. All five CLIs get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. |
@@ -56,6 +63,8 @@ memory, clear a scope, or turn a scope off.
 
 You write a short request; the agent receives a complete one.
 
+![A short draft is rewritten into a full prompt that you review and run, and the agent receives your memories ahead of it](.github/readme/prompts.svg)
+
 - **Your memories are added for you.** When a task starts, the control plane
   puts the repository's and your active memories ahead of your request,
   repository memories and the most recently edited first, up to 12,000
@@ -66,10 +75,6 @@ You write a short request; the agent receives a complete one.
   inventing facts. With **Ask clarification questions first**, the model asks
   two to four questions and uses your answers. You review the result before
   sending: nothing reaches an agent until you press Run or Send.
-- **The homepage suggests what to add.** It reads your latest 50 requests and
-  shows up to three suggestions: change requests without a success check,
-  failure reports without reproduction steps, and reviews without a stated
-  scope. It uses keyword rules, not a model call, and stores nothing.
 
 A rewrite is one call on your selected model connection: your provider bills
 it, or it counts toward your use of a model the deployment provides. The draft
@@ -79,16 +84,45 @@ rewrite API, and
 [Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
 memory limits and API.
 
+## User portrait and vibe-coding feedback
+
+Each time you open the homepage, it reads your latest 50 requests across
+projects and reflects back how you work.
+
+![Your portrait, a companion avatar with badges for your work areas, beside vibe-coding feedback cards for your next request](.github/readme/portrait-feedback.svg)
+
+- **Your portrait.** Without a profile photo, your avatar is a generated
+  companion, fixed for your account. Its habitat takes the color of the work
+  area you ask about most, and badges show your leading areas: backend,
+  frontend, testing, debugging, security, data, or deployment. They describe
+  topics, not skill.
+- **Vibe-coding feedback.** Up to three suggestions say what your recent
+  requests left unsaid and what to add next time: a success check or a
+  verification step for change requests, reproduction steps for failure
+  reports, and a scope for reviews. Each says how many of your recent
+  requests it noticed.
+
+Both come from English keyword rules over your own words, not a model call.
+Nothing is stored, and memory settings do not affect them.
+[The owner web app](docs/developer/web-app.md#avatars-and-home-suggestions)
+documents the API.
+
 ## More features
 
 - **Fork.** Branch a chat into a second chat that shares the workspace and runs
   in parallel with its own process and credentials.
+
+  ![A fork shares the chat's container and /workspace, with its own CLI process, native session and credentials](.github/readme/fork.svg)
+
 - **Pull requests.** Ask in the chat and the agent commits, pushes a branch,
   and opens the pull request itself, as you. Its git and `gh` reach GitHub
   through a relay that keeps your GitHub token in the control plane and lets
   the agent act only on the conversation's repository. **Review** starts an
   independent reviewer; **Watch PR and merge** follows checks and reviews
   until the pull request merges.
+
+  ![git and gh hold a placeholder; the GitHub relay swaps in your token for the chat's repository, and the pull request opens as you](.github/readme/pull-requests.svg)
+
 - **Reusable environments.** Configure a repository's variables, secrets, setup
   scripts, and actions once, test them, and reuse them in new workspaces.
 - **Per-user MCP tools.** Each user connects their own MCP servers. Sandboxes
