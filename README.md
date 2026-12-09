@@ -29,8 +29,8 @@ remember the rules you gave them earlier.
   memories that apply to it, and one click rewrites a draft into a full
   prompt. See [Automatic prompt optimization](#automatic-prompt-optimization).
 - **It reflects how you work.** Your homepage portrait shows the areas you
-  work in, and vibe-coding feedback points out what your recent requests left
-  unsaid. See
+  work in, and automatic feedback on your recent requests helps you improve
+  your prompting skill. See
   [User portrait and vibe-coding feedback](#user-portrait-and-vibe-coding-feedback).
 - **Bring your own subscription.** Run Claude Code on your Claude plan, Codex
   on your ChatGPT plan, Grok Build on your Grok plan, Muse Code on your Meta
@@ -114,11 +114,11 @@ projects and reflects back how you work.
   area you ask about most, and badges show your leading areas: backend,
   frontend, testing, debugging, security, data, or deployment. They describe
   topics, not skill.
-- **Vibe-coding feedback.** Up to three suggestions say what your recent
-  requests left unsaid and what to add next time: a success check or a
-  verification step for change requests, reproduction steps for failure
-  reports, and a scope for reviews. Each says how many of your recent
-  requests it noticed.
+- **Vibe-coding feedback.** Automatic feedback helps you improve your
+  prompting skill. Up to three suggestions say what your recent requests left
+  unsaid and what to add next time: a success check or a verification step for
+  change requests, reproduction steps for failure reports, and a scope for
+  reviews. Each says how many of your recent requests it noticed.
 
 Both come from English keyword rules over your own words, not a model call.
 Nothing is stored, and memory settings do not affect them.
@@ -179,6 +179,9 @@ system, control plane, database, an enrolled host, and the six agent CLIs the
 sandbox image pins; no image carries Muse Code or Antigravity, which an
 administrator installs under **Admin → Settings → Agent versions**
 ([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
+Like Grok Build, they take no model connection: each runs only on its owner's
+own sign-in, once an administrator turns it on
+([Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription)).
 Create the first administrator at `/setup/administrator` with the code the
 control plane logs (`./deploy/local/dev.sh smoke` does it for you).
 `./deploy/local/dev.sh stop` stops it and keeps its database and sandboxes for
