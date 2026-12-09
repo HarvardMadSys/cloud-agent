@@ -82,11 +82,11 @@ class _Store:
         }
         self.operator_models = self
 
-    async def resolve_model_relay_caller(self, *, thread_id, residency_generation, model):
+    async def resolve_model_relay_caller(self, *, thread_id, residency_generation):
         if not self.running or (thread_id, residency_generation) != ("athr_1", 2):
             return None
         connection = None if self.on_other_connection else self.connection
-        listed = connection is not None and model in connection["models"]
+        listed = [] if connection is None or self.prices is None else connection["models"]
         return {
             "job_id": "ajob_1",
             "attempt_id": 1,
@@ -95,7 +95,7 @@ class _Store:
             "model_connection_id": _CONNECTION if connection else "mconn_" + "0" * 32,
             "bound_revision": self.bound_revision if connection else None,
             "connection": connection,
-            "prices": self.prices if listed else None,
+            "prices": dict.fromkeys(listed, self.prices),
         }
 
     async def record_operator_request(self, *, connection_id, user_id, day, **charge):
@@ -1406,13 +1406,13 @@ class _OwnerStore(_Store):
             "api_key_ciphertext": model_connection_cipher().encrypt(_OWNER_KEY),
         }
 
-    async def resolve_model_relay_caller(self, *, thread_id, residency_generation, model):
+    async def resolve_model_relay_caller(self, *, thread_id, residency_generation):
         caller = await super().resolve_model_relay_caller(
-            thread_id=thread_id, residency_generation=residency_generation, model=model
+            thread_id=thread_id, residency_generation=residency_generation
         )
         if caller is None:
             return None
-        return {**caller, "model_connection_id": _OWNER_CONNECTION, "owned": True, "prices": None}
+        return {**caller, "model_connection_id": _OWNER_CONNECTION, "owned": True, "prices": {}}
 
     async def record_operator_request(self, **_charge: Any):
         raise AssertionError("the owner's provider bills the owner; nothing is recorded here")

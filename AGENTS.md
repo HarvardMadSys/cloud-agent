@@ -205,7 +205,8 @@ that model and API and that the agent's CLI can send
 **No budget.** There is no per-task dollar budget, no local quota and no
 billing: the provider keeps each key's quota and bill, a provided connection's
 included. The model relay records the tokens and listed-price cost of each
-provided-model request but limits nothing. The Usage pages show the tokens
+provided-model request but limits nobody's use; it bounds only what it holds at
+once. The Usage pages show the tokens
 agents reported for calls attributable to a turn (`runtime_reported`), which
 may undercount the provider's bill. If a task seems to need a budget field,
 stop: having none is a settled decision.
@@ -488,7 +489,12 @@ sixteen) to every admitted owner alike, with no setup on their part
   it serves is a relayed one, with that owner's own key
   ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
-  key bound what the deployment spends.
+  key bound what the deployment spends. What a sandbox can make the relay hold
+  at once is bounded instead: a request's turn is checked before any of its
+  body is read, and requests in flight, per residency and in all, the body
+  bytes held and the time a body takes to arrive are capped, answered 429 with
+  `Retry-After` (408 for a late body). A large body is decoded in a process of
+  its own, so none pauses the relay's other answers.
 - Accepted: an owner can relay their own running turn's requests to something
   outside the sandbox, under their own name and up to the key's own limits;
   one owner's heavy use spends the key's budget for every owner; a sibling can

@@ -3440,10 +3440,33 @@ token per four bytes of text; 85, 200 or 1,000 tokens per image, audio clip or
 video), and the usage table counts those separately. A request the provider did
 not serve records nothing.
 
-**Nothing limits use here.** There is no budget, quota or cap, per owner or per
-model. The provider's own budget and limits on the key bound spending, so set
-them there, knowing that one owner's heavy use spends them for everyone. The
-recorded cost is arithmetic on listed prices, not a bill.
+**Nothing limits use here.** There is no budget, quota or cap on spending, per
+owner or per model. The provider's own budget and limits on the key bound
+spending, so set them there, knowing that one owner's heavy use spends them for
+everyone. The recorded cost is arithmetic on listed prices, not a bill.
+
+**What the relay holds at once is bounded.** Every turn's requests pass through
+the one `model-relay` process, so what a single sandbox can make it hold is
+capped (`api/_model_relay_limits.py`):
+
+- A request's placeholder is checked against its turn before any of its body is
+  read. A placeholder never expires, but one from a turn that is over costs a
+  lookup and nothing more.
+- At most 32 requests are in flight per residency, and 1,000 in all, as many as
+  the relay keeps connections to providers. Each counts until its answer has
+  been relayed.
+- A body is at most 32 MB and is held only until it has been handed to the
+  provider: at most 64 MB per residency and 1 GB in all at once. It must arrive
+  within two minutes.
+
+A request past an in-flight cap is answered 429 with `Retry-After: 5` at once,
+before its body is read; a body past a byte cap is refused the same way as it
+arrives, and one that does not arrive in time is answered 408. The agent CLIs
+retry both. A body larger than 16 KB is decoded in a
+process of the relay's own, one body at a time and one per residency at a time,
+so a large or deliberately costly body never pauses the relay's other answers,
+and one that exhausts memory ends that process, not the relay. The caps are per
+process: run one `model-relay` replica, or expect each replica to keep its own.
 
 **Setting it up.** The control plane always runs the `model-relay` service on
 `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT`; keep it off

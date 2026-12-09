@@ -344,11 +344,11 @@ async def test_the_placeholder_resolves_only_for_the_residency_bound_to_the_conn
         "residency_generation": sandbox["residency_generation"],
     }
 
-    unbound = await models.resolve_model_relay_caller(**lookup, model="m1")
+    unbound = await models.resolve_model_relay_caller(**lookup)
     assert unbound is not None and unbound["bound_revision"] is None
 
     assert await _bind(credential_store, job, sandbox)
-    caller = await models.resolve_model_relay_caller(**lookup, model="m1")
+    caller = await models.resolve_model_relay_caller(**lookup)
     assert caller is not None
     assert (caller["job_id"], caller["attempt_id"], caller["user_id"]) == (
         job["id"],
@@ -356,27 +356,26 @@ async def test_the_placeholder_resolves_only_for_the_residency_bound_to_the_conn
         job["user_id"],
     )
     assert caller["connection"]["id"] == _ID and caller["bound_revision"] == 1
-    assert caller["prices"] == _PRICES
+    # Every model's prices: the relay asks before it reads which model a
+    # request names.
+    assert caller["prices"] == {"m1": _PRICES, "m2": _PRICES}
     assert "allowance" not in caller and "global_concurrency" not in caller
-    # A model listed without prices, and a request that names none.
+    # A model listed without prices has none to read.
     await models.set_operator_prices(connection_id=_ID, prices={"m2": None})
-    unpriced = await models.resolve_model_relay_caller(**lookup, model="m2")
-    assert unpriced is not None and unpriced["prices"] is None
-    listing = await models.resolve_model_relay_caller(**lookup, model=None)
-    assert listing is not None and listing["prices"] is None
+    unpriced = await models.resolve_model_relay_caller(**lookup)
+    assert unpriced is not None and unpriced["prices"] == {"m1": _PRICES}
 
     # Another residency generation, and Stop, buy nothing.
     assert (
         await models.resolve_model_relay_caller(
             thread_id=job["thread_id"],
             residency_generation=sandbox["residency_generation"] + 1,
-            model="m1",
         )
         is None
     )
     async with credential_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
-    assert await models.resolve_model_relay_caller(**lookup, model="m1") is None
+    assert await models.resolve_model_relay_caller(**lookup) is None
 
 
 async def test_a_turn_on_an_owner_connection_resolves_to_no_provided_connection(
@@ -389,11 +388,10 @@ async def test_a_turn_on_an_owner_connection_resolves_to_no_provided_connection(
     caller = await models.resolve_model_relay_caller(
         thread_id=job["thread_id"],
         residency_generation=sandbox["residency_generation"],
-        model="m1",
     )
     # A live turn, so not a 401; but nothing of the deployment's to use.
     assert caller is not None and caller["connection"] is None
-    assert caller["prices"] is None
+    assert caller["prices"] == {}
 
 
 async def _owner_connection(store, *, owner: str) -> dict[str, Any]:
@@ -429,7 +427,7 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
         "residency_generation": sandbox["residency_generation"],
     }
 
-    unbound = await models.resolve_model_relay_caller(**lookup, model="m1")
+    unbound = await models.resolve_model_relay_caller(**lookup)
     assert unbound is not None and unbound["owned"] and unbound["bound_revision"] is None
 
     assert await credential_store.model_connections.bind_residency(
@@ -440,7 +438,7 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
         generation=sandbox["residency_generation"],
         scan_key_ciphertext=None,
     )
-    caller = await models.resolve_model_relay_caller(**lookup, model="m1")
+    caller = await models.resolve_model_relay_caller(**lookup)
     assert caller is not None and caller["owned"]
     assert (caller["job_id"], caller["attempt_id"], caller["user_id"]) == (
         job["id"],
@@ -453,19 +451,19 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
     assert connection["models"] == ["m1"] and connection["enabled"]
     assert caller["bound_revision"] == connection["credential_revision"] == 1
     # The owner's provider bills the owner: no listed price is ever read.
-    assert caller["prices"] is None
+    assert caller["prices"] == {}
 
     # A disabled connection is still read, so the relay can say why it refuses.
     await credential_store.model_connections.update_model_connection(
         user_id=job["user_id"], connection_id=mine["id"], changes={"enabled": False}
     )
-    disabled = await models.resolve_model_relay_caller(**lookup, model="m1")
+    disabled = await models.resolve_model_relay_caller(**lookup)
     assert disabled is not None and not disabled["connection"]["enabled"]
 
     # Stop buys nothing, as on any connection.
     async with credential_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
-    assert await models.resolve_model_relay_caller(**lookup, model="m1") is None
+    assert await models.resolve_model_relay_caller(**lookup) is None
 
 
 async def test_a_turn_naming_somebody_elses_connection_resolves_to_none_of_it(
@@ -483,7 +481,6 @@ async def test_a_turn_naming_somebody_elses_connection_resolves_to_none_of_it(
     caller = await models.resolve_model_relay_caller(
         thread_id=job["thread_id"],
         residency_generation=sandbox["residency_generation"],
-        model="m1",
     )
     assert caller is not None and caller["owned"]
     assert caller["connection"] is None and caller["bound_revision"] is None
@@ -534,7 +531,6 @@ async def test_a_rotated_key_leaves_bound_residencies_running(
     caller = await models.resolve_model_relay_caller(
         thread_id=job["thread_id"],
         residency_generation=sandbox["residency_generation"],
-        model="m1",
     )
     assert caller is not None
     assert caller["bound_revision"] == caller["connection"]["credential_revision"] == 1

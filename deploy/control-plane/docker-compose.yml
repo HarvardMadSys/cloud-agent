@@ -468,9 +468,9 @@ services:
   # The model relay: where a turn on a connection the deployment provides
   # sends its model requests. A fourth listener of the same image, containing
   # the model relay's one catch-all route and a health check. It resolves a
-  # residency placeholder to the running turn it speaks for, counts the
-  # request against its owner's allowance, and forwards it to the provider
-  # with the deployment's key, which exists nowhere else. Always started: with
+  # residency placeholder to the running turn it speaks for, forwards the
+  # request to the provider with the deployment's key, which exists nowhere
+  # else, and records what the answer says it used. Always started: with
   # no provided connection saved in Admin → Settings → Models it refuses
   # every request, and only the hosts' model-tunnel reaches it.
   #
@@ -491,8 +491,9 @@ services:
     restart: unless-stopped
     logging: *logging
     # A relayed request holds two sockets, the tunnel's and the provider's, and
-    # the relay may hold 1,000 connections to providers (`_UPSTREAM_LIMITS` in
-    # apps/backend/cloud_agent/api/model_relay.py): more than the 1,024
+    # the relay may have 1,000 requests in flight, each with its connection to
+    # a provider (`MAX_IN_FLIGHT` in
+    # apps/backend/cloud_agent/api/_model_relay_limits.py): more than the 1,024
     # descriptors a container can otherwise start with, past which every new
     # socket fails.
     ulimits:
