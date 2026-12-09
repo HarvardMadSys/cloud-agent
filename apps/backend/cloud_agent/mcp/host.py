@@ -47,7 +47,7 @@ from cloud_agent.mcp.models import (
     McpConnection,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     TransportError,
@@ -380,7 +380,7 @@ class McpHost:
         closed. The record is not the session: the socket cannot be handed back
         by a table, and no attempt is made to pretend otherwise.
         """
-        self._policy = policy or EgressPolicy()
+        self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
         self._store = store
         self._sessions: dict[str, Session] = {}

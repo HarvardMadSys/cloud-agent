@@ -53,9 +53,13 @@ import ipaddress
 import os
 import re
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from cloud_agent_shared.errors import SandboxError
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 PUBLIC_TCP_PORTS: tuple[int, ...] = (80, 443)
 #: The set of per-bridge SSH exceptions. Routed traffic only, so ``inet`` alone.
@@ -181,6 +185,28 @@ def _ipv4_network(raw: str, *, var: str) -> ipaddress.IPv4Network:
     return network
 
 
+#: The deployment's own additions to the protected space, which every check of
+#: an address a user chose refuses as well as the hosts' rules.
+PROTECTED_CIDRS_ENV = "AGENT_EGRESS_PROTECTED_CIDRS"
+
+
+def protected_cidrs(source: Mapping[str, str] | None = None) -> tuple[ipaddress.IPv4Network, ...]:
+    """The IPv4 blocks ``AGENT_EGRESS_PROTECTED_CIDRS`` adds, from ``source`` or the environment.
+
+    The one reader of the variable: the hosts' rules, and the control plane's
+    MCP, model connection and SSH server checks. A value that does not parse
+    is refused whole, as :class:`SandboxNetworkError`, rather than read in
+    part: a list that protects less than it says must not pass for one that
+    was read.
+    """
+    env = os.environ if source is None else source
+    return tuple(
+        _ipv4_network(item, var=PROTECTED_CIDRS_ENV)
+        for item in re.split(r"[\s,]+", env.get(PROTECTED_CIDRS_ENV) or "")
+        if item
+    )
+
+
 def _relay(raw: str, *, var: str) -> RelayEndpoint | None:
     if not raw.strip():
         return None
@@ -241,11 +267,7 @@ def network_from_env(env: dict[str, str] | None = None) -> SandboxNetwork:
             "AGENT_RELAY_NETWORK must name the network the MCP relay is discovered on"
         )
 
-    extra = tuple(
-        _ipv4_network(item, var="AGENT_EGRESS_PROTECTED_CIDRS")
-        for item in re.split(r"[\s,]+", source.get("AGENT_EGRESS_PROTECTED_CIDRS") or "")
-        if item
-    )
+    extra = protected_cidrs(source)
 
     relays: list[RelayEndpoint] = []
     if relay := _relay(source.get("AGENT_SANDBOX_MCP_URL") or "", var="AGENT_SANDBOX_MCP_URL"):
@@ -422,6 +444,7 @@ def render_relay_update(
 __all__ = [
     "DNS_PORT",
     "GROUP_PREFIX_LENGTH",
+    "PROTECTED_CIDRS_ENV",
     "PROTECTED_IPV4",
     "PUBLIC_TCP_PORTS",
     "RELAY_FAMILIES",
@@ -433,6 +456,7 @@ __all__ = [
     "SandboxNetwork",
     "SandboxNetworkError",
     "network_from_env",
+    "protected_cidrs",
     "render_relay_update",
     "render_ruleset",
 ]
