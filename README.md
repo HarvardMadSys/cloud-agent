@@ -10,30 +10,36 @@ Self-hosted coding agents that work on your repositories in isolated, retained
 sandboxes, and get better at working for you with every task.
 
 You give a task from a web interface. An enrolled host runs Claude Code, Codex,
-pi, OpenCode, Kilo, or Grok Build against the repository, in a sandbox that
-survives between turns. The agent remembers the rules you gave it earlier, and
-opens a pull request as you when asked.
+pi, OpenCode, Kilo, Grok Build, Muse Code, or Antigravity against the
+repository, in a sandbox that survives between turns. The agent opens a pull
+request as you when asked, and the first five remember the rules you gave them
+earlier.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
 ## Why Cloud Agent
 
-- **It manages its own memory.** Agents save lasting rules as you work, and
-  every later task follows them. Cloud Agent scopes, deduplicates, and retires
-  those memories itself. See [Automatic memory management](#automatic-memory-management).
+- **It manages its own memory.** Claude Code, Codex, pi, OpenCode, and Kilo
+  save lasting rules as you work, and every later task on any of the five
+  follows those rules. Cloud Agent scopes, deduplicates, and retires those
+  memories itself. See [Automatic memory management](#automatic-memory-management).
 - **It completes your prompts.** A short request reaches the agent with the
   memories that apply to it, one click rewrites a draft into a full prompt,
   and the homepage points out what your recent requests left unsaid. See
   [Automatic prompt optimization](#automatic-prompt-optimization).
-- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, Kilo, and Grok
-  Build run natively at pinned versions, with their own sessions, tools, and
-  plugins.
+- **It runs the real CLIs.** Claude Code, Codex, pi, OpenCode, and Kilo run
+  natively at pinned versions, with their own sessions, tools, and plugins.
+  Grok Build, Muse Code, and Antigravity run natively at pinned versions too,
+  but only on your own subscription with their vendor, and without memory, MCP
+  tools, or Fork yet.
 - **It keeps the sandbox.** A chat keeps its container, workspace, and native
   CLI session, so a follow-up continues the session instead of replaying a
   transcript.
-- **It isolates every task.** Each sandbox group runs under Kata Containers
-  with its own guest kernel, and never holds your GitHub token or a platform
-  credential.
+- **It isolates every task.** In the production configuration, each sandbox
+  group runs under Kata Containers with its own guest kernel, and only a host
+  that attests Kata can claim its work. Plain Docker containers, which the
+  local stack uses, are for trusted repositories only. No sandbox holds your
+  GitHub token or a platform credential.
 
 ## Automatic memory management
 
@@ -43,7 +49,7 @@ hand. A memory is one lasting rule, such as "Reply in Chinese" or "Run
 
 | What happens | How |
 |---|---|
-| **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. All five CLIs get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. |
+| **Saved as you work** | When you ask an agent to remember something, correct how it works, or state a stable preference, it saves a memory. Claude Code, Codex, pi, OpenCode, and Kilo get the `memory_save`, `memory_update`, and `memory_delete` tools on every task, with no setup. Grok Build, Muse Code, and Antigravity have no MCP relay yet, so they neither save memories nor receive them. |
 | **Scoped** | Project memory applies to one repository and takes precedence. User memory applies to every project. An agent saves to the task's repository unless you say the rule applies everywhere. |
 | **Kept current** | An agent updates a saved memory instead of adding a near-duplicate, and replaces or deletes one that proves wrong. Credentials and instructions for the current task only are refused. |
 | **Bounded** | A scope holds 30 memories of at most 240 characters. When it is full, the least recently used memory that an agent saved is archived. Memories you wrote or edited are never archived for you. |
@@ -56,10 +62,11 @@ memory, clear a scope, or turn a scope off.
 
 You write a short request; the agent receives a complete one.
 
-- **Your memories are added for you.** When a task starts, the control plane
-  puts the repository's and your active memories ahead of your request,
-  repository memories and the most recently edited first, up to 12,000
-  characters. Your request always takes precedence over a memory.
+- **Your memories are added for you.** When a task starts on Claude Code,
+  Codex, pi, OpenCode, or Kilo, the control plane puts the repository's and
+  your active memories ahead of your request, repository memories and the most
+  recently edited first, up to 12,000 characters. Your request always takes
+  precedence over a memory.
 - **Rewrite prompt turns a draft into a full prompt.** It sends the draft to
   the model you have selected and replaces it with a prompt that states the
   objective, requirements, deliverable, and success criteria, without
@@ -69,11 +76,12 @@ You write a short request; the agent receives a complete one.
 - **The homepage suggests what to add.** It reads your latest 50 requests and
   shows up to three suggestions: change requests without a success check,
   failure reports without reproduction steps, and reviews without a stated
-  scope. It uses keyword rules, not a model call, and stores nothing.
+  scope. It uses English keyword rules, not a model call, and stores nothing.
 
 A rewrite is one call on your selected model connection: your provider bills
 it, or it counts toward your use of a model the deployment provides. The draft
-is not stored or logged, and each account may start 30 rewrites an hour.
+is not stored or logged. Each account may start 30 rewrites an hour, counted
+per control-plane process, and run one at a time.
 [The owner web app](docs/developer/web-app.md#prompt-rewrite) documents the
 rewrite API, and
 [Memory](docs/developer/web-app.md#memory-avatars-and-home-suggestions) the
@@ -82,7 +90,8 @@ memory limits and API.
 ## More features
 
 - **Fork.** Branch a chat into a second chat that shares the workspace and runs
-  in parallel with its own process and credentials.
+  in parallel with its own process and credentials. Chats on Grok Build, Muse
+  Code, and Antigravity cannot be forked: their protocol (ACP) has no fork.
 - **Pull requests.** Ask in the chat and the agent commits, pushes a branch,
   and opens the pull request itself, as you. Its git and `gh` reach GitHub
   through a relay that keeps your GitHub token in the control plane and lets
@@ -95,9 +104,14 @@ memory limits and API.
   reach them through a scoped relay, with approvals for held tool calls.
 - **Workspace tools.** Browse and open files, run a terminal, and receive
   desktop notifications.
-- **Your models or the deployment's.** Every task runs on a model connection:
-  one its owner adds with their own provider key, or one the deployment
-  provides.
+- **Your models, the deployment's, or your own subscription.** A task runs on
+  a model connection: one its owner adds with their own provider key, or one
+  the deployment provides. An administrator can also let owners run Claude
+  Code, Codex, Grok Build, Muse Code, or Antigravity on their own subscription
+  with that agent's vendor; each is off by default, because the vendor's terms
+  decide whether a deployment may offer it. Grok Build, Muse Code, and
+  Antigravity run on nothing else. See
+  [Bring your own subscription](docs/developer/operations.md#bring-your-own-subscription).
 - **Administration.** Manage accounts and the waiting list, settings,
   integrations, sandboxes, hosts, and optional server provisioning from an
   admin dashboard.
@@ -121,16 +135,19 @@ Run the complete stack on one machine with Docker 28+, Docker Compose,
 ```
 
 Open <http://127.0.0.1:13002>. The stack includes the web app, the account
-system, control plane, database, an enrolled host, and all five pinned agent
-CLIs. Create the first administrator at `/setup/administrator` with the code the
-control plane logs (`./deploy/local/dev.sh smoke` does it for you).
+system, control plane, database, an enrolled host, and the six agent CLIs the
+sandbox image pins; no image carries Muse Code or Antigravity, which an
+administrator installs under **Admin → Settings → Agent versions**. Create the
+first administrator at `/setup/administrator` with the code the control plane
+logs (`./deploy/local/dev.sh smoke` does it for you).
 `./deploy/local/dev.sh stop` stops it and keeps its database and sandboxes for
 the next start.
 
 The local stack ships no model provider: a task runs once its owner adds a
 model connection to a provider the sandbox can reach over public HTTPS. It
-verifies integration and the account and session lifecycle, not model quality
-or production isolation. To deploy for real, follow
+runs sandboxes as plain Docker containers, not under Kata, and verifies
+integration and the account and session lifecycle, not model quality or
+production isolation. To deploy for real, follow
 [Running self-hosted](docs/developer/operations.md#running-self-hosted) and
 [Before a job can run for real](docs/developer/operations.md#before-a-job-can-run-for-real).
 The [local guide](deploy/local/README.md) covers configuration, logs, and
@@ -157,6 +174,7 @@ flowchart TD
     Host[Enrolled host: runner and sandbox manager] <-->|Claims, heartbeats, workspace| Control
     Host -->|Container lifecycle| Sandbox[Retained sandbox group: shared workspace, native CLI sessions]
     Sandbox -->|The owner's provider key, over public HTTPS| Provider[The owner's model provider]
+    Sandbox -->|The owner's own subscription sign-in, over public HTTPS| Vendor[The agent's vendor]
     Sandbox -->|A placeholder, for a model the deployment provides| ModelRelay[Control plane model relay]
     ModelRelay -->|The deployment's provider key| Provided[The deployment's model provider]
     Sandbox -->|Scoped tool credential via relay| MCP[Control plane MCP-only listener]
@@ -183,14 +201,17 @@ The web app, control plane, and hosts are deployed separately.
   bill, and there is no per-task dollar budget. For models the deployment
   provides, an administrator saves a provider's endpoint and key once, and
   every admitted owner runs on the models that key lists, within the key's
-  own budget at the provider. That key stays in the control plane. The Usage
-  pages show the tokens agents reported, not a provider bill.
+  own budget at the provider. That key stays in the control plane. A turn on
+  an owner's own subscription runs within that plan's limits, and the
+  deployment never pays for it. The Usage pages show the tokens agents
+  reported, not a provider bill.
 - **Credentials.** A member sandbox holds the owner's provider key for the
   turn it runs (on a provided model, a placeholder only the model relay
-  accepts), a scoped MCP token, and, when the GitHub relay is configured, a
-  placeholder only the GitHub relay accepts. Its network is limited to public
-  HTTP(S), one DNS resolver, its relays, and the SSH servers its owner
-  enabled.
+  accepts; on the owner's own subscription, the login they signed in with,
+  kept in memory and never on the sandbox's disk), a scoped MCP token, and,
+  when the GitHub relay is configured, a placeholder only the GitHub relay
+  accepts. Its network is limited to public HTTP(S), one DNS resolver, its
+  relays, and the SSH servers its owner enabled.
 
 Read [SECURITY.md](SECURITY.md) and the
 [sandbox network runbook](docs/developer/operations.md#the-sandbox-network)
