@@ -99,6 +99,16 @@ msgid "[Code structure](code-structure.md)"
 msgstr "[代码结构](code-structure.md)"
 
 #: ../developer/index.md
+msgid ""
+"Find the table that holds a piece of state, and see what the database "
+"enforces by itself"
+msgstr "找到保存某项状态的表，看看数据库本身会强制哪些规则"
+
+#: ../developer/index.md
+msgid "[Database schema](database-schema.md)"
+msgstr "[数据库 schema](database-schema.md)"
+
+#: ../developer/index.md
 msgid "See the API this service serves, as its committed contract"
 msgstr "查看本服务所提供的 API，即已提交的契约"
 
