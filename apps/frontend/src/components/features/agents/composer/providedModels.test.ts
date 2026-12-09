@@ -7,6 +7,7 @@ import {
   undeclaredEfforts,
 } from '@/test/connectionConfig';
 import {
+  chatSignIn,
   chatSubscription,
   composerMode,
   findSource,
@@ -158,6 +159,23 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(keepsSignIn(keeping, 'claude-code')).toBe(false);
     expect(keepsSignIn(config(), 'codex')).toBe(false);
     expect(keepsSignIn(null, 'codex')).toBe(false);
+  });
+
+  it('name what a chat on one signs in to, and whether that sign-in is kept', () => {
+    const loaded = config({ subscription_sources: [claude] });
+    expect(chatSignIn(loaded, 'sub_claude-code', 'claude-code')).toEqual({
+      account: 'Claude',
+      agent: 'Claude Code',
+      runtime: 'claude-code',
+      kept: false,
+    });
+    const keeping = config({
+      subscription_sources: [claude],
+      kept_sign_in_runtimes: ['claude-code'],
+    });
+    expect(chatSignIn(keeping, 'sub_claude-code', 'claude-code')?.kept).toBe(true);
+    expect(chatSignIn(loaded, TEST_PROVIDED, 'claude-code')).toBeUndefined();
+    expect(chatSignIn(null, 'sub_claude-code', 'claude-code')).toBeUndefined();
   });
 });
 

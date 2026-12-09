@@ -82,7 +82,3 @@ The row remembers the SHA-256s of the last 32 copies it held. One of them given 
 - **Forget takes effect at each chat's next CLI start**, not at once. A running chat keeps using the copy it holds until then.
 - **Muse Code's login file alone** has not been checked with a signed-in Meta account. If Muse Code needs more of its configuration directory to stay signed in, a chat that takes the kept file still asks for a sign-in.
 - **The vendors' terms.** Keeping a sign-in means that this service stores the owner's vendor credential and writes it into other sandboxes, which a vendor's terms may not allow for a hosted service. Each switch is off by default, and its description says so.
-
-## Follow-ups
-
-- **One-click sign-in from a failed turn.** A **Sign in** on the message that failed with `subscription_sign_in_required`. It opens the chat's Terminal with the login running, and sends the message again once the login succeeds. It would serve every agent, and Claude Code and Antigravity, whose sign-ins are never kept, most of all.

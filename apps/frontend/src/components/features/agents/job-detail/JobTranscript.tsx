@@ -23,7 +23,7 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import type { AgentEvent, AgentJob } from '../types';
-import { OutcomeCard } from './RunOutcome';
+import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
 /**
@@ -124,6 +124,7 @@ export function JobTranscript({
   recordedOutputs,
   onReview,
   onWatchPr,
+  signIn,
   inPane,
 }: {
   panels: JobDetailPanels;
@@ -147,6 +148,8 @@ export function JobTranscript({
   recordedOutputs: Map<string, RecordedTurnOutputs | null>;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** The sign-in the shown turn offers, when it failed for want of one. */
+  signIn?: OutcomeSignIn;
   /** The shown turn's rows the subagent pane shows instead, while it is open. */
   inPane?: (event: AgentEvent) => boolean;
 }) {
@@ -381,6 +384,7 @@ export function JobTranscript({
           onOpenDiff={() => openWorkspace('git')}
           onReview={onReview}
           onWatchPr={onWatchPr}
+          signIn={signIn}
         />
         {usageFooter && lastVisibleMessageIndex < 0 && currentReplyId === undefined ? (
           <div className="mt-2">{usageFooter}</div>

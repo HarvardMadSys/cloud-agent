@@ -204,6 +204,8 @@ export const trajectoryZhCN: Record<keyof typeof trajectoryEn, string> = {
   'runDetails.elapsed': '耗时',
   'runDetails.failureMissing': '本轮在完成前停止，未记录失败详情。',
   'runDetails.followUp': '请先查看这些详情，再发送后续消息重试。',
+  'runDetails.signInRequired':
+    '此对话的 agent 尚未登录。请在失败的消息上或对话的“终端”标签页中登录。',
   'runDetails.stoppedFollowUp': '发送后续消息，以继续处理已保存的中间改动。',
   'runDetails.contextLost': '无法重新连接此聊天。仍可查看对话和可用文件；若要继续，请开始新聊天。',
   'runDetails.repositoryLimit':

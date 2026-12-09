@@ -14,6 +14,8 @@ import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobCompos
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
+import { useSignInAgain } from './job-detail/useSignInAgain';
+import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
 import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
 import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscripts';
 import { useT } from '@/components/providers';
@@ -230,26 +232,7 @@ export function JobDetail({
         latestQuestionTurn.native_state !== 'lost',
     };
   }
-  const latestTerminalPhase = useMemo(() => {
-    for (let index = job.events.length - 1; index >= 0; index -= 1) {
-      const event = job.events[index];
-      if (
-        event.kind === 'lifecycle' &&
-        event.attemptNo === job.currentAttemptNo &&
-        (event.text === 'workspace_preparing' ||
-          event.text === 'workspace_ready' ||
-          event.text === 'workspace_finalizing')
-      ) {
-        return event.text;
-      }
-    }
-    return undefined;
-  }, [job.events, job.currentAttemptNo]);
-  const terminalWorkspaceReady =
-    !isActive ||
-    (job.state === 'running' &&
-      job.currentAttemptNo !== undefined &&
-      latestTerminalPhase === 'workspace_ready');
+  const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
   useEffect(() => setWatchPrAcceptedJobId(null), [job.id]);
 
@@ -550,6 +533,7 @@ export function JobDetail({
       if (how.requested || how.after === viewedJobId) followTurn(jobId);
     },
   });
+  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
   const conversationBusy = isActiveConversationState(job.conversationState);
   // An idle send resumes a paused queue oldest-first. This action must start
@@ -726,6 +710,7 @@ export function JobDetail({
                     recordedOutputs={recordedOutputs}
                     onReview={canReview ? openReview : undefined}
                     onWatchPr={canWatchPr ? () => void watchPr() : undefined}
+                    signIn={signInAgain.outcome}
                     inPane={subagentPane.inPane}
                   />
                 </SubagentLinks.Provider>
@@ -859,6 +844,7 @@ export function JobDetail({
           terminalWorkspaceReady={terminalWorkspaceReady}
           onReview={canReview ? openReview : undefined}
           onWatchPr={canWatchPr ? () => void watchPr() : undefined}
+          onSignedIn={signInAgain.signedIn}
         />
       </div>
     </section>
