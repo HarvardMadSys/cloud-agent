@@ -47,8 +47,9 @@ later revision builds on it. The baseline replaced the revisions before it
 while the service was unreleased: it creates exactly the schema they left,
 under the id of the last of them, so a database already there upgrades from it
 unchanged. Neither the baseline nor its parts are ever edited: a change to the
-schema is a new revision. The baseline's docstring records the design, and git
-history keeps the revisions it replaced.
+schema is a new revision. The baseline's docstring records the design, git
+history keeps the revisions it replaced, and
+[Database schema](docs/developer/database-schema.md) maps every table.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 

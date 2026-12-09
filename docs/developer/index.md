@@ -23,6 +23,7 @@ under the MIT license; bugs and questions go to its
 | Run the browser, API, hosts, and sandboxes on one machine | [Local Docker stack](local-stack.md) |
 | Set up a checkout, find the code that owns a change, and run checks | [Developer guide](development.md) |
 | Find the module that owns a responsibility and follow its dependencies | [Code structure](code-structure.md) |
+| Find the table that holds a piece of state, and see what the database enforces by itself | [Database schema](database-schema.md) |
 | See the API this service serves, as its committed contract | [Changing an API](development.md#changing-an-api) |
 | Send a change | [Contributing](contributing.md) |
 | Translate a page, or update a translation after an English edit | [Translating the docs](translations.md) |
@@ -55,6 +56,7 @@ design.
 local-stack
 development
 code-structure
+database-schema
 contributing
 translations
 ```
