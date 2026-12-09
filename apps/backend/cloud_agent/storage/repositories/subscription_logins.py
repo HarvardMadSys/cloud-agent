@@ -121,12 +121,19 @@ class PostgresSubscriptionLoginRepository:
         return bool(forgotten)
 
     async def purge_logins(self, *, runtimes: Sequence[str]) -> int:
-        """Delete every owner's kept sign-in, and tombstone, for these agents; how many."""
+        """Forget every owner's kept sign-in to these agents, as Forget does; how many.
+
+        Each row stays as its owner's tombstone. Deleted, it would let a chat
+        still holding a copy keep it again once keeping is back on, a copy its
+        owner may have forgotten.
+        """
         if not runtimes:
             return 0
         async with self._pool.acquire() as conn:
             status = await conn.execute(
-                "DELETE FROM agent_subscription_logins WHERE runtime = ANY($1::text[])",
+                "UPDATE agent_subscription_logins "
+                "SET login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
+                "WHERE runtime = ANY($1::text[]) AND login_ciphertext IS NOT NULL",
                 list(runtimes),
             )
         return int(status.rsplit(" ", 1)[-1])

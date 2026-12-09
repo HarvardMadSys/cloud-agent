@@ -1,17 +1,20 @@
 """An owner's sign-in kept across their chats: what a claim carries and the restore rule.
 
-See ``cloud_agent_shared.kept_logins``. The marker names the kept version a
-chat's login descends from: a refresh keeps that descent, a sign-in in the
-chat's Terminal ends it.
+See ``cloud_agent_shared.kept_logins``. The marker says where a chat's login
+comes from: the kept version it descends from (a refresh keeps that descent),
+a new sign-in to keep, or nothing, for the chat's own, which is never kept.
 """
 
 from __future__ import annotations
+
+import json
 
 import pytest
 from pydantic import ValidationError
 
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MAX_BYTES,
+    KEPT_LOGIN_NEW,
     KeptLogin,
     decode_login,
     encode_login,
@@ -24,12 +27,10 @@ from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS
 
 _ACCESS = "fixture-kept-access-token-" + "a" * 20
 _REFRESH = "fixture-kept-refresh-token-" + "r" * 20
-_FILE = (
-    '{"tokens":{"access_token":"%s","refresh_token":"%s"},"auth_mode":"chatgpt"}'
-    % (
-        _ACCESS,
-        _REFRESH,
-    )
+# On one line, as a CLI writes it.
+_FILE = json.dumps(
+    {"tokens": {"access_token": _ACCESS, "refresh_token": _REFRESH}, "auth_mode": "chatgpt"},
+    separators=(",", ":"),
 ).encode()
 _KEPT_DIGEST = login_digest(_FILE)
 _OWN = login_digest(b"a sign-in made in this chat, or a refresh not sent yet")
@@ -112,12 +113,16 @@ def test_a_file_that_is_no_login_never_breaks_a_claim_or_floods_the_redactor():
     [
         # The chat holds the kept one: recorded, where it was not.
         (_KEPT_DIGEST, None, "mark"),
+        (_KEPT_DIGEST, KEPT_LOGIN_NEW, "mark"),
         (_KEPT_DIGEST, _OLDER, "mark"),
         (_KEPT_DIGEST, _KEPT_DIGEST, None),
         # No login in the chat: the kept one.
         (None, None, "restore"),
+        (None, KEPT_LOGIN_NEW, "restore"),
         (None, _OLDER, "restore"),
-        # The owner signed in here: it replaces the kept one at the turn's end.
+        # The owner signed in here to keep it: it replaces the kept one at the turn's end.
+        (_OWN, KEPT_LOGIN_NEW, None),
+        # The chat's own, signed in where nothing was kept: never replaced.
         (_OWN, None, None),
         # A refresh of the kept one this chat has not sent yet.
         (_OWN, _KEPT_DIGEST, None),
@@ -126,16 +131,17 @@ def test_a_file_that_is_no_login_never_breaks_a_claim_or_floods_the_redactor():
         (_OWN, _OLDER, "restore"),
     ],
 )
-def test_a_kept_sign_in_is_taken_in_unless_the_chats_own_is_newer(current, marker, action):
+def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current, marker, action):
     assert kept_login_action(_kept(), current, marker) == action
 
 
 @pytest.mark.parametrize(
     ("current", "marker", "action"),
     [
-        # The owner's own sign-in in this chat, made since: it stays.
+        # The chat's own, and a sign-in made here to keep: both stay.
         (None, None, None),
         (_OWN, None, None),
+        (_OWN, KEPT_LOGIN_NEW, None),
         # A login that descends from a kept one goes, refreshed or not.
         (_OLDER, _OLDER, "forget"),
         (_OWN, _OLDER, "forget"),
@@ -151,10 +157,18 @@ def test_a_forgotten_sign_in_leaves_every_chat_whose_login_descends_from_it(
 
 @pytest.mark.parametrize(
     ("current", "marker", "action"),
-    [(None, None, None), (_OWN, None, None), (_OLDER, _OLDER, "unmark"), (_OWN, _OLDER, "unmark")],
+    [
+        (None, None, None),
+        (_OWN, None, None),
+        (_OWN, KEPT_LOGIN_NEW, None),
+        # A login that descends from a kept one is kept again, as a new sign-in.
+        (_OLDER, _OLDER, "renew"),
+        (_OWN, _OLDER, "renew"),
+        # A marker with no login left goes.
+        (None, _OLDER, "forget"),
+    ],
 )
-def test_with_nothing_kept_a_marked_chat_sends_its_login_again(current, marker, action):
-    # Never kept, purged when an administrator stopped keeping it, or
-    # undecryptable since the key changed: the chat's own login is kept again.
+def test_with_nothing_kept_a_login_that_was_kept_is_kept_again(current, marker, action):
+    # Never kept, or undecryptable since the key changed.
     nothing = KeptLogin(runtime="codex", state="none")
     assert kept_login_action(nothing, current, marker) == action

@@ -14,7 +14,7 @@ import stat
 import subprocess
 from contextlib import nullcontext
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
@@ -32,11 +32,10 @@ from cloud_agent_host.kept_logins import (
     sync_kept_login,
 )
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig, resident_launch
-from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host.session_lifecycle import SessionBusy
 from cloud_agent_host.subscription_sign_in import (
-    _UNMARK_AFTER,
+    _MARK_AFTER,
     SubscriptionSignInRequired,
     require_signed_in,
 )
@@ -44,12 +43,16 @@ from cloud_agent_host.turn.shared_live_attempt import _SharedLiveAttempt
 from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_MARKER,
     KEPT_LOGIN_MAX_BYTES,
+    KEPT_LOGIN_NEW,
     KeptLogin,
     encode_login,
     login_digest,
 )
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION, SIGN_IN_REQUIRED
+
+if TYPE_CHECKING:
+    from cloud_agent_host.resident_transport import ResidentLaunch
 
 _THREAD = "athr_1"
 _MEMBER = {"slot_id": 2, "thread_id": _THREAD, "user_uid": 11003, "user_gid": 10001}
@@ -131,10 +134,12 @@ def test_a_kept_sign_in_is_written_into_a_chat_without_one(login) -> None:
     assert len(again.calls) == 1
 
 
-@pytest.mark.parametrize("marker", [None, "kept"], ids=["signed-in-here", "refreshed-here"])
-def test_the_chats_own_sign_in_or_refresh_stays(login, marker) -> None:
+@pytest.mark.parametrize(
+    "marker", [None, KEPT_LOGIN_NEW, "kept"], ids=["own", "signed-in-here", "refreshed-here"]
+)
+def test_the_chats_own_login_new_sign_in_or_refresh_stays(login, marker) -> None:
     kept = _kept()
-    _hold(login, _OWN_FILE, kept.digest if marker else None)
+    _hold(login, _OWN_FILE, kept.digest if marker == "kept" else marker)
     assert _sync(_Sandbox(), kept) is None
     assert (login / "auth.json").read_bytes() == _OWN_FILE
 
@@ -156,16 +161,26 @@ def test_a_forgotten_sign_in_goes_with_its_marker_and_a_later_one_stays(login) -
     _hold(login, _OWN_FILE, login_digest(_KEPT_FILE))
     assert _sync(_Sandbox(), forgotten) == "forget"
     assert list(login.iterdir()) == []
-    # The owner signed in here since: no marker, and it stays.
-    _hold(login, _OWN_FILE, None)
-    assert _sync(_Sandbox(), forgotten) is None
-    assert (login / "auth.json").read_bytes() == _OWN_FILE
+    # The owner signed in here since, to keep it, or as the chat's own: it stays.
+    for marker in (KEPT_LOGIN_NEW, None):
+        _hold(login, _OWN_FILE, marker)
+        assert _sync(_Sandbox(), forgotten) is None
+        assert (login / "auth.json").read_bytes() == _OWN_FILE
 
 
-def test_with_nothing_kept_only_the_marker_goes(login) -> None:
+def test_with_nothing_kept_a_login_that_was_kept_is_kept_again(login) -> None:
+    nothing = KeptLogin(runtime="codex", state="none")
     _hold(login, _OWN_FILE, login_digest(_OWN_FILE))
-    assert _sync(_Sandbox(), KeptLogin(runtime="codex", state="none")) == "unmark"
-    assert [path.name for path in login.iterdir()] == ["auth.json"]
+    assert _sync(_Sandbox(), nothing) == "renew"
+    assert (login / KEPT_LOGIN_MARKER).read_text() == KEPT_LOGIN_NEW
+    assert _read(_Sandbox()) == KeptLoginCopy(
+        data=_OWN_FILE, digest=login_digest(_OWN_FILE), base=None
+    )
+    # A marker with no login left goes.
+    (login / "auth.json").unlink()
+    (login / KEPT_LOGIN_MARKER).write_text(login_digest(_OWN_FILE))
+    assert _sync(_Sandbox(), nothing) == "forget"
+    assert list(login.iterdir()) == []
 
 
 def test_muse_code_takes_in_its_login_file_and_nothing_of_its_configuration(login) -> None:
@@ -206,10 +221,15 @@ def test_a_link_where_a_login_dir_should_be_is_replaced_never_followed(login, tm
     assert (login / "muse" / "auth.json").read_bytes() == _KEPT_FILE
 
 
-def test_the_end_of_a_turn_copies_out_only_a_login_that_changed(login) -> None:
+def test_the_end_of_a_turn_copies_out_only_a_new_sign_in_or_a_refresh(login) -> None:
     assert _read(_Sandbox()) is None
-    # The owner signed in here: no base.
+    # The chat's own login, made where nothing was kept: never read.
     _hold(login, _OWN_FILE, None)
+    own = _Sandbox()
+    assert _read(own) is None
+    assert own.calls and not any(_OWN_FILE.decode() in str(call) for call in own.calls)
+    # The owner signed in here to keep it: no base.
+    (login / KEPT_LOGIN_MARKER).write_text(KEPT_LOGIN_NEW)
     copy = _read(_Sandbox())
     assert copy == KeptLoginCopy(data=_OWN_FILE, digest=login_digest(_OWN_FILE), base=None)
     assert _OWN_FILE.decode() not in repr(copy)
@@ -219,13 +239,14 @@ def test_the_end_of_a_turn_copies_out_only_a_login_that_changed(login) -> None:
     # A refresh of the kept one: based on it.
     (login / KEPT_LOGIN_MARKER).write_text(login_digest(_KEPT_FILE))
     assert _read(_Sandbox()).base == login_digest(_KEPT_FILE)
-    # A marker that is no digest bases the copy on nothing.
-    (login / KEPT_LOGIN_MARKER).write_text("garbage\n" + "a" * 64)
-    assert _read(_Sandbox()).base is None
+    # A marker that is neither a digest nor a new sign-in's is no marker.
+    for marker in ("garbage\n" + "a" * 64, "a" * 63, "NEW", "news", ""):
+        (login / KEPT_LOGIN_MARKER).write_text(marker)
+        assert _read(_Sandbox()) is None, marker
 
 
 def test_a_file_larger_than_a_login_is_never_copied_out(login) -> None:
-    _hold(login, b"x" * (KEPT_LOGIN_MAX_BYTES + 1), None)
+    _hold(login, b"x" * (KEPT_LOGIN_MAX_BYTES + 1), KEPT_LOGIN_NEW)
     assert _read(_Sandbox()) is None
 
 
@@ -246,8 +267,9 @@ def test_a_step_that_fails_is_a_sandbox_error(login) -> None:
         _sync(_Sandbox(returncode=1), _kept())
     with pytest.raises(SandboxError):
         _read(_Sandbox(returncode=2))
-    # Exit 3 is the read's own: no login to copy out.
+    # Exits 3 and 4 are the read's own: no login to copy out, or only the chat's own.
     assert _read(_Sandbox(returncode=3)) is None
+    assert _read(_Sandbox(returncode=4)) is None
     with pytest.raises(SandboxError):
         read_kept_login(
             _Sandbox(),
@@ -258,16 +280,29 @@ def test_a_step_that_fails_is_a_sandbox_error(login) -> None:
 
 
 @pytest.mark.parametrize(
-    ("command", "returncode", "kept"), [("true", 0, False), ("false", 1, True)]
+    ("command", "mark", "returncode", "marker"),
+    [
+        # Where the deployment keeps the agent's sign-ins: one to keep.
+        ("true", KEPT_LOGIN_NEW, 0, KEPT_LOGIN_NEW),
+        # Where it keeps none: the chat's own, with no marker.
+        ("true", "", 0, None),
+        # A login command that fails leaves the marker as it was.
+        ("false", KEPT_LOGIN_NEW, 1, "a" * 64),
+        ("false", "", 1, "a" * 64),
+    ],
 )
-def test_a_sign_in_in_the_terminal_ends_the_descent_once_it_succeeds(
-    tmp_path, command, returncode, kept
+def test_a_sign_in_in_the_terminal_says_whether_it_is_kept_once_it_succeeds(
+    tmp_path, command, mark, returncode, marker
 ) -> None:
-    marker = tmp_path / KEPT_LOGIN_MARKER
-    marker.write_text("a" * 64)
-    done = subprocess.run(["/bin/sh", "-c", _UNMARK_AFTER, "sh", str(marker), command], check=False)
+    path = tmp_path / KEPT_LOGIN_MARKER
+    path.write_text("a" * 64)
+    done = subprocess.run(
+        ["/bin/sh", "-c", _MARK_AFTER, "sh", str(path), mark, command], check=False
+    )
     assert done.returncode == returncode
-    assert marker.exists() is kept
+    assert (path.read_text() if path.exists() else None) == marker
+    if marker == KEPT_LOGIN_NEW:
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_a_refusal_says_one_sign_in_serves_every_chat_where_it_is_kept() -> None:

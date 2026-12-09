@@ -36,7 +36,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_STATE_ROOTS
-from cloud_agent_shared.kept_logins import KEPT_LOGIN_MARKER
+from cloud_agent_shared.kept_logins import KEPT_LOGIN_MARKER, KEPT_LOGIN_NEW
 from cloud_agent_shared.subscriptions import (
     SIGN_IN_REQUIRED,
     SubscriptionVendor,
@@ -92,10 +92,14 @@ _LOGIN_PLACE = (
 
 
 # Around the CLI's own login command, for an agent whose sign-in a deployment
-# may keep: once the command succeeds, the chat's login descends from no kept
-# one, so its marker goes (``cloud_agent_shared.kept_logins``). A login
-# command that fails leaves the marker as it was.
-_UNMARK_AFTER = 'marker="$1"; shift; "$@" || exit; rm -f -- "$marker"'
+# may keep: once the command succeeds, the chat's marker says where its new
+# login comes from (``cloud_agent_shared.kept_logins``): a sign-in to keep,
+# where the deployment keeps the agent's sign-ins, or none, the chat's own.
+# A login command that fails leaves the marker as it was.
+_MARK_AFTER = (
+    'marker="$1"; mark="$2"; shift 2; "$@" || exit; rm -f -- "$marker"; '
+    'test -z "$mark" || { umask 077; printf %s "$mark" > "$marker"; }'
+)
 
 
 class SubscriptionSignInRequired(DriverError):
@@ -308,9 +312,10 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         command = [
             "/bin/sh",
             "-c",
-            _UNMARK_AFTER,
+            _MARK_AFTER,
             "sh",
             f"{login_dir}/{KEPT_LOGIN_MARKER}",
+            KEPT_LOGIN_NEW if sign_in.keep else "",
             *command,
         ]
     return SandboxSpec(

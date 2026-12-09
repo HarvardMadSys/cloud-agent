@@ -6,28 +6,40 @@ an agent whose vendor does not forbid a platform storing it
 (``SubscriptionVendor.kept_login_file``). The login stays the CLI's own: the
 CLI's own login command makes it, in a chat's sandbox, and the CLI keeps it
 on its member's tmpfs. What keeping adds is that the one file holding it
-travels between the owner's chats:
+travels between the owner's chats: only a sign-in the owner made while the
+deployment kept that agent's sign-ins, and the CLI's refreshes of it.
 
-- **Out**, at the end of a turn. The host reads the file as the member and
-  compares it with the chat's *marker*: the SHA-256 of the kept file the
-  chat's login descends from, the one it last took from the control plane or
-  gave it, kept beside the login (:data:`KEPT_LOGIN_MARKER`). A file that
-  differs (the CLI refreshed it, or the owner signed in) is sent with the
-  marker as its base, and the control plane stores it encrypted, one per
-  owner and agent, unless another chat changed the stored one since that
-  base. Then the other chat's stands, and this chat takes it at its next
-  start. A sign-in in the chat's Terminal removes the marker once the CLI's
-  login command succeeds: the new login descends from no kept one, and is
-  sent with no base, so the latest sign-in wins.
+Beside the login, in the member's login dir, the chat's *marker*
+(:data:`KEPT_LOGIN_MARKER`) says where the login comes from:
+
+- a kept file's SHA-256: the one the chat last took from the control plane
+  or gave it, which the login descends from;
+- :data:`KEPT_LOGIN_NEW`: the owner signed in, in the chat's Terminal, where
+  the deployment kept the agent's sign-ins, and the chat has not given that
+  sign-in yet;
+- nothing: the chat's own login, made where nothing was kept, when the owner
+  was told it never leaves the sandbox. It is never read for keeping, and
+  never replaced.
+
+A sign-in in the chat's Terminal sets the marker once the CLI's login
+command succeeds: :data:`KEPT_LOGIN_NEW` where the deployment keeps the
+agent's sign-ins, none where it does not.
+
+- **Out**, at the end of a turn. The host reads the file as the member. A new
+  sign-in is sent with no base, so the latest sign-in wins. A login that
+  descends from a kept file is sent once it differs from it (the CLI
+  refreshed it), with that file as its base, and the control plane stores it
+  encrypted, one per owner and agent, unless another chat changed the stored
+  one since that base. Then the other chat's stands, and this chat takes it
+  at its next start.
 - **In**, before the CLI starts. The claim carries what is stored
   (:class:`KeptLogin`), and the host writes the file into the chat's login dir
-  unless the chat's login is the kept one, its own sign-in not sent yet, or a
-  refresh of the kept one not sent yet (:func:`kept_login_action`).
-- **Forgotten.** An owner who forgets the kept sign-in leaves a tombstone, and
-  each chat whose login descends from a kept one drops it at its CLI's next
-  start, refreshed or not. A chat signed in on its own since keeps its login,
-  and sends it with no base at the end of its next turn: a sign-in made after
-  the forget is kept again.
+  when the chat has no login, or one that descends from an older kept file
+  (:func:`kept_login_action`).
+- **Forgotten.** An owner who forgets the kept sign-in, or an administrator
+  who stops keeping the agent's sign-ins, leaves a tombstone, and each chat
+  whose login descends from a kept file drops it at its CLI's next start,
+  refreshed or not. A new sign-in is still sent with no base, and kept.
 
 Only the file is ever kept, never the rest of the CLI's state. The file is
 never written anywhere but the member's tmpfs and the control plane's
@@ -52,9 +64,12 @@ from cloud_agent_shared.subscriptions import SUBSCRIPTION_VENDORS, SubscriptionV
 KEPT_LOGIN_MAX_BYTES = 64 * 1024
 #: That file in base64, as a claim and an upload carry it.
 KEPT_LOGIN_MAX_CHARS = 4 * ((KEPT_LOGIN_MAX_BYTES + 2) // 3)
-#: Beside the login, in the member's login dir: the SHA-256 of the file this
-#: chat last took from the control plane or gave it. Not a secret.
+#: Beside the login, in the member's login dir: where the chat's login comes
+#: from, as this module says. Not a secret.
 KEPT_LOGIN_MARKER = ".kept-login"
+#: The marker of a sign-in made in the chat's Terminal where the deployment
+#: keeps the agent's sign-ins, not given to the control plane yet.
+KEPT_LOGIN_NEW = "new"
 #: A login's SHA-256, as the host, the claim and the control plane compare it.
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
 
@@ -62,7 +77,7 @@ DIGEST_PATTERN = r"^[0-9a-f]{64}$"
 #: yet, or a sign-in its owner forgot.
 KeptLoginState = Literal["kept", "none", "forgotten"]
 #: What the host does to a chat's login before its CLI starts.
-KeptLoginAction = Literal["restore", "mark", "forget", "unmark"]
+KeptLoginAction = Literal["restore", "mark", "forget", "renew"]
 
 
 def login_digest(data: bytes) -> str:
@@ -190,35 +205,34 @@ def kept_login_action(
     """What the host does to a chat's login before its CLI starts; ``None`` is nothing.
 
     ``current`` is the SHA-256 of the login file in the chat's login dir, or
-    ``None`` when it has none; ``marker`` is the chat's marker, or ``None``.
+    ``None`` when it has none; ``marker`` is the chat's marker: a kept file's
+    SHA-256, :data:`KEPT_LOGIN_NEW`, or ``None``.
 
-    - **Kept.** The chat's login is left alone when it is the kept one
-      (``mark`` records that), when it has no marker (the owner signed in
-      here, and the sign-in replaces the kept one at the end of the turn),
-      and when it is a refresh of the kept one this chat has not sent yet
-      (it changed since a marker that names the kept one). Otherwise the kept
-      one is written in (``restore``): the chat has no login, or its login is
-      older than the kept one, or a refresh of a version another chat's
-      refresh or sign-in has since replaced.
-    - **Forgotten.** A login that descends from a kept one, refreshed or not,
-      is removed with its marker (``forget``). One without a marker is the
-      owner's own sign-in here, made since, and stays.
-    - **Nothing kept** (never, or no longer: an administrator stopped keeping
-      it, or the stored copy no longer decrypts). Only the marker goes
-      (``unmark``), so the chat's login is sent with no base at the end of
-      its next turn and kept again.
+    - **Kept.** The kept file is written in (``restore``) when the chat has no
+      login, or one that descends from an older kept file: one another chat's
+      refresh or sign-in has since replaced. A chat that holds the kept file
+      is only marked (``mark``). A login stays as it is when it is a refresh
+      of the kept file not given yet, a new sign-in, or the chat's own.
+    - **Forgotten.** A login that descends from a kept file, refreshed or
+      not, is removed with its marker (``forget``). A new sign-in stays, and
+      is kept at the end of the turn; so does the chat's own, which is not.
+    - **Nothing kept** (never, or the stored copy no longer decrypts). A login
+      that descends from a kept file is kept again, as a new sign-in
+      (``renew``); a marker with no login left goes.
     """
     if kept.state == "kept":
         if current == kept.digest:
             return None if marker == kept.digest else "mark"
         if current is None:
             return "restore"
-        if marker is None or marker == kept.digest:
+        if marker in (None, KEPT_LOGIN_NEW, kept.digest):
             return None
         return "restore"
-    if marker is None:
+    if marker is None or marker == KEPT_LOGIN_NEW:
         return None
-    return "forget" if kept.state == "forgotten" else "unmark"
+    if kept.state == "forgotten" or current is None:
+        return "forget"
+    return "renew"
 
 
 __all__ = [
@@ -226,6 +240,7 @@ __all__ = [
     "KEPT_LOGIN_MARKER",
     "KEPT_LOGIN_MAX_BYTES",
     "KEPT_LOGIN_MAX_CHARS",
+    "KEPT_LOGIN_NEW",
     "KeptLogin",
     "KeptLoginAction",
     "KeptLoginState",

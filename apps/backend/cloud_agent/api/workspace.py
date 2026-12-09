@@ -56,6 +56,7 @@ from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
     _workspace_not_materialized,
 )
+from cloud_agent.application.kept_logins import keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
 from cloud_agent.logging_utils import get_logger
@@ -245,6 +246,8 @@ def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
     deployment offers that subscription, and only once the chat's agent has a
     place in its sandbox (its first turn gives it one). The terminal is the
     owner's: ``_terminal_owner_workspace`` has already read the job as theirs.
+    Where the deployment keeps the agent's sign-ins, the sign-in is to be kept
+    (``keep``): the chat's Terminal tab says so before the owner signs in.
     """
     runtime = str(job.get("runtime") or "")
     if (
@@ -269,6 +272,8 @@ def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
         "runtime_version": sandbox.get("runtime_version") or None,
         "slot_id": int(slot),
         "thread_id": str(job["thread_id"]),
+        # Only where it is so: a host that predates kept sign-ins refuses the field.
+        **({"keep": True} if keeps_sign_in(runtime) else {}),
     }
 
 

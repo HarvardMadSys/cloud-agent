@@ -17,8 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent import settings
-from cloud_agent.api import admin_settings
-from cloud_agent.api import kept_logins as kept_logins_api
+from cloud_agent.api import admin_settings, kept_logins as kept_logins_api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage, verify_admin_access
 from cloud_agent.application.kept_logins import (

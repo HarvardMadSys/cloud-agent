@@ -61,7 +61,7 @@ class SubscriptionLoginRepository(Protocol):
         ...
 
     async def purge_logins(self, *, runtimes: Sequence[str]) -> int:
-        """Delete every owner's kept sign-in, and tombstone, for these agents; how many."""
+        """Forget every owner's kept sign-in to these agents, as Forget does; how many."""
         ...
 
 

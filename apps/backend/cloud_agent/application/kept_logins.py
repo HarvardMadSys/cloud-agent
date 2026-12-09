@@ -4,7 +4,7 @@ The protocol is :mod:`cloud_agent_shared.kept_logins`. Here: whether a
 deployment keeps an agent's sign-in (:func:`keeps_sign_in`), what a claim of a
 turn on that agent's subscription hands the host (:func:`claim_kept_login`),
 storing a host's copy of a chat's login (:func:`keep_chat_login`), what an
-owner sees and forgets, and deleting an agent's kept sign-ins once the
+owner sees and forgets, and forgetting an agent's kept sign-ins once the
 deployment stops keeping them (:func:`purge_unkept_logins`).
 
 The login file is stored encrypted under the user credential key, in a domain
@@ -153,7 +153,12 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
 
 
 async def purge_unkept_logins(store: _Storage) -> int:
-    """Delete the kept sign-ins of every agent whose sign-ins this deployment no longer keeps."""
+    """Forget every owner's sign-in to each agent this deployment no longer keeps sign-ins of.
+
+    As each owner's own Forget does, it deletes the copy and leaves the row's
+    tombstone, so no chat's copy of it is kept again, even once keeping is back
+    on: a chat holding one drops it when its agent next starts.
+    """
     runtimes = [
         runtime
         for runtime in sorted(SUBSCRIPTION_VENDORS)

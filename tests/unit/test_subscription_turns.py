@@ -298,6 +298,9 @@ def test_a_sign_in_terminal_names_the_chats_member(offer) -> None:
         "slot_id": 2,
         "thread_id": "athr_1",
     }
+    # Where the deployment keeps the agent's sign-ins, the sign-in is one to keep.
+    offer({enabled_key("codex"): True, keep_key("codex"): True})
+    assert _member_sign_in(_sign_in_job())["keep"] is True
 
 
 @pytest.mark.parametrize(

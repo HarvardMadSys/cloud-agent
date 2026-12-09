@@ -69,6 +69,9 @@ class TerminalSignIn(BaseModel):
     runtime_version: str | None = Field(None, max_length=128)
     slot_id: int = Field(..., ge=0, le=127)
     thread_id: str = Field(..., min_length=1, max_length=128)
+    #: Whether the deployment keeps this agent's sign-ins across the owner's
+    #: chats: a sign-in that succeeds is then marked to be kept.
+    keep: bool = False
 
 
 class TerminalCreateRequest(BaseModel):

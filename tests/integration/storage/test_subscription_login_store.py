@@ -99,7 +99,7 @@ async def test_a_forgotten_sign_in_is_replaced_only_by_a_new_one(job_store):
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _THIRD
 
 
-async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_deletes_them(job_store):
+async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_forgets_them(job_store):
     mine = await _running_turn(job_store)
     theirs = await _running_turn(job_store, owner=OTHER_OWNER_ID)
     grok = await _running_turn(job_store, runtime="grok")
@@ -117,10 +117,16 @@ async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_deletes_
     ] == _SECOND
     assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
     assert await logins.purge_logins(runtimes=[]) == 0
-    # The tombstone goes too: nothing of a sign-in the deployment stopped keeping stays.
-    assert await logins.purge_logins(runtimes=["codex"]) == 2
-    assert await logins.kept_login(user_id=OWNER_ID, runtime="codex") is None
-    assert await logins.kept_login(user_id=OTHER_OWNER_ID, runtime="codex") is None
+    # Turning keeping off forgets each owner's sign-in, as Forget does: the
+    # copies go, and each row stays a tombstone, so no chat's copy of one is
+    # kept again once keeping is back on.
+    assert await logins.purge_logins(runtimes=["codex"]) == 1
+    for owner in (OWNER_ID, OTHER_OWNER_ID):
+        row = await logins.kept_login(user_id=owner, runtime="codex")
+        assert (row["login_ciphertext"], row["login_digest"]) == (None, None)
+    assert await logins.purge_logins(runtimes=["codex"]) == 0
+    assert await _keep(job_store, theirs, digest=_FIRST, base=_SECOND) == "conflict"
+    assert await _keep(job_store, theirs, digest=_FIRST, base=None) == "kept"
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="grok"))["login_digest"] == _THIRD
 
 
