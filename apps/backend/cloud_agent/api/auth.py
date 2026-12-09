@@ -40,6 +40,7 @@ from cloud_agent.api._local_auth import (
     require_json,
     signup_enabled,
     sms_sender,
+    unresolved_windows,
 )
 from cloud_agent.api._local_browser import (
     MAX_ACCOUNTS_PER_BROWSER,
@@ -118,8 +119,11 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
     its own allowance to the account's, so whoever guesses from it is refused
     there without locking the owner out everywhere else. A request whose
     address is a proxy's (``client_bucket`` answers ``None``) has no
-    per-address windows: one shared by everyone behind the proxy would let
-    anyone lock everyone out, so only the account's window counts it.
+    per-address windows: one keyed on the proxy would let anyone behind it
+    lock everyone else out at the per-address limit. It counts instead in the
+    one window every such request shares, at ten times that limit
+    (``unresolved_windows``), which still caps guessing across many accounts,
+    and an attempt that window lets through counts in the account's own.
 
     Each window's count is one atomic statement, but the two stages are not
     one transaction (see ``docs/developer/local-accounts.md``).
@@ -131,14 +135,17 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
         await enforce_rate_limits(request, [("login_device", device, FIFTEEN_MIN, per_address)])
         return
     address = client_bucket(request)
+    per_address_hour = integer_setting("accounts.login_ip_per_hour")
     if address is not None:
         await enforce_rate_limits(
             request,
             [
                 ("login_email_ip", f"{key}\x00{address}", FIFTEEN_MIN, per_address),
-                ("login_ip", address, HOUR, integer_setting("accounts.login_ip_per_hour")),
+                ("login_ip", address, HOUR, per_address_hour),
             ],
         )
+    else:
+        await enforce_rate_limits(request, unresolved_windows(("login_ip", HOUR, per_address_hour)))
     await enforce_rate_limits(
         request,
         [("login_email", key, FIFTEEN_MIN, integer_setting("accounts.login_account_per_15min"))],
@@ -149,7 +156,7 @@ def mail_rules(request: Request, email: str) -> list[RateRule]:
     """The windows a request that mails an address counts in."""
     key = identifier_key(email)
     return [
-        *address_windows(request, ("mail_ip", HOUR, 10)),
+        *address_windows(request, ("mail_ip", HOUR, 10), shared=True),
         ("mail_email", key, HOUR, 3),
         ("mail_email_day", key, DAY, 10),
     ]
@@ -456,8 +463,10 @@ async def create_setup_admin(
     The administrator signs in with a login name, needs no email and no SMTP,
     and is verified, approved and an administrator at once. Only a wrong code
     counts against its own per-address limit (ten in 15 minutes), so junk sent
-    from an address the operator shares cannot lock the operator out; the
-    code's 60 random bits are what make guessing it hopeless.
+    from an address the operator shares cannot lock the operator out. A
+    request without a client address of its own counts in no window at all
+    (``address_windows``): the code's 60 random bits are what make guessing
+    it hopeless.
     """
     accounts = local_accounts(request)
     login_name = normalize_login_name(body.login_name)

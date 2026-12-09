@@ -98,6 +98,9 @@ logger = get_logger(__name__)
 
 #: One rule: ``(bucket, key, window seconds, attempts allowed in the window)``.
 RateRule = tuple[str, str, int, int]
+#: How many times a per-address limit the one window that every request
+#: without a client address shares allows (:func:`unresolved_windows`).
+UNRESOLVED_SHARE = 10
 
 #: The fixed answer for each refusal a flow raises.
 _REFUSALS: dict[type[Exception], tuple[int, str, str | None]] = {
@@ -374,10 +377,11 @@ def _report_collapsed(address: str) -> None:
             "client_ip": address,
             "detail": (
                 "Requests arrive from a loopback, private or link-local address, which is a "
-                "proxy's or a local network's: per-address abuse limits are skipped for them, "
-                "leaving the per-account and per-number windows, device cookies and the "
-                "captcha. Put the shipped edge in front, or set AGENT_TRUST_PROXY_HEADERS "
-                "when your own proxy is the only way to the API."
+                "proxy's or a local network's: they have no per-address abuse windows of their "
+                "own. Sign-in attempts, mail and phone-code sends from all of them share one "
+                "window per limit, at ten times it, beside the per-account and per-number "
+                "windows, device cookies and the captcha. Put the shipped edge in front, or set "
+                "AGENT_TRUST_PROXY_HEADERS when your own proxy is the only way to the API."
             ),
         },
     )
@@ -408,16 +412,37 @@ def client_bucket(request: Request) -> str | None:
     return str(parsed)
 
 
-def address_windows(request: Request, *windows: tuple[str, int, int]) -> list[RateRule]:
-    """Each ``(bucket, window_s, limit)`` keyed by this request's client; none without one.
+def unresolved_windows(*windows: tuple[str, int, int]) -> list[RateRule]:
+    """Each ``(bucket, window_s, limit)`` as the one window every request without an address shares.
+
+    Its limit is :data:`UNRESOLVED_SHARE` times the per-address one: wide
+    enough that ordinary use from behind one proxy stays well inside it, and
+    still a cap on what is spread across many accounts, mailboxes or numbers,
+    which their own windows cannot see.
+    """
+    return [
+        (f"{bucket}_unresolved", "", window_s, limit * UNRESOLVED_SHARE)
+        for bucket, window_s, limit in windows
+    ]
+
+
+def address_windows(
+    request: Request, *windows: tuple[str, int, int], shared: bool = False
+) -> list[RateRule]:
+    """Each ``(bucket, window_s, limit)`` keyed by this request's client.
 
     A request whose address is no one client's own (:func:`client_bucket`)
-    counts in none of them: its other windows, per account or per number, and
-    the captcha still apply.
+    has no window of its own. With ``shared`` it counts in one window per
+    bucket that every such request shares (:func:`unresolved_windows`): for
+    limits on what can be spread across many accounts, mailboxes or numbers,
+    such as guessed passwords or mail and text messages sent. Without it, in
+    none: where what is checked cannot be guessed (a link's token, the setup
+    code) or is limited per number, a shared window would only let one caller
+    lock everyone out. Its other windows and the captcha still apply.
     """
     address = client_bucket(request)
     if address is None:
-        return []
+        return unresolved_windows(*windows) if shared else []
     return [(bucket, address, window_s, limit) for bucket, window_s, limit in windows]
 
 
@@ -525,6 +550,7 @@ def local_session_user(record: AccountRecord, decision: AgentAccessDecision) -> 
 
 
 __all__ = [
+    "UNRESOLVED_SHARE",
     "LocalAuthRoute",
     "RateRule",
     "account_entry",
@@ -541,5 +567,6 @@ __all__ = [
     "signup_enabled",
     "sms_sender",
     "terminal_open_fence",
+    "unresolved_windows",
     "waitlist_entry",
 ]

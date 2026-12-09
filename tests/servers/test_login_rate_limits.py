@@ -19,7 +19,7 @@ from starlette.requests import Request
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.tokens import rate_limit_key
-from cloud_agent.api import auth
+from cloud_agent.api import auth, auth_phone
 from cloud_agent.api.deps import ENV_TRUST_PROXY_HEADERS
 
 pytestmark = pytest.mark.asyncio
@@ -171,10 +171,27 @@ async def test_behind_a_proxy_the_accounts_own_window_still_counts(counters, mon
     assert counters.count("login_email", _OWNER) == 4
 
 
-async def test_behind_a_proxy_mail_and_sign_up_keep_only_their_other_windows(counters):
+async def test_sign_ins_behind_a_proxy_share_one_wide_window(counters, monkeypatch):
+    """Guesses spread over many accounts stay capped, at ten times one address's limit."""
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP", "2")
+
+    statuses = [await _attempt(counters, f"guess{n}@example.org", "172.18.0.5") for n in range(21)]
+
+    assert statuses == [200] * 20 + [429]
+    assert counters.count("login_ip_unresolved", "") == 21
+    # Every request without an address of its own shares it, from any proxy.
+    assert await _attempt(counters, _OWNER, "10.0.0.7") == 429
+    # A refused attempt never reaches the account's own window.
+    assert counters.count("login_email", _OWNER) == 0
+    # A client whose address can be told keeps its own windows.
+    assert await _attempt(counters, _OWNER, "198.51.100.7") == 200
+
+
+async def test_behind_a_proxy_mail_shares_one_wide_window_and_sign_up_its_budget(counters):
     request = _request(counters, "192.168.1.20")
 
-    assert [rule[0] for rule in auth.mail_rules(request, _OWNER)] == [
+    assert auth.mail_rules(request, _OWNER)[0] == ("mail_ip_unresolved", "", 3600, 100)
+    assert [rule[0] for rule in auth.mail_rules(request, _OWNER)[1:]] == [
         "mail_email",
         "mail_email_day",
     ]
@@ -183,3 +200,37 @@ async def test_behind_a_proxy_mail_and_sign_up_keep_only_their_other_windows(cou
         "signup_unresolved",
         "signup_unresolved_day",
     ]
+
+
+@pytest.mark.parametrize(
+    ("address", "buckets"),
+    [
+        ("10.0.0.7", ["phone_send_ip_unresolved", "phone_send_ip_day_unresolved"]),
+        ("198.51.100.7", ["phone_send_ip", "phone_send_ip_day"]),
+    ],
+)
+async def test_text_messages_sent_are_capped_with_or_without_an_address(
+    counters, monkeypatch, address, buckets
+):
+    """Each text costs money, and the per-number windows cannot see many numbers."""
+    settings = {
+        "accounts.sms_send_per_ip_hour": 1,
+        "accounts.sms_send_per_ip_day": 100,
+        "accounts.sms_send_per_phone_hour": 5,
+        "accounts.sms_send_per_phone_day": 10,
+    }
+    monkeypatch.setattr(auth_phone, "integer_setting", settings.__getitem__)
+    limit = 10 if address == "10.0.0.7" else 1
+    sent = [f"+1555000{n:04d}" for n in range(limit + 1)]
+
+    statuses = []
+    for phone in sent:
+        try:
+            await auth_phone._send_quota(_request(counters, address), phone)
+        except HTTPException as refused:
+            statuses.append(refused.status_code)
+        else:
+            statuses.append(200)
+
+    assert statuses == [200] * limit + [429]
+    assert counters.calls[:2] == buckets

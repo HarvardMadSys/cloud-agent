@@ -351,6 +351,16 @@ replica and keyed by hashes of the normalized identifier:
 | Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
+A request from a loopback, private or link-local address is a proxy's or a
+local network's, not one client's, and has no per-address windows of its own
+(see [The edge and request logs](operations.md#the-edge-and-request-logs)).
+Sign-in attempts, mail and phone-code sends from all such addresses share one
+window per limit instead, at ten times that limit, which caps what is spread
+across many accounts, mailboxes or numbers. Token redemption, the setup code,
+phone-code checks and the sign-in provider count them in none: their tokens
+and codes cannot be guessed, or are limited per number, and a shared window
+would only let one caller lock everyone out.
+
 ## The HTTP surface
 
 Errors use the usual envelope, `{"detail": {"error": {"type", "message"}}}`.

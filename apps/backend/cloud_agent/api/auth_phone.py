@@ -103,6 +103,9 @@ async def _send_quota(request: Request, phone: str) -> None:
             request,
             ("phone_send_ip", HOUR, integer_setting("accounts.sms_send_per_ip_hour")),
             ("phone_send_ip_day", DAY, integer_setting("accounts.sms_send_per_ip_day")),
+            # Each text costs money and per-number windows cannot see one
+            # spread over many numbers: without an address, a shared window.
+            shared=True,
         ),
     )
     await enforce_rate_limits(

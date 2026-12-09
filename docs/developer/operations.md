@@ -213,9 +213,12 @@ its client's own address:
 - **An address on loopback, a private network or a link-local one** is a
   proxy's, not one client's, and keys no per-address window: all clients
   behind a proxy would share it, and a few junk requests would lock them all
-  out. The per-account and per-number windows, device cookies and the captcha
-  still apply, and the control plane logs `agent_client_addresses_collapsed`
-  once when it sees such an address.
+  out. Sign-in attempts, mail and phone-code sends from all such addresses
+  share one window per limit instead, at ten times that limit, which caps
+  password guessing and messages spread over many accounts, mailboxes or
+  numbers ([abuse limits](local-accounts.md)). The per-account and per-number
+  windows, device cookies and the captcha still apply, and the control plane
+  logs `agent_client_addresses_collapsed` once when it sees such an address.
 
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still

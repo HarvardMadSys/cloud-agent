@@ -19,7 +19,7 @@ import pytest
 from starlette.datastructures import Headers
 
 from cloud_agent.api import _local_auth, deps
-from cloud_agent.api._local_auth import address_windows, client_bucket
+from cloud_agent.api._local_auth import UNRESOLVED_SHARE, address_windows, client_bucket
 from cloud_agent.api.client_address import EdgePeers, is_local
 from cloud_agent.api.deps import get_client_ip
 
@@ -129,6 +129,20 @@ def test_a_loopback_private_or_link_local_address_keys_no_window(resolver, addre
     assert is_local(address)
     assert client_bucket(_request(address)) is None
     assert address_windows(_request(address), ("login_ip", 3600, 20)) == []
+
+
+def test_a_local_address_shares_one_wide_window_where_asked(resolver):
+    """For limits on what can be spread over many accounts, mailboxes or numbers."""
+    windows = (("mail_ip", 3600, 10), ("phone_send_ip_day", 86400, 100))
+
+    assert address_windows(_request("172.18.0.5"), *windows, shared=True) == [
+        ("mail_ip_unresolved", "", 3600, 10 * UNRESOLVED_SHARE),
+        ("phone_send_ip_day_unresolved", "", 86400, 100 * UNRESOLVED_SHARE),
+    ]
+    assert address_windows(_request("198.51.100.7"), *windows, shared=True) == [
+        ("mail_ip", "198.51.100.7", 3600, 10),
+        ("phone_send_ip_day", "198.51.100.7", 86400, 100),
+    ]
 
 
 @pytest.mark.parametrize("address", ["198.51.100.7", "203.0.113.9", "8.8.8.8", "2001:db8::7"])
