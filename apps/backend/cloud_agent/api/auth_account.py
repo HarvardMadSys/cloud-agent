@@ -51,7 +51,7 @@ from cloud_agent.schemas.accounts import (
     LocaleRequest,
     LocaleResponse,
     OkResponse,
-    PhoneVerifyRequest,
+    PhoneBindRequest,
 )
 
 if TYPE_CHECKING:
@@ -176,12 +176,28 @@ async def bind_email(
 
 
 @router.post("/phone", response_model=AccountIdentity, dependencies=[Depends(require_json)])
-async def bind_phone(body: PhoneVerifyRequest, request: Request) -> AccountIdentity:
-    """Bind a phone number to an account that has none, with a ``bind`` code."""
+async def bind_phone(body: PhoneBindRequest, request: Request) -> AccountIdentity:
+    """Bind a phone number to an account that has none, with a ``bind`` code.
+
+    The number becomes a way to sign in, so the owner confirms it as for
+    every other change to how the account signs in: a session alone would
+    let whoever holds one keep a way in after the password changes. The
+    proof is checked before the code, so a wrong password spends no code.
+    """
     owner = await require_owner(request)
     flows = phone_flows(request)
     flows.require_enabled()
     phone = normalize_phone(body.phone)
+    await count_owner_proof(request, owner)
+    await account_security.confirm_owner(
+        flows.account_flows,
+        flows,
+        owner.account,
+        password=body.password,
+        phone_code=None,
+        purpose="bind",
+        session_started_at=owner.session_started_at,
+    )
     await enforce_code_checks(request, phone)
     await flows.bind(owner.account.id, phone, body.code)
     await local_accounts(request).record_account_audit(

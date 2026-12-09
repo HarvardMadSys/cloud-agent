@@ -6,6 +6,7 @@ import {
   loginAccount,
   resetPassword,
   updateAccount,
+  verifyAccountEmail,
   type AccountEntry,
 } from './accounts';
 afterEach(() => vi.unstubAllGlobals());
@@ -62,6 +63,20 @@ describe('local account HTTP contract', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
       token: 'mail-token',
       password: 'Newpass123',
+    });
+  });
+  it('sends a verification link the password only when one is given, and with credentials', async () => {
+    const fetch = vi.fn().mockImplementation(async () => new Response('{"ok":true}'));
+    vi.stubGlobal('fetch', fetch);
+    await verifyAccountEmail('mail-token');
+    await verifyAccountEmail('mail-token', 'Goodpass123');
+    expect(fetch.mock.calls[0][0]).toContain('/v1/auth/verify-email');
+    expect(fetch.mock.calls[0][0]).not.toContain('mail-token');
+    expect(fetch.mock.calls[0][1].credentials).toBe('include');
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ token: 'mail-token' });
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      token: 'mail-token',
+      password: 'Goodpass123',
     });
   });
   it('sends the exact reviewed version with admin actions and preserves conflicts', async () => {

@@ -343,6 +343,23 @@ describe('account security', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.queryByText('Accounts on this browser')).toBeNull();
   });
+  it('binds a phone number only with the current password', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
+    vi.mocked(self.bindPhone).mockResolvedValue({ ...IDENTITY, phone: '+8613800138000' });
+    render(<AccountSecurity />);
+    await open('Add phone number');
+    fill('Phone number', '13800138000');
+    fill('Verification code', '123456');
+    expect(screen.getByLabelText('Current password')).toBeRequired();
+    fill('Current password', 'Oldpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Add phone number' }));
+    await waitFor(() =>
+      expect(self.bindPhone).toHaveBeenCalledWith('13800138000', '123456', {
+        password: 'Oldpass123',
+      }),
+    );
+    expect(await screen.findByText(/Phone number added/)).toBeInTheDocument();
+  });
   it('confirms a phone-only account with a code to its own number', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue({
       ...IDENTITY,

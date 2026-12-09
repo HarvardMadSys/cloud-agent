@@ -47,6 +47,10 @@ MAX_ISSUER_CHARS = 512
 MAX_CLIENT_ID_CHARS = 128
 #: The longest subject a token may name; a longer one is refused, not cut.
 MAX_SUBJECT_CHARS = 255
+#: The ``agent_oauth_states.provider`` of a link, whose ``user_id`` is the
+#: account it links to. A password reset that reclaims an address spends the
+#: account's open ones with the claimant's other ways in.
+LINK_STATE_PROVIDER = "provider-link"
 
 
 def _plain_https(value: str) -> bool:

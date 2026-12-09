@@ -81,6 +81,13 @@ async def _sign_up_and_verify(http, app) -> None:
     assert (await http.post("/v1/auth/verify-email", json={"token": token})).json() == {"ok": True}
 
 
+def _browser(app) -> AsyncClient:
+    """Another browser: the same service, cookies of its own."""
+    return AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+    )
+
+
 async def _login(http, password: str = _PASSWORD) -> Any:
     return await http.post("/v1/auth/login", json={"email": _EMAIL.lower(), "password": password})
 
@@ -137,6 +144,98 @@ async def test_sign_in_refusals_say_nothing_about_who_exists(env):
     again = await http.post("/v1/auth/verify-email", json={"token": replayed})
     assert again.status_code == 400
     assert again.json()["detail"]["error"]["type"] == "invalid_token"
+
+
+async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the_password(env):
+    """AUTH-3: the holder of an address somebody else signed up with proved it for them.
+
+    A stranger signed up first with somebody's address and a password of
+    their own; the holder followed the link that arrived, which proved the
+    address for the stranger's account, and the stranger signed in with it
+    (an administrator or domain-listed address then granting them what it
+    grants). The link is now refused in any browser but the one that signed
+    the account up unless the account's password is given, and a refusal
+    spends nothing: the holder resets the password instead and takes the
+    account back.
+    """
+    stranger, app = env
+    mailer = app.state.account_mailer
+    signed_up = await stranger.post(
+        "/v1/auth/signup", json={"email": _EMAIL, "password": "Stranger1Pass", "accepted_tos": True}
+    )
+    assert signed_up.status_code == 200
+    token = mailer.token("verify_email")
+    async with _browser(app) as holder:
+        refused = await holder.post("/v1/auth/verify-email", json={"token": token})
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["error"]["type"] == "verification_needs_password"
+        guessed = await holder.post(
+            "/v1/auth/verify-email", json={"token": token, "password": _PASSWORD}
+        )
+        assert guessed.status_code == 400
+        assert guessed.json()["detail"]["error"]["type"] == "wrong_password"
+        unverified = await _login(stranger, "Stranger1Pass")
+        assert unverified.json()["detail"]["error"]["type"] == "email_not_verified"
+
+        await holder.post("/v1/auth/forgot-password", json={"email": _EMAIL})
+        reset = await holder.post(
+            "/v1/auth/reset-password",
+            json={"token": mailer.token("reset_password"), "password": _PASSWORD},
+        )
+        assert reset.json() == {"ok": True, "reclaimed": True}
+    assert (await _login(stranger, "Stranger1Pass")).status_code == 401
+    holder_in = await _login(stranger)
+    assert holder_in.status_code == 200, holder_in.text
+    # The guess counted as a failed sign-in to the account.
+    events = await app.state.storage.local_accounts.login_events(
+        account_id=holder_in.json()["id"], limit=10
+    )
+    assert ("password", "failure", "invalid_password") in [
+        (event["method"], event["outcome"], event["failure_reason"]) for event in events
+    ]
+
+
+async def test_the_account_verifies_in_another_browser_with_its_password(env):
+    """The usual sign-up asks nothing more; elsewhere, the password the sign-up chose does."""
+    http, app = env
+    signed_up = await http.post(
+        "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
+    )
+    cookie = signed_up.headers["set-cookie"]
+    assert re.match(r"__Host-cloud_agent_signup=[A-Za-z0-9_-]{43};", cookie), cookie
+    assert "HttpOnly" in cookie and "Secure" in cookie and "samesite=lax" in cookie.lower()
+    token = app.state.account_mailer.token("verify_email")
+    async with _browser(app) as phone:
+        asked = await phone.post("/v1/auth/verify-email", json={"token": token})
+        assert asked.json()["detail"]["error"]["type"] == "verification_needs_password"
+        verified = await phone.post(
+            "/v1/auth/verify-email", json={"token": token, "password": _PASSWORD}
+        )
+        assert verified.status_code == 200, verified.text
+    assert (await _login(http)).status_code == 200
+
+
+async def test_a_taken_address_gives_the_browser_a_cookie_of_the_same_form(env):
+    """Sign-up answers the same for a taken address, its cookie included."""
+    http, app = env
+    first = await http.post(
+        "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
+    )
+    async with _browser(app) as other:
+        again = await other.post(
+            "/v1/auth/signup",
+            json={"email": _EMAIL.upper(), "password": "Stranger1Pass", "accepted_tos": True},
+        )
+        token = app.state.account_mailer.token("verify_email")
+        # Its random entry signed nothing up.
+        refused = await other.post("/v1/auth/verify-email", json={"token": token})
+        assert refused.json()["detail"]["error"]["type"] == "verification_needs_password"
+    shapes = [
+        re.sub(r"=[A-Za-z0-9_-]{43};", "=<entry>;", response.headers["set-cookie"])
+        for response in (first, again)
+    ]
+    assert shapes[0] == shapes[1]
+    assert shapes[0].startswith("__Host-cloud_agent_signup=<entry>;")
 
 
 async def test_the_whole_waiting_list_lifecycle(env):

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import asyncpg
 
 from cloud_agent.domain.accounts import IdentifierTaken
+from cloud_agent.domain.sign_in_provider import LINK_STATE_PROVIDER
 from cloud_agent.ports.accounts import EmailBinding, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
@@ -49,7 +50,13 @@ async def _upsert_password(conn: Any, account_id: str, password_hash: str) -> No
 
 
 async def _clear_claimants_details(conn: Any, account_id: str) -> None:
-    """Drop what whoever claimed an unproven address wrote, as its holder takes it back."""
+    """Drop what whoever claimed an unproven address wrote, as its holder takes it back.
+
+    With it go the claimant's other ways in: every sign-in identity but the
+    email (a phone, a provider link, a login name), the account's open phone
+    codes and its open provider links. The audit names the kinds removed,
+    never their values.
+    """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
         "locale = NULL, locale_chosen_at = NULL WHERE id = $1",
@@ -63,13 +70,28 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         "RETURNING old.status",
         account_id,
     )
+    removed = await conn.fetch(
+        "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind <> 'email' "
+        "RETURNING kind",
+        account_id,
+    )
+    await conn.execute("DELETE FROM agent_local_phone_codes WHERE account_key = $1", account_id)
+    await conn.execute(
+        "UPDATE agent_oauth_states SET consumed_at = clock_timestamp() "
+        "WHERE user_id = $1 AND provider = $2 AND consumed_at IS NULL",
+        account_id,
+        LINK_STATE_PROVIDER,
+    )
     await write_audit(
         conn,
         action="agent.local_account.reclaim",
         actor_id="password-reset",
         admin_ip="local",
         account_id=account_id,
-        details={"admission_before": previous},
+        details={
+            "admission_before": previous,
+            "identities_removed": sorted(row["kind"] for row in removed),
+        },
     )
 
 
@@ -145,6 +167,20 @@ class CredentialsMixin:
             token_hash,
             purpose,
         )
+
+    async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
+        """The purpose and account of an open token, or ``None``; nothing is consumed.
+
+        Read before a link is redeemed, to ask who redeems it first; the
+        redemption still decides single use.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT purpose, account_id FROM agent_local_auth_tokens WHERE token_hash = $1 "
+                "AND consumed_at IS NULL AND expires_at > NOW()",
+                token_hash,
+            )
+        return None if row is None else (row["purpose"], str(row["account_id"]))
 
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
@@ -227,14 +263,18 @@ class CredentialsMixin:
         :attr:`PasswordReset.verified_identity` says whether that made the
         identity verified only now.
 
-        An email accepted unproven while verification was off may have been
-        claimed by someone other than its holder. The reset is the holder
-        taking the account back (:attr:`PasswordReset.reclaimed`): what the
-        claimant wrote goes with the claimant's password and sessions (the
-        display name, language, Terms acceptance and application text), a
+        An email no link had proven before the reset (accepted unproven while
+        verification was off, or never verified at all) may have been claimed
+        by someone other than its holder. The reset is the holder taking the
+        account back (:attr:`PasswordReset.reclaimed`): what the claimant
+        wrote goes with the claimant's password and sessions (the display
+        name, language, Terms acceptance and application text), and so does
+        every other way the claimant had in: each sign-in identity but the
+        email, and the account's open phone codes and provider links. A
         pending application returns to not applied for the holder to make,
         and the reclaim is audited. Decisions an administrator already made
-        stay, as does the sign-in history, which records the claimant.
+        stay, as does the sign-in history, which records the claimant. A reset
+        of a proven email is its holder's own and reclaims nothing.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             consumed = await self._consume_token(conn, token_hash, "reset_password")
@@ -246,14 +286,15 @@ class CredentialsMixin:
                 "SELECT identity_verified FROM agent_local_account_access WHERE account_id = $1",
                 account_id,
             )
-            reclaimed = (
-                await conn.fetchval(
-                    "SELECT verified_by FROM agent_local_login_identities "
-                    "WHERE account_id = $1 AND kind = 'email' FOR UPDATE",
-                    account_id,
-                )
-                == "policy"
+            # Proven as the account record counts it (``email_proven``); ``None``
+            # for an account without an email, which has nothing to reclaim.
+            proven = await conn.fetchval(
+                "SELECT coalesce(verified_by IN ('link', 'operator'), FALSE) "
+                "FROM agent_local_login_identities "
+                "WHERE account_id = $1 AND kind = 'email' FOR UPDATE",
+                account_id,
             )
+            reclaimed = proven is False
             if reclaimed:
                 await _clear_claimants_details(conn, account_id)
             await conn.execute(

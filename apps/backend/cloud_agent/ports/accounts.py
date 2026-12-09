@@ -113,8 +113,9 @@ class PasswordReset:
 
     account_id: str
     verified_identity: bool
-    #: The reset proved an address accepted unproven while verification was
-    #: off: its holder took the account back from whoever claimed it.
+    #: The reset proved an address no link had proven before (accepted
+    #: unproven while verification was off, or never verified): its holder
+    #: took the account back from whoever claimed it, and every other way in.
     reclaimed: bool = False
 
 
@@ -341,6 +342,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         pending_email_normalized: str | None = None,
     ) -> None:
         """Store a new token, consuming every earlier open one of the same purpose."""
+        ...
+
+    async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
+        """The purpose and account of an open token, or ``None``; nothing is consumed."""
         ...
 
     async def verify_email(self, *, token_hash: bytes) -> str | None:

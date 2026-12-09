@@ -34,8 +34,9 @@ from tests.support.local_accounts import (
 )
 
 from cloud_agent import settings
-from cloud_agent.accounts import config
+from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.directory import LocalOwnerDirectory
+from cloud_agent.accounts.passwords import hash_password
 from cloud_agent.application import sign_in_provider as flow
 from cloud_agent.storage.assembly import Storage
 
@@ -539,6 +540,100 @@ async def test_a_stale_session_of_a_provider_only_account_is_asked_to_sign_in_ag
             "/v1/auth/account/password", json={"new_password": "Another1Horse"}
         )
         assert chosen.status_code == 200, chosen.text
+
+
+class _Texts:
+    configured = True
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str]] = []
+
+    def send_code(self, phone: str, code: str) -> bool:
+        self.sent.append((phone, code))
+        return True
+
+    def code_for(self, phone: str) -> str:
+        return next(code for number, code in reversed(self.sent) if number == phone)
+
+
+async def test_a_provider_only_account_binds_a_phone_after_a_fresh_sign_in(env, pool, provider):
+    """AUTH-2: a number is a way in, confirmed as any; here by signing in with the provider."""
+    _configure(**{"accounts.sms_enabled": True})
+    texts = _Texts()
+    env.state.sms_sender = texts
+    phone = "+8613800138555"
+    async with _browser(env) as http:
+        created = await _continue_with(http, provider, "gateway-user-11")
+        await _rows(
+            pool,
+            "UPDATE agent_local_sessions SET created_at = NOW() - INTERVAL '1 hour' "
+            "WHERE account_id = $1",
+            created.json()["session"]["id"],
+        )
+        sent = await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
+        assert sent.status_code == 200, sent.text
+        stale = await http.post(
+            "/v1/auth/account/phone", json={"phone": phone, "code": texts.code_for(phone)}
+        )
+        assert stale.status_code == 400
+        assert stale.json()["detail"]["error"]["type"] == "proof_required"
+        renewed = await _continue_with(http, provider, "gateway-user-11")
+        assert renewed.json()["outcome"] == "signed_in"
+        bound = await http.post(
+            "/v1/auth/account/phone", json={"phone": phone, "code": texts.code_for(phone)}
+        )
+        assert bound.status_code == 200, bound.text
+        assert bound.json()["phone"] == phone
+
+
+async def test_a_reclaiming_reset_unlinks_the_claimants_provider_account(env, pool, provider):
+    """AUTH-1: a claimant's provider link outlived the holder's reset of an unproven address.
+
+    Whoever signed up first with an address accepted unproven linked their own
+    provider account; after the holder's reset it still signed in to the
+    holder's account. The reset now unlinks it, and continuing with it makes a
+    new account of its own.
+    """
+    storage = env.state.storage
+    account_id = tokens.new_account_id()
+    assert await storage.local_accounts.create_account(
+        account_id=account_id,
+        email="held@example.org",
+        email_normalized="held@example.org",
+        password_hash=await hash_password(PASSWORD),
+        email_verified_by="policy",
+    )
+    async with _browser(env) as claimant:
+        signed_in = await claimant.post(
+            "/v1/auth/login", json={"identifier": "held@example.org", "password": PASSWORD}
+        )
+        assert signed_in.status_code == 200, signed_in.text
+        started = await claimant.post("/v1/auth/provider/link", json={"password": PASSWORD})
+        authorization = started.json()["authorization_url"]
+        await _finish(claimant, *provider.authorize(authorization, "gateway-claimant"))
+        assert (await claimant.get("/v1/auth/account")).json()["provider_linked"] is True
+
+    token = tokens.new_email_token()
+    await storage.local_accounts.issue_email_token(
+        account_id=account_id,
+        purpose="reset_password",
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+    )
+    async with _browser(env) as holder:
+        reset = await holder.post(
+            "/v1/auth/reset-password", json={"token": token, "password": "Holder1Pass"}
+        )
+        assert reset.json() == {"ok": True, "reclaimed": True}
+        await holder.post(
+            "/v1/auth/login", json={"identifier": "held@example.org", "password": "Holder1Pass"}
+        )
+        assert (await holder.get("/v1/auth/account")).json()["provider_linked"] is False
+
+    async with _browser(env) as claimant:
+        again = await _continue_with(claimant, provider, "gateway-claimant")
+        assert again.json()["outcome"] == "created"
+        assert again.json()["session"]["id"] != account_id
 
 
 async def test_a_provider_only_account_deletes_itself_by_its_id_and_stays_deleted(

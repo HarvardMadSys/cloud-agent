@@ -121,9 +121,15 @@ class EmailRequest(_Request):
 
 
 class TokenRequest(_Request):
-    """Verify an email from its link."""
+    """Follow a verification or address-binding link.
+
+    ``password`` is the account's, asked for when the browser neither signed
+    the account up nor is signed in to it: the link proves the mailbox, the
+    password that its follower is the account's own.
+    """
 
     token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class ResetPasswordRequest(_Request):
@@ -155,6 +161,18 @@ class PhoneVerifyRequest(_Request):
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
     code: str = Field(pattern=_CODE_PATTERN)
+
+
+class PhoneBindRequest(PhoneVerifyRequest):
+    """Bind a number with its ``bind`` code, confirmed as the account signs in.
+
+    ``password`` is the account's current one. An account without one that
+    signs in only with the identity provider proves itself by a recent sign-in
+    there instead; a phone account has its number already, and binding never
+    replaces one.
+    """
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class PhoneSignupRequest(PhoneVerifyRequest):
@@ -596,6 +614,7 @@ __all__ = [
     "OwnedTeamMember",
     "OwnedTeamsResponse",
     "PhoneAuthConfig",
+    "PhoneBindRequest",
     "PhoneCodeRequest",
     "PhoneCodeResponse",
     "PhoneSignupRequest",

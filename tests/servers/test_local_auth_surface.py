@@ -89,6 +89,7 @@ async def test_auth_posts_accept_only_json(client):
         ("/v1/auth/reset-password", {"token": _SENTINEL, "password": "Correct1Horse"}),
         ("/v1/auth/reset-password", {"token": "t", "password": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": _SENTINEL}),
+        ("/v1/auth/verify-email", {"token": "t", "password": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": 12345678901234567890}),
     ],
 )

@@ -167,9 +167,10 @@ by line number only.
 - An account any of whose identifiers already exists here is skipped whole,
   so a second run imports nothing twice.
 - An email FreeInference verified counts as proven; an unverified one is
-  imported unverified. A phone is imported only if verified, and a login name
-  only with a password. A hash in another format is dropped, and its holder
-  resets the password by email.
+  imported unverified, and a password reset to it takes the account back with
+  every other way in ([a reclaim](#identity-and-admission)). A phone is
+  imported only if verified, and a login name only with a password. A hash in
+  another format is dropped, and its holder resets the password by email.
 - Each account is created and approved in one transaction, audited as
   `agent.local_account.import` by `operator:account-import`. No mail is sent,
   no model connection is created, and the Terms are not recorded as accepted.
@@ -264,13 +265,18 @@ verification is off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-A password reset that proves a `policy` email takes the account back from
-whoever claimed the address first. Their display name, language, Terms
-acceptance and application text are cleared, a pending application returns to
-not applied, and the reset page and an `account_reclaimed` mail tell the
-holder. Administrators' decisions, the sign-in history and Agent data stay; a
-holder who finds work that is not theirs can delete the account or ask an
-administrator to erase it.
+A password reset that proves an email no link had proven before (a `policy`
+email, or one never verified) takes the account back from whoever claimed the
+address first. Their display name, language, Terms acceptance and application
+text are cleared, a pending application returns to not applied, and every other
+way to sign in goes with them: each sign-in identity but the email (a phone, a
+provider link, a login name), the account's open phone codes and its open
+provider links. The reset page and an `account_reclaimed` mail tell the holder,
+and the `agent.local_account.reclaim` audit row names the kinds of identity
+removed, never their values. Administrators' decisions, the sign-in history and
+Agent data stay; a holder who finds work that is not theirs can delete the
+account or ask an administrator to erase it. A reset of a proven email reclaims
+nothing.
 
 The view `agent_local_account_access` answers whether an account is verified,
 may sign in and may use Agent. Every SQL gate reads it, and an account missing
@@ -323,6 +329,21 @@ checked again in that transaction (`actor_not_admin`).
   cookie (`__Host-cloud_agent_device`) and has its own sign-in window, so
   others guessing that account's password from the same address cannot lock it
   out there.
+- A link proves a mailbox, not that whoever follows it chose the account's
+  password, so `POST /v1/auth/verify-email` redeems a link only for the
+  account's own: the browser that signed the account up (a verification link),
+  a browser signed in to the account, or whoever sends the account's
+  `password` with the token. Anyone else is refused with 403
+  `verification_needs_password`, which leaves the link usable, and the page asks
+  for the password. A password sent there counts against the sign-in limits,
+  and a wrong one is recorded as a failed sign-in.
+- A sign-up that mails a verification link gives the browser the sign-up
+  cookie, `__Host-cloud_agent_signup` (plain `cloud_agent_signup` where cookies
+  are not `Secure`), `HttpOnly` and `SameSite=Lax`, for seven days. It keeps up
+  to five entries, each the HMAC of a fixed label and the new account's id
+  under a key derived from `AGENT_LOCAL_SESSION_SECRET`, or random bytes of the
+  same form when the address already had an account, so the answer still tells
+  nothing. An entry grants nothing on its own.
 - Passwords use HybridInference's Argon2id parameters and rules. Hashing runs
   on four threads with at most 64 waiting; beyond that a request gets 503.
 - A session value is `cals1.` plus 256 random bits, and the database keeps
@@ -357,7 +378,7 @@ repeating a password or token.
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{email, password}`; `email` may be a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
-| `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. A reset verifies the email and ends every session |
+| `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes) |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
@@ -390,7 +411,7 @@ minutes.
 |---|---|
 | Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
-| Phone | Bind a code-proven number to an account that has none. A bound number is not removed or replaced |
+| Phone | Bind a code-proven number to an account that has none, with the proof (`password`), which is checked before the code, so a wrong password spends none. A bound number is not removed or replaced |
 | Sign-in provider | Link with the proof and a sign-in at the provider; unlink while another way in remains, which ends the other sessions |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
@@ -635,6 +656,8 @@ HybridInference's database, sessions, secrets or tokens.
 Where Cloud Agent differs: a pending account can sign in; signing up with a
 registered address changes nothing; a used link is refused; abuse counters
 live in Postgres rather than in each process; tokens travel in URL fragments;
+a verification link is redeemed only in the browser that signed up, one
+signed in to the account, or with the account's password;
 setup waits for an administrator instead of closing sign-up; an erased account
 keeps a tombstone; administrator mail goes only to verified addresses and
 renders Markdown without raw HTML; an address accepted while verification is

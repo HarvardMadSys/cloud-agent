@@ -54,6 +54,12 @@ def test_a_long_broadcast_is_refused_with_the_size_and_the_remedy(ses):
     assert "SMTP" in refusal
 
 
+def test_the_reclaim_notice_fits_the_notice_template(ses):
+    """Naming every way in that a reclaiming reset removed keeps it within the bound."""
+    reclaimed = AccountMail(kind="account_reclaimed", to="claimant@example.edu")
+    assert delivery.delivery_refusal(reclaimed) is None
+
+
 def test_without_a_notice_template_ses_refuses_what_it_has_no_template_for(ses, monkeypatch):
     monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_NOTICE", "0")
     refusal = delivery.delivery_refusal(_broadcast("Back soon."))

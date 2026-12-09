@@ -243,8 +243,17 @@ export async function removeBrowserAccount(accountId: string): Promise<BrowserAc
     }),
   );
 }
-export const verifyAccountEmail = (token: string) =>
-  authPost<{ ok: boolean }>('verify-email', { token });
+/**
+ * Redeem a verification or address-binding link. The server takes it from the
+ * browser that signed up, or one signed in to the account; anywhere else it
+ * refuses with `verification_needs_password` until the account's password is
+ * sent with the token.
+ */
+export const verifyAccountEmail = (token: string, password?: string) =>
+  authPost<{ ok: boolean }>(
+    'verify-email',
+    password === undefined ? { token } : { token, password },
+  );
 export const resendVerification = (email: string) =>
   authPost<{ ok: boolean }>('resend-verification', { email });
 export const forgotPassword = (email: string) =>

@@ -41,7 +41,7 @@ import { validNewPassword } from './passwordPolicy';
 import { arrivedLinked, clearLinkedFlag, rememberProviderTrip } from './providerTrip';
 import { useAuthOptions } from './useAuthOptions';
 
-type Purpose = 'set_password' | 'bind_email' | 'delete_account' | 'link_provider';
+type Purpose = 'set_password' | 'bind_email' | 'delete_account' | 'link_provider' | 'bind';
 
 /** What an open form is given: close with a notice for its row, or cancel. */
 interface FormProps {
@@ -404,27 +404,30 @@ function EmailForm({
   );
 }
 
+/** A number becomes a way to sign in, so it is proven as any such change is. */
 function PhoneForm({
+  account,
   options,
   onChanged,
   onDone,
   onCancel,
-}: FormProps & { options: AuthOptions | null; onChanged: () => void }) {
+}: FormProps & { account: AccountIdentity; options: AuthOptions | null; onChanged: () => void }) {
   const t = useT();
-  const { error, setError, busy, run } = useAction();
+  const { error, code: refusal, setError, busy, run } = useAction();
+  const [proof, setProof] = useState<OwnerProof>({});
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   function submit(event: FormEvent) {
     event.preventDefault();
     void run(async () => {
-      await bindPhone(phone.trim(), code);
+      await bindPhone(phone.trim(), code, proof);
       onDone(t('security.phoneBound'));
       onChanged();
     });
   }
   return (
     <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
+      <ActionError error={error} code={refusal} provider={options?.sign_in_provider} />
       <PhoneCodeFields
         purpose="bind"
         phone={phone}
@@ -433,6 +436,14 @@ function PhoneForm({
         onCode={setCode}
         onError={setError}
         defaultCountryCode={options?.phone.default_country_code}
+        siteKey={options?.turnstile_site_key}
+      />
+      <OwnerProofFields
+        account={account}
+        purpose="bind"
+        proof={proof}
+        onProof={setProof}
+        onError={setError}
         siteKey={options?.turnstile_site_key}
       />
       <FormActions
@@ -585,7 +596,9 @@ function PhoneRow({ account, options, onChanged }: RowProps) {
       }
       action={account.phone ? undefined : t('security.add')}
       actionName={t('security.bindPhone')}
-      form={(props) => <PhoneForm options={options} onChanged={onChanged} {...props} />}
+      form={(props) => (
+        <PhoneForm account={account} options={options} onChanged={onChanged} {...props} />
+      )}
     />
   );
 }

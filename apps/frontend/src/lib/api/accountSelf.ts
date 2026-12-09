@@ -36,8 +36,9 @@ export const changePassword = (details: {
 }) => send<{ ok: boolean }>('POST', '/password', details);
 export const requestEmailBind = (email: string, proof: OwnerProof) =>
   send<{ email: string; email_verified: boolean }>('POST', '/email', { email, ...proof });
-export const bindPhone = (phone: string, code: string) =>
-  send<AccountIdentity>('POST', '/phone', { phone, code });
+/** Bind a number with its code, proven with the password where the account has one. */
+export const bindPhone = (phone: string, code: string, proof: OwnerProof) =>
+  send<AccountIdentity>('POST', '/phone', { phone, code, password: proof.password });
 export const deleteOwnAccount = (confirm: string, proof: OwnerProof) =>
   send<{ ok: boolean }>('POST', '/delete', { confirm, ...proof });
 export const saveAccountLocale = (locale: string, chosenAt?: string) =>

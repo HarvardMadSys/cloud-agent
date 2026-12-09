@@ -259,7 +259,12 @@ _ROUTES = [
         id="login-by-email",
     ),
     pytest.param(
-        ("unverified",), "POST", "/v1/auth/verify-email", {"token": "{verify}"}, 200, id="verify"
+        ("unverified",),
+        "POST",
+        "/v1/auth/verify-email",
+        {"token": "{verify}", "password": PASSWORD},
+        200,
+        id="verify",
     ),
     pytest.param(
         ("unverified",),
@@ -354,7 +359,7 @@ _ROUTES = [
         ("account", "signed in", "bind code"),
         "POST",
         "/v1/auth/account/phone",
-        {"phone": _PHONE, "code": "{code}"},
+        {"phone": _PHONE, "code": "{code}", "password": PASSWORD},
         200,
         id="bind-phone",
     ),

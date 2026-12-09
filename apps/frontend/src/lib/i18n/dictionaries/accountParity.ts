@@ -50,7 +50,7 @@ export const accountParityEn = {
   'terms.none': 'This deployment has not published its terms here. Ask its operator.',
 
   'account.resetReclaimed':
-    'This address joined while email verification was off, so anyone could have signed it up. What was entered at sign-up (name, Terms acceptance, language and application) was cleared. If you want Agent access, apply again from the waiting list; if the account holds work that is not yours, contact the administrator.',
+    'Nothing had proven this address before, so anyone could have signed up with it. What was entered at sign-up (name, Terms acceptance, language and application) was cleared, and every other way to sign in (a phone number, a linked sign-in) was removed. If you want Agent access, apply again from the waiting list; if the account holds work that is not yours, contact the administrator.',
   'setup.title': 'Create the first administrator',
   'setup.description':
     'Use the one-time setup code from the control plane’s startup log. The administrator signs in with a username, no email needed.',

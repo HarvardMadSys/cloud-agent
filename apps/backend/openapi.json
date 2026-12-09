@@ -19487,6 +19487,42 @@
         "title": "PhoneAuthConfig",
         "type": "object"
       },
+      "PhoneBindRequest": {
+        "additionalProperties": false,
+        "description": "Bind a number with its ``bind`` code, confirmed as the account signs in.\n\n``password`` is the account's current one. An account without one that\nsigns in only with the identity provider proves itself by a recent sign-in\nthere instead; a phone account has its number already, and binding never\nreplaces one.",
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "PhoneBindRequest",
+        "type": "object"
+      },
       "PhoneCodeRequest": {
         "additionalProperties": false,
         "description": "Ask for a code for one purpose.",
@@ -25182,8 +25218,21 @@
       },
       "TokenRequest": {
         "additionalProperties": false,
-        "description": "Verify an email from its link.",
+        "description": "Follow a verification or address-binding link.\n\n``password`` is the account's, asked for when the browser neither signed\nthe account up nor is signed in to it: the link proves the mailbox, the\npassword that its follower is the account's own.",
         "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "token": {
             "maxLength": 128,
             "minLength": 1,
@@ -50696,13 +50745,13 @@
     },
     "/v1/auth/account/phone": {
       "post": {
-        "description": "Bind a phone number to an account that has none, with a ``bind`` code.",
+        "description": "Bind a phone number to an account that has none, with a ``bind`` code.\n\nThe number becomes a way to sign in, so the owner confirms it as for\nevery other change to how the account signs in: a session alone would\nlet whoever holds one keep a way in after the password changes. The\nproof is checked before the code, so a wrong password spends no code.",
         "operationId": "bind_phone_v1_auth_account_phone_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PhoneVerifyRequest"
+                "$ref": "#/components/schemas/PhoneBindRequest"
               }
             }
           },
@@ -51272,7 +51321,7 @@
     },
     "/v1/auth/reset-password": {
       "post": {
-        "description": "Set a new password from a reset link; every session of the account ends.\n\n``reclaimed`` tells the holder of an address accepted unproven while\nverification was off that what was entered at sign-up was cleared (a\nmail says the same).",
+        "description": "Set a new password from a reset link; every session of the account ends.\n\n``reclaimed`` tells the holder of an address no link had proven before\n(accepted unproven while verification was off, or never verified) that\nwhat was entered at sign-up was cleared and every other way to sign in\nto the account removed (a mail says the same).",
         "operationId": "reset_password_v1_auth_reset_password_post",
         "requestBody": {
           "content": {
@@ -51356,7 +51405,7 @@
     },
     "/v1/auth/signup": {
       "post": {
-        "description": "Create an account and mail its verification link; the same answer for a taken address.\n\nThe answer is identical whether or not the address had an account, so it\ntells nothing about who exists; the page explains what happens next from\nthe deployment's options instead.",
+        "description": "Create an account and mail its verification link; the same answer for a taken address.\n\nThe answer is identical whether or not the address had an account, so it\ntells nothing about who exists; the page explains what happens next from\nthe deployment's options instead. Where a link is mailed, the browser is\ngiven the sign-up cookie (:mod:`cloud_agent.accounts.signup_cookie`), the\nsame way for a taken address, so following the link here asks nothing more.",
         "operationId": "sign_up_v1_auth_signup_post",
         "requestBody": {
           "content": {
@@ -51440,7 +51489,7 @@
     },
     "/v1/auth/verify-email": {
       "post": {
-        "description": "Redeem a verification or address-binding link. Does not sign in.",
+        "description": "Redeem a verification or address-binding link. Does not sign in.\n\nOnly the account's own may: the browser that signed it up (a verification\nlink), a browser signed in to it, or whoever gives its ``password``.\nAnyone else is refused with ``verification_needs_password`` (403), and the\nlink stays usable.",
         "operationId": "verify_email_v1_auth_verify_email_post",
         "requestBody": {
           "content": {

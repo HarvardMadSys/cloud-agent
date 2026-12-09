@@ -312,6 +312,164 @@ async def test_reclaiming_an_address_drops_what_its_claimant_wrote(storage, pool
         )
 
 
+async def _ways_in(storage: Storage, pool, account_id: str, phone: str) -> None:
+    """Give the account a phone, a provider link, open phone codes and an open link."""
+    accounts = storage.local_accounts
+    assert await accounts.bind_phone(account_id=account_id, phone=phone)
+    assert await accounts.link_provider(
+        account_id=account_id, subject="sub-1", identity_key="https://idp.example.edu sub-1"
+    )
+    for purpose, number in (("login", phone), ("bind", "+8613800138099")):
+        assert (
+            await accounts.reserve_phone_code(
+                phone_hash=tokens.phone_hash(number),
+                purpose=purpose,
+                account_id=account_id,
+                challenge_id=tokens.new_session_id(),
+                code_hash=tokens.phone_code_hash(number, purpose, account_id, "123456"),
+                expire_s=300,
+                cooldown_s=0,
+            )
+            == 0
+        )
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_oauth_states (state_hash, user_id, provider, expires_at) "
+            "VALUES ($1, $2, 'provider-link', NOW() + INTERVAL '10 minutes')",
+            tokens.new_session_id(),
+            account_id,
+        )
+
+
+async def _open_ways_in(pool, account_id: str) -> tuple[int, int]:
+    """The account's open phone codes and open provider links."""
+    async with pool.acquire() as conn:
+        codes = await conn.fetchval(
+            "SELECT count(*) FROM agent_local_phone_codes WHERE account_key = $1", account_id
+        )
+        links = await conn.fetchval(
+            "SELECT count(*) FROM agent_oauth_states WHERE user_id = $1 "
+            "AND provider = 'provider-link' AND consumed_at IS NULL",
+            account_id,
+        )
+    return codes, links
+
+
+async def test_reclaiming_an_address_removes_every_other_way_its_claimant_had_in(
+    storage, pool, monkeypatch
+):
+    """AUTH-1: a claimant's phone or provider link outlived the holder's reset.
+
+    Whoever signed up first with an address accepted unproven bound a phone
+    and linked a provider; after the holder's reset proved the address (and,
+    were it listed, made the account an administrator) the claimant still
+    signed in with either. The reset now removes both, with the account's
+    open codes and links, and the audit names the kinds removed.
+    """
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
+    recorder = _Flows(storage)
+    outcome = await recorder.flows.sign_up("claimed@lab.edu", PASSWORD, tos_accepted=True)
+    assert outcome.account is not None
+    account_id = outcome.account.id
+    phone = "+8613800138010"
+    await _ways_in(storage, pool, account_id, phone)
+    assert await _open_ways_in(pool, account_id) == (2, 1)
+
+    token = tokens.new_email_token()
+    await storage.local_accounts.issue_email_token(
+        account_id=account_id,
+        purpose="reset_password",
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+    )
+    assert await recorder.flows.reset_password(token, "Holder1Pass")
+
+    assert await _verified_by(pool, account_id) == {"email": "link"}
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None
+    assert (record.phone, record.provider_key, record.email_proven) == (None, None, True)
+    assert await storage.local_accounts.identifier_owner("phone", phone) is None
+    assert await _open_ways_in(pool, account_id) == (0, 0)
+    async with pool.acquire() as conn:
+        removed = await conn.fetchval(
+            "SELECT array(SELECT jsonb_array_elements_text(details->'identities_removed')) "
+            "FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.reclaim'",
+            account_id,
+        )
+    assert removed == ["phone", "provider"]
+
+
+async def test_a_reset_that_first_proves_a_never_verified_address_reclaims_it(storage, pool):
+    """AUTH-4: an address never verified was as unproven as one accepted by policy.
+
+    With verification on, whoever signs up with someone else's address cannot
+    sign in, but what they wrote survived the holder's reset, the application
+    included.
+    """
+    recorder = _Flows(storage)
+    outcome = await recorder.flows.sign_up(
+        "unproven@lab.edu",
+        PASSWORD,
+        user_name="Not the holder",
+        use_case="Written by whoever signed up first",
+        tos_accepted=True,
+    )
+    assert outcome.account is not None
+    account_id = outcome.account.id
+    assert await _verified_by(pool, account_id) == {"email": None}
+    token = tokens.new_email_token()
+    await storage.local_accounts.issue_email_token(
+        account_id=account_id,
+        purpose="reset_password",
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+    )
+    assert await recorder.flows.reset_password(token, "Holder1Pass")
+    assert "account_reclaimed" in [mail.kind for mail in recorder.mail]
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None and record.email_proven
+    assert (record.user_name, record.purpose, record.admission_status) == (None, "", "not_applied")
+    # Nobody is told of an application the claimant wrote and the reset withdrew.
+    assert recorder.notices == []
+
+
+@pytest.mark.parametrize("source", ["link", "operator"])
+async def test_a_reset_of_a_proven_address_keeps_every_way_in(storage, pool, source):
+    """The holder's own reset of a proven address reclaims nothing and removes nothing."""
+    from cloud_agent.accounts.bootstrap_admin import create_account
+
+    if source == "link":
+        account_id = await make_account(storage, "proven@lab.edu")
+    else:
+        account_id = await create_account(
+            storage.local_accounts,
+            email="proven@lab.edu",
+            login_name=None,
+            password=PASSWORD,
+            admin=False,
+        )
+    phone = "+8613800138011"
+    await _ways_in(storage, pool, account_id, phone)
+    recorder = _Flows(storage)
+    token = tokens.new_email_token()
+    await storage.local_accounts.issue_email_token(
+        account_id=account_id,
+        purpose="reset_password",
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+    )
+    assert not await recorder.flows.reset_password(token, "Holder1Pass")
+    assert await _verified_by(pool, account_id) == {
+        "email": "link",
+        "phone": "code",
+        "provider": "provider",
+    }
+    assert await storage.local_accounts.identifier_owner("phone", phone) == account_id
+    assert await _open_ways_in(pool, account_id) == (2, 1)
+    assert "account_reclaimed" not in [mail.kind for mail in recorder.mail]
+
+
 async def test_the_store_refuses_withdrawing_what_the_admin_list_grants_back(storage, monkeypatch):
     """Review R2: held to every caller of the action, in its own transaction."""
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "lead@example.edu, accepted@example.edu")
@@ -594,7 +752,9 @@ async def test_a_password_reset_tells_the_administrators_only_when_it_verifies(
     assert len(recorder.notices) == (0 if verification == "true" else 1)
     for attempt in range(2):
         await _reset(storage, recorder.flows, account_id, f"Another1Horse{attempt}")
-    assert recorder.notices == [account_id]
+    # The reset that first proves the address reclaims it (AUTH-4), withdrawing
+    # the application whoever signed up wrote: there is nothing to be told of.
+    assert recorder.notices == ([] if verification == "true" else [account_id])
 
 
 # ── N5: a crashed sender ─────────────────────────────────────────────────
