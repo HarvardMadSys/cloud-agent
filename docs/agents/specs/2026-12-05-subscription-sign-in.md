@@ -8,7 +8,7 @@
 
 Owners asked to run Claude Code on their own Claude plan, and Codex on their own ChatGPT plan, instead of on an API key. Each vendor's own CLI already signs a person in to their plan. Cloud Agent runs those CLIs, unmodified, inside each chat's sandbox.
 
-So the owner signs in **inside the sandbox, with the vendor's own CLI and its own login command**, as the chat's member, in a terminal the platform only relays. Cloud Agent never holds the login. A turn on a subscription starts the CLI with no key, Base URL, relay, meter or translator, and the CLI reaches its vendor with the login it holds.
+So the owner signs in **inside the sandbox, with the vendor's own CLI and its own login command**, as the chat's member, in a terminal the platform only relays. Cloud Agent never holds the login, unless an administrator has it keep an agent's sign-ins across each owner's chats ([kept sign-ins](2026-12-09-kept-subscription-sign-in.md)). A turn on a subscription starts the CLI with no key, Base URL, relay, meter or translator, and the CLI reaches its vendor with the login it holds.
 
 A deployment offers it per agent, off by default. The vendor's terms decide whether a hosted deployment may turn it on, so the setting's description and the [operations section](../../developer/operations.md#bring-your-own-subscription) quote them.
 
@@ -16,7 +16,7 @@ A deployment offers it per agent, off by default. The vendor's terms decide whet
 
 **Not chosen: keeping the login in the member's provider home and filtering what leaves the sandbox.** That home is on the sandbox's disk. A checkpoint commits the container's whole writable layer to object storage with no path filter (`docker commit`), and so does a deletion backup (`docker container export`). A lifecycle archive copies `/agent-state`, where Codex homes are. Filtering would mean rewriting an OCI layer inside the checkpoint pipeline. The platform already keeps every other credential on tmpfs for this reason (a deletion backup records `credentials_tmpfs_excluded`).
 
-**Deferred: a login that survives a stop.** For example, a per-sandbox Docker volume, which no commit, export or archive includes. It would add a mount to container creation, which today refuses every extra mount. Until owners find signing in again after a stop too costly, tmpfs is enough.
+**Deferred: a login that survives a stop.** For example, a per-sandbox Docker volume, which no commit, export or archive includes. It would add a mount to container creation, which today refuses every extra mount. Until owners find signing in again after a stop too costly, tmpfs is enough. Owners asked instead for one sign-in per account, which [kept sign-ins](2026-12-09-kept-subscription-sign-in.md) give for Codex, Grok Build and Muse Code.
 
 **Not chosen: one login for every chat in a group.** All of a group's chats belong to one owner, but each runs as its own UID so that one cannot plant anything in another's private home. A shared login would need a shared readable place.
 
@@ -59,7 +59,7 @@ The placement was checked against the pinned binaries, with no network:
 ## Risks accepted
 
 - **The member can read the login.** The CLI holds it, so anything that runs as the member during a turn can send it out, as with an owner's own key.
-- **Signing in again.** A login lasts while the sandbox runs. A stop (30 idle minutes by default), a move to another host, and each new chat mean another sign-in.
+- **Signing in again.** A login lasts while the sandbox runs. A stop (30 idle minutes by default), a move to another host, and each new chat mean another sign-in. Where a deployment keeps an agent's sign-ins, one sign-in serves all of an owner's chats on it ([kept sign-ins](2026-12-09-kept-subscription-sign-in.md)).
 - **A sign-in can be cut short.** A sign-in terminal and the chat's turns share the member UID. A new CLI start ends a sign-in still in progress, and a sign-in opened during a turn ends with that turn.
 - **The vendor's terms change.** The switch is per agent and off by default. Before turning one on, an administrator reads the terms the operations section links.
 - **Each chat carries a vendor release.** Muse Code and Antigravity are in each chat's sandbox disk, so every checkpoint and deletion backup of the chat stores a copy (about 470 MB and 320 MB on amd64) in the deployment's object storage. Lifecycle archives, which copy only `/workspace`, `/agent-state` and the platform's own state, do not.

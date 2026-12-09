@@ -91,6 +91,15 @@ export function chatSubscription(
   );
 }
 
+/**
+ * Whether this deployment keeps the owner's sign-in to `runtime`'s vendor for
+ * their other chats: one sign-in, in any chat, signs in the rest. False on an
+ * older server, which never keeps one.
+ */
+export function keepsSignIn(config: AgentConfigApi | null, runtime: string): boolean {
+  return (config?.kept_sign_in_runtimes ?? []).includes(runtime);
+}
+
 /** The provided sources on offer; none where model connections are switched off. */
 export function providedSources(config: AgentConfigApi | null): ProvidedModelSourceApi[] {
   return config?.model_connections_enabled === false ? [] : (config?.provided_sources ?? []);

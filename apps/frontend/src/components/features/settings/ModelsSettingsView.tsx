@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { ProvidedModelsCard, useProvidedSources } from './ProvidedModelsCard';
 import { SettingsPage } from './SettingsPage';
@@ -13,6 +14,8 @@ import { SettingsPage } from './SettingsPage';
  * loading, so the section never folds under the reader; an answer that takes
  * too long is treated as none, so the owner is never kept from their own
  * connections, and arriving late it adds the list without folding anything.
+ * Below them, the agents whose sign-in the deployment keeps for the owner's
+ * chats, where there are any, each with Forget.
  */
 export function ModelsSettingsView() {
   const t = useT();
@@ -29,6 +32,7 @@ export function ModelsSettingsView() {
           {t('common.loading')}
         </p>
       )}
+      <KeptSignInsCard />
     </SettingsPage>
   );
 }

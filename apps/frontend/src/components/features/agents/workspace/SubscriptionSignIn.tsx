@@ -7,6 +7,8 @@ export interface SubscriptionSignInTarget {
   account: string;
   agent: string;
   runtime: string;
+  /** Whether the deployment keeps the owner's sign-in to this agent for their other chats. */
+  kept?: boolean;
 }
 
 /** The vendor's own steps, for the agents whose login this platform knows. */
@@ -47,7 +49,12 @@ export function SubscriptionSignIn({
   const steps = SIGN_IN_STEPS[signIn.runtime];
   return (
     <div className="mb-2 shrink-0 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs leading-5 text-gray-600 dark:text-gray-300">
-      <p>{t('subscription.signInHint', { agent: signIn.agent, account: signIn.account })}</p>
+      <p>
+        {t(signIn.kept ? 'subscription.signInHintKept' : 'subscription.signInHint', {
+          agent: signIn.agent,
+          account: signIn.account,
+        })}
+      </p>
       {steps ? <p>{t(steps)}</p> : null}
       <button
         type="button"

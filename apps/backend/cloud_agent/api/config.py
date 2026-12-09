@@ -18,6 +18,7 @@ from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
 )
+from cloud_agent.application.kept_logins import kept_sign_in_runtimes
 from cloud_agent.application.kept_models import readable_connections
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.model_connections import model_connections_enabled
@@ -202,6 +203,9 @@ async def get_agent_config(
         # The composer keeps these to its own-subscription mode, apart from the
         # agents a connection runs.
         sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
+        # Where an owner signs in once for all their chats, the sign-in
+        # says so instead of asking again in every chat.
+        kept_sign_in_runtimes=kept_sign_in_runtimes(),
         plugin_runtimes=supported_plugin_runtimes(),
         # An owner runs nothing until one of their own connections has a model
         # verified for some Agent; the composer then offers the way to set one

@@ -125,6 +125,23 @@ describe('TerminalWorkspace sign-in', () => {
     expect(screen.getByText(/sign in to Grok, and enter the code it shows/)).toBeInTheDocument();
   });
 
+  it('tells a chat whose sign-in is kept that the owner’s other chats start signed in', async () => {
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={{ account: 'ChatGPT', agent: 'Codex', runtime: 'codex', kept: true }}
+      />,
+    );
+    expect(await screen.findByRole('button', { name: 'Sign in to ChatGPT' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/keeps the sign-in, encrypted, for your other chats/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/forget it under Settings → Models/)).toBeInTheDocument();
+    expect(screen.queryByText(/this service never receives it/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/after the sandbox stops/)).not.toBeInTheDocument();
+  });
+
   it('offers no sign-in to a chat on a model connection', async () => {
     render(<TerminalWorkspace jobId="job-1" active />);
     fireEvent.click(await screen.findByRole('button', { name: 'New terminal' }));

@@ -153,6 +153,14 @@ ROUTES: tuple[tuple[str, str, str, str, str | None, tuple[str, ...]], ...] = (
     ),
     (
         "POST",
+        "/shared-sandboxes/{thread_id}/kept-login",
+        "shared_kept_login",
+        _ANY,
+        "SharedKeptLoginRequest",
+        (),
+    ),
+    (
+        "POST",
         "/shared-sandboxes/{thread_id}/abandon",
         "abandon_shared_chat_sandbox",
         _ANY,

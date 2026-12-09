@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 import httpx
 
 from cloud_agent.application.claim_credentials import mint_clone_token
+from cloud_agent.application.kept_logins import claim_kept_login
 from cloud_agent.application.model_connections import claim_model_connection
 from cloud_agent.application.owner_access import (
     AGENT_ACCESS_WITHDRAWN,
@@ -82,8 +83,10 @@ if TYPE_CHECKING:
     from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentExecutionRepository
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
+    from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.schemas import WorkerClaimAttestation
     from cloud_agent_shared.environment import BoundEnvironment
+    from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.model_connections import ModelConnectionAccess
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
     from cloud_agent_shared.ssh_access import SshAccess
@@ -129,6 +132,7 @@ class ClaimStorage(Protocol):
     model_connections: ModelConnectionRepository
     sandbox_incidents: SandboxIncidentRepository
     source_control: SourceControlRepository
+    subscription_logins: SubscriptionLoginRepository
 
     @property
     def environments(self) -> EnvironmentExecutionRepository:
@@ -146,6 +150,7 @@ class _Credentials:
     worker_token: str
     model_connection: ModelConnectionAccess
     clone_token: str | None
+    kept_login: KeptLogin | None = None
 
 
 async def hand_over_claim(
@@ -227,6 +232,7 @@ async def _hand_over(
         environment_snapshot=environment_snapshot,
         ssh_access=ssh_access,
         model_connection=credentials.model_connection,
+        kept_login=credentials.kept_login,
         plugins=claim.get("plugins") or [],
         runtime=claim["runtime"],
         model=claim["model"],
@@ -527,6 +533,13 @@ async def _mint_credentials(
     worker_token = mint_worker_token(**fence, scope=SCOPE_FULL)
     # The owner's own connection is the turn's only inference source.
     model_connection = await claim_model_connection(store, claim, capabilities)
+    # On a subscription whose sign-in the deployment keeps, the owner's kept
+    # one, which the host puts in the chat before its CLI starts.
+    kept_login = (
+        await claim_kept_login(store, user_id=str(claim["user_id"]), runtime=claim["runtime"])
+        if model_connection.subscription
+        else None
+    )
     # Read-only, the runner's. The sandbox's GitHub placeholder comes with its residency.
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
@@ -537,6 +550,7 @@ async def _mint_credentials(
         worker_token=worker_token,
         model_connection=model_connection,
         clone_token=clone_token,
+        kept_login=kept_login,
     )
 
 
