@@ -552,6 +552,11 @@ async def pgadmin_proxy(
         return _refusal(refused.status_code, refused.detail)
     if config is None:
         return _refusal(503, "pgAdmin is not configured.")
+    if any(segment in {".", ".."} for segment in re.split(r"[/\\]", path)):
+        # A browser resolves dot segments before it sends a request, and the
+        # shipped edges refuse one hidden by an escape, so this one came another
+        # way. The upstream URL would resolve it into another pgAdmin page.
+        return _refusal(404, "pgAdmin has no page at this address.")
     try:
         # copy_with retains the configured host even for a path beginning with //.
         url = config.upstream.copy_with(path=f"/{path}", query=request.url.query.encode())

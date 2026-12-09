@@ -309,6 +309,37 @@ async def test_the_proxys_own_answers_are_sandboxed(database_api, path, error, s
     assert len(seen) == (1 if status == 503 else 0)
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "..%2Fsettings",
+        "browser/..%2F..%2Fsettings",
+        "%2e%2E/x",
+        "browser%5C..%5Cx",
+        "browser/.%2Fx",
+        "browser%2F..",
+    ],
+)
+async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api, path):
+    """A browser resolves dot segments before sending, and the edges refuse escaped ones.
+
+    One that reaches the Agent some other way is refused, not resolved by the
+    upstream URL into another pgAdmin page.
+    """
+    client, seen, _, _, _, _ = database_api
+    response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
+    assert response.status_code == 404
+    assert response.headers["content-security-policy"] == "sandbox"
+    assert seen == []
+
+
+async def test_dots_within_a_name_are_no_dot_segment(database_api):
+    client, seen, _, _, _, _ = database_api
+    response = await client.get(f"{ROOT}/static/..x/.y/z../app.min.js", headers=ADMIN)
+    assert response.status_code == 200
+    assert seen[0].url.path == "/static/..x/.y/z../app.min.js"
+
+
 @pytest.mark.parametrize("configuration", ["unset", "malformed", "not named"])
 async def test_refusals_for_the_configuration_are_sandboxed_too(
     database_api, monkeypatch, configuration
