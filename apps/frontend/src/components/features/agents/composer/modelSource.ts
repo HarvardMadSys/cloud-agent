@@ -1,11 +1,13 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import {
+  type ComposerMode,
   findSource,
   isProvidedId,
   isSubscriptionId,
   ownConnections,
   providedSources,
+  sourceMode,
   subscriptionSources,
 } from './providedModels';
 
@@ -67,15 +69,19 @@ export function storedChoice(model: unknown, connectionId: unknown): ModelChoice
 
 /**
  * Every model a runtime's picker lists: the provided sources' models first,
- * then each of the owner's enabled connections', where this runtime can run
- * them. A model is listed only once its own verification found a way for this
- * agent to use it.
+ * then each of the owner's enabled connections', then the agent's own
+ * subscription's, where this runtime can run them. A model is listed only once
+ * its own verification found a way for this agent to use it. A composer `mode`
+ * keeps to its own kind: subscriptions, or everything else.
  */
-export function listedChoices(config: AgentConfigApi | null, runtime: string): ModelChoice[] {
+export function listedChoices(
+  config: AgentConfigApi | null,
+  runtime: string,
+  mode?: ComposerMode,
+): ModelChoice[] {
   return [
-    ...providedSources(config),
-    ...ownConnections(config),
-    ...subscriptionSources(config),
+    ...(mode === 'subscription' ? [] : [...providedSources(config), ...ownConnections(config)]),
+    ...(mode === 'models' ? [] : subscriptionSources(config)),
   ].flatMap((source) =>
     source.models
       .filter((model) => source.model_runtimes?.[model]?.includes(runtime))
@@ -228,7 +234,9 @@ export function modelPicker(
 
 /**
  * The picker for one turn of a conversation on `runtime`, or null when there
- * is nothing to offer — the caller then names the model it inherits.
+ * is nothing to offer — the caller then names the model it inherits. It keeps
+ * to the kind of source the conversation runs on (`ComposerMode`): a chat on a
+ * model connection is not offered the owner's own plan, nor the reverse.
  */
 export function turnModelPicker(
   config: AgentConfigApi | null,
@@ -238,7 +246,7 @@ export function turnModelPicker(
   t: Translator,
   inherited: ModelChoice,
 ): ModelPickerProps | null {
-  const listed = listedChoices(config, runtime);
+  const listed = listedChoices(config, runtime, sourceMode(inherited.connectionId));
   if (!listed.length) return null;
   return modelPicker(config, listed, current, onChange, t, {
     kept: current.model ? current : inherited,

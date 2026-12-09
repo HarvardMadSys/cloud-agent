@@ -333,4 +333,47 @@ describe('agents on the owner’s own subscriptions', () => {
       'opus · your own subscription',
     );
   });
+
+  // A connection of the owner's own also runs Claude Code.
+  const C = 'mconn_cccccccccccccccccccccccccccccccc';
+  const mixed = {
+    ...subscribed,
+    model_connections: [
+      ...config.model_connections,
+      {
+        id: C,
+        name: 'Gamma',
+        models: ['sonnet'],
+        model_runtimes: { sonnet: ['claude-code'] },
+        model_efforts: undeclaredEfforts({ sonnet: ['claude-code'] }),
+      },
+    ],
+  } as AgentConfigApi;
+
+  it('keeps each composer mode to its own kind of source', () => {
+    expect(listedChoices(mixed, 'claude-code', 'models')).toEqual([
+      { model: 'sonnet', connectionId: C },
+    ]);
+    expect(listedChoices(mixed, 'claude-code', 'subscription')).toEqual([
+      { model: 'opus', connectionId: SUB },
+      { model: 'sonnet', connectionId: SUB },
+    ]);
+    // With no mode, every kind: what a kept pick is checked against.
+    expect(listedChoices(mixed, 'claude-code')).toHaveLength(3);
+    expect(isModelUnavailable(mixed, 'claude-code', { model: 'opus', connectionId: SUB })).toBe(
+      false,
+    );
+  });
+
+  it('offers a conversation’s turns only the kind of source it runs on', () => {
+    const listed = (inherited: { model: string; connectionId: string }) => {
+      const picker = turnModelPicker(mixed, 'claude-code', inherited, () => {}, t, inherited)!;
+      return picker.options.map((key) => picker.optionLabels[key]);
+    };
+    expect(listed({ model: 'sonnet', connectionId: C })).toEqual(['sonnet · Gamma']);
+    expect(listed({ model: 'opus', connectionId: SUB })).toEqual([
+      'opus · your Claude plan',
+      'sonnet · your Claude plan',
+    ]);
+  });
 });
