@@ -1,9 +1,9 @@
-import type { ServerCheck } from '@/lib/api/compute';
+import type { BlockedReason, ServerCheck } from '@/lib/api/compute';
 
 // What to run on the machine for the two reasons a new machine most often
 // fails. Every other reason's own text says what to change. The user and path
-// passed the form's and the server's validation before the check ran, so
-// neither can carry shell syntax.
+// come from the form or from a server already added, and the server accepts
+// neither with shell syntax in it.
 function commandsFor(code: string, user: string, path: string): string | null {
   if (code === 'privileged_deploy') {
     // A malformed file in /etc/sudoers.d stops sudo for every user, so the
@@ -22,7 +22,52 @@ function commandsFor(code: string, user: string, path: string): string | null {
       `sudo mount ${path}`,
     ].join('\n');
   }
+  if (code === 'daemon_data_present') {
+    // Moved aside, never deleted: the .old folders keep the old containers
+    // and images until the administrator removes them.
+    return [
+      'sudo systemctl stop docker.socket docker containerd',
+      'sudo mv /var/lib/docker /var/lib/docker.old',
+      'sudo mv /var/lib/containerd /var/lib/containerd.old',
+    ].join('\n');
+  }
   return null;
+}
+
+// Each reason, with what to run on the server for those that have commands.
+export function ServerFixes({
+  reasons,
+  user,
+  path,
+}: {
+  reasons: BlockedReason[];
+  user: string;
+  path: string;
+}) {
+  return (
+    <ul className="list-disc space-y-2 pl-5">
+      {reasons.map((reason) => {
+        const commands = commandsFor(reason.code, user, path);
+        return (
+          <li key={reason.code}>
+            {reason.message}
+            {commands && (
+              <>
+                <span className="mt-1 block">
+                  {reason.code === 'data_mount_unavailable'
+                    ? 'To bind a folder on the system disk, run on the server:'
+                    : 'Run on the server, as an account that can already use sudo:'}
+                </span>
+                <pre className="mt-1 overflow-x-auto rounded-lg bg-white p-3 font-mono text-[11px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
+                  <code>{commands}</code>
+                </pre>
+              </>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 // A failed check of an existing machine, with the values it checked.
@@ -47,28 +92,7 @@ export default function ServerCheckNotice({ failed }: { failed: FailedServerChec
           ? `${address} is not ready for server setup. Nothing was added.`
           : `Cloud Agent could not check ${address}. Nothing was added.`}
       </p>
-      <ul className="list-disc space-y-2 pl-5">
-        {check.blocked_reasons.map((reason) => {
-          const commands = commandsFor(reason.code, user || '<user>', path);
-          return (
-            <li key={reason.code}>
-              {reason.message}
-              {commands && (
-                <>
-                  <span className="mt-1 block">
-                    {reason.code === 'data_mount_unavailable'
-                      ? 'To bind a folder on the system disk, run on the server:'
-                      : 'Run on the server, as an account that can already use sudo:'}
-                  </span>
-                  <pre className="mt-1 overflow-x-auto rounded-lg bg-white p-3 font-mono text-[11px] leading-relaxed text-gray-700 ring-1 ring-inset ring-gray-200 dark:bg-gray-950 dark:text-gray-300 dark:ring-white/10">
-                    <code>{commands}</code>
-                  </pre>
-                </>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <ServerFixes reasons={check.blocked_reasons} user={user || '<user>'} path={path} />
       <p>Fix the server, then press Add server again: it checks again first.</p>
     </div>
   );

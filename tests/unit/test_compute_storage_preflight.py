@@ -160,11 +160,21 @@ def inspect(disk, monkeypatch, capsys, *, selected="/mydata", install=True, depl
     return result["checks"]
 
 
+STORAGE_PARTS = ("daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable")
+
+
+def failed_parts(checks):
+    """Which parts of the storage check failed: each conflict names its own cause."""
+    assert checks["data_mount_conflict_free"] is all(checks[part] for part in STORAGE_PARTS)
+    return {part for part in STORAGE_PARTS if not checks[part]}
+
+
 def test_fresh_disk_preflight_succeeds_without_creating_store_directories(
     disk, monkeypatch, capsys
 ):
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"] and checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == set()
     assert not (disk.root / "mydata/docker").exists()
     assert not (disk.root / "var/lib/containerd").exists()
 
@@ -207,7 +217,8 @@ def test_store_path_conflicts_are_reported_without_mutation(
         path.write_text("unexpected file")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    # A link is never read through as retained data: it is only the layout's conflict.
+    assert failed_parts(checks) == {"daemon_mounts_compatible"}
 
 
 @pytest.mark.parametrize("source", ["missing", "wrong", "correct"])
@@ -237,7 +248,7 @@ def test_existing_store_mount_must_match_the_selected_disk(
         disk, monkeypatch, capsys, deployment={"root": str(root), "identity": identity}
     )
     assert checks["data_mount_available"]
-    assert checks["data_mount_conflict_free"] is (source == "correct")
+    assert failed_parts(checks) == (set() if source == "correct" else {"daemon_mounts_compatible"})
 
 
 def test_unmounted_containerd_state_blocks_even_when_docker_inventory_is_empty(
@@ -248,7 +259,7 @@ def test_unmounted_containerd_state_blocks_even_when_docker_inventory_is_empty(
     (directory / "snapshots").write_text("retained user state")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == {"daemon_data_releasable"}
 
 
 @pytest.mark.parametrize(
@@ -265,7 +276,7 @@ def test_nonempty_unmounted_docker_store_is_preserved_without_contacting_any_dae
     disk.daemon_root = daemon_root
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == {"daemon_data_releasable"}
     assert disk.daemon_active is daemon_active
     assert not any(command[0] == "docker" for command in disk.calls)
 
@@ -276,8 +287,26 @@ def test_initial_docker_metadata_also_requires_explicit_operator_cleanup(disk, m
     (target / "engine-metadata").write_text("initial daemon metadata")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    # A machine that already ran Docker fails on its data alone.
+    assert failed_parts(checks) == {"daemon_data_releasable"}
     assert not any(command[0] == "docker" for command in disk.calls)
+
+
+@pytest.mark.parametrize("customized", ["daemon.json", "service"])
+def test_a_customized_daemon_and_its_data_are_both_named_by_one_check(
+    disk, monkeypatch, capsys, customized
+):
+    if customized == "daemon.json":
+        (disk.root / "etc/docker/daemon.json").write_text(json.dumps({"data-root": "/srv/docker"}))
+    else:
+        disk.units["docker"]["ExecStart"] = (
+            "{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --data-root=/srv/docker ; "
+            "ignore_errors=no ; }"
+        )
+    (disk.root / "var/lib/containerd/io.containerd.metadata.v1.bolt").mkdir(parents=True)
+    checks = inspect(disk, monkeypatch, capsys)
+    assert checks["data_mount_available"]
+    assert failed_parts(checks) == {"daemon_storage_default", "daemon_data_releasable"}
 
 
 @pytest.mark.parametrize(

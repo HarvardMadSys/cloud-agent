@@ -374,6 +374,46 @@ async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    ("failed", "install", "blocked"),
+    [
+        (["daemon_storage_default"], True, ("daemon_storage_customized",)),
+        (["daemon_mounts_compatible"], True, ("daemon_mount_conflict",)),
+        (["daemon_data_releasable"], True, ("daemon_data_present",)),
+        (
+            ["daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable"],
+            True,
+            ("daemon_storage_customized", "daemon_mount_conflict", "daemon_data_present"),
+        ),
+        # Docker that is not installed has no storage settings to attest.
+        (["daemon_storage_default"], False, ("compose", "docker")),
+        (
+            ["daemon_storage_default", "daemon_data_releasable"],
+            False,
+            ("compose", "docker", "daemon_data_present"),
+        ),
+    ],
+)
+async def test_a_storage_conflict_names_each_part_that_failed(tmp_path, failed, install, blocked):
+    """Each part of the storage check has its own reason, so one check lists every fix."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(
+        update={"sandbox_storage_path": "/selected-disk", "install_prerequisites": install}
+    )
+    parts = ("daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable")
+    checks = {
+        **PREFLIGHT["checks"],
+        "data_mount_available": True,
+        "data_mount_conflict_free": False,
+        **{part: part not in failed for part in parts},
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     ("privileged", "compose", "blocked"),
     [
         (False, False, ("privileged_deploy",)),

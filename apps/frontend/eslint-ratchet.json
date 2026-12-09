@@ -288,7 +288,7 @@
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
-        "complexity": ["error", 48]
+        "complexity": ["error", 47]
       }
     },
     {
