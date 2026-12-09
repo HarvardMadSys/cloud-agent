@@ -30,6 +30,15 @@ only the parameters an agent CLI sends on that path go on; one that names a
 model or a route is refused, as in the body, because a gateway may serve the
 model a query names over the one its body names (``_forwarded_query``).
 
+**A body is read only for a caller that buys something.** The placeholder is
+resolved to its running turn first, so one whose turn has ended is refused
+before the relay holds or decodes a byte of the body, and again once the body
+has arrived, so a turn stopped meanwhile buys nothing. A body has
+:data:`BODY_TIMEOUT_S` to arrive, and the bodies still arriving hold at most
+:data:`MAX_BUFFERED_BYTES` of this process between them: past that a request
+is answered 503, to be tried again shortly, rather than let slow uploads take
+the memory every turn's requests share.
+
 **A request's use is recorded here, outside the sandbox.** The answer to an
 inference request names the tokens it used (``domain.model_usage``); when it
 ends, they are added to what the owner used today (``record_operator_request``),
@@ -53,7 +62,8 @@ included.
 
 **Nothing here limits use.** No budget, quota or cap on requests in flight is
 kept per owner or per model: the provider's own limits on the deployment's key
-are what bound spending, and a turn reaches the relay only while it runs.
+are what bound spending, and a turn reaches the relay only while it runs. The
+bound on bodies still arriving is the process's memory, not anyone's share.
 
 **Nothing of a request or an answer is stored or logged.** A request body is
 read once to find the model it names and forwarded unchanged; an answer is
@@ -175,6 +185,18 @@ _UPSTREAM_LIMITS = httpx.Limits(
 #: The largest request body read and forwarded. A model request carries the
 #: whole conversation, images included; a provider refuses far smaller ones.
 MAX_BODY_BYTES = 32 * 1024 * 1024
+#: How long a request body may take to arrive, from when the relay starts
+#: reading it. A CLI sends its request as fast as its connection carries it,
+#: the largest in seconds; a caller that stops sending would otherwise keep
+#: what it sent held here for as long as it kept the connection open.
+BODY_TIMEOUT_S = 60.0
+#: The most bytes of request bodies this process holds while they arrive, all
+#: requests together: room for eight of the largest at once. The bodies CLIs
+#: send arrive in moments, so this many arrive at once only when something is
+#: holding them back.
+MAX_BUFFERED_BYTES = 8 * MAX_BODY_BYTES
+#: What a request refused for want of that room is told to wait, in seconds.
+_RETRY_AFTER_S = 5
 #: Logged for a request whose caller left before the provider answered. Nobody
 #: reads the response.
 _CALLER_LEFT = 499
@@ -195,12 +217,41 @@ class _RelayStorage(Protocol):
 class _Refused(Exception):
     """This request is not forwarded; ``code`` names why in the relay's vocabulary."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self, status: int, code: str, message: str, *, retry_after: int | None = None
+    ) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        #: Seconds the caller is told to wait before it tries again, if any.
+        self.retry_after = retry_after
 
+
+class _Arriving:
+    """The bytes of request bodies this process holds while they arrive."""
+
+    def __init__(self) -> None:
+        self.held = 0
+
+    def hold(self, size: int) -> None:
+        """Count ``size`` more bytes held, or refuse the request they would take past the bound."""
+        if self.held + size > MAX_BUFFERED_BYTES:
+            raise _Refused(
+                503,
+                "relay_busy",
+                "The model relay is receiving as much as it can hold at once. Try again shortly.",
+                retry_after=_RETRY_AFTER_S,
+            )
+        self.held += size
+
+    def release(self, size: int) -> None:
+        """Count ``size`` bytes no longer held."""
+        self.held -= size
+
+
+#: This process's request bodies still arriving (:data:`MAX_BUFFERED_BYTES`).
+_ARRIVING = _Arriving()
 
 #: This process's records not written yet. A test replaces it through
 #: :func:`get_pending`.
@@ -375,7 +426,8 @@ def _refusal(raw_path: str, refused: _Refused) -> Response:
                 "code": refused.code,
             }
         }
-    return JSONResponse(body, status_code=refused.status)
+    wait = None if refused.retry_after is None else {"Retry-After": str(refused.retry_after)}
+    return JSONResponse(body, status_code=refused.status, headers=wait)
 
 
 def _presented(request: Request) -> tuple[str, str] | None:
@@ -390,18 +442,32 @@ def _presented(request: Request) -> tuple[str, str] | None:
 
 
 async def _bounded_body(request: Request) -> bytes:
-    """The request body, refused past :data:`MAX_BODY_BYTES` before it is all read."""
+    """The request body, refused past :data:`MAX_BODY_BYTES` before it is all read.
+
+    Refused too once it has taken :data:`BODY_TIMEOUT_S` to arrive, or when it
+    would take the bodies this process holds while they arrive past
+    :data:`MAX_BUFFERED_BYTES`. What it held is let go however the read ends.
+    """
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         raise _Refused(413, "request_too_large", "The request body is too large to relay.")
     chunks: list[bytes] = []
     size = 0
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size > MAX_BODY_BYTES:
-            raise _Refused(413, "request_too_large", "The request body is too large to relay.")
-        chunks.append(chunk)
-    return b"".join(chunks)
+    try:
+        async with asyncio.timeout(BODY_TIMEOUT_S):
+            async for chunk in request.stream():
+                if size + len(chunk) > MAX_BODY_BYTES:
+                    raise _Refused(
+                        413, "request_too_large", "The request body is too large to relay."
+                    )
+                _ARRIVING.hold(len(chunk))
+                size += len(chunk)
+                chunks.append(chunk)
+            return b"".join(chunks)
+    except TimeoutError:
+        raise _Refused(408, "request_timeout", "The request body did not arrive in time.") from None
+    finally:
+        _ARRIVING.release(size)
 
 
 def _decoded(body: bytes) -> tuple[Any, list[str]]:
@@ -628,7 +694,14 @@ async def _admit(
     pending: PendingCharges,
     raw_path: str,
 ) -> tuple[_Admitted, str, bytes]:
-    """Resolve the placeholder to its turn and settle whether this request may go on."""
+    """Resolve the placeholder to its turn and settle whether this request may go on.
+
+    The turn is settled before any of the body is read, so a placeholder that
+    buys nothing costs the relay none of the memory, or the decoding, a body
+    would. It is settled again once the body has arrived, when the request
+    goes on, with the model the body names: a turn stopped while its body
+    arrived buys nothing, and the model's prices are read.
+    """
     presented = _presented(request)
     if presented is None or not is_residency_model_credential(presented[1]):
         raise _Refused(
@@ -642,9 +715,33 @@ async def _admit(
         ) from None
     if store is None:
         raise _Refused(503, "relay_unavailable", "The model relay has no database configured.")
-    body = await _bounded_body(request) if request.method == "POST" else b""
-    document, keys = _decoded(body) if body else (None, [])
+    admitted, route = await _admit_caller(request, store, pending, raw_path, residency, None)
+    if request.method != "POST":
+        return admitted, presented[0], b""
+    body = await _bounded_body(request)
+    document, keys = _decoded(body) if route.inference and body else (None, [])
     model = _named_model(document)
+    admitted, route = await _admit_caller(request, store, pending, raw_path, residency, model)
+    if route.inference:
+        _admit_inference(admitted, model, document, keys)
+    return admitted, presented[0], body
+
+
+async def _admit_caller(
+    request: Request,
+    store: _RelayStorage,
+    pending: PendingCharges,
+    raw_path: str,
+    residency: dict[str, Any],
+    model: str | None,
+) -> tuple[_Admitted, RelayRoute]:
+    """The running turn ``residency`` speaks for, and the route of this request on its connection.
+
+    Refused when the placeholder buys nothing now, when the connection the
+    turn runs on can no longer be used, or when that connection forwards
+    nothing at this path or with this query. The turn's prices are those of
+    ``model``, read only when it is named.
+    """
     caller = await store.operator_models.resolve_model_relay_caller(
         thread_id=residency["thread_id"],
         residency_generation=residency["residency_generation"],
@@ -663,9 +760,7 @@ async def _admit(
     admitted.query = _forwarded_query(
         request.scope.get("query_string", b"").decode("latin-1"), route
     )
-    if route.inference:
-        _admit_inference(admitted, model, document, keys)
-    return admitted, presented[0], body
+    return admitted, route
 
 
 async def _send(
@@ -913,7 +1008,9 @@ def _log(
 
 
 __all__ = [
+    "BODY_TIMEOUT_S",
     "MAX_BODY_BYTES",
+    "MAX_BUFFERED_BYTES",
     "PendingCharges",
     "close_pending",
     "get_endpoint_guard",
