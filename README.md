@@ -12,8 +12,8 @@ sandboxes, and get better at working for you with every task.
 You give a task from a web interface. An enrolled host runs Claude Code, Codex,
 pi, OpenCode, Kilo, Grok Build, Muse Code, or Antigravity against the
 repository, in a sandbox that survives between turns. The agent opens a pull
-request as you when asked, and the first five remember the rules you gave them
-earlier.
+request as you when asked; all but Grok Build, Muse Code, and Antigravity also
+remember the rules you gave them earlier.
 
 <!-- TODO: add a screenshot of a chat with its workspace pane. -->
 
@@ -137,9 +137,10 @@ Run the complete stack on one machine with Docker 28+, Docker Compose,
 Open <http://127.0.0.1:13002>. The stack includes the web app, the account
 system, control plane, database, an enrolled host, and the six agent CLIs the
 sandbox image pins; no image carries Muse Code or Antigravity, which an
-administrator installs under **Admin → Settings → Agent versions**. Create the
-first administrator at `/setup/administrator` with the code the control plane
-logs (`./deploy/local/dev.sh smoke` does it for you).
+administrator installs under **Admin → Settings → Agent versions**
+([Installing Muse Code and Antigravity](docs/developer/operations.md#installing-muse-code-and-antigravity)).
+Create the first administrator at `/setup/administrator` with the code the
+control plane logs (`./deploy/local/dev.sh smoke` does it for you).
 `./deploy/local/dev.sh stop` stops it and keeps its database and sandboxes for
 the next start.
 
@@ -208,7 +209,7 @@ The web app, control plane, and hosts are deployed separately.
 - **Credentials.** A member sandbox holds the owner's provider key for the
   turn it runs (on a provided model, a placeholder only the model relay
   accepts; on the owner's own subscription, the login they signed in with,
-  kept in memory and never on the sandbox's disk), a scoped MCP token, and,
+  kept on tmpfs rather than the sandbox's disk), a scoped MCP token, and,
   when the GitHub relay is configured, a placeholder only the GitHub relay
   accepts. Its network is limited to public HTTP(S), one DNS resolver, its
   relays, and the SSH servers its owner enabled.
