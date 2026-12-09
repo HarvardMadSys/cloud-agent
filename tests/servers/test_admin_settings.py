@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
@@ -384,6 +385,68 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     assert set(repository.values["serper_api_key"]) == {"ciphertext"}
     assert settings.text_setting("serper_api_key") == SECRET
     assert settings.integer_setting("max_attempts") == 2
+
+
+async def _save_alert_webhook(
+    monkeypatch, url: str, address: str
+) -> tuple[Any, FakeSettings, FakeAudit]:
+    """Submit ``url`` to the real registry, with every name resolving to ``address``."""
+    settings = admin_settings.settings
+    monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-test-key-at-least-32-bytes")
+    monkeypatch.setattr(settings, "_values", None)
+    monkeypatch.setattr(settings, "_revision", -1)
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+
+    def getaddrinfo(_host: str, port: Any, *_args: Any, **_kwargs: Any) -> list[Any]:
+        sockaddr = (address, port, 0, 0) if family == socket.AF_INET6 else (address, port)
+        return [(family, socket.SOCK_STREAM, 6, "", sockaddr)]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    repository, audit = FakeSettings(), FakeAudit()
+    repository.values = {}
+    app = FastAPI()
+    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.include_router(admin_settings.router)
+    install_admin_no_store(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.put(
+            "/admin/agent/settings", headers=ADMIN, json={"settings": {"alert_webhook_url": url}}
+        )
+    return response, repository, audit
+
+
+@pytest.mark.parametrize(
+    ("url", "address"),
+    [
+        (f"http://127.0.0.1:9000/hooks/{SECRET}", "127.0.0.1"),
+        (f"https://alerts.example/hooks/{SECRET}", "10.0.0.5"),
+        (f"https://alerts.example/hooks/{SECRET}", "169.254.169.254"),
+        (f"https://alerts.example/hooks/{SECRET}", "::ffff:127.0.0.1"),
+    ],
+)
+async def test_an_alert_webhook_reaching_no_public_address_is_refused_unsaved(
+    monkeypatch, url, address
+) -> None:
+    """The control plane POSTs to whatever is saved here; each delivery is refused the same way."""
+    response, repository, audit = await _save_alert_webhook(monkeypatch, url, address)
+
+    assert response.status_code == 422
+    error = response.json()["detail"]["error"]
+    assert (error["type"], error["setting"]) == ("invalid_setting", "alert_webhook_url")
+    assert error["message"].startswith("Invalid value for Alert webhook URL (alert_webhook_url). ")
+    assert SECRET not in response.text
+    assert repository.updates == audit.calls == []
+
+
+async def test_an_alert_webhook_on_a_public_address_is_saved(monkeypatch) -> None:
+    url = f"https://alerts.example/hooks/{SECRET}"
+    response, repository, _ = await _save_alert_webhook(monkeypatch, url, "93.184.216.34")
+
+    assert response.status_code == 200
+    assert response.json()["secret_configured"]["alert_webhook_url"] is True
+    assert admin_settings.settings.text_setting("alert_webhook_url") == url
+    assert len(repository.updates) == 1
 
 
 async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(

@@ -48,6 +48,9 @@ class SettingsEncryptionError(Exception):
     """Persisted settings cannot be encrypted or decrypted safely."""
 
 
+#: The operator's alert webhook, which the settings API checks before saving it.
+ALERT_WEBHOOK_SETTING = "alert_webhook_url"
+
 SETTINGS: tuple[Setting, ...] = (
     Setting(
         "log_level",
@@ -400,13 +403,19 @@ SETTINGS: tuple[Setting, ...] = (
         description="Register <public API base>/v1/agent/mcp/oauth/callback/github on this app.",
     ),
     Setting(
-        "alert_webhook_url",
+        ALERT_WEBHOOK_SETTING,
         "Alert webhook URL",
         "Operations",
         "",
         env="AGENT_ALERT_WEBHOOK_URL",
         secret=True,
         url=True,
+        description=(
+            "Where queue and server alerts are posted as JSON. Every address its host resolves "
+            "to must be public: loopback, private, link-local and cloud metadata addresses, and "
+            "blocks in AGENT_EGRESS_PROTECTED_CIDRS, are refused when it is saved and when an "
+            "alert is sent. Redirects are not followed."
+        ),
     ),
     # How long a residency's lease lives between beats (design §7): the cap on
     # how long an idle resident process keeps running after its host goes
