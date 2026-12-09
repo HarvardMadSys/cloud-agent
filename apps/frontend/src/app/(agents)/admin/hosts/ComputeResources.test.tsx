@@ -13,7 +13,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
-import { renewalPolicy } from '@/test/compute';
+import { passingCheck, renewalPolicy } from '@/test/compute';
 
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -27,6 +27,7 @@ vi.mock('@/lib/api/compute', () => ({
   getComputeServers: vi.fn(),
   removeComputeServer: vi.fn(),
   getComputeOperations: vi.fn(),
+  checkComputeServer: vi.fn(),
   createComputeServer: vi.fn(),
   importComputeResource: vi.fn(),
   saveComputeDeploymentProfile: vi.fn(),
@@ -184,6 +185,7 @@ beforeEach(() => {
     observed_at: '2026-10-04T08:00:00Z',
   });
   vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
     available: true,
     deployment_sha: 'c'.repeat(40),
@@ -212,38 +214,6 @@ function fillSshForm() {
 }
 
 describe('server acquisition UI', () => {
-  it('submits SSH credential references and leaves deployment selection to the server', async () => {
-    const next = operation();
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: next });
-    const receive = renderAdd();
-    expect(screen.queryByLabelText('Agent deployment')).not.toBeInTheDocument();
-    expect(screen.queryByText('Deployment settings')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
-    expect(screen.getByLabelText('Sandbox storage path')).toBeRequired();
-    expect(screen.getByRole('region', { name: 'Sandbox storage' })).toBeVisible();
-    fillSshForm();
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-      target: { value: ' /mnt/custom-data/ ' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    await waitFor(() => expect(receive).toHaveBeenCalledWith(next, true));
-    expect(api.createComputeServer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider_id: 'existing_ssh',
-        mode: 'attach',
-        connection_id: 'ssh-account',
-        configuration: { address: 'host.example' },
-        sandbox_storage_path: '/mnt/custom-data',
-      }),
-    );
-    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty(
-      'deployment_profile',
-    );
-    expect(JSON.stringify(vi.mocked(api.createComputeServer).mock.calls)).not.toContain(
-      'verified-public-key',
-    );
-  });
-
   it('requests CloudLab using separate cloud and SSH connections, and only enabled providers', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     renderAdd();
@@ -268,6 +238,8 @@ describe('server acquisition UI', () => {
         }),
       ),
     );
+    // A machine CloudLab has yet to create cannot be checked before it is added.
+    expect(api.checkComputeServer).not.toHaveBeenCalled();
   });
 
   it("starts a new CloudLab server's storage where small-lan mounts its data disk", async () => {

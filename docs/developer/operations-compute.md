@@ -51,6 +51,42 @@ control-plane-to-sandbox-manager health check pass. Automatic deployment handles
 one node per allocation and refuses multi-node CloudLab experiments, which can
 still be observed. A failed installation leaves the resource visible and intact.
 
+### Preparing an existing SSH server
+
+An existing machine must meet these requirements before it is added. A new
+machine often lacks two of them. Run these on the server as an account that can
+already use `sudo`, with your SSH user in place of `agent` and your sandbox
+storage path in place of `/mydata`:
+
+- passwordless `sudo` for the SSH user:
+
+  ```bash
+  echo 'agent ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-cloud-agent
+  sudo chmod 0440 /etc/sudoers.d/90-cloud-agent
+  ```
+
+- a mount point for the [sandbox storage path](#sandbox-storage-path). On a
+  machine with one disk, bind an empty folder onto itself:
+
+  ```bash
+  sudo mkdir -p /mydata
+  echo '/mydata /mydata none bind 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload
+  sudo mount /mydata
+  ```
+
+**Add server** checks an existing machine before it records anything. It signs
+in with the selected key and runs setup's read-only checks of the operating
+system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
+fails, the form lists what to fix, with these commands for the user and path
+you entered, and adds nothing; press **Add server** again once the machine is
+fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
+stores, so a storage conflict shows only once `sudo` works. Setup checks again
+before it installs anything. A CloudLab node does not exist until its server is
+added, so setup checks it once it boots. The API for the check is
+`POST /admin/agent/servers/check`, with the provider, credential, configuration
+and storage path of the server it would add; it records nothing.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -129,8 +165,10 @@ checks wait for a machine that does not exist yet.
 
 ### Sandbox storage path
 
-When you add or create a server, enter **Sandbox storage path**: an existing,
-writable data disk mounted on the server, for example `/mydata`. New CloudLab
+When you add or create a server, enter **Sandbox storage path**: a writable
+mount point on the server, usually a mounted data disk, for example `/mydata`. A
+machine with one disk can bind a folder onto itself
+([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
 servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
 mount their data disk; change it if your template mounts the disk elsewhere.
 Observation-only imports need no path.
@@ -450,9 +488,11 @@ the key blank to use the keys already on the CloudLab account.
    CloudLab, an experiment UUID to attach, or a profile and project to
    provision, plus its SSH user. A public key set for that user is added to a
    new experiment.
-4. Submit and follow the operation until it is ready. HTTP 202 only means the
-   operation was recorded; allocation, installation, enrollment and readiness
-   follow.
+4. Submit and follow the operation until it is ready. An existing SSH server is
+   checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
+   HTTP 202 only means the operation was recorded; allocation, installation,
+   enrollment and readiness follow.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or

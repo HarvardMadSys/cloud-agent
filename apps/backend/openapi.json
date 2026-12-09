@@ -10106,6 +10106,59 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "CheckServerRequest": {
+        "additionalProperties": false,
+        "description": "Check an existing SSH machine against server setup before it is added.\n\nThe fields are those of the server it would add. Only a machine that\nexists before it is added can be checked: CloudLab's nodes do not.",
+        "properties": {
+          "configuration": {
+            "additionalProperties": true,
+            "title": "Configuration",
+            "type": "object"
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "deployment_profile": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Profile"
+          },
+          "provider_id": {
+            "const": "existing_ssh",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "sandbox_storage_path": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Storage Path"
+          }
+        },
+        "required": [
+          "provider_id",
+          "connection_id"
+        ],
+        "title": "CheckServerRequest",
+        "type": "object"
+      },
       "ClaimInvitationRequest": {
         "additionalProperties": false,
         "description": "Turn a link's token into the caller's join request.",
@@ -34412,6 +34465,65 @@
           }
         },
         "summary": "Add Server"
+      }
+    },
+    "/admin/agent/servers/check": {
+      "post": {
+        "description": "Check a machine against server setup before it is added, recording nothing.\n\nThe check only reads the machine, so, like a connection check, it is not\naudited.",
+        "operationId": "check_server_admin_agent_servers_check_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Check Server Admin Agent Servers Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Server"
       }
     },
     "/admin/agent/servers/{allocation_id}": {

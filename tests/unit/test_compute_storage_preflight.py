@@ -307,6 +307,41 @@ def test_management_user_inspects_root_owned_storage_through_sudo(disk, monkeypa
     assert disk.sudo_inspected
 
 
+@pytest.mark.parametrize("state", ["mounted", "unmounted", "symlink", "readonly"])
+def test_a_user_without_sudo_still_learns_whether_the_storage_is_a_mount(
+    disk, monkeypatch, capsys, state
+):
+    """Without sudo only the mount is judged; the daemon stores stay unread."""
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    machine = subprocess.run
+
+    def without_sudo(args, **kwargs):
+        if args[0] == "sudo":
+            disk.calls.append(list(args))
+            return subprocess.CompletedProcess(args, 1)
+        return machine(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", without_sudo)
+    if state == "unmounted":
+        disk.mounted.clear()
+    elif state == "symlink":
+        (disk.root / "mydata").rmdir()
+        (disk.root / "alias").mkdir()
+        (disk.root / "mydata").symlink_to(disk.root / "alias", target_is_directory=True)
+    elif state == "readonly":
+        disk.readonly.add("/mydata")
+    checks = inspect(disk, monkeypatch, capsys)
+    assert checks["privileged_deploy"] is False
+    assert checks["data_mount_available"] is (state == "mounted")
+    assert checks["data_mount_conflict_free"] is False
+    assert not disk.sudo_inspected
+    assert [call for call in disk.calls if call[0] == "sudo"] == [
+        ["sudo", "-n", "true"],
+        ["sudo", "-n", "docker", "compose", "version"],
+    ]
+    assert not any(call[0] in {"docker", "mount"} for call in disk.calls)
+
+
 def test_legacy_preflight_without_a_storage_selection_keeps_its_original_checks(
     disk, monkeypatch, capsys
 ):

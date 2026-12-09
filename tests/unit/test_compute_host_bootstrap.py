@@ -264,7 +264,7 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     transport.run.side_effect = [
         json.dumps({**PREFLIGHT, "checks": {**PREFLIGHT["checks"], **storage_checks}})
     ]
-    result = await bootstrap._preflight(NODE, profile)
+    result = await bootstrap.preflight(NODE, profile)
     command = shlex.split(transport.run.call_args.args[1])
     assert command[:2] == ["python3", "-c"]
     assert command[2] == _PREFLIGHT
@@ -274,6 +274,32 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     }
     assert result.ready is (blocked is None)
     assert result.blocked_reasons == (() if blocked is None else (blocked,))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mounted", "blocked"),
+    [
+        (True, ("privileged_deploy",)),
+        (False, ("privileged_deploy", "data_mount_unavailable")),
+    ],
+)
+async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
+    tmp_path, mounted, blocked
+):
+    """The unread daemon stores are sudo's reason, never a claimed storage conflict."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"sandbox_storage_path": "/selected-disk"})
+    checks = {
+        **PREFLIGHT["checks"],
+        "privileged_deploy": False,
+        "data_mount_available": mounted,
+        "data_mount_conflict_free": False,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
 
 
 @pytest.mark.asyncio
