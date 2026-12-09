@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="196" viewBox="0 0 880 196" role="img" aria-labelledby="title desc">
   <title id="title">Why Cloud Agent</title>
-  <desc id="desc">Six tiles: it manages its own memory, completes your prompts, reflects how you work, runs the real CLIs, keeps the sandbox, and isolates every task.</desc>
+  <desc id="desc">Six tiles: it manages its own memory, completes your prompts, reflects how you work, lets you bring your own subscription, keeps a persisted sandbox you can start from anywhere, and isolates every task.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
     .title { font-size: 13px; font-weight: 600; }
@@ -100,45 +100,43 @@
   <text x="369.5" y="138" text-anchor="middle" class="title f-fg">Reflects how</text>
   <text x="369.5" y="156" text-anchor="middle" class="title f-fg">you work</text>
 
-  <!-- 4. It runs the real CLIs -->
+  <!-- 4. Bring your own subscription: your plan, signed in with the CLI's own login -->
   <rect x="447.5" y="20.5" width="126" height="155" rx="10" class="f-box s-bd"/>
   <g>
-    <rect x="461" y="32.5" width="83" height="53" rx="6" class="f-box s-bd"/>
-    <path d="M461.5 44.5 H543.5" class="s-bd"/>
-    <circle cx="468.5" cy="38.5" r="2" class="f-faint"/><circle cx="475.5" cy="38.5" r="2" class="f-faint"/><circle cx="482.5" cy="38.5" r="2" class="f-faint"/>
-    <rect x="469" y="42.5" width="83" height="53" rx="6" class="f-box s-bd"/>
-    <path d="M469.5 54.5 H551.5" class="s-bd"/>
-    <circle cx="476.5" cy="48.5" r="2" class="f-faint"/><circle cx="483.5" cy="48.5" r="2" class="f-faint"/><circle cx="490.5" cy="48.5" r="2" class="f-faint"/>
-    <rect x="477" y="52.5" width="83" height="53" rx="6" class="f-box s-bd"/>
-    <path d="M477.5 64.5 H559.5" class="s-bd"/>
-    <circle cx="484.5" cy="58.5" r="2" class="f-mu"/><circle cx="491.5" cy="58.5" r="2" class="f-mu"/><circle cx="498.5" cy="58.5" r="2" class="f-mu"/>
-    <path d="M487.5 76 L494.5 82 L487.5 88" class="s-g" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="498.5" y="86" width="11" height="2.5" rx="1" class="f-g"/>
-    <rect x="516.5" y="80" width="30" height="3" rx="1.5" class="f-faint"/>
-    <rect x="487.5" y="96" width="44" height="3" rx="1.5" class="f-faint"/>
+    <rect x="464.5" y="38.5" width="74" height="48" rx="7" class="f-bs s-bm"/>
+    <circle cx="480.5" cy="56" r="7.5" class="f-b"/>
+    <circle cx="480.5" cy="53.6" r="2.5" class="f-box"/>
+    <path d="M475.8 60.6 C476.4 58.2 478.2 57.2 480.5 57.2 C482.8 57.2 484.6 58.2 485.2 60.6 Z" class="f-box"/>
+    <rect x="493.5" y="51" width="36" height="4" rx="2" class="f-b" opacity="0.6"/>
+    <rect x="493.5" y="59" width="26" height="4" rx="2" class="f-faint"/>
+    <rect x="473.5" y="74" width="24" height="4" rx="2" class="f-faint"/>
+    <rect x="516.5" y="70.5" width="40" height="28" rx="6" class="f-box s-bd"/>
+    <path d="M524.5 80 L529.5 84.5 L524.5 89" class="s-g" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="532.5" y="88" width="9" height="2.5" rx="1" class="f-g"/>
   </g>
-  <text x="510.5" y="138" text-anchor="middle" class="title f-fg">Runs the</text>
-  <text x="510.5" y="156" text-anchor="middle" class="title f-fg">real CLIs</text>
+  <text x="510.5" y="138" text-anchor="middle" class="title f-fg">Bring your own</text>
+  <text x="510.5" y="156" text-anchor="middle" class="title f-fg">subscription</text>
 
-  <!-- 5. It keeps the sandbox -->
+  <!-- 5. A persisted sandbox you can start from anywhere: two devices, one sandbox, a checkpoint -->
   <rect x="588.5" y="20.5" width="126" height="155" rx="10" class="f-box s-bd"/>
   <g>
-    <rect x="598.5" y="40.5" width="26" height="16" rx="8" class="f-box s-bd"/>
-    <text x="611.5" y="52.5" text-anchor="middle" class="num f-mu">1</text>
-    <rect x="598.5" y="62.5" width="26" height="16" rx="8" class="f-box s-bd"/>
-    <text x="611.5" y="74.5" text-anchor="middle" class="num f-mu">2</text>
-    <rect x="598.5" y="84.5" width="26" height="16" rx="8" class="f-box s-bd"/>
-    <text x="611.5" y="96.5" text-anchor="middle" class="num f-mu">3</text>
-    <path d="M628 49 L652 61" class="s-wire" stroke-width="1.3" fill="none" marker-end="url(#ah)"/>
-    <path d="M628 71 H652" class="s-wire" stroke-width="1.3" fill="none" marker-end="url(#ah)"/>
-    <path d="M628 93 L652 81" class="s-wire" stroke-width="1.3" fill="none" marker-end="url(#ah)"/>
-    <rect x="655.75" y="38.75" width="49.5" height="63.5" rx="8" class="f-gs s-g" stroke-width="1.5"/>
-    <path d="M669.5 54 H677.5 L680.5 57 H691.5 V69 H669.5 Z" class="f-g" opacity="0.9"/>
-    <rect x="670.5" y="78" width="20" height="3" rx="1.5" class="f-g" opacity="0.45"/>
-    <rect x="670.5" y="85" width="13" height="3" rx="1.5" class="f-g" opacity="0.45"/>
+    <rect x="601.5" y="42.5" width="26" height="17" rx="2.5" class="f-box s-mu" stroke-width="1.3"/>
+    <rect x="606.5" y="48.5" width="13" height="3" rx="1.5" class="f-faint"/>
+    <path d="M598.5 63 H630.5" class="s-mu" stroke-width="2" stroke-linecap="round"/>
+    <rect x="607.5" y="71.5" width="14" height="24" rx="3" class="f-box s-mu" stroke-width="1.3"/>
+    <path d="M612.5 91 H616.5" class="s-mu" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M634 52 L647 59.5" class="s-wire" stroke-width="1.3" fill="none" marker-end="url(#ah)"/>
+    <path d="M625.5 83 L647 77.5" class="s-wire" stroke-width="1.3" fill="none" marker-end="url(#ah)"/>
+    <rect x="650.75" y="40.75" width="46.5" height="60.5" rx="8" class="f-gs s-g" stroke-width="1.5"/>
+    <path d="M663 55 H671 L674 58 H685 V70 H663 Z" class="f-g" opacity="0.9"/>
+    <rect x="665.5" y="79" width="20" height="3" rx="1.5" class="f-g" opacity="0.45"/>
+    <rect x="665.5" y="86" width="13" height="3" rx="1.5" class="f-g" opacity="0.45"/>
+    <circle cx="697" cy="42" r="8" class="f-g"/>
+    <ellipse cx="697" cy="38.8" rx="3.6" ry="1.4" class="s-on" fill="none" stroke-width="1.2"/>
+    <path d="M693.4 38.8 V44.6 C693.4 46.5 700.6 46.5 700.6 44.6 V38.8 M693.4 41.7 C693.4 43.6 700.6 43.6 700.6 41.7" class="s-on" fill="none" stroke-width="1.2"/>
   </g>
-  <text x="651.5" y="138" text-anchor="middle" class="title f-fg">Keeps the</text>
-  <text x="651.5" y="156" text-anchor="middle" class="title f-fg">sandbox</text>
+  <text x="651.5" y="138" text-anchor="middle" class="title f-fg">Start from</text>
+  <text x="651.5" y="156" text-anchor="middle" class="title f-fg">anywhere</text>
 
   <!-- 6. It isolates every task -->
   <rect x="729.5" y="20.5" width="126" height="155" rx="10" class="f-box s-bd"/>
