@@ -172,6 +172,31 @@ def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
             assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
 
 
+#: A GitHub-hosted VM of each architecture, the only runners publication uses.
+HOSTED = {"amd64": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
+
+
+@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
+@pytest.mark.parametrize("event", ["push", "workflow_run", "workflow_dispatch"])
+def test_publication_runs_only_on_github_hosted_vms(event: str, online: bool) -> None:
+    """CI's preference for the self-hosted pools stops at publication.
+
+    Every publish job holds a publishing credential or decides what a later one
+    publishes, and the pools' machines run other repositories' jobs and keep
+    what one job leaves for the next. So whichever of their runners are online,
+    each job and cell runs on a hosted VM of its architecture; the acceptance
+    starts the arm64 control and web images.
+    """
+    jobs = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]
+    for name, job in jobs.items():
+        for cell in _cells(job):
+            expected = HOSTED["arm64" if name == "acceptance" else cell.get("arch", "amd64")]
+            assert _runner_labels(job, event, cell, pools_online=online) == expected, (
+                name,
+                cell.get("name"),
+            )
+
+
 def test_the_cache_warmer_cannot_delay_ci() -> None:
     """An optional cache warmer must not hold up the CI verdict Publish waits on.
 

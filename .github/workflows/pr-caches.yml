@@ -26,7 +26,8 @@ env:
 # layers; pull requests only import those layers.
 #
 # No release consumes this workflow's result or layers. Publication builds on
-# the persistent pools from their own builders.
+# hosted VMs, each cell through a builder of its own, and restores nothing
+# from the Actions cache.
 jobs:
   pr-caches:
     name: Warm pull-request caches
