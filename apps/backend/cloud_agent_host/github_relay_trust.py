@@ -12,9 +12,13 @@ certificate cannot depend on holding a GitHub credential: a setup script's
 The trust is the sandbox's, not a member's. A root exec writes the CA and a
 bundle of the image's own roots with the CA appended under :data:`TRUST_DIR`,
 root-owned and ``0444``, before the first process starts; no member, script
-or terminal can change it. The CA is name-constrained to the relay's two names
-(``deploy/control-plane/github-relay-certs.sh``), so trusting it vouches for
-nothing else. The image's own trust store is left as it is.
+or terminal can change it. The CA is name-constrained to ``github.com``
+(``deploy/control-plane/github-relay-certs.sh``), and a DNS name constraint
+admits every name under the one it names: trusting the CA vouches for nothing
+outside ``github.com``, but its key could sign for ``api.github.com`` or any
+other ``*.github.com`` name as well as the relay's two. That it signs only the
+relay's certificate rests on that key staying offline. The image's own trust
+store is left as it is.
 """
 
 from __future__ import annotations
