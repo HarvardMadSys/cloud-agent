@@ -692,6 +692,106 @@ def test_existing_credential_encryption_keys_cannot_be_reset_or_replaced(key):
             settings.validate_settings_update(encoded, replacement)
 
 
+def _saved_smtp() -> dict[str, Any]:
+    """A mail transport saved with its password, as the editor's first save leaves it."""
+    return {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "accounts.smtp_host": "smtp.example.edu",
+                "accounts.smtp_port": 587,
+                "accounts.smtp_username": "mailer",
+                "accounts.smtp_password": "test-smtp-password",
+            }
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
+        ({"accounts.smtp_port": 2525}, "SMTP port"),
+        ({"accounts.smtp_security": "none"}, "SMTP security"),
+        ({"accounts.smtp_host": None}, "SMTP host"),
+        (
+            {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
+            "SMTP host and SMTP port",
+        ),
+    ],
+)
+def test_a_saved_smtp_password_is_not_sent_to_a_new_destination_unentered(change, named):
+    """It is write-only: a new host, port or security needs it entered again, or cleared."""
+    stored = _saved_smtp()
+    moved = {**stored, **settings.encode_changes(change)}
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "accounts.smtp_password"
+    assert f"to change {named}:" in str(refused.value)
+    assert "smtp.elsewhere.example" not in str(refused.value)
+    for password in ("test-smtp-password", None):
+        entered = {
+            **moved,
+            **settings.encode_changes({"accounts.smtp_password": password}),
+        }
+        settings.validate_settings_update(stored, entered)
+
+
+def test_an_smtp_password_never_saved_or_not_sent_elsewhere_asks_for_nothing():
+    stored = _saved_smtp()
+    for change in ({"accounts.smtp_username": "other"}, {"accounts.smtp_from": "a@b.example"}):
+        settings.validate_settings_update(stored, {**stored, **settings.encode_changes(change)})
+    unsent = {**stored, **settings.encode_changes({"accounts.smtp_password": None})}
+    settings.validate_settings_update(
+        unsent, {**unsent, **settings.encode_changes({"accounts.smtp_host": "smtp.new.example"})}
+    )
+
+
+def test_a_saved_provider_application_secret_stays_with_its_base_url():
+    stored = {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "model_sign_in.base_url": "https://models.example/v1",
+                "model_sign_in.secret": "test-application-secret-of-32-bytes-or-more",
+            }
+        ),
+    }
+    moved = {
+        **stored,
+        **settings.encode_changes({"model_sign_in.base_url": "https://elsewhere.example/v1"}),
+    }
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "model_sign_in.secret"
+    entered = {
+        **moved,
+        **settings.encode_changes(
+            {"model_sign_in.secret": "test-application-secret-of-32-bytes-or-more"}
+        ),
+    }
+    settings.validate_settings_update(stored, entered)
+
+
+def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
+    bound = [definition for definition in settings.SETTINGS if definition.sent_to]
+    assert {definition.key for definition in bound} >= {
+        "accounts.smtp_password",
+        "model_sign_in.secret",
+    }
+    for definition in bound:
+        assert definition.secret
+        assert set(definition.sent_to) <= set(settings.SETTINGS_BY_KEY)
+    view = settings.settings_response(1, settings.initial_settings())
+    definitions = {definition["key"]: definition for definition in view["definitions"]}
+    assert definitions["accounts.smtp_password"]["sent_to"] == [
+        "accounts.smtp_host",
+        "accounts.smtp_port",
+        "accounts.smtp_security",
+    ]
+    assert "sent_to" not in definitions["accounts.smtp_host"]
+
+
 async def test_public_site_settings_expose_only_display_allowlist():
     settings.apply_settings(
         1,

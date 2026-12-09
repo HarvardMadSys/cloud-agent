@@ -43,6 +43,16 @@ class FakeSettings:
         return self.revision, deepcopy(self.values), previous
 
 
+class ValidatingSettings(FakeSettings):
+    """Merges as the Postgres repository does: checked against the values it replaces."""
+
+    async def update_settings(
+        self, changes: dict[str, Any], *, expected_revision: int | None = None
+    ) -> tuple[int, dict[str, Any], dict[str, Any]]:
+        admin_settings.settings.validate_settings_update(self.values, {**self.values, **changes})
+        return await super().update_settings(changes, expected_revision=expected_revision)
+
+
 class FakeAudit:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -374,6 +384,49 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     assert set(repository.values["serper_api_key"]) == {"ciphertext"}
     assert settings.text_setting("serper_api_key") == SECRET
     assert settings.integer_setting("max_attempts") == 2
+
+
+async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
+    monkeypatch,
+) -> None:
+    """The password is write-only: moving the mail transport must not take it along unseen."""
+    settings = admin_settings.settings
+    monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "settings-test-key-at-least-32-bytes")
+    monkeypatch.setattr(settings, "_values", None)
+    monkeypatch.setattr(settings, "_revision", -1)
+    repository, audit = ValidatingSettings(), FakeAudit()
+    repository.values = settings.encode_changes(
+        {
+            "accounts.smtp_host": "smtp.example.edu",
+            "accounts.smtp_username": "mailer",
+            "accounts.smtp_password": SECRET,
+        }
+    )
+    stored = deepcopy(repository.values)
+    app = FastAPI()
+    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.include_router(admin_settings.router)
+    install_admin_no_store(app)
+    moved = {"accounts.smtp_host": "smtp.elsewhere.example"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        refused = await client.put("/admin/agent/settings", headers=ADMIN, json={"settings": moved})
+        assert refused.status_code == 422
+        error = refused.json()["detail"]["error"]
+        assert error["type"] == "invalid_setting"
+        assert error["setting"] == "accounts.smtp_password"
+        assert error["message"].startswith("Enter SMTP password again, or clear it, to change")
+        assert repository.values == stored and repository.updates == audit.calls == []
+
+        entered = await client.put(
+            "/admin/agent/settings",
+            headers=ADMIN,
+            json={"settings": {**moved, "accounts.smtp_password": SECRET}},
+        )
+    assert entered.status_code == 200
+    assert settings.text_setting("accounts.smtp_host") == "smtp.elsewhere.example"
+    assert settings.text_setting("accounts.smtp_password") == SECRET
+    assert SECRET not in refused.text + entered.text + repr(audit.calls)
 
 
 @pytest.mark.parametrize("field", ["sandbox_manager_token", "workspace_broker_token"])

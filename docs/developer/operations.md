@@ -64,6 +64,14 @@ replacement keeps the saved value. Each field's **More actions** menu offers
 **Restore default…** or **Clear secret…**. The **Administrator setup required**
 prompt links to required or partly configured fields.
 
+A saved credential is sent only where it was entered for. The SMTP password
+goes with the SMTP host, port and security, and the provider sign-in
+**Application secret** with the **Inference Base URL**: while one is saved, a
+change to where it goes must replace it, or clear it, in the same save. The
+editor asks for it at the credential's field before the review, and the API
+refuses such an update with `422 invalid_setting` naming the credential.
+Entering the same value again is enough.
+
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
@@ -3082,7 +3090,8 @@ inference Base URL's host, whether sign-in made it or its owner typed it:
   owner's provider bills the owner, and passes the provider's answer through
   unchanged.
 
-The secret is sent to that host and to no other.
+The secret is sent to that host and to no other. Changing the inference
+Base URL while it is saved needs it entered again, or cleared, in the same save.
 
 Before you set it:
 

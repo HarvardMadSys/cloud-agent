@@ -22,6 +22,12 @@ export interface AdminSettingDefinition {
   read_only?: boolean;
   /** Secrets are write-only; their values are always null in a snapshot. */
   secret: boolean;
+  /**
+   * For a secret: the settings that say where it is sent. While it is saved,
+   * a change to one of them is refused unless the same save replaces or
+   * clears the secret.
+   */
+  sent_to?: string[];
 }
 
 export interface AgentAdminSettings {

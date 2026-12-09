@@ -201,13 +201,15 @@ MODEL_SIGN_IN_SETTINGS: tuple[Setting, ...] = (
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
         check=_header_value,
         hint="Printable characters without spaces.",
+        sent_to=(KEY_BASE_URL,),
         description=(
             "Optional. A secret the provider issued this deployment, for models it serves to "
             "this deployment only. While it is set, requests to the Inference Base URL's host "
             "carry it in the X-Application-Secret header, and a task on any connection to that "
             "host reaches the provider through the model relay, so that neither the owner's "
             "key nor this secret enters a sandbox. Only servers with the model relay can run "
-            "such a task. Sent to that host and to no other. A task already running keeps the "
+            "such a task. Sent to that host and to no other: changing the Inference Base URL "
+            "needs it entered again, or cleared first. A task already running keeps the "
             "way it was started; the next one on the connection starts a new agent process."
         ),
     ),

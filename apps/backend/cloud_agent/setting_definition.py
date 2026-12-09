@@ -111,6 +111,11 @@ class Setting:
     #: send them somewhere the administrator never chose. The reader refuses
     #: the kept value instead, so nothing is sent until it is replaced.
     keep_refused_saved_value: bool = False
+    #: For a secret: the settings that say where, and how, it is sent. While
+    #: the secret is saved, an update that changes one of them must replace or
+    #: clear it as well, so a write-only value never goes to a destination it
+    #: was not entered for.
+    sent_to: tuple[str, ...] = ()
 
     @property
     def storage_key(self) -> str:
@@ -216,6 +221,8 @@ class Setting:
         result["apply_mode"] = self.apply_mode
         if self.apply_description:
             result["apply_description"] = self.apply_description
+        if self.sent_to:
+            result["sent_to"] = list(self.sent_to)
         return result
 
 

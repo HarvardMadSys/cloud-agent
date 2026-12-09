@@ -896,6 +896,35 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             raise ValueError(
                 f"{SETTINGS_BY_KEY[key].label} cannot be replaced or reset without re-encrypting stored credentials"
             )
+    for setting in SETTINGS:
+        _refuse_moving_secret(setting, before, after, changed)
+
+
+def _refuse_moving_secret(
+    setting: Setting,
+    before: Mapping[str, SettingValue],
+    after: Mapping[str, SettingValue],
+    changed: Collection[str],
+) -> None:
+    """Refuse to send a saved secret where it was not entered for.
+
+    A secret is write-only, so an administrator who can change where it goes
+    must not be able to have it sent somewhere new without knowing it. A
+    change to a setting in its ``sent_to`` needs the secret entered again, or
+    cleared, in the same update; a secret that was never saved needs nothing.
+    Each submission of a secret is a new ciphertext, so entering the same
+    value again counts as entering it.
+    """
+    if not setting.sent_to or not before[setting.key] or setting.key in changed:
+        return
+    moved = [SETTINGS_BY_KEY[key].label for key in setting.sent_to if before[key] != after[key]]
+    if moved:
+        names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+        raise InvalidSetting(
+            setting.key,
+            f"Enter {setting.label} again, or clear it, to change {names}: a saved secret "
+            "is sent only where it was entered for.",
+        )
 
 
 def _parse_env_value(setting: Setting, raw: str) -> Any:

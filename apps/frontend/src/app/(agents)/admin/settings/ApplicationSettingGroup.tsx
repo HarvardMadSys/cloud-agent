@@ -27,6 +27,7 @@ import {
   type Refused,
   type Review,
 } from './settingRefusals';
+import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 
 const INPUT_CLASS =
@@ -424,12 +425,13 @@ export function ApplicationSettingGroup({
   const prepare = () => {
     if (busy || !changed.length || !snapshot) return;
     const changes: Changes = {};
-    const invalid: Record<string, string> = {};
+    let invalid: Record<string, string> = {};
     for (const field of changed) {
       const parsed = parseValue(field, drafts[field.key]);
       if ('error' in parsed) invalid[field.key] = parsed.error;
       else changes[field.key] = parsed.value;
     }
+    invalid = { ...secretsToEnterAgain(shown, changes, snapshot), ...invalid };
     setErrors(invalid);
     if (Object.keys(invalid).length) {
       document.getElementById(`application-setting-${Object.keys(invalid)[0]}`)?.focus();
