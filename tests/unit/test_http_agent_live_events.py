@@ -13,8 +13,9 @@ import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
+from cloud_agent_host.runtimes import TEXT_LIMITS, KiloRuntime, OpencodeRuntime, cut_once_masked
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
 def test_bridge_preserves_nested_message_metadata_only_for_its_session():
@@ -774,8 +775,12 @@ def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(t
 
     assert results["task-call"]["content"] == envelope
     assert "truncated" not in results["task-call"]
-    assert results["bash-call"]["content"] == "x" * 4000
-    assert results["bash-call"]["truncated"] is True
+    assert TEXT_LIMITS not in results["task-call"]
+    # The runner cuts the rest once it is masked.
+    assert results["bash-call"][TEXT_LIMITS] == {"content": 4000}
+    shown = cut_once_masked(results["bash-call"], SecretRedactor({}))
+    assert shown["content"] == "x" * 4000
+    assert shown["truncated"] is True
 
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])

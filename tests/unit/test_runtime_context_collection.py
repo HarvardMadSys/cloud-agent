@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import json
 
-from cloud_agent_host.runtimes import ClaudeCodeRuntime, PiRuntime
+from cloud_agent_host.runtimes import TEXT_LIMITS, ClaudeCodeRuntime, PiRuntime, cut_once_masked
 from cloud_agent_host.runtimes.events import (
     MAX_REPORTED_CONTEXT_WINDOWS,
     reported_compaction,
     reported_context_windows,
 )
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
 def test_claude_compact_boundary_keeps_the_clis_own_sizes():
@@ -100,8 +101,11 @@ def test_pi_completed_compaction_is_a_compact_boundary_with_its_report():
         )
     )
     assert event.event_type == "lifecycle"
-    summary_text = event.payload.pop("summary_text")
-    assert event.payload == {
+    # The runner cuts the summary once it is masked.
+    assert event.payload[TEXT_LIMITS] == {"summary_text": 4000}
+    shown = cut_once_masked(event.payload, SecretRedactor({}))
+    summary_text = shown.pop("summary_text")
+    assert shown == {
         "phase": "compact_boundary",
         "compaction": {"trigger": "threshold", "pre_tokens": 120_500},
         "completed": True,

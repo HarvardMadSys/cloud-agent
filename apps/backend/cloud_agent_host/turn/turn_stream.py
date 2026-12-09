@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.drivers import LINE
-from cloud_agent_host.runtimes import RAW, RAW_TEXT_CHARS, NormalizedEvent
+from cloud_agent_host.runtimes import NormalizedEvent, cut_once_masked
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -84,19 +84,15 @@ def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
     return payload
 
 
-def _relayed_payload(
-    control: ControlPlane, event_type: str, payload: dict[str, Any]
-) -> dict[str, Any]:
-    """``payload`` as the event relays it: a ``raw`` event's line masked, then cut.
+def _relayed_payload(control: ControlPlane, payload: Any) -> dict[str, Any]:
+    """A frame's ``payload`` as its event relays it: each field left to the runner masked, then cut.
 
-    The sandbox manager sends the line whole, or cut with the truncation notice
-    (:func:`~cloud_agent_host.runtimes.events.raw_text`), so a value it
-    straddles at :data:`RAW_TEXT_CHARS` is masked before the cut.
+    The sandbox manager sends such a field whole, or cut far past its limit
+    with the truncation notice, and names its limit
+    (:func:`~cloud_agent_host.runtimes.events.cut_by_runner`), so a value the
+    limit falls in is masked before the cut.
     """
-    text = payload.get("text")
-    if event_type != RAW or not isinstance(text, str):
-        return payload
-    return {**payload, "text": control.redactor.head(text, RAW_TEXT_CHARS)}
+    return cut_once_masked(payload, control.redactor) if isinstance(payload, dict) else {}
 
 
 def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
@@ -211,9 +207,7 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                 if isinstance(raw_line, str):
                     tail.append(control.redactor.text(raw_line))
                 event_type = str(frame.get("event_type") or "")
-                payload = frame.get("payload")
-                if not isinstance(payload, dict):
-                    payload = {}
+                payload = _relayed_payload(control, frame.get("payload"))
                 if event_type == "tool_result" and payload.get("is_error"):
                     content = str(payload.get("content") or "")
                     tool_errors.append(control.redactor.head(content, 200))
@@ -225,9 +219,7 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                     if text:
                         agent_error = text
                 if event_type and event_type != LINE:
-                    control.append_event(
-                        NormalizedEvent(event_type, _relayed_payload(control, event_type, payload))
-                    )
+                    control.append_event(NormalizedEvent(event_type, payload))
                 continue
             if kind == "resource_checkpoint":
                 # A running checkpoint, not a terminal frame. It is reported

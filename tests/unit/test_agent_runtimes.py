@@ -12,13 +12,11 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
 from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
     MERGED_MCP_SERVER_NAME,
-    RAW_TEXT_CHARS,
     REPLY_PREVIEW,
     AgentRuntime,
     ClaudeCodeRuntime,
@@ -31,14 +29,10 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPConfig,
     RuntimeMCPUnavailableError,
     get_runtime,
-    raw_text,
 )
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
-from cloud_agent_host.runtimes.codex.session import _codex_raw_row
-from cloud_agent_host.runtimes.http_bridge.session import _bridge_raw_row
 from cloud_agent_shared.event_payloads import MAX_EVENT_PAYLOAD_BYTES, TRUNCATION_NOTICE
 from cloud_agent_shared.runtime_catalog import runtime_reasoning_efforts, runtimes_supporting_mcp
-from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "agent_runtime_streams"
 
@@ -187,34 +181,6 @@ def test_unrecognized_lines_become_raw_not_dropped():
         assert event is not None
         assert event.event_type == "raw"
         assert event.payload["text"]
-
-
-@pytest.mark.parametrize("inside", [12, len(STRADDLED) - 12])
-def test_a_raw_line_is_cut_only_where_masking_sees_the_cut(inside):
-    """The runner keeps ``RAW_TEXT_CHARS`` of a raw line once masked, so the line goes whole.
-
-    A line too long to send is cut with the truncation notice, which makes
-    masking hide the start of a value that cut split. Neither cut keeps a
-    piece of a value it falls in.
-    """
-    sent = len(raw_text("x" * 10**6)) - len(TRUNCATION_NOTICE)
-    first = "x" * (RAW_TEXT_CHARS - inside) + STRADDLED
-    line = first + "y" * (sent - len(first) - len(STRADDLED) + inside) + STRADDLED + "z" * 100
-    assert raw_text(first) == first
-    assert raw_text(line) == line[:sent] + TRUNCATION_NOTICE
-    assert held_pieces(line[:RAW_TEXT_CHARS]) and held_pieces(line[:sent][-inside:])
-    event = ClaudeCodeRuntime().parse_event(line)
-    assert event is not None and event.payload == {"text": raw_text(line), "reason": "not json"}
-    redactor = SecretRedactor({"API_KEY": STRADDLED})
-    assert held_pieces(redactor.text(event.payload["text"])) == []
-    kept = redactor.head(event.payload["text"], RAW_TEXT_CHARS)
-    assert len(kept) == RAW_TEXT_CHARS and held_pieces(kept) == []
-    # Every adapter's raw row carries its line the same way.
-    assert _codex_raw_row({}, line).payload["text"] == raw_text(line)
-    assert _bridge_raw_row({}, line).payload["text"] == raw_text(line)
-    retry = {"type": "auto_retry_start", "attempt": 1, "maxAttempts": 3, "errorMessage": line}
-    (notice,) = PiRuntime().parse_events(json.dumps(retry))
-    assert notice.payload["text"] == raw_text(f"pi retries (1 of 3, in None ms): {line}")
 
 
 def test_blank_lines_are_skipped():

@@ -287,9 +287,35 @@ def _masking_control(posted: list[dict[str, Any]]) -> control_plane_client.Contr
     return control
 
 
-def _raw_text(posted: list[dict[str, Any]], _outcome: tuple[Any, ...]) -> str:
-    (raw,) = [event for event in posted if event["event_type"] == "raw"]
-    return raw["payload"]["text"]
+def _left_to_runner(event_type: str, field: str, limit: int, **payload: Any) -> tuple[Any, ...]:
+    """A driver's event whose ``field`` it leaves for the runner to cut, as ``_CUTS`` holds it.
+
+    The sandbox manager sends the field whole and names its limit
+    (``cut_by_runner``); what the cut keeps is the field of the event posted.
+    """
+
+    def frames(inside: int) -> list[dict[str, Any]]:
+        sent = {**payload, field: _straddling(limit, inside)}
+        return [
+            {
+                "kind": "event",
+                "event_type": event_type,
+                "payload": runtimes.cut_by_runner(sent, **{field: limit}),
+            },
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+
+    def kept(posted: list[dict[str, Any]], _outcome: tuple[Any, ...]) -> str:
+        (event,) = [
+            event
+            for event in posted
+            if event["event_type"] == event_type
+            and event["payload"].get("phase") == payload.get("phase")
+        ]
+        assert runtimes.TEXT_LIMITS not in event["payload"]
+        return event["payload"][field]
+
+    return frames, kept, limit
 
 
 #: Each cut a turn's stream makes: the frames whose text it cuts, what the cut
@@ -347,21 +373,14 @@ _CUTS = {
         900,
     ),
     # A line the adapter did not recognize, as the sandbox manager sends it.
-    "raw line": (
-        lambda inside: [
-            {
-                "kind": "event",
-                "event_type": "raw",
-                "payload": {
-                    "text": runtimes.raw_text(_straddling(runtimes.RAW_TEXT_CHARS, inside)),
-                    "reason": "not json",
-                },
-            },
-            {"kind": "result", "status": "completed", "exit_code": 0},
-        ],
-        _raw_text,
-        runtimes.RAW_TEXT_CHARS,
-    ),
+    "raw line": _left_to_runner("raw", "text", runtimes.RAW_TEXT_CHARS, reason="not json"),
+    # A tool's output, a block of reasoning, a diff, the CLI's error and a
+    # compaction's summary, as the drivers leave them to the runner.
+    "tool output": _left_to_runner("tool_result", "content", 4000, tool_use_id="t1"),
+    "reasoning": _left_to_runner("thinking", "text", 4000),
+    "diff": _left_to_runner("diff", "text", 4000),
+    "error text": _left_to_runner("error", "text", 2000),
+    "summary": _left_to_runner("lifecycle", "text", 4000, phase="compaction_summary"),
     # A raw line, whose end an attempt quotes from the output tail.
     "output tail": (
         lambda inside: [
@@ -384,10 +403,10 @@ _CUTS = {
 def test_what_a_turn_quotes_is_masked_before_it_is_cut(cut, inside):
     """A cut inside a value keeps as many characters as before, and none of the value.
 
-    The sandbox manager sends stderr, its reason and a raw line whole (a raw
-    line cut with the truncation notice past what the runner keeps), so the
-    runner masks each before it cuts it; nothing it posts or returns holds a
-    piece of the value either.
+    The sandbox manager sends stderr, its reason and each event field a driver
+    leaves to the runner whole (such a field cut with the truncation notice
+    past what the runner keeps), so the runner masks each before it cuts it;
+    nothing it posts or returns holds a piece of the value either.
     """
     frames, kept_by, limit = _CUTS[cut]
     posted: list[dict[str, Any]] = []

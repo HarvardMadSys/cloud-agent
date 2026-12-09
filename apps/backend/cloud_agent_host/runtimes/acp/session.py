@@ -36,8 +36,15 @@ from cloud_agent_host.drivers import (
     TurnInput,
 )
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import ERROR, MESSAGE, RAW, THINKING
-from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, AcpRuntime
+from cloud_agent_host.runtimes import (
+    ERROR,
+    MESSAGE,
+    RAW,
+    THINKING,
+    cut_by_runner,
+    sent_whole_chars,
+)
+from cloud_agent_host.runtimes.acp.adapter import AUTH_REQUIRED_CODE, THINKING_CHARS, AcpRuntime
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 
 if TYPE_CHECKING:
@@ -53,8 +60,12 @@ CLIENT_CAPABILITIES: dict[str, Any] = {
     "terminal": False,
 }
 METHOD_NOT_FOUND = -32601
-#: How much reasoning a block keeps: the platform stores no more of it.
-_THINKING_CHARS = 4000
+#: How much reasoning a block gathers: one character past what reaches the
+#: runner whole, which keeps :data:`THINKING_CHARS` of it once masked, so a
+#: longer block reaches it cut with the truncation notice.
+_GATHERED_THINKING_CHARS = sent_whole_chars(THINKING_CHARS) + 1
+#: How much of a JSON-RPC error's message the owner reads.
+_ERROR_MESSAGE_CHARS = 500
 #: Why a turn stopped, other than finishing or being cancelled, for its owner.
 _STOPPED = {
     "max_tokens": "{agent} stopped: the answer reached the model's output limit.",
@@ -360,9 +371,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if self._answers_prompt(value, turn):
             events = self._end_block(turn, line)
             turn.preview.clear()
-            text = self._prompt_failure(value)
-            if text:
-                events.append(HarnessEvent(ERROR, {"text": text[:2000]}, raw_line=line))
+            failure = self._prompt_failure(value)
+            if failure is not None:
+                events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
         if "method" in value and "id" in value:
             self._answer_request(value)
@@ -382,7 +393,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if kind == "agent_thought_chunk":
             events = [] if turn.block_kind == THINKING else self._end_block(turn, line)
             turn.block_kind = THINKING
-            self._gather(turn, self.runtime.chunk_text(update), limit=_THINKING_CHARS)
+            self._gather(turn, self.runtime.chunk_text(update), limit=_GATHERED_THINKING_CHARS)
             return events or [HarnessEvent(LINE, raw_line=line)]
         if kind == "tool_call":
             return [*self._end_block(turn, line), *self._tool_events(update, turn, line)]
@@ -397,7 +408,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 return [HarnessEvent(LINE, raw_line=line)]
             return [
                 *self._end_block(turn, line),
-                _from(self.runtime.text_event(THINKING, text[:_THINKING_CHARS]), line),
+                _from(self.runtime.text_event(THINKING, text), line),
             ]
         # Commands, modes, titles and usage: nothing the conversation shows.
         return [HarnessEvent(LINE, raw_line=line)]
@@ -463,18 +474,23 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             events.append(_from(self.runtime.tool_result(update, name), line))
         return events
 
-    def _prompt_failure(self, value: dict[str, Any]) -> str:
-        """What the owner reads when the prompt failed or stopped short, else ``""``."""
+    def _prompt_failure(self, value: dict[str, Any]) -> dict[str, Any] | None:
+        """The error the owner reads when the prompt failed or stopped short, else ``None``."""
         error = value.get("error")
         if error is not None:
             if isinstance(error, dict) and error.get("code") == AUTH_REQUIRED_CODE:
                 # The sign-in ended (or was revoked) while the session ran.
-                return str(SubscriptionSignInRequired(self.runtime.vendor))
-            return f"{self.runtime.agent} could not run the turn: {_error_message(error)}"
+                return {"text": str(SubscriptionSignInRequired(self.runtime.vendor))}
+            lead = f"{self.runtime.agent} could not run the turn: "
+            # The lead and as much of the agent's message as an error quotes,
+            # cut by the runner once masked.
+            return cut_by_runner(
+                {"text": lead + _error_text(error)}, text=len(lead) + _ERROR_MESSAGE_CHARS
+            )
         result = value.get("result")
         reason = result.get("stopReason") if isinstance(result, dict) else None
         stopped = _STOPPED.get(str(reason))
-        return stopped.format(agent=self.runtime.agent) if stopped else ""
+        return {"text": stopped.format(agent=self.runtime.agent)} if stopped else None
 
     def interrupt_turn(self, turn: JsonResidentTurn[AcpRuntime]) -> None:
         """Cancel the running prompt; the agent answers it with ``cancelled``."""
@@ -497,11 +513,16 @@ def _from(event: NormalizedEvent, line: str) -> HarnessEvent:
     return HarnessEvent(event.event_type, dict(event.payload or {}), raw_line=line)
 
 
-def _error_message(error: object) -> str:
-    """A JSON-RPC error's message, bounded; never its data, which may hold anything."""
+def _error_text(error: object) -> str:
+    """A JSON-RPC error's message, whole; never its data, which may hold anything."""
     if isinstance(error, dict):
-        return str(error.get("message") or "unknown error")[:500]
+        return str(error.get("message") or "unknown error")
     return "unknown error"
+
+
+def _error_message(error: object) -> str:
+    """A JSON-RPC error's message, bounded, as an exception quotes it."""
+    return _error_text(error)[:_ERROR_MESSAGE_CHARS]
 
 
 #: What each of the platform's reasoning levels may be called in a session's

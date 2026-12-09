@@ -41,11 +41,15 @@ from ..events import (
     TOOL_RESULT,
     TOOL_USE,
     NormalizedEvent,
-    _truncate,
+    cut_by_runner,
 )
 
 #: The JSON-RPC error ACP answers a session request with when nobody is signed in.
 AUTH_REQUIRED_CODE = -32000
+#: How much reasoning a block keeps: the platform stores no more of it.
+THINKING_CHARS = 4000
+#: How much of a tool's output its result keeps.
+_TOOL_OUTPUT_CHARS = 4000
 
 #: Tool call states after which a call has its result.
 _FINISHED_TOOL_STATES = frozenset({"completed", "failed"})
@@ -205,12 +209,15 @@ class AcpRuntime(AgentRuntime):
             content = str(update.get("rawOutput"))
         return NormalizedEvent(
             TOOL_RESULT,
-            {
-                "tool_use_id": update.get("toolCallId"),
-                "name": name[:200],
-                "is_error": update.get("status") == "failed",
-                "content": _truncate(content),
-            },
+            cut_by_runner(
+                {
+                    "tool_use_id": update.get("toolCallId"),
+                    "name": name[:200],
+                    "is_error": update.get("status") == "failed",
+                    "content": content,
+                },
+                content=_TOOL_OUTPUT_CHARS,
+            ),
         )
 
     @staticmethod
@@ -225,7 +232,7 @@ class AcpRuntime(AgentRuntime):
             return NormalizedEvent(
                 MESSAGE, {"text": text, **({"preview_id": preview_id} if preview_id else {})}
             )
-        return NormalizedEvent(THINKING, {"text": _truncate(text)})
+        return NormalizedEvent(THINKING, cut_by_runner({"text": text}, text=THINKING_CHARS))
 
     @staticmethod
     def chunk_text(update: dict[str, Any]) -> str:

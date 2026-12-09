@@ -23,8 +23,9 @@ from cloud_agent_host.runtimes import (
     RAW,
     TOOL_USE,
     ReplyPreview,
+    cut_by_runner,
     merged_mcp_server,
-    raw_text,
+    raw_payload,
 )
 
 #: Characters of an injected text an event keeps.
@@ -116,7 +117,7 @@ class ContextRecords:
         ):
             return None
         if call_id in self._pruned:
-            return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
+            return HarnessEvent(RAW, raw_payload(line), raw_line=line)
         self._pruned.add(call_id)
         return HarnessEvent(
             LIFECYCLE,
@@ -139,12 +140,15 @@ class ContextRecords:
         self._synthetic[part_id] = True
         return HarnessEvent(
             LIFECYCLE,
-            {
-                "phase": "context_injection",
-                "source": "server_synthetic_part",
-                "label": "synthetic",
-                "text": text[:INJECTED_TEXT_CHARS],
-                "chars": len(text),
-                **({"truncated": True} if len(text) > INJECTED_TEXT_CHARS else {}),
-            },
+            cut_by_runner(
+                {
+                    "phase": "context_injection",
+                    "source": "server_synthetic_part",
+                    "label": "synthetic",
+                    "text": text,
+                    "chars": len(text),
+                    **({"truncated": True} if len(text) > INJECTED_TEXT_CHARS else {}),
+                },
+                text=INJECTED_TEXT_CHARS,
+            ),
         )
