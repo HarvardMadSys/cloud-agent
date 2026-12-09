@@ -386,7 +386,10 @@ call and has a 240-second deadline. It dials only public IPv4 HTTPS, under the
 MCP connection policy and the sandbox's protected ranges, pinned, with no
 redirects, and echoes no upstream body. Listing a provider's models to fill in
 the form writes nothing and spends one hourly check; it uses the key just
-entered, or a saved key only at the exact Base URL it was saved with.
+entered, or a saved key only at the exact Base URL it was saved with. Saving
+follows the same rule: an edit that changes the Base URL must bring the key
+too, the saved one or another, and is refused before any check without it,
+so a saved key is never sent to another endpoint.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,

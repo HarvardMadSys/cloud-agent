@@ -47,6 +47,7 @@ export const modelConnectionsZhCN: Record<keyof typeof modelConnectionsEn, strin
   'connections.showKey': '显示 API key',
   'connections.hideKey': '隐藏 API key',
   'connections.keyKept': '留空则保留已保存的密钥',
+  'connections.keyForChangedUrl': 'Base URL 已修改，请填写 API key',
   'connections.secretHint':
     'Agent 及其运行的代码可以在你的沙箱内读取此密钥。建议使用专用密钥，并在服务商处设置额度限制。',
   'connections.models': '模型 ID',

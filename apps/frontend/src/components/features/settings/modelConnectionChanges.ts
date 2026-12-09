@@ -77,9 +77,23 @@ export function sameBaseUrl(typed: string, stored: string): boolean {
 }
 
 /**
+ * Whether saving needs a key typed in the form: for a new connection, and for
+ * an edit at a changed Base URL. The saved key is only ever used at the URL it
+ * was saved with, by a save as by a listing (`modelListSource`), so a changed
+ * Base URL is saved with the key it is to use, which may be the saved one.
+ */
+export function keyRequired(
+  connection: ModelConnection | undefined,
+  fields: ConnectionFields,
+): boolean {
+  return !connection || !sameBaseUrl(fields.base_url, connection.base_url);
+}
+
+/**
  * Only what the owner actually changed. A rename sends the name alone, so the
  * connection's key, its running agent processes and every model's
- * verification stay as they were. A blank key keeps the stored one.
+ * verification stay as they were. A blank key keeps the stored one, which is
+ * why a changed Base URL is not saved without a key (`keyRequired`).
  */
 export function connectionChanges(
   connection: ModelConnection,

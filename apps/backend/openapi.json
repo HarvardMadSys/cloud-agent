@@ -18032,7 +18032,7 @@
       },
       "ModelConnectionUpdate": {
         "additionalProperties": false,
-        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL, or an added model, is verified before it is saved.",
+        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL, or an added model, is verified before it is saved.\nA new Base URL needs ``api_key`` too: a saved key never goes to another Base URL.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -44159,7 +44159,7 @@
         ]
       },
       "patch": {
-        "description": "Edit, rotate the key of, enable or disable a connection.\n\nA new key or Base URL verifies every model the connection would list, and\nadded models are verified; the edit is committed only if all pass and the\nconnection did not change meanwhile (409), so a failure leaves the\nprevious configuration, key, results and running processes as they were.\nA field sent with the value it already has is not a change: a rename keeps\nthe credential, every running process and every model's verification.",
+        "description": "Edit, rotate the key of, enable or disable a connection.\n\nA new key or Base URL verifies every model the connection would list, and\nadded models are verified; the edit is committed only if all pass and the\nconnection did not change meanwhile (409), so a failure leaves the\nprevious configuration, key, results and running processes as they were.\nA new Base URL needs ``api_key`` in the same request, the saved key or\nanother: the saved key never goes to an endpoint it was not saved with,\nso without one the edit is refused before any check or provider call\n(422 ``model_connection_key_required``). A field sent with the value it\nalready has is not a change: a rename keeps the credential, every running\nprocess and every model's verification.",
         "operationId": "update_connection_v1_agent_model_connections__connection_id__patch",
         "parameters": [
           {

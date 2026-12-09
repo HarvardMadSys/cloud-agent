@@ -9,8 +9,10 @@ nothing unless every one has an agent that can use it
 (``application.model_connection_save``). There is no unverified connection
 and no manual declaration of APIs. The key is write-only: it is encrypted
 before it is stored, no owner route answers it, and a validation failure
-answers which field was wrong without echoing what was sent. Every response
-is ``no-store``.
+answers which field was wrong without echoing what was sent. No route here
+sends a saved key to any Base URL but the one it was saved with: an edit to
+another Base URL, like a listing at one, must bring the key itself. Every
+response is ``no-store``.
 
 A verification calls the owner's provider with their key: at most three native
 checks of two requests per model, each model reserving one of the owner's
@@ -209,6 +211,7 @@ class ModelConnectionUpdate(_Fields):
     """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.
 
     A new key or Base URL, or an added model, is verified before it is saved.
+    A new Base URL needs ``api_key`` too: a saved key never goes to another Base URL.
     """
 
     name: str | None = Field(None, max_length=200)
@@ -612,8 +615,12 @@ async def update_connection(
     added models are verified; the edit is committed only if all pass and the
     connection did not change meanwhile (409), so a failure leaves the
     previous configuration, key, results and running processes as they were.
-    A field sent with the value it already has is not a change: a rename keeps
-    the credential, every running process and every model's verification.
+    A new Base URL needs ``api_key`` in the same request, the saved key or
+    another: the saved key never goes to an endpoint it was not saved with,
+    so without one the edit is refused before any check or provider call
+    (422 ``model_connection_key_required``). A field sent with the value it
+    already has is not a change: a rename keeps the credential, every running
+    process and every model's verification.
     """
     store = require_store(store)
     user_id = user["user_id"]
@@ -626,6 +633,15 @@ async def update_connection(
         requested=body.model_dump(exclude_unset=True, exclude={"api_key"}),
         new_key=new_key,
     )
+    if "base_url" in plan.changes and body.api_key is None:
+        # An edited Base URL is a different endpoint: the saved key never goes
+        # there, not even to verify it (as in ``_saved_key_for``). Refused
+        # before any check is reserved or any provider is called.
+        raise _refused(
+            422,
+            "model_connection_key_required",
+            "Enter the API key to save a changed Base URL. Nothing was saved.",
+        )
     if "models" in plan.changes:
         added = [model for model in plan.changes["models"] if model not in row["models"]]
         await _model_taken(store, user_id, added, other_than=connection_id)

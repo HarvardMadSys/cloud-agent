@@ -64,9 +64,11 @@ function mount() {
   );
 }
 
+/** A changed Base URL is saved with a key: the saved one never goes to another URL. */
 function editBaseUrl(value: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   fireEvent.change(screen.getByLabelText('Base URL'), { target: { value } });
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'fixture-key' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
 }
 

@@ -145,7 +145,8 @@ async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(
     "change",
     [
         {"api_key": "sk-fixture-replacement-0000"},
-        {"base_url": "https://moved.example/v1"},
+        # A new Base URL needs the key in the request (the saved one here) to be verified.
+        {"base_url": "https://moved.example/v1", "api_key": _KEY},
         {"models": ["gpt-4.1", "o4-mini", "gpt-5"]},
     ],
 )
@@ -159,6 +160,7 @@ async def test_a_failed_edit_leaves_the_working_row_byte_for_byte(
         refused = await client.patch(f"{PATH}/{before['id']}", json=change)
 
     assert refused.status_code == 422, refused.text
+    assert refused.json()["detail"]["error"]["type"] == "model_connection_verification_failed"
     assert await _rows(job_pool) == [before]
 
 

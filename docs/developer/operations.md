@@ -2881,7 +2881,10 @@ accepted risks.
   submission and at every claim and residency.
 - **Saving.** Creating a connection, or an edit that changes its key or Base URL
   or adds models, verifies before writing anything, with the checks reserved
-  from the owner's hourly budget first, all or none. The save commits only if
+  from the owner's hourly budget first, all or none. An edit that changes the
+  Base URL must send the key as well, the saved one or a new one: a saved key
+  goes only to the Base URL it was saved with, so without one the edit answers
+  `422 model_connection_key_required` before any check. The save commits only if
   every model has an agent that can use it; otherwise it answers
   `422 model_connection_verification_failed` with each model's result and writes
   nothing. An edit that lost a race answers `409 model_connection_changed`.

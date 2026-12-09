@@ -51,6 +51,7 @@ export const modelConnectionsEn = {
   'connections.showKey': 'Show API key',
   'connections.hideKey': 'Hide API key',
   'connections.keyKept': 'Leave blank to keep the saved key',
+  'connections.keyForChangedUrl': 'Enter the API key for the changed Base URL',
   'connections.secretHint':
     'The agent and the code it runs can read this key inside your sandbox. Use a dedicated key with limits set at your provider.',
   'connections.models': 'Model IDs',
