@@ -84,7 +84,7 @@ export function ContinuitySection() {
       className={`${SECTION} grid items-center gap-10 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1101px]:gap-[72px]`}
     >
       <div>
-        <Eyebrow number="02">{t('landing.continueEyebrow')}</Eyebrow>
+        <Eyebrow number="03">{t('landing.continueEyebrow')}</Eyebrow>
         <h2 id="landing-continue" className={HEADING}>
           {t('landing.continueTitleLead')}
           <br />
@@ -171,6 +171,26 @@ function Shot({ children }: { children: ReactNode }) {
   );
 }
 
+type Feature = { shot: ReactNode; title: TranslationKey; detail: TranslationKey };
+
+/** Cards of a picture, a title and a line of detail. */
+function FeatureGrid({ items, className }: { items: Feature[]; className: string }) {
+  const t = useT();
+  return (
+    <div className={`mt-11 grid grid-cols-1 gap-x-5 gap-y-8 ${className}`}>
+      {items.map((item) => (
+        <div key={item.title}>
+          <Shot>{item.shot}</Shot>
+          <h3 className="mt-4 text-base font-semibold tracking-[-0.015em] text-foreground">
+            {t(item.title)}
+          </h3>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted">{t(item.detail)}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function AgentsShot() {
   return (
     <div className={`${CARD} grid grid-cols-2 gap-0.5 p-1.5 text-[12.5px]`}>
@@ -189,18 +209,21 @@ function AgentsShot() {
 
 function ModelsShot() {
   const t = useT();
-  const rows = ['Anthropic', 'OpenAI', 'FreeInference'];
+  // Two provider keys, then a plan the owner signed in to, where the admin offers one.
+  const rows: [string, TranslationKey][] = [
+    ['Anthropic', 'landing.stackModelVerified'],
+    ['FreeInference', 'landing.stackModelVerified'],
+    [t('landing.stackModelPlan'), 'landing.stackModelSignedIn'],
+  ];
   return (
     <div className={`${CARD} p-[5px] text-[12.5px]`}>
-      {rows.map((name, index) => (
+      {rows.map(([name, tag], index) => (
         <div
           key={name}
           className={`flex h-8 items-center justify-between gap-2 whitespace-nowrap rounded-[7px] px-[9px] ${index === 0 ? 'bg-surface-hover font-medium text-foreground' : 'text-muted'}`}
         >
           {name}
-          <em className="font-mono text-[10.5px] not-italic text-status-success">
-            {t('landing.stackModelVerified')}
-          </em>
+          <em className="font-mono text-[10.5px] not-italic text-status-success">{t(tag)}</em>
         </div>
       ))}
     </div>
@@ -248,7 +271,7 @@ function ToolsShot() {
   );
 }
 
-const STACK: { shot: ReactNode; title: TranslationKey; detail: TranslationKey }[] = [
+const STACK: Feature[] = [
   { shot: <AgentsShot />, title: 'landing.stackAgent', detail: 'landing.stackAgentDetail' },
   { shot: <ModelsShot />, title: 'landing.stackModel', detail: 'landing.stackModelDetail' },
   {
@@ -266,7 +289,7 @@ export function StackSection() {
     <section aria-labelledby="landing-stack" className={SECTION}>
       <div className="flex flex-col items-start gap-3.5 md:flex-row md:items-end md:justify-between md:gap-10">
         <div>
-          <Eyebrow number="03">{t('landing.stackEyebrow')}</Eyebrow>
+          <Eyebrow number="04">{t('landing.stackEyebrow')}</Eyebrow>
           <h2 id="landing-stack" className={HEADING}>
             {t('landing.stackTitle')}
           </h2>
@@ -275,17 +298,123 @@ export function StackSection() {
           {t('landing.stackLede')}
         </p>
       </div>
-      <div className="mt-11 grid gap-x-5 gap-y-8 sm:grid-cols-2 min-[1101px]:grid-cols-4">
-        {STACK.map((item) => (
-          <div key={item.title}>
-            <Shot>{item.shot}</Shot>
-            <h3 className="mt-4 text-base font-semibold tracking-[-0.015em] text-foreground">
-              {t(item.title)}
-            </h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">{t(item.detail)}</p>
-          </div>
-        ))}
+      <FeatureGrid items={STACK} className="sm:grid-cols-2 min-[1101px]:grid-cols-4" />
+    </section>
+  );
+}
+
+function MemoryShot() {
+  const t = useT();
+  return (
+    <div className={`${CARD} p-[5px] text-[12.5px]`}>
+      <div className="flex h-8 items-center justify-between gap-2 whitespace-nowrap rounded-[7px] bg-surface-hover px-[9px] font-medium text-foreground">
+        <span className="min-w-0 truncate">{t('landing.learnMemoryRule1')}</span>
+        <em className="shrink-0 font-mono text-[10.5px] not-italic text-status-success">
+          {t('landing.learnMemorySaved')}
+        </em>
       </div>
+      <div className="flex h-8 items-center whitespace-nowrap rounded-[7px] px-[9px] text-muted">
+        <span className="min-w-0 truncate">{t('landing.learnMemoryRule2')}</span>
+      </div>
+      <div className="flex h-8 items-center justify-between gap-2 whitespace-nowrap rounded-[7px] border border-dashed border-border-strong/60 px-[9px] text-muted opacity-60">
+        <span className="min-w-0 truncate line-through">{t('landing.learnMemoryRule3')}</span>
+        <em className="shrink-0 font-mono text-[10.5px] not-italic">
+          {t('landing.learnMemoryArchived')}
+        </em>
+      </div>
+    </div>
+  );
+}
+
+function PromptShot() {
+  const t = useT();
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 truncate rounded-full border border-border-strong/50 bg-surface px-3 py-1.5 text-xs text-muted shadow-card">
+          {t('landing.learnPromptDraft')}
+        </span>
+        <span className="inline-flex h-6 shrink-0 items-center rounded-md border border-accent/40 px-2 text-[11.5px] font-medium text-accent">
+          {t('landing.learnPromptRewrite')}
+        </span>
+      </div>
+      <div className={`${CARD} flex flex-col gap-1.5 px-3 py-[11px]`}>
+        <b className="text-[11px] font-medium text-accent">{t('landing.learnPromptObjective')}</b>
+        <i className="h-[5px] w-4/5 rounded-full bg-border" />
+        <b className="mt-1 text-[11px] font-medium text-accent">
+          {t('landing.learnPromptCriteria')}
+        </b>
+        <i className="h-[5px] w-3/5 rounded-full bg-border" />
+        <i className="h-[5px] w-2/3 rounded-full bg-border" />
+      </div>
+    </div>
+  );
+}
+
+/** A generic companion, not the product's own avatar art, beside its work areas and a tip. */
+function PortraitShot() {
+  const t = useT();
+  const areas: TranslationKey[] = ['landing.learnPortraitArea1', 'landing.learnPortraitArea2'];
+  return (
+    <div className="flex items-center gap-3.5">
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent/10 ring-1 ring-accent/30">
+        <span className="flex h-8 w-6 items-center justify-center gap-1 rounded-full border border-border-strong/70 bg-surface">
+          <i className="h-1 w-1 rounded-full bg-foreground" />
+          <i className="h-1 w-1 rounded-full bg-foreground" />
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-col gap-2">
+        <span className="flex flex-wrap gap-1.5">
+          {areas.map((key) => (
+            <span
+              key={key}
+              className="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2 text-[11px] text-muted"
+            >
+              <i className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {t(key)}
+            </span>
+          ))}
+        </span>
+        <span className="flex flex-col gap-0.5 rounded-lg border border-status-warning/30 bg-status-warning/5 px-2.5 py-2">
+          <b className="text-xs font-medium text-foreground">{t('landing.learnPortraitTip')}</b>
+          <span className="text-[11px] leading-snug text-muted">
+            {t('landing.learnPortraitTipReason')}
+          </span>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+const LEARN: Feature[] = [
+  { shot: <MemoryShot />, title: 'landing.learnMemory', detail: 'landing.learnMemoryDetail' },
+  { shot: <PromptShot />, title: 'landing.learnPrompt', detail: 'landing.learnPromptDetail' },
+  {
+    shot: <PortraitShot />,
+    title: 'landing.learnPortrait',
+    detail: 'landing.learnPortraitDetail',
+  },
+];
+
+/** Memory, complete prompts and the portrait: what the agents learn from their owner. */
+export function LearnSection() {
+  const t = useT();
+  return (
+    <section aria-labelledby="landing-learn" className={SECTION}>
+      <div className="flex flex-col items-start gap-3.5 md:flex-row md:items-end md:justify-between md:gap-10">
+        <div>
+          <Eyebrow number="02">{t('landing.learnEyebrow')}</Eyebrow>
+          <h2 id="landing-learn" className={HEADING}>
+            {t('landing.learnTitleLead')}
+            <br />
+            {t('landing.learnTitleTail')}
+          </h2>
+        </div>
+        <p className="max-w-[360px] text-[16.5px] leading-relaxed text-muted">
+          {t('landing.learnLede')}
+        </p>
+      </div>
+      <FeatureGrid items={LEARN} className="sm:grid-cols-2 min-[1101px]:grid-cols-3" />
     </section>
   );
 }
