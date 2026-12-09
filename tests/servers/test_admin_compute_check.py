@@ -43,6 +43,8 @@ class Machine:
     def __init__(self) -> None:
         self.checks = dict(READY)
         self.error: Exception | None = None
+        # What the machine prints for the preflight in place of the script's answer.
+        self.answer: str | None = None
         self.calls: list[tuple[Any, str]] = []
 
     async def run(self, connection, script, *, stdin=None, timeout=30):
@@ -54,6 +56,8 @@ class Machine:
             return MACHINE_ID + "\n"
         command = shlex.split(script)
         assert command[:3] == ["python3", "-c", _PREFLIGHT], "a check runs only the preflight"
+        if self.answer is not None:
+            return self.answer
         return json.dumps(
             {
                 # What the real script reports: the same machine as the read before.
@@ -180,7 +184,11 @@ async def test_a_ready_machine_passes_and_is_still_not_added(check_api):
         # Reading the identity changes nothing, so a timeout is only unavailability.
         (ProviderError("result_unknown", "SSH timed out"), "temporarily_unavailable", "in time"),
         (ProviderError("remote_step_failed", "SSH failed"), None, "Python 3"),
-        (ProviderError("machine_identity_unavailable", "Identity unreadable"), None, "Identity"),
+        (
+            ProviderError("machine_identity_unavailable", "Identity unreadable"),
+            None,
+            "/etc/machine-id",
+        ),
     ],
 )
 async def test_a_machine_that_cannot_be_checked_says_why_without_its_output(
@@ -195,6 +203,26 @@ async def test_a_machine_that_cannot_be_checked_says_why_without_its_output(
     assert [reason["code"] for reason in check["blocked_reasons"]] == [code or error.code]
     assert says in check["blocked_reasons"][0]["message"]
     assert "canary" not in response.text
+    assert_nothing_recorded(repo)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    ["Welcome to the lab!\n{}", json.dumps({"checks": ["kvm"]}), json.dumps(["ready"])],
+    ids=["startup-file-banner", "checks-not-an-object", "not-an-object"],
+)
+async def test_an_answer_the_check_cannot_read_is_a_reason_not_a_fault(check_api, answer):
+    """The machine is untrusted: whatever it prints, the form gets a reason, never a 500."""
+    client, repo, machine = check_api
+    machine.answer = answer
+    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    assert response.status_code == 200, response.text
+    check = response.json()["check"]
+    assert check["ready"] is False and check["reachable"] is False
+    assert [reason["code"] for reason in check["blocked_reasons"]] == ["invalid_response"]
+    assert "shell startup files" in check["blocked_reasons"][0]["message"]
+    assert "Welcome" not in response.text
     assert_nothing_recorded(repo)
 
 

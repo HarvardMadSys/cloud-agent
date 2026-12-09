@@ -868,6 +868,9 @@ class SshHostBootstrap:
         )
         result = self._json(text)
         checks = result.get("checks", {})
+        if not isinstance(checks, dict):
+            # The machine is the party being checked: its answer is read, never trusted.
+            raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         required = {"supported_os", "architecture", "privileged_deploy", "kvm"}
         if not profile.install_prerequisites:
             required.add("docker")

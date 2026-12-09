@@ -82,6 +82,17 @@ _CHECK_FAILURES = {
         "The check could not run on the server. It needs Python 3 and a standard Ubuntu "
         "installation."
     ),
+    # Both usually mean the SSH user's shell startup files print text into
+    # every command's output, so what the check reads is not what it ran.
+    "machine_identity_unavailable": (
+        "Cloud Agent could not read the server's machine ID from /etc/machine-id. Check "
+        "that the file exists and that the SSH user's shell startup files print nothing "
+        "when a command runs over SSH."
+    ),
+    "invalid_response": (
+        "Cloud Agent could not read the server's answer to the check. Check that the SSH "
+        "user's shell startup files print nothing when a command runs over SSH."
+    ),
 }
 
 
