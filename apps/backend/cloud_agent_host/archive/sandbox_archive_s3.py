@@ -40,6 +40,11 @@ from cloud_agent_host.archive.sandbox_archive_ranges import (
     empty_file,
 )
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
+from cloud_agent_shared.sandbox_archive_keys import (
+    IMMUTABLE_PHASES,
+    object_format,
+    parse_archive_key,
+)
 from cloud_agent_shared.sandbox_archive_settings import (
     DEFAULT_MULTIPART_PART_BYTES,
     MAX_MULTIPART_PARTS,
@@ -59,18 +64,14 @@ S3_INITIAL_CONFLICT_MAX_ATTEMPTS: Final = 3
 ArchivePhase = Literal["initial", "final", "checkpoint"]
 _ARCHIVE_PHASES: Final = frozenset(("initial", "final"))
 # Phases written exactly once: a retry may only find byte-identical content.
-_IMMUTABLE_PHASES: Final = frozenset(("initial", "checkpoint"))
+_IMMUTABLE_PHASES: Final = IMMUTABLE_PHASES
 _CHECKPOINT_ID_RE: Final = re.compile(r"[0-9a-f]{32}")
-_CHECKPOINT_KEY_RE: Final = re.compile(
-    re.escape(SANDBOX_ARCHIVE_PREFIX) + r"/v2/([0-9a-f]{64})/g[1-9][0-9]*/[0-9a-f]{32}\.oci\.tar"
-)
 _DOWNLOAD_CHUNK_BYTES: Final = 1024 * 1024
 # Parts of one multipart upload in flight at once. Each stays in memory until
 # S3 answers it, so an upload holds at most eight parts: 64 MiB at the default
 # part size, 512 MiB at the largest. Eight connections also fit botocore's
 # default pool of ten.
 _PART_UPLOAD_WORKERS: Final = 8
-CHECKPOINT_FORMAT: Final = "oci-layer-archive-v1"
 _SHA256_RE: Final = re.compile(r"[0-9a-f]{64}")
 _MAX_IDENTITY_BYTES: Final = 1024
 
@@ -395,8 +396,12 @@ class SandboxArchiveS3Uploader:
         self._check_deadline(deadline)
         _validate_upload_size(size, maximum=self.config.max_archive_bytes)
         _validate_sha256(sha256)
-        matched = _CHECKPOINT_KEY_RE.fullmatch(key)
-        if matched is None or matched.group(1) != _identity_hash("sandbox id", sandbox_id):
+        parsed = parse_archive_key(key)
+        if (
+            parsed is None
+            or parsed.kind != "checkpoint"
+            or parsed.sandbox_sha256 != _identity_hash("sandbox id", sandbox_id)
+        ):
             raise SandboxArchiveDownloadError("sandbox checkpoint key does not name this sandbox")
         self._download_exact(
             key=key,
@@ -1211,9 +1216,7 @@ def _initial_write_condition(phase: ArchivePhase) -> dict[str, str]:
 
 def _object_format(phase: ArchivePhase) -> tuple[str, str]:
     """Return the content type and format tag a phase's objects carry."""
-    if phase == "checkpoint":
-        return "application/x-tar", CHECKPOINT_FORMAT
-    return "application/gzip", "tar-gzip-v1"
+    return object_format(phase)
 
 
 def lifecycle_object_key(

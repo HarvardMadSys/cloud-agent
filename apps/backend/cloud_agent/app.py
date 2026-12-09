@@ -259,6 +259,7 @@ def create_app() -> FastAPI:
         context,
         environments,
         file_activity,
+        host_archive_requests,
         host_profiling,
         hosts,
         kept_logins,
@@ -305,11 +306,13 @@ def create_app() -> FastAPI:
     # on the order: no request is fully matched by routes of two routers
     # (tests/unit/test_route_order_independence.py).
     app.include_router(routes.router)
-    app.include_router(hosts.router)
-    # Host policy exchange. A sibling of the host routes rather than part of
-    # them: it is the profiling feature's own channel, it shares the same
-    # credential, and it should be removable without editing the host API.
-    app.include_router(host_profiling.router)
+    # The host routes, then two siblings under the same credential. Host policy
+    # exchange is the profiling feature's own channel, and archive access signs
+    # requests for the archive objects a host holds now, as hosts hold no S3
+    # credential of their own. Each should be removable without editing the
+    # host API.
+    for host_router in (hosts.router, host_profiling.router, host_archive_requests.router):
+        app.include_router(host_router)
     app.include_router(usage.router)
     app.include_router(owner_usage.router)
     app.include_router(context.router)

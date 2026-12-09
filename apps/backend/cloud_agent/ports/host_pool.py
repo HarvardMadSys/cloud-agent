@@ -543,6 +543,40 @@ class HostPoolRepository(Protocol):
         """Atomically replace the archive policy, or return ``None`` on a stale revision."""
         ...
 
+    # -- What a host may reach in the archive bucket, read when it asks.
+
+    async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
+        """Whether ``namespace_sha256`` is the lifecycle namespace of ``host``.
+
+        A host's first lifecycle request records the namespace it names; every
+        later one must name the same. Re-enrollment clears it.
+        """
+        ...
+
+    async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool:
+        """Whether ``host`` holds the sandbox whose id hashes to ``sandbox_sha256``, at ``generation``."""
+        ...
+
+    async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
+        """Whether ``host`` restores a group from the checkpoint stored at ``key``, under a live lease."""
+        ...
+
+    async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
+        """Whether ``host`` was assigned to build the environment snapshot ``snapshot_id``."""
+        ...
+
+    async def usable_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool:
+        """Whether a live attempt on ``host`` may start from the environment snapshot at ``key``."""
+        ...
+
+    async def deleting_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool:
+        """Whether the deletion of the environment snapshot at ``key`` is leased to ``host``."""
+        ...
+
     async def set_active_runner_host(self, *, host: str | None) -> bool:
         """Pin new-chat placement to one host, or unpin with ``None``.
 

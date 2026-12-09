@@ -1,6 +1,35 @@
 {
   "components": {
     "schemas": {
+      "AbortArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Abandon a multipart upload.",
+        "properties": {
+          "action": {
+            "const": "abort_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id"
+        ],
+        "title": "AbortArchiveMultipartUpload",
+        "type": "object"
+      },
       "AccountActionRequest": {
         "additionalProperties": false,
         "description": "One administrator action, at the version the administrator read.",
@@ -8924,6 +8953,129 @@
         "title": "AgentWorkspaceWriteRequest",
         "type": "object"
       },
+      "ArchiveObjectMetadata": {
+        "additionalProperties": false,
+        "description": "The metadata every archive object carries, signed into its write.",
+        "properties": {
+          "archive-format": {
+            "enum": [
+              "tar-gzip-v1",
+              "oci-layer-archive-v1"
+            ],
+            "title": "Archive-Format",
+            "type": "string"
+          },
+          "archive-phase": {
+            "enum": [
+              "initial",
+              "final",
+              "checkpoint"
+            ],
+            "title": "Archive-Phase",
+            "type": "string"
+          },
+          "archive-sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Archive-Sha256",
+            "type": "string"
+          },
+          "archive-size-bytes": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Archive-Size-Bytes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive-phase",
+          "archive-format",
+          "archive-size-bytes",
+          "archive-sha256"
+        ],
+        "title": "ArchiveObjectMetadata",
+        "type": "object"
+      },
+      "ArchiveRequestsRequest": {
+        "additionalProperties": false,
+        "description": "The operations one host wants signed, in the bucket its receipts will name.",
+        "properties": {
+          "bucket": {
+            "description": "The bucket the host's receipts for these objects name. A request for any other bucket than the policy's is refused, so no object is stored anywhere its receipt does not say; the bucket itself is the policy's, never the host's.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
+            "title": "Bucket",
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "abort_multipart_upload": "#/components/schemas/AbortArchiveMultipartUpload",
+                  "complete_multipart_upload": "#/components/schemas/CompleteArchiveMultipartUpload",
+                  "create_multipart_upload": "#/components/schemas/CreateArchiveMultipartUpload",
+                  "delete_object": "#/components/schemas/DeleteArchiveObject",
+                  "get_object": "#/components/schemas/GetArchiveObject",
+                  "head_object": "#/components/schemas/HeadArchiveObject",
+                  "put_object": "#/components/schemas/PutArchiveObject",
+                  "upload_part": "#/components/schemas/UploadArchivePart"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/HeadArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/GetArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/PutArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/CreateArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/UploadArchivePart"
+                },
+                {
+                  "$ref": "#/components/schemas/CompleteArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/AbortArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/DeleteArchiveObject"
+                }
+              ]
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bucket",
+          "operations"
+        ],
+        "title": "ArchiveRequestsRequest",
+        "type": "object"
+      },
+      "ArchiveRequestsResponse": {
+        "description": "One signed request per operation asked for, in the same order.",
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/PresignedArchiveRequest"
+            },
+            "title": "Requests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "title": "ArchiveRequestsResponse",
+        "type": "object"
+      },
       "AttachmentLimits": {
         "description": "Advertise the server's upload bounds to clients.",
         "properties": {
@@ -11066,6 +11218,40 @@
         "title": "CommandSummary",
         "type": "object"
       },
+      "CompleteArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Finish a multipart upload. The part list is the request body, which S3 checks itself.",
+        "properties": {
+          "action": {
+            "const": "complete_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "if_none_match": {
+            "default": false,
+            "title": "If None Match",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id"
+        ],
+        "title": "CompleteArchiveMultipartUpload",
+        "type": "object"
+      },
       "CompositionBoundary": {
         "additionalProperties": false,
         "description": "The last compaction the CLI reported before this request.",
@@ -12816,6 +13002,39 @@
         "title": "CopyInput",
         "type": "object"
       },
+      "CreateArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Begin a multipart upload of one object.",
+        "properties": {
+          "action": {
+            "const": "create_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "content_type": {
+            "maxLength": 64,
+            "title": "Content Type",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ArchiveObjectMetadata"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "content_type",
+          "metadata"
+        ],
+        "title": "CreateArchiveMultipartUpload",
+        "type": "object"
+      },
       "CreateBroadcastRequest": {
         "additionalProperties": false,
         "description": "Send now, or at ``scheduled_at``.",
@@ -13604,6 +13823,41 @@
           "confirm"
         ],
         "title": "DeleteAccountRequest",
+        "type": "object"
+      },
+      "DeleteArchiveObject": {
+        "additionalProperties": false,
+        "description": "Delete one object version.",
+        "properties": {
+          "action": {
+            "const": "delete_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "DeleteArchiveObject",
         "type": "object"
       },
       "DiscoverModelsRequest": {
@@ -14787,6 +15041,65 @@
         "title": "FileOperationsPage",
         "type": "object"
       },
+      "GetArchiveObject": {
+        "additionalProperties": false,
+        "description": "Read one object, or one range of it.",
+        "properties": {
+          "action": {
+            "const": "get_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "if_match": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If Match"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "pattern": "^bytes=[0-9]{1,19}-[0-9]{1,19}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Range"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "GetArchiveObject",
+        "type": "object"
+      },
       "GitHubAppCreated": {
         "description": "The App this deployment now uses. No secret is answered.",
         "properties": {
@@ -15253,6 +15566,29 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadArchiveObject": {
+        "additionalProperties": false,
+        "description": "Read one object's metadata.",
+        "properties": {
+          "action": {
+            "const": "head_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "HeadArchiveObject",
         "type": "object"
       },
       "HeartbeatMember": {
@@ -19839,6 +20175,46 @@
         "title": "PrefixTool",
         "type": "object"
       },
+      "PresignedArchiveRequest": {
+        "description": "One signed request: send it as is, with exactly these headers.",
+        "properties": {
+          "expires_in": {
+            "description": "Seconds the URL stays valid from when it was signed.",
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Signed headers; each must be sent unchanged.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "enum": [
+              "HEAD",
+              "GET",
+              "PUT",
+              "POST",
+              "DELETE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "expires_in"
+        ],
+        "title": "PresignedArchiveRequest",
+        "type": "object"
+      },
       "ProcessObservation": {
         "description": "One process created during a turn, observed by the Kata guest kernel.",
         "properties": {
@@ -20520,6 +20896,56 @@
           "deleted"
         ],
         "title": "PurgedResponse",
+        "type": "object"
+      },
+      "PutArchiveObject": {
+        "additionalProperties": false,
+        "description": "Write one whole object in a single request.",
+        "properties": {
+          "action": {
+            "const": "put_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "checksum_sha256": {
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "title": "Checksum Sha256",
+            "type": "string"
+          },
+          "content_length": {
+            "minimum": 0.0,
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "content_type": {
+            "maxLength": 64,
+            "title": "Content Type",
+            "type": "string"
+          },
+          "if_none_match": {
+            "default": false,
+            "title": "If None Match",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ArchiveObjectMetadata"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "content_length",
+          "content_type",
+          "metadata",
+          "checksum_sha256"
+        ],
+        "title": "PutArchiveObject",
         "type": "object"
       },
       "RebuildInput": {
@@ -26338,6 +26764,54 @@
           "revision"
         ],
         "title": "UpdateSkill",
+        "type": "object"
+      },
+      "UploadArchivePart": {
+        "additionalProperties": false,
+        "description": "Send one part of a multipart upload.",
+        "properties": {
+          "action": {
+            "const": "upload_part",
+            "title": "Action",
+            "type": "string"
+          },
+          "checksum_sha256": {
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "title": "Checksum Sha256",
+            "type": "string"
+          },
+          "content_length": {
+            "minimum": 1.0,
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "part_number": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Part Number",
+            "type": "integer"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id",
+          "part_number",
+          "content_length",
+          "checksum_sha256"
+        ],
+        "title": "UploadArchivePart",
         "type": "object"
       },
       "UsageRange": {
@@ -38684,6 +39158,66 @@
         "summary": "Environment Versions",
         "tags": [
           "environments"
+        ]
+      }
+    },
+    "/v1/agent/host/archive-requests": {
+      "post": {
+        "description": "Sign each operation for the authenticated host, or refuse the batch.\n\nEvery operation is checked against its key and the policy, then against\nwhat this host holds now; the first that fails is logged and refuses the\nwhole batch with 403, and nothing is signed. A write that could replace a\nstored version needs bucket versioning, which is confirmed here rather\nthan by the host.",
+        "operationId": "sign_archive_requests_v1_agent_host_archive_requests_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequestsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveRequestsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign Archive Requests",
+        "tags": [
+          "agent-hosts"
         ]
       }
     },
