@@ -11,6 +11,7 @@ import {
   providedChanges,
   providedFailure,
   providedFieldProblems,
+  providedKeyRequired,
   providedNeedsVerification,
   refusedFields,
   utcDay,
@@ -41,6 +42,27 @@ describe('the provided connection form', () => {
   it('needs a key to create, and keeps the saved one on an edit', () => {
     expect(providedFieldProblems({ ...filled, key: '' }, true)).toEqual({ api_key: true });
     expect(providedFieldProblems({ ...filled, key: '' }, false)).toEqual({});
+  });
+
+  it('needs the key again for an edit that changes the Base URL, and only then', () => {
+    const saved = providedConnection();
+    const unchanged = initialFields(saved);
+    expect(providedKeyRequired(undefined, filled)).toBe(true);
+    expect(providedKeyRequired(saved, unchanged)).toBe(false);
+    expect(providedKeyRequired(saved, { ...unchanged, name: 'Renamed' })).toBe(false);
+    // The same endpoint written differently is not a new one.
+    expect(providedKeyRequired(saved, { ...unchanged, base_url: `${saved.base_url}/` })).toBe(
+      false,
+    );
+    const moved = { ...unchanged, base_url: 'https://other.example.com/v1' };
+    expect(providedKeyRequired(saved, moved)).toBe(true);
+    expect(providedFieldProblems(moved, providedKeyRequired(saved, moved))).toEqual({
+      api_key: true,
+    });
+    expect(providedChanges(saved, { ...moved, key: 'sk-test' })).toEqual({
+      base_url: 'https://other.example.com/v1',
+      api_key: 'sk-test',
+    });
   });
 
   it('allows a name of 64 characters, and no more', () => {
@@ -152,6 +174,12 @@ describe('how a refusal reads', () => {
     });
     expect(providedFailure(invalid, t)).toBe('Check the highlighted fields, then try again.');
     expect(refusedFields(invalid)).toEqual({ base_url: true, api_key: true });
+    // A new Base URL refused without its key marks the key field.
+    const keyRequired = refusal('operator_model_connection_key_required', 'raw', 422);
+    expect(providedFailure(keyRequired, t)).toMatch(
+      /^Enter the API key again to save a changed Base URL/,
+    );
+    expect(refusedFields(keyRequired)).toEqual({ api_key: true });
   });
 
   it('shows what the server said for a refusal it has no sentence for', () => {

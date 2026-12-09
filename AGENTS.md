@@ -468,7 +468,9 @@ sixteen) to every admitted owner alike, with no setup on their part
   host, sandbox, response, log or audit row. A turn's claim marks the
   connection *relayed* and carries no key. The member's CLI is launched at the
   connection's path on its host's model tunnel and holds its residency's
-  `amd.` placeholder, which no provider accepts.
+  `amd.` placeholder, which no provider accepts. The saved key goes only to
+  the Base URL it was saved with: an edit that changes the Base URL must send
+  the key again, and is refused before any provider call otherwise.
 - Only the model relay accepts the placeholder, on a listener of its own that
   serves nothing else, and only while the residency is the chat's hot one,
   serving a running, leased, unstopped turn on an enrolled host, on that

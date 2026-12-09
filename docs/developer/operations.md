@@ -3451,6 +3451,11 @@ page warns while there are none.
 
 - **A new key closes nothing**, because no process holds it. A new Base URL,
   disabling and deleting close every member process on the connection.
+- **A new Base URL needs the key again.** The saved key goes only to the Base
+  URL it was saved with, so an edit that changes the Base URL without the key
+  is refused (`422 operator_model_connection_key_required`) before any provider
+  is called, and the edit form asks for the key once the Base URL differs.
+  Enter the same key again to move a connection without rotating its key.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
