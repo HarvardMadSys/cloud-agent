@@ -6,13 +6,18 @@ test sets them. The signer is the real one, signing with the AWS
 documentation key, so its requests can be sent to
 :class:`tests.support.fake_s3.FakeS3`; only its bucket versioning answer is
 stubbed, since that rule is tested with the signer itself.
+:func:`relayed_signer` reaches the route as a host's sandbox manager does,
+through the archive relay.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
 
+import httpx
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from tests.support.fake_s3 import ACCESS_KEY_ID, SECRET_ACCESS_KEY
 from tests.support.storage import AllCapabilities
 
@@ -25,7 +30,19 @@ from cloud_agent.sandbox_archive.archive_signer import (
     ArchiveStorageUnavailable,
     ArchiveVersioningDisabled,
 )
+from cloud_agent_host import archive_relay
+from cloud_agent_host.archive.sandbox_archive_presigned import (
+    ARCHIVE_RELAY_URL,
+    RelayArchiveSigner,
+    SignedArchiveRequest,
+)
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+#: The sandbox manager's token, which the archive relay requires.
+MANAGER_TOKEN = "manager-token"
 
 POLICY = SandboxArchivePolicy(
     enabled=True,
@@ -124,3 +141,35 @@ def archive_request_app(store: ArchiveHostStore, signer: ArchiveSigner) -> FastA
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_archive_signer] = lambda: signer
     return app
+
+
+class CountingSigner:
+    """A signer that records the actions of each request it makes."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.batches: list[list[str]] = []
+
+    def sign(self, bucket: str, operations: Any) -> list[SignedArchiveRequest]:
+        self.batches.append([operation["action"] for operation in operations])
+        return self.inner.sign(bucket, operations)
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+@contextmanager
+def relayed_signer(
+    store: ArchiveHostStore, signer: ArchiveSigner, credential: str
+) -> Iterator[CountingSigner]:
+    """Have requests signed as a host's sandbox manager does: through its archive relay."""
+    relay = archive_relay.create_app(
+        control_plane_url="http://control-plane:8000",
+        manager_token=MANAGER_TOKEN,
+        load_credential=lambda: credential,
+        transport=httpx.ASGITransport(app=archive_request_app(store, signer)),
+    )
+    with TestClient(relay) as relay_http:
+        yield CountingSigner(
+            RelayArchiveSigner(token=MANAGER_TOKEN, url=ARCHIVE_RELAY_URL, client=relay_http)
+        )

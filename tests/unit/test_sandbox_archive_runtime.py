@@ -388,7 +388,7 @@ def test_default_factory_shares_one_capture_gate_across_policy_revisions(
     services: list[_Service] = []
 
     class Uploader:
-        def __init__(self, config) -> None:
+        def __init__(self, config, **_kwargs: Any) -> None:
             self.config = config
 
     class Service(_Service):

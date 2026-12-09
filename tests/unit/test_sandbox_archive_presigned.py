@@ -17,12 +17,13 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 from tests.support.archive_requests import (
+    MANAGER_TOKEN,
     POLICY,
     ArchiveHostStore,
+    CountingSigner,
     StubVersioning,
-    archive_request_app,
+    relayed_signer,
 )
 from tests.support.fake_s3 import FakeS3, StoredObject
 
@@ -50,7 +51,6 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 from cloud_agent_shared.sandbox_archive_keys import object_format
 
-MANAGER_TOKEN = "manager-token"
 BUCKET = POLICY.bucket
 SANDBOX = "asbx_one"
 CHECKPOINT = checkpoint_object_key(sandbox_id=SANDBOX, generation=1, checkpoint_id="c" * 32)
@@ -104,21 +104,6 @@ def _part(upload_id: str, key: str, number: int, chunk: bytes) -> dict[str, Any]
     }
 
 
-class CountingSigner:
-    """A signer that records the actions of each request it makes."""
-
-    def __init__(self, inner: Any) -> None:
-        self.inner = inner
-        self.batches: list[list[str]] = []
-
-    def sign(self, bucket: str, operations: Any) -> list[SignedArchiveRequest]:
-        self.batches.append([operation["action"] for operation in operations])
-        return self.inner.sign(bucket, operations)
-
-    def close(self) -> None:
-        self.inner.close()
-
-
 @dataclass
 class Chain:
     client: PresignedS3ArchiveClient
@@ -165,19 +150,9 @@ def chain(monkeypatch: pytest.MonkeyPatch):
 
     credential = mint_host_token(host="runner-a")
     store = ArchiveHostStore(credential)
-    control_plane = archive_request_app(store, StubVersioning())
-    relay = archive_relay.create_app(
-        control_plane_url="http://control-plane:8000",
-        manager_token=MANAGER_TOKEN,
-        load_credential=lambda: credential,
-        transport=httpx.ASGITransport(app=control_plane),
-    )
     s3 = FakeS3(bucket=BUCKET, region=POLICY.region, min_part_bytes=4)
     now = [1000.0]
-    with TestClient(relay) as relay_http:
-        signer = CountingSigner(
-            RelayArchiveSigner(token=MANAGER_TOKEN, url=ARCHIVE_RELAY_URL, client=relay_http)
-        )
+    with relayed_signer(store, StubVersioning(), credential) as signer:
         client = PresignedS3ArchiveClient(
             signer, transport=httpx.MockTransport(s3.handle), clock=lambda: now[0]
         )

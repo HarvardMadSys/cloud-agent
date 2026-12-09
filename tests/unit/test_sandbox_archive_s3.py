@@ -7,7 +7,6 @@ import hashlib
 import io
 import threading
 import time
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -87,8 +86,6 @@ class RecordingS3Client:
         complete_error: Exception | None = None,
         head_response: dict[str, Any] | None = None,
         head_error: Exception | None = None,
-        versioning_response: dict[str, Any] | None = None,
-        versioning_error: Exception | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_part = fail_part
@@ -97,20 +94,10 @@ class RecordingS3Client:
         self.complete_error = complete_error
         self.head_response = head_response
         self.head_error = head_error
-        self.versioning_response = (
-            {"Status": "Enabled"} if versioning_response is None else versioning_response
-        )
-        self.versioning_error = versioning_error
         self.close_calls = 0
 
     def close(self) -> None:
         self.close_calls += 1
-
-    def get_bucket_versioning(self, **kwargs: Any) -> dict[str, Any]:
-        self.calls.append(("get_bucket_versioning", kwargs))
-        if self.versioning_error is not None:
-            raise self.versioning_error
-        return self.versioning_response
 
     def head_object(self, **kwargs: Any) -> dict[str, Any]:
         self.calls.append(("head_object", kwargs))
@@ -282,27 +269,14 @@ def test_config_rejects_destination_and_bound_weakening(
         SandboxArchiveS3Config.from_policy(_policy(**updates))
 
 
-@pytest.mark.parametrize("missing", ["expected_bucket_owner", "kms_key_arn"])
-def test_workload_identity_needs_the_kms_key_and_bucket_owner(missing: str) -> None:
-    """Credentials resolved for a pinned policy can leave an access-key policy without a key."""
-    policy = _policy(
-        **{missing: ""},
-        aws_access_key_id=_ACCESS_KEY_ID,
-        aws_secret_access_key=_SECRET_ACCESS_KEY,
-    )
-    assert SandboxArchiveS3Config.from_policy(policy).aws_access_key_id == _ACCESS_KEY_ID
-    with pytest.raises(SandboxArchiveConfigError):
-        SandboxArchiveS3Config.from_policy(policy, aws_access_key_id="", aws_secret_access_key="")
-
-
 @pytest.mark.parametrize("missing", [(), ("expected_bucket_owner", "kms_key_arn")])
-def test_a_config_given_no_credentials_keeps_the_policys_access_key(
-    missing: tuple[str, ...],
-) -> None:
-    """Built directly, a config uses the policy's own key, as ``from_policy`` does.
+def test_a_config_keeps_its_policy_without_the_access_key(missing: tuple[str, ...]) -> None:
+    """The control plane signs every request, so the sandbox manager holds no key.
 
-    With the KMS key and owner it is not workload identity, and without them
-    it is not refused.
+    A live policy that still carries one, and the same policy read back from a
+    marker, which never records it, make the same config. An access-key policy
+    is not refused for lacking the KMS key and owner that only a policy
+    without one needs.
     """
     policy = _policy(
         **dict.fromkeys(missing, ""),
@@ -312,9 +286,10 @@ def test_a_config_given_no_credentials_keeps_the_policys_access_key(
 
     config = SandboxArchiveS3Config(policy)
 
-    assert config == SandboxArchiveS3Config.from_policy(policy)
-    assert config.aws_access_key_id == _ACCESS_KEY_ID
-    assert config.aws_secret_access_key == _SECRET_ACCESS_KEY
+    marker = SandboxArchivePolicy.from_mapping(policy.as_dict())
+    assert config == SandboxArchiveS3Config.from_policy(marker)
+    assert (config.policy.aws_access_key_id, config.policy.aws_secret_access_key) == ("", "")
+    assert config.as_policy() == policy
     assert config.as_policy().access_key_auth
     assert _SECRET_ACCESS_KEY not in repr(config)
 
@@ -353,23 +328,6 @@ def test_single_upload_uses_opaque_key_sha256_kms_and_expected_owner() -> None:
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
     assert receipt.version_id == "version-1"
     assert receipt.multipart is False
-
-
-@pytest.mark.parametrize("versioning", [{}, {"Status": "Suspended"}])
-def test_upload_fails_closed_without_enabled_bucket_versioning(
-    versioning: dict[str, Any],
-) -> None:
-    client = RecordingS3Client(versioning_response=versioning)
-    uploader = SandboxArchiveS3Uploader(_config(), client=client)
-
-    with pytest.raises(SandboxArchiveUploadError, match="versioning must be enabled"):
-        _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
-
-    assert client.one_call("get_bucket_versioning") == {
-        "Bucket": "freeinference",
-        "ExpectedBucketOwner": _ACCOUNT,
-    }
-    assert not any(name == "put_object" for name, _kwargs in client.calls)
 
 
 @pytest.mark.parametrize(
@@ -763,7 +721,8 @@ def test_a_failed_part_stops_later_parts_and_aborts_after_the_parts_in_flight(
     assert client.answered_before_abort is True
 
 
-def test_a_multipart_body_unlike_its_digest_is_aborted_not_completed() -> None:
+def test_a_multipart_body_unlike_its_digest_is_refused_before_the_upload_begins() -> None:
+    """Each part's checksum is read before the upload is created, and the digest with them."""
     payload = _parts_payload(2)
     client = RecordingS3Client()
 
@@ -778,7 +737,48 @@ def test_a_multipart_body_unlike_its_digest_is_aborted_not_completed() -> None:
             sha256=hashlib.sha256(payload[::-1]).hexdigest(),
         )
 
-    assert _part_numbers(client) == [1, 2]
+    assert client.calls == []
+
+
+class _RewrittenBody(io.BytesIO):
+    """A body whose bytes change once ``rewrite`` is called: a spool rewritten mid-upload."""
+
+    def rewrite(self, replacement: bytes) -> None:
+        position = self.tell()
+        self.seek(0)
+        self.write(replacement)
+        self.truncate()
+        self.seek(position)
+
+
+def test_a_part_that_changes_after_its_checksum_was_read_is_aborted_not_completed() -> None:
+    """A part is sent only with the checksum read for it before the upload began."""
+    payload = _parts_payload(2)
+    body = _RewrittenBody(payload)
+    changed = (
+        payload[: MIN_MULTIPART_PART_BYTES + 1] + b"!" + payload[MIN_MULTIPART_PART_BYTES + 2 :]
+    )
+
+    class RewritingClient(RecordingS3Client):
+        def create_multipart_upload(self, **kwargs: Any) -> dict[str, Any]:
+            body.rewrite(changed)
+            return super().create_multipart_upload(**kwargs)
+
+    client = RewritingClient()
+
+    with pytest.raises(SandboxArchiveUploadError, match="part 2 changed before upload"):
+        _multipart_uploader(client, parts=2).upload(
+            namespace=_NAMESPACE,
+            sandbox_id=_SANDBOX_ID,
+            generation=_GENERATION,
+            phase="final",
+            body=body,
+            size=len(payload),
+            sha256=hashlib.sha256(payload).hexdigest(),
+        )
+
+    # Part 1 may or may not have been sent before part 2 failed; part 2 never is.
+    assert 2 not in _part_numbers(client)
     assert not [call for call in client.calls if call[0] == "complete_multipart_upload"]
     assert client.one_call("abort_multipart_upload")["UploadId"] == "upload-1"
 
@@ -804,18 +804,57 @@ def test_a_spool_file_is_read_by_offset_without_moving_its_position(tmp_path) ->
     assert receipt.sha256 == hashlib.sha256(payload).hexdigest()
 
 
-@pytest.mark.parametrize(
+_SIZE_CHANGES = pytest.mark.parametrize(
     ("stored", "message"),
     [("longer", "exceeds its declared size"), ("shorter", "ended before its declared size")],
 )
-def test_a_spool_file_unlike_its_declared_size_is_aborted_not_completed(
+
+
+def _resized(payload: bytes, stored: str) -> bytes:
+    return payload + b"trailing" if stored == "longer" else payload[:-1]
+
+
+@_SIZE_CHANGES
+def test_a_spool_file_unlike_its_declared_size_is_refused_before_the_upload_begins(
     tmp_path, stored: str, message: str
 ) -> None:
     payload = _parts_payload(2)
     client = RecordingS3Client()
 
     with (tmp_path / "spool").open("w+b") as spool:
-        spool.write(payload + b"trailing" if stored == "longer" else payload[:-1])
+        spool.write(_resized(payload, stored))
+        spool.seek(0)
+        with pytest.raises(SandboxArchiveUploadError, match=message):
+            _multipart_uploader(client, parts=3).upload(
+                namespace=_NAMESPACE,
+                sandbox_id=_SANDBOX_ID,
+                generation=_GENERATION,
+                phase="final",
+                body=spool,
+                size=len(payload),
+                sha256=hashlib.sha256(payload).hexdigest(),
+            )
+
+    assert client.calls == []
+
+
+@_SIZE_CHANGES
+def test_a_spool_file_resized_after_the_upload_began_is_aborted_not_completed(
+    tmp_path, stored: str, message: str
+) -> None:
+    payload = _parts_payload(2)
+    path = tmp_path / "spool"
+
+    class ResizingClient(RecordingS3Client):
+        def create_multipart_upload(self, **kwargs: Any) -> dict[str, Any]:
+            with path.open("r+b") as writer:
+                writer.write(_resized(payload, stored))
+                writer.truncate()
+            return super().create_multipart_upload(**kwargs)
+
+    client = ResizingClient()
+    with path.open("w+b") as spool:
+        spool.write(payload)
         spool.seek(0)
         with pytest.raises(SandboxArchiveUploadError, match=message):
             _multipart_uploader(client, parts=3).upload(
@@ -1232,56 +1271,10 @@ def test_every_incomplete_multipart_path_attempts_abort(failure: str) -> None:
     }
 
 
-def test_default_client_is_lazy_and_has_bounded_transport_retries(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = RecordingS3Client()
-    calls: list[tuple[str, dict[str, Any]]] = []
-
-    class FakeConfig:
-        def __init__(self, **kwargs: Any) -> None:
-            self.kwargs = kwargs
-
-    def make_client(service: str, **kwargs: Any) -> RecordingS3Client:
-        calls.append((service, kwargs))
-        return client
-
-    fake_boto3 = SimpleNamespace(client=make_client)
-    fake_botocore_config = SimpleNamespace(Config=FakeConfig)
-    imported: list[str] = []
-
-    def import_module(name: str) -> Any:
-        imported.append(name)
-        if name == "boto3":
-            return fake_boto3
-        assert name == "botocore.config"
-        return fake_botocore_config
-
-    monkeypatch.setattr(archive_s3.importlib, "import_module", import_module)
-    uploader = SandboxArchiveS3Uploader(_config())
-
-    assert imported == []
-    _upload(uploader, phase="initial", body=io.BytesIO(b"x"), size=1)
-
-    assert imported == ["boto3", "botocore.config"]
-    assert len(calls) == 1
-    service, kwargs = calls[0]
-    assert service == "s3"
-    assert set(kwargs) == {"region_name", "config"}
-    assert kwargs["region_name"] == _REGION
-    assert kwargs["config"].kwargs == {
-        "connect_timeout": archive_s3.S3_CONNECT_TIMEOUT_S,
-        "read_timeout": archive_s3.S3_READ_TIMEOUT_S,
-        "retries": {
-            "mode": "standard",
-            "total_max_attempts": archive_s3.S3_TOTAL_MAX_ATTEMPTS,
-        },
-        "tcp_keepalive": True,
-        "ignore_configured_endpoint_urls": True,
-    }
-    uploader.close()
-    uploader.close()
-    assert client.close_calls == 1
+def test_an_uploader_is_given_its_client_and_makes_none() -> None:
+    """No SDK client and no credential chain on a host: every request goes through the one given."""
+    with pytest.raises(SandboxArchiveConfigError, match="need an S3 client"):
+        SandboxArchiveS3Uploader(_config(), client=None)
 
 
 def test_injected_s3_client_is_not_owned_or_closed() -> None:
@@ -1333,42 +1326,21 @@ def test_access_key_upload_uses_sse_s3_and_omits_the_bucket_owner() -> None:
     assert "SSEKMSKeyId" not in request
     assert "ExpectedBucketOwner" not in request
     assert "aws_access_key_id" not in request
-    versioning = client.one_call("get_bucket_versioning")
-    assert "ExpectedBucketOwner" not in versioning
 
 
-def test_access_key_is_passed_only_to_the_sdk_client(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_access_key_never_reaches_the_s3_client() -> None:
+    """A policy may still carry a key; the requests the client is asked for never do."""
     client = RecordingS3Client()
-    calls: list[dict[str, Any]] = []
-
-    class FakeConfig:
-        def __init__(self, **kwargs: Any) -> None:
-            self.kwargs = kwargs
-
-    def make_client(service: str, **kwargs: Any) -> RecordingS3Client:
-        calls.append(kwargs)
-        return client
-
-    monkeypatch.setattr(
-        archive_s3.importlib,
-        "import_module",
-        lambda name: (
-            SimpleNamespace(client=make_client)
-            if name == "boto3"
-            else SimpleNamespace(Config=FakeConfig)
-        ),
-    )
     uploader = SandboxArchiveS3Uploader(
-        _config(
-            aws_access_key_id=_ACCESS_KEY_ID,
-            aws_secret_access_key=_SECRET_ACCESS_KEY,
-        )
+        _config(aws_access_key_id=_ACCESS_KEY_ID, aws_secret_access_key=_SECRET_ACCESS_KEY),
+        client=client,
     )
     _upload(uploader, phase="final", body=io.BytesIO(b"x"), size=1)
 
-    assert calls[0]["aws_access_key_id"] == _ACCESS_KEY_ID
-    assert calls[0]["aws_secret_access_key"] == _SECRET_ACCESS_KEY
-    assert "aws_access_key_id" not in uploader.config.as_policy().as_dict()
+    assert client.calls
+    assert _ACCESS_KEY_ID not in repr(client.calls)
+    assert _SECRET_ACCESS_KEY not in repr(client.calls)
+    assert uploader.config.policy.aws_secret_access_key == ""
 
 
 _CHECKPOINT_ID = "f" * 32

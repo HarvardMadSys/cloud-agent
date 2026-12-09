@@ -695,9 +695,6 @@ def test_initial_conditional_conflict_has_exactly_three_total_put_attempts(
         def __init__(self) -> None:
             self.puts = 0
 
-        def get_bucket_versioning(self, **_kwargs: Any) -> dict[str, str]:
-            return {"Status": "Enabled"}
-
         def put_object(self, **_kwargs: Any) -> dict[str, Any]:
             self.puts += 1
             raise ConditionalConflict()

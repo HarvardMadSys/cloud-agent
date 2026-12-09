@@ -82,10 +82,11 @@ class SettingsRoutes:
     async def sandbox_archive_settings(self, body: dict[str, Any]) -> dict[str, object]:
         """Apply one complete DB policy and confirm its exact revision.
 
-        This authenticated runner-to-sandbox-manager channel may carry one saved AWS
-        access key. The sandbox manager keeps it in memory for S3 and never writes it
-        into a sandbox marker. With no key, the sandbox manager's workload identity
-        remains the S3 authority. The policy names the bucket; the prefix stays fixed.
+        This authenticated runner-to-sandbox-manager channel carries the policy
+        alone. The sandbox manager uses no S3 credential, and drops an access key an
+        older control plane still sends: the control plane signs each of its S3
+        requests, asked through this host's archive relay. The policy names the
+        bucket; the prefix stays fixed.
         """
         controller = self._context.archive_controller
         if controller is None:
