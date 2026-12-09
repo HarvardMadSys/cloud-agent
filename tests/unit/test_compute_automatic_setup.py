@@ -25,6 +25,7 @@ from cloud_agent.providers.compute.compute_config import ComputeConfiguration, C
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.providers.compute.setup_tunnels import (
+    REVERSE_PORTS,
     ControlPlaneEndpoint,
     generate_tunnel_key,
     tunnel_username,
@@ -505,6 +506,24 @@ async def test_generated_sandbox_manager_route_skips_both_control_plane_listener
         "automatic_setup"
     ]
     assert metadata["reverse_port"] == 20000 + (first + 2) % 30000
+
+
+@pytest.mark.asyncio
+async def test_every_route_is_a_port_the_control_plane_firewall_keeps_on_the_bridge(
+    harness: Harness,
+) -> None:
+    """The machine's firewall drops traffic to these ports from off the bridge, and no other."""
+    result = await harness.restart().create(request())
+    ports = [
+        harness.repository.profiles[profile["id"]]["configuration"]["automatic_setup"][
+            "reverse_port"
+        ]
+        for profile in result["profiles"]
+    ]
+    provisioned = [call[4] for call in harness.tunnels.calls if call[0] == "control"]
+    assert len(ports) == 2
+    assert sorted(provisioned) == sorted(ports)
+    assert all(port in REVERSE_PORTS for port in ports)
 
 
 @pytest.mark.asyncio

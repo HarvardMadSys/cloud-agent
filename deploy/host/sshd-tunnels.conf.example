@@ -40,6 +40,7 @@
 # On the control-plane machine, also let the reverse ports answer only on that
 # Docker bridge interface. Linux accepts a packet for any local address on any
 # interface, so the bind address alone does not keep LAN neighbours out.
+# Automatic setup installs that rule itself, for every reverse port it assigns.
 
 # MCP relay: one local forward to the MCP-only listener, never the main API.
 Match User cloud-agent-mcp

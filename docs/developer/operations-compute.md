@@ -175,7 +175,8 @@ listener ports and Docker bridge. Supply these once:
    control-plane deployer supplies the node's FQDN; override it with
    `AGENT_CONTROL_PLANE_SSH_HOST` when SSH uses another address (other deployers
    must supply it). Saved and pending setups take precedence. The machine needs
-   Python 3, passwordless `sudo` and the supported Docker Compose deployment.
+   Python 3, passwordless `sudo`, nftables (`/usr/sbin/nft`), systemd and the
+   supported Docker Compose deployment.
 3. Enter an approved private IPv4 pool for chat networks, a reachable DNS
    resolver outside it, and the protected infrastructure CIDRs. These depend on
    your network and need an administrator's decision.
@@ -187,6 +188,25 @@ the MCP credential reaches only the MCP-only listener, and the control
 credential only the main API and its assigned reverse sandbox manager route.
 Setup refuses SSH policies that would not permit these accounts rather than
 broadening them.
+
+Each reverse route listens on the control-plane Docker bridge gateway, on a port
+from 20000–49999. Linux accepts a packet for any of its addresses on any
+interface, so the bind address alone does not keep out a LAN neighbour that
+routes the gateway address to the machine, and every sandbox manager accepts
+the one pool-wide token. Before it authorizes any key, setup therefore installs
+a firewall table of its own, `ip cloud_agent_tunnels`, and reads it back. The
+table drops TCP to that gateway on those ports unless the packet arrives on the
+interface that holds the address (the bridge, which carries the control plane's
+own traffic) or comes from the machine itself. It matches no other traffic and
+no port sshd listens on, leaves Docker's and your own rules alone, and keeps the
+gateway of every control plane that setup has run for on the machine. Setup
+writes it to `/etc/cloud-agent-tunnels.nft`, which the
+`cloud-agent-tunnels-firewall` systemd unit loads at every boot, after
+`nftables.service`. A machine whose setups all predate the table gets it from
+the next setup prepared there. A tool that flushes the whole ruleset removes it
+until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
+`sudo nft list table ip cloud_agent_tunnels` shows it, with a counter of the
+packets it dropped.
 
 Keys and configuration are encrypted in Postgres before remote authorization
 starts. A setup becomes selectable once all its slots finish. If a request fails
@@ -332,7 +352,12 @@ holding the setup's tunnel keys can use those accounts until you delete them:
 end their sessions (`sudo pkill -KILL -u <account>`), run
 `sudo userdel --remove <account>`, delete the files, then
 `sudo sshd -t && sudo systemctl reload ssh`. Skip any that does not exist: a run
-that stopped before it authorized the tunnels created none.
+that stopped before it authorized the tunnels created none. The firewall table
+serves every setup on the machine and stays. Once no setup is left, remove it
+with `sudo systemctl disable cloud-agent-tunnels-firewall` and
+`sudo nft delete table ip cloud_agent_tunnels`, then delete
+`/etc/cloud-agent-tunnels.nft` and
+`/etc/systemd/system/cloud-agent-tunnels-firewall.service`.
 
 `DELETE /admin/agent/compute-connections/{connection_id}`, with the revision
 from `GET /admin/agent/compute-connections`, removes an account or SSH key and

@@ -2381,9 +2381,10 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 Prefer **Admin → Servers → Server setup → Automatic setup**
 ([compute runbook](operations-compute.md#automatic-setup)). It creates the
-accounts below, writes and reads back their sshd policy, and refuses an existing
-policy that would widen it. Authorize a tunnel by hand only when that is not
-available, and then reproduce exactly what it generates.
+accounts below, writes and reads back their sshd policy, refuses an existing
+policy that would widen it, and keeps the reverse sandbox manager ports on the
+Docker bridge with a firewall table of its own. Authorize a tunnel by hand only
+when that is not available, and then reproduce exactly what it generates.
 
 Give each relay its own account with no shell on the control-plane machine. Each
 account's `authorized_keys` holds one line:
@@ -2463,10 +2464,12 @@ the two wrong settings do not. On that machine, confirm with `ss -ltn` that the
 port listens on the bridge address and nowhere else.
 
 The bind address alone does not keep the LAN out, because Linux accepts a packet
-for any local address on any interface. Also limit the reverse ports in that
-machine's firewall to its Docker bridge interface. Find the interface with
-`ip -o -4 addr show to <bind>`, then add a rule for each reverse port (or the
-range you assign), for example:
+for any local address on any interface. Automatic setup keeps the reverse ports
+it assigns on the bridge itself
+([compute runbook](operations-compute.md#automatic-setup)). Limit a reverse port
+you assign by hand in that machine's firewall to its Docker bridge interface.
+Find the interface with `ip -o -4 addr show to <bind>`, then add a rule for each
+reverse port (or the range you assign), for example:
 
 ```bash
 iptables -I INPUT -p tcp --dport 18092 ! -i br-0123456789ab -j DROP

@@ -68,6 +68,17 @@ def tunnel_username(setup_id: str, role: str) -> str:
 TUNNEL_POLICY_DIRECTORY = "/etc/ssh/sshd_config.d"
 TUNNEL_POLICY_PREFIX = "00-cloud-agent-tunnels-"
 
+#: Every reverse sandbox manager port automatic setup assigns
+#: (``AutomaticComputeSetup._reserve``), and so the ports the control-plane
+#: machine's firewall keeps on its Docker bridge.
+REVERSE_PORTS = range(20000, 50000)
+#: That firewall (the remote script's ``ensure_firewall``): an nftables table
+#: of its own, the file that holds it, and the systemd unit that loads the file
+#: at boot. One serves every setup on the machine, so removing a setup leaves it.
+FIREWALL_TABLE = "cloud_agent_tunnels"
+FIREWALL_RULES = "/etc/cloud-agent-tunnels.nft"
+FIREWALL_UNIT = "/etc/systemd/system/cloud-agent-tunnels-firewall.service"
+
 
 def tunnel_leftovers(setup_id: str) -> dict[str, list[str]]:
     """What automatic setup created on the control-plane machine for one setup.
@@ -116,6 +127,8 @@ _BLOCKERS = {
     "ssh_conditional_policy": "An existing conditional SSH policy may block or widen tunnel access from future compute hosts",
     "ssh_reload_failed": "SSH could not reload the validated tunnel configuration",
     "reverse_port_unavailable": "The selected sandbox manager reverse port is already in use on the control plane",
+    "tunnel_firewall_unavailable": "The control-plane machine needs nftables (/usr/sbin/nft) to keep sandbox manager routes on its Docker bridge",
+    "tunnel_firewall_failed": "The control-plane machine's firewall for sandbox manager routes could not be installed, read back and kept for reboots",
     "setup_key_conflict": "This setup already has different tunnel keys; retry its saved configuration",
     "unsafe_key_file": "The SSH account's authorized_keys must be a regular file in a safe .ssh directory",
     "setup_failed": "Automatic tunnel setup failed; verify SSH sudo access and service prerequisites",
@@ -174,7 +187,11 @@ class SshTunnelSetup:
         setup_id: str,
         model_public_key: str,
     ) -> None:
-        """Authorize separate MCP/main/model keys and this Host's single reverse listener."""
+        """Authorize separate MCP/main/model keys and this Host's single reverse listener.
+
+        The machine's firewall keeps that listener on its Docker bridge, and is
+        installed and read back before any key is authorized.
+        """
         keys = [mcp_public_key, control_public_key, model_public_key]
         ports = [endpoint.main_port, endpoint.mcp_port, endpoint.model_port]
         for key in keys:
@@ -626,9 +643,144 @@ def provision_account(username, entry, port, reverse=None):
     if not already:
         atomic_write(path, entry + '\n', user.pw_uid, user.pw_gid, 0o600)
 
+# The reverse listeners bind the Docker bridge gateway, but Linux delivers a
+# packet for any of its addresses on any interface: a LAN neighbour that routes
+# the gateway address here reaches them too. This firewall drops TCP to a
+# gateway's reverse ports unless it came in on the interface that holds the
+# address (the bridge) or from this machine itself. It matches nothing else,
+# never a port sshd listens on, and lives in a table of its own.
+FIREWALL_TABLE = 'cloud_agent_tunnels'
+FIREWALL_RULES = '/etc/cloud-agent-tunnels.nft'
+FIREWALL_UNIT = '/etc/systemd/system/cloud-agent-tunnels-firewall.service'
+NFT = '/usr/sbin/nft'
+REVERSE_PORTS = (20000, 49999)
+
+def nft(args):
+    result = subprocess.run([NFT, *args], capture_output=True, text=True, timeout=20)
+    if result.returncode:
+        refuse('tunnel_firewall_failed')
+    return result.stdout
+
+def systemctl(args):
+    result = subprocess.run(['systemctl', *args], capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        refuse('tunnel_firewall_failed')
+    return result.stdout.strip()
+
+def ssh_ports():
+    ports = set()
+    for line in command(['/usr/sbin/sshd', '-T']).splitlines():
+        keyword, _, value = line.partition(' ')
+        if keyword == 'port':
+            ports.add(int(value))
+        elif keyword == 'listenaddress':
+            ports.add(int(value.split()[0].rsplit(':', 1)[1]))
+    return sorted(port for port in ports if REVERSE_PORTS[0] <= port <= REVERSE_PORTS[1])
+
+def firewall_gateways(text):
+    # Keep the gateways earlier setups protect, such as a second control plane's.
+    found = re.search(r'elements = \{ ([0-9., ]+) \}', text or '')
+    try:
+        return {str(ipaddress.IPv4Address(item)) for item in found.group(1).split(', ')} if found else set()
+    except ValueError:
+        refuse('tunnel_firewall_failed')
+
+def firewall_rules(gateways, ssh):
+    keep = 'tcp dport != { ' + ', '.join(map(str, ssh)) + ' } ' if ssh else ''
+    return '\n'.join([
+        '# Managed by Cloud Agent server setup',
+        'table ip ' + FIREWALL_TABLE,
+        'delete table ip ' + FIREWALL_TABLE,
+        'table ip ' + FIREWALL_TABLE + ' {',
+        '    set gateways {',
+        '        type ipv4_addr',
+        '        elements = { ' + ', '.join(sorted(gateways, key=ipaddress.IPv4Address)) + ' }',
+        '    }',
+        '    chain input {',
+        '        type filter hook input priority 0; policy accept;',
+        '        ip daddr @gateways tcp dport ' + '%d-%d' % REVERSE_PORTS + ' ' + keep
+        + 'iifname != "lo" fib daddr . iif type != local counter drop',
+        '    }',
+        '}',
+    ]) + '\n'
+
+def verify_firewall(gateways):
+    try:
+        items = [item for item in json.loads(nft(['-j', 'list', 'table', 'ip', FIREWALL_TABLE]))['nftables']
+                 if isinstance(item, dict)]
+    except (ValueError, KeyError, TypeError):
+        refuse('tunnel_firewall_failed')
+    chains = [item['chain'] for item in items if 'chain' in item]
+    sets = [item['set'] for item in items if 'set' in item]
+    rules = [item['rule'] for item in items if 'rule' in item]
+    held = sets[0].get('elem', []) if len(sets) == 1 else []
+    held = [held] if isinstance(held, str) else held
+    expressions = rules[0].get('expr', []) if len(rules) == 1 else []
+    matched = [expression['match'].get('right') for expression in expressions if 'match' in expression]
+    if (len(chains) != 1 or chains[0].get('hook') != 'input' or chains[0].get('policy') != 'accept'
+            or sorted(map(str, held)) != sorted(gateways) or expressions[-1:] != [{'drop': None}]
+            or not all(value in matched for value in
+                       ('@gateways', {'range': list(REVERSE_PORTS)}, 'lo', 'local'))):
+        refuse('tunnel_firewall_failed')
+
+def persist_firewall():
+    # Loaded again at every boot: before the network comes up, and after an
+    # nftables.service whose ruleset may start by flushing everything.
+    content = '\n'.join([
+        '# Managed by Cloud Agent server setup',
+        '[Unit]',
+        'Description=Cloud Agent sandbox manager routes answer on their Docker bridge only',
+        'DefaultDependencies=no',
+        'Wants=network-pre.target',
+        'Before=network-pre.target',
+        'After=nftables.service',
+        '',
+        '[Service]',
+        'Type=oneshot',
+        'RemainAfterExit=yes',
+        'ExecStart=' + NFT + ' -f ' + FIREWALL_RULES,
+        '',
+        '[Install]',
+        'WantedBy=multi-user.target',
+    ]) + '\n'
+    unit = Path(FIREWALL_UNIT)
+    if unit.is_symlink():
+        refuse('tunnel_firewall_failed')
+    if not unit.exists() or unit.read_text() != content:
+        atomic_write(unit, content, 0, 0, 0o644)
+        systemctl(['daemon-reload'])
+    systemctl(['enable', unit.name])
+    if systemctl(['is-enabled', unit.name]) != 'enabled':
+        refuse('tunnel_firewall_failed')
+
+def ensure_firewall(gateway):
+    if not os.access(NFT, os.X_OK):
+        refuse('tunnel_firewall_unavailable')
+    path = Path(FIREWALL_RULES)
+    if path.is_symlink():
+        refuse('tunnel_firewall_failed')
+    previous = path.read_text() if path.exists() else None
+    gateways = firewall_gateways(previous) | {str(ipaddress.IPv4Address(gateway))}
+    content = firewall_rules(gateways, ssh_ports())
+    try:
+        if content != previous:
+            atomic_write(path, content, 0, 0, 0o644)
+        # The file the unit loads at boot, so this load proves that one too.
+        nft(['-f', FIREWALL_RULES])
+        verify_firewall(gateways)
+    except BaseException:
+        if previous is None:
+            path.unlink(missing_ok=True)
+        elif content != previous:
+            atomic_write(path, previous, 0, 0, 0o644)
+        raise
+    persist_firewall()
+
 def provision(params):
     expected = entries(params)
     endpoint = params['endpoint']
+    # Before any key that can open a reverse listener is authorized.
+    ensure_firewall(endpoint['gateway_ip'])
     provision_account(params['mcp_username'], expected[0], endpoint['mcp_port'])
     reverse = endpoint['gateway_ip'] + ':' + str(params['reverse_port'])
     provision_account(params['control_username'], expected[1], endpoint['main_port'], reverse)
