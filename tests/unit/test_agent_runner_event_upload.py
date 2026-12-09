@@ -2,8 +2,10 @@
 
 Events go up in batches while the turn runs. An upload that a replay can fix
 is retried within its budget; one that lost the lease ends the turn at once,
-and a turn whose events could not be recorded fails instead of settling. The
-core module keeps the shared fakes and the autouse profiling-cache fixture.
+and a turn whose events could not be recorded fails instead of settling. What
+the turn quotes of its output is masked before it is cut, so a cut through a
+value keeps no piece of it. The core module keeps the shared fakes and the
+autouse profiling-cache fixture.
 """
 
 from __future__ import annotations
@@ -24,11 +26,16 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
     _Supervisor,
     _virtual_clock,
 )
+from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
 from cloud_agent_host import control_plane_client, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
+from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import local_settings
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
+from cloud_agent_shared.secret_redaction import SecretRedactor
+from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 
 
 def test_a_lease_an_event_upload_lost_ends_the_turn_at_once():
@@ -246,3 +253,223 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
     assert (
         clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < local_settings.DEFAULT_LEASE_TTL_S
     )
+
+
+#: How far into the value each cut falls: the fewest characters a piece holds,
+#: and all but that many.
+_INSIDE = (12, len(STRADDLED) - 12)
+
+
+def _straddling(limit: int, inside: int, *, head: bool = True) -> str:
+    """Text whose first ``limit`` characters (its last, for a tail) end ``inside`` the value."""
+    if head:
+        text = "x" * (limit - inside) + STRADDLED + "z" * 100
+    else:
+        text = "z" * 100 + STRADDLED + "x" * (limit - inside)
+    # A cut made before masking kept a piece of the value.
+    assert held_pieces(text[:limit] if head else text[-limit:])
+    return text
+
+
+def _masking_control(posted: list[dict[str, Any]]) -> control_plane_client.ControlPlane:
+    """A real worker client masking ``STRADDLED``, recording each event and body it posts."""
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        if "/events" in request.url.path:
+            uploaded = _uploaded_events(request)
+            posted.extend(uploaded)
+            return httpx.Response(201, json={"event_ids": list(range(len(uploaded)))})
+        posted.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    control = _event_control(endpoint)
+    control.add_secrets({"API_KEY": STRADDLED})
+    return control
+
+
+def _raw_text(posted: list[dict[str, Any]], _outcome: tuple[Any, ...]) -> str:
+    (raw,) = [event for event in posted if event["event_type"] == "raw"]
+    return raw["payload"]["text"]
+
+
+#: Each cut a turn's stream makes: the frames whose text it cuts, what the cut
+#: keeps (from the events posted and the stream's outcome), and its length.
+_CUTS = {
+    # A failed tool's output, quoted in the summary of the turn's failed tools.
+    "tool error": (
+        lambda inside: [
+            {
+                "kind": "event",
+                "event_type": "tool_result",
+                "payload": {
+                    "tool_use_id": "t1",
+                    "is_error": True,
+                    "content": _straddling(200, inside),
+                },
+            },
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ],
+        lambda _posted, outcome: outcome[2][0],
+        200,
+    ),
+    # The CLI's stderr, which the output tail keeps the end of.
+    "stderr": (
+        lambda inside: [
+            {
+                "kind": "result",
+                "status": "failed",
+                "exit_code": 1,
+                "stderr": _straddling(2000, inside, head=False),
+            }
+        ],
+        lambda _posted, outcome: outcome[1],
+        2000,
+    ),
+    # The sandbox manager's reason, which the output tail keeps the start of.
+    "sandbox error": (
+        lambda inside: [{"kind": "error", "detail": _straddling(1000, inside)}],
+        lambda _posted, outcome: outcome[1],
+        1000,
+    ),
+    # The same reason, as the turn's failure quotes it.
+    "quoted sandbox error": (
+        lambda inside: [{"kind": "error", "detail": _straddling(900, inside)}],
+        lambda _posted, outcome: outcome[4].removeprefix("sandbox failed: "),
+        900,
+    ),
+    # The CLI's own error, as the turn's failure quotes it.
+    "agent error": (
+        lambda inside: [
+            {"kind": "event", "event_type": "error", "payload": {"text": _straddling(900, inside)}},
+            {"kind": "result", "status": "failed", "exit_code": 1},
+        ],
+        lambda _posted, outcome: outcome[4].removeprefix("agent reported an error: "),
+        900,
+    ),
+    # A line the adapter did not recognize, as the sandbox manager sends it.
+    "raw line": (
+        lambda inside: [
+            {
+                "kind": "event",
+                "event_type": "raw",
+                "payload": {
+                    "text": runtimes.raw_text(_straddling(runtimes.RAW_TEXT_CHARS, inside)),
+                    "reason": "not json",
+                },
+            },
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ],
+        _raw_text,
+        runtimes.RAW_TEXT_CHARS,
+    ),
+    # A raw line, whose end an attempt quotes from the output tail.
+    "output tail": (
+        lambda inside: [
+            {
+                "kind": "event",
+                "event_type": "line",
+                "payload": {},
+                "raw_line": _straddling(500, inside, head=False),
+            },
+            {"kind": "result", "status": "failed", "exit_code": 1},
+        ],
+        lambda _posted, outcome: outcome[1][-500:],
+        500,
+    ),
+}
+
+
+@pytest.mark.parametrize("inside", _INSIDE)
+@pytest.mark.parametrize("cut", sorted(_CUTS))
+def test_what_a_turn_quotes_is_masked_before_it_is_cut(cut, inside):
+    """A cut inside a value keeps as many characters as before, and none of the value.
+
+    The sandbox manager sends stderr, its reason and a raw line whole (a raw
+    line cut with the truncation notice past what the runner keeps), so the
+    runner masks each before it cuts it; nothing it posts or returns holds a
+    piece of the value either.
+    """
+    frames, kept_by, limit = _CUTS[cut]
+    posted: list[dict[str, Any]] = []
+    control = _masking_control(posted)
+    try:
+        outcome = turn_stream._stream_shared_agent_turn(
+            supervisor=_Supervisor(frames(inside)),
+            job=_JOB,
+            control=control,
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+    finally:
+        control.close()
+
+    kept = kept_by(posted, outcome)
+    assert len(kept) == limit
+    assert held_pieces(kept) == []
+    _code, tail, tool_errors, _result, reported = outcome
+    assert held_pieces("\n".join([tail, *tool_errors, reported or "", json.dumps(posted)])) == []
+
+
+@pytest.mark.parametrize("inside", _INSIDE)
+def test_a_broken_turn_stream_reports_its_error_masked_before_it_is_cut(inside):
+    def frames():
+        yield from ()
+        raise RuntimeError(_straddling(1000, inside))
+
+    control = _masking_control([])
+    try:
+        with pytest.raises(SandboxManagerError) as caught:
+            turn_stream._stream_shared_agent_turn(
+                supervisor=_Supervisor(frames()),
+                job=_JOB,
+                control=control,
+                heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+                lease_token="lease",
+                timeout_s=30,
+            )
+    finally:
+        control.close()
+
+    assert len(str(caught.value)) == 1000
+    assert held_pieces(str(caught.value)) == []
+
+
+@pytest.mark.parametrize("inside", _INSIDE)
+def test_a_released_activations_reason_is_masked_before_it_is_cut(inside):
+    """The control plane refuses a longer reason, so the client cuts it, once masked."""
+    posted: list[dict[str, Any]] = []
+    control = _masking_control(posted)
+    try:
+        control.abandon_chat_sandbox(
+            sandbox_generation=1,
+            activation_generation=3,
+            lost=True,
+            detail=_straddling(ABANDON_DETAIL_MAX_CHARS, inside),
+            idle_timeout_seconds=30.0,
+        )
+    finally:
+        control.close()
+
+    (body,) = posted
+    assert len(body["detail"]) == ABANDON_DETAIL_MAX_CHARS
+    assert held_pieces(body["detail"]) == []
+
+
+@pytest.mark.parametrize("inside", _INSIDE)
+def test_a_failed_attempt_reports_its_reason_masked_before_it_is_cut(monkeypatch, inside):
+    def configure(control, _supervisor, _finish):
+        control.redactor = SecretRedactor({"API_KEY": STRADDLED})
+        control.suspend_terminals.side_effect = SandboxError(_straddling(1000, inside))
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure
+    )
+
+    assert result == 2
+    state, detail = finish.call_args.args[:2]
+    assert state == "failed"
+    assert len(detail) == 1000
+    assert held_pieces(detail) == []
+    reported = [call.args[0].payload for call in control.append_event.call_args_list]
+    assert {"text": detail} in reported

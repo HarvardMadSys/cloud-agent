@@ -27,6 +27,7 @@ from ..events import (
     NormalizedEvent,
     _payload_text,
     _truncate,
+    raw_text,
     reported_compaction,
 )
 from ..preview import ReplyPreview
@@ -257,7 +258,7 @@ class PiRuntime(AgentRuntime):
             return NormalizedEvent(
                 RAW,
                 {
-                    "text": _truncate(
+                    "text": raw_text(
                         f"pi retries ({event.get('attempt')} of {event.get('maxAttempts')}, "
                         f"in {event.get('delayMs')} ms): {event.get('errorMessage')}"
                     ),

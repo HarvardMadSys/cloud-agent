@@ -35,11 +35,17 @@ from cloud_agent_host.drivers import (
     LaunchContext,
     TurnInput,
     TurnResult,
+    stderr_diagnostic,
 )
 from cloud_agent_host.github_relay_env import relay_configured
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facet import PrepareContext
-from cloud_agent_host.launch.facets import PREPARE_ORDER, facet_differences, launch_facets
+from cloud_agent_host.launch.facets import (
+    PREPARE_ORDER,
+    facet_differences,
+    launch_facets,
+    launch_secrets,
+)
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
 from cloud_agent_host.member_setup.member_homes import (
@@ -333,7 +339,7 @@ class ResidentTransport(Generic[_RuntimeT_co]):
 
     def stderr_text(self) -> str:
         """Return a bounded diagnostic tail without exposing launch secrets."""
-        return " ".join(self.session.stderr_text().strip().split())[-500:]
+        return stderr_diagnostic(self.session.stderr_text(), launch_secrets(self.launch))
 
     @property
     def exit_code(self) -> int | None:
@@ -785,6 +791,7 @@ class ResidentTransportFactory:
                 else None
             ),
             runtime_version=launch.runtime_version,
+            secrets=launch_secrets(launch),
         )
 
     def fork_native(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771

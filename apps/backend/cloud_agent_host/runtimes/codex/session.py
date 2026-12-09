@@ -30,6 +30,7 @@ from cloud_agent_host.runtimes import (
     USAGE,
     CodexRuntime,
     SubscriptionBaseUrl,
+    raw_text,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     CodexTurnUsage,
@@ -62,7 +63,7 @@ def _codex_raw_row(
     return HarnessEvent(
         RAW,
         {
-            "text": line[:4000],
+            "text": raw_text(line),
             "protocol": "codex-app-server",
             "notification": value,
             **(owner or {}),

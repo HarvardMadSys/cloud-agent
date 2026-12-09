@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from cloud_agent_shared.event_payloads import bound_event_payload
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE, bound_event_payload
 
 # Normalized event kinds. Kept in lockstep with agent_job_events.event_type and
 # the frontend's types.ts; anything else must be reported as ``raw``.
@@ -19,6 +19,27 @@ USAGE = "usage"
 ERROR = "error"
 LIFECYCLE = "lifecycle"
 RAW = "raw"
+
+#: How much of its line a ``raw`` event's ``text`` keeps. The runner cuts it
+#: there once the line is masked: cut before, a value the cut split would keep
+#: a part that no masking finds.
+RAW_TEXT_CHARS = 4000
+#: How much of a longer line the sandbox manager sends: room for masking to
+#: shorten it, and far inside the payload bound even with every character escaped.
+_RAW_LINE_CHARS = 4 * RAW_TEXT_CHARS
+
+
+def raw_text(line: str) -> str:
+    """``line`` as a ``raw`` event's ``text`` carries it to the runner.
+
+    The runner keeps the first :data:`RAW_TEXT_CHARS` of it once masked. A
+    longer line is cut here, before it is masked, so the cut is marked with
+    the truncation notice: masking then hides the start of a value the cut
+    split, as it does at a payload's bound.
+    """
+    if len(line) <= _RAW_LINE_CHARS:
+        return line
+    return line[:_RAW_LINE_CHARS] + TRUNCATION_NOTICE
 
 
 @dataclass(frozen=True)

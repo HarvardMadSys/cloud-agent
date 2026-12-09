@@ -18,7 +18,14 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from cloud_agent_host.harness_event import LINE, HarnessEvent
-from cloud_agent_host.runtimes import LIFECYCLE, RAW, TOOL_USE, ReplyPreview, merged_mcp_server
+from cloud_agent_host.runtimes import (
+    LIFECYCLE,
+    RAW,
+    TOOL_USE,
+    ReplyPreview,
+    merged_mcp_server,
+    raw_text,
+)
 
 #: Characters of an injected text an event keeps.
 INJECTED_TEXT_CHARS = 4000
@@ -109,7 +116,7 @@ class ContextRecords:
         ):
             return None
         if call_id in self._pruned:
-            return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+            return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
         self._pruned.add(call_id)
         return HarnessEvent(
             LIFECYCLE,

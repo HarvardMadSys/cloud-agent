@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent_host.bounded_output import OutputPump, TextTail
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.drivers import LINE
-from cloud_agent_host.runtimes import NormalizedEvent
+from cloud_agent_host.runtimes import RAW, RAW_TEXT_CHARS, NormalizedEvent
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
@@ -84,6 +84,21 @@ def _reportable_turn_resources(payload: Any) -> dict[str, Any] | None:
     return payload
 
 
+def _relayed_payload(
+    control: ControlPlane, event_type: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """``payload`` as the event relays it: a ``raw`` event's line masked, then cut.
+
+    The sandbox manager sends the line whole, or cut with the truncation notice
+    (:func:`~cloud_agent_host.runtimes.events.raw_text`), so a value it
+    straddles at :data:`RAW_TEXT_CHARS` is masked before the cut.
+    """
+    text = payload.get("text")
+    if event_type != RAW or not isinstance(text, str):
+        return payload
+    return {**payload, "text": control.redactor.head(text, RAW_TEXT_CHARS)}
+
+
 def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
     *,
     supervisor: SandboxManagerClient,
@@ -108,6 +123,9 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
     failure's reason; the output tail is only a fallback for when neither
     exists, because its last lines are whatever the CLI printed last -- for a
     Codex turn refused with a 403 that was a configuration warning.
+
+    Text is masked with the attempt's redactor before any cut here, and the
+    tail holds only masked text, so a later cut of it keeps no part of a value.
     """
     stream = supervisor.start_shared_turn(
         job.thread_id,
@@ -141,9 +159,9 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
         # Events the control plane could not record fail the turn before its outcome counts.
         control.flush()
         if agent_error:
-            reported = f"agent reported an error: {agent_error[:900]}"
+            reported = f"agent reported an error: {control.redactor.head(agent_error, 900)}"
         elif sandbox_error:
-            reported = f"sandbox failed: {sandbox_error[:900]}"
+            reported = f"sandbox failed: {control.redactor.head(sandbox_error, 900)}"
         else:
             reported = None
         return exit_code, tail.text(), tool_errors, result_frame, reported
@@ -184,21 +202,21 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
             except Exception as exc:
                 if result_frame is not None:
                     break
-                raise SandboxManagerError(502, str(exc)[:1000]) from exc
+                raise SandboxManagerError(502, control.redactor.head(str(exc), 1000)) from exc
             if frame is None:
                 break
             kind = frame.get("kind")
             if kind == "event":
                 raw_line = frame.get("raw_line")
                 if isinstance(raw_line, str):
-                    tail.append(raw_line)
+                    tail.append(control.redactor.text(raw_line))
                 event_type = str(frame.get("event_type") or "")
                 payload = frame.get("payload")
                 if not isinstance(payload, dict):
                     payload = {}
                 if event_type == "tool_result" and payload.get("is_error"):
                     content = str(payload.get("content") or "")
-                    tool_errors.append(content[:200])
+                    tool_errors.append(control.redactor.head(content, 200))
                 if event_type == "error":
                     # Each driver reports its CLI's own failure this way: a
                     # Claude error result, Codex's final error, pi's failed
@@ -207,7 +225,9 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                     if text:
                         agent_error = text
                 if event_type and event_type != LINE:
-                    control.append_event(NormalizedEvent(event_type, payload))
+                    control.append_event(
+                        NormalizedEvent(event_type, _relayed_payload(control, event_type, payload))
+                    )
                 continue
             if kind == "resource_checkpoint":
                 # A running checkpoint, not a terminal frame. It is reported
@@ -222,12 +242,16 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                 result_frame = frame
                 stderr = str(frame.get("stderr") or "")
                 if stderr.strip():
-                    tail.append(stderr[-2000:])
+                    # The sandbox manager sends all it kept: it is cut once masked.
+                    tail.append(control.redactor.tail(stderr, 2000))
                 continue
             if kind == "error":
                 result_frame = frame
-                detail = str(frame.get("detail") or "shared turn failed")
-                tail.append(detail[-2000:])
+                # The sandbox manager sends the whole reason: it is cut once masked.
+                detail = control.redactor.head(
+                    str(frame.get("detail") or "shared turn failed"), 1000
+                )
+                tail.append(detail)
                 sandbox_error = detail
                 return outcome(forced_exit_code or 1)
             if kind == "client_error":

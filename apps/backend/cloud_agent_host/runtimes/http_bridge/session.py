@@ -21,6 +21,7 @@ from cloud_agent_host.runtimes import (
     RAW,
     THINKING,
     TOOL_RESULT,
+    raw_text,
 )
 from cloud_agent_host.runtimes.context_snapshot import bridge_report
 from cloud_agent_host.runtimes.http_bridge.parts import (
@@ -49,7 +50,7 @@ def _http_agent_error_text(error: Any) -> str:
 
 def _bridge_raw_row(value: dict[str, Any], line: str) -> HarnessEvent:
     """An OpenCode/Kilo bridge record stored as its bounded line."""
-    return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+    return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
 
 
 class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
@@ -157,7 +158,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         bridge = value.get("bridge")
         turn.settle_question_reply(value)
         if bridge in {"event", "settled"} and value.get("turn_id") != turn.protocol_turn_id:
-            return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+            return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
         if bridge == "event":
             event = value.get("event")
             event = event if isinstance(event, dict) else {}
@@ -253,7 +254,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                 text = str(part.get("text") or "")
                 if part.get("time", {}).get("end") if isinstance(part.get("time"), dict) else False:
                     return HarnessEvent(THINKING, {"text": text[:4000]}, raw_line=line)
-                return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+                return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
             if event_type == "message.part.updated" and part_type == "tool":
                 state = part.get("state")
                 state = state if isinstance(state, dict) else {}
@@ -296,7 +297,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
                     {"text": _http_agent_error_text(properties.get("error"))[:2000]},
                     raw_line=line,
                 )
-            return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+            return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
         if bridge == "settled":
             # Reported by events_for_protocol_line, one message per part.
             return HarnessEvent(LIFECYCLE, {"phase": "result"}, raw_line=line)
@@ -304,13 +305,13 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             # The bridge's own read of what this turn's first request carries,
             # sent only while the turn is active; nothing waits for it.
             if value.get("turn_id") != turn.protocol_turn_id:
-                return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+                return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
         if bridge in {"fatal", "command_error"}:
             return HarnessEvent(
                 ERROR, {"text": str(value.get("detail") or "")[:2000]}, raw_line=line
             )
-        return HarnessEvent(RAW, {"text": line[:4000]}, raw_line=line)
+        return HarnessEvent(RAW, {"text": raw_text(line)}, raw_line=line)
 
     def events_for_protocol_line(
         self, line: str, turn: JsonResidentTurn[ResidentLiveRuntime]

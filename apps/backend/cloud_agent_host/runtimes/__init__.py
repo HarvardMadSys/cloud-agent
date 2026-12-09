@@ -56,11 +56,13 @@ from .events import (
     MAX_INIT_TOOLS,
     MESSAGE,
     RAW,
+    RAW_TEXT_CHARS,
     THINKING,
     TOOL_RESULT,
     TOOL_USE,
     USAGE,
     NormalizedEvent,
+    raw_text,
 )
 from .http_bridge.kilo import KiloRuntime
 from .http_bridge.opencode import OpencodeRuntime
@@ -80,6 +82,7 @@ __all__ = [
     "MESSAGE",
     "PI_MCP_BRIDGE",
     "RAW",
+    "RAW_TEXT_CHARS",
     "REPLY_PREVIEW",
     "THINKING",
     "TOOL_RESULT",
@@ -114,5 +117,6 @@ __all__ = [
     "merged_mcp_server",
     "meter_launch",
     "meters_direct_plan",
+    "raw_text",
     "registered_runtimes",
 ]

@@ -45,6 +45,7 @@ from cloud_agent_host.runtimes import (
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
 from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
 from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -54,7 +55,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from cloud_agent_host.container.sandbox import SandboxProcess
 
@@ -118,6 +119,20 @@ TURN_FAILED = "turn_failed"
 
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
+
+
+#: How much of a process's stderr a diagnostic quotes.
+STDERR_DIAGNOSTIC_CHARS = 500
+
+
+def stderr_diagnostic(stderr: str, secrets: Mapping[str, str]) -> str:
+    """The end of ``stderr`` on one line, with ``secrets`` masked first.
+
+    A diagnostic crosses the sandbox manager boundary, where the runner masks
+    only whole values: a value the cut split would keep a part, so the
+    member's own values are masked before the text is cut.
+    """
+    return " ".join(SecretRedactor(secrets).text(stderr).split())[-STDERR_DIAGNOSTIC_CHARS:]
 
 
 class SessionStateUnavailable(DriverError):
@@ -344,6 +359,9 @@ class LaunchContext:
     #: no host reported one. A launch passes a flag only some versions know
     #: by it.
     runtime_version: str | None = None
+    #: Every value this member's launch brings into the sandbox
+    #: (``launch_secrets``), masked in what its diagnostics quote.
+    secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 class HarnessTurn(Generic[_RuntimeT]):
@@ -947,10 +965,11 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             # ``docker exec`` names them without their values, which reach
             # the Docker client through its environment, not its argv (see
             # ``ChatSandboxManager.build_exec_command``). Avoid reflecting
-            # arbitrary multiline CLI output to an API caller all the same.
+            # arbitrary multiline CLI output to an API caller all the same,
+            # and mask the launch's values before the tail is cut from it.
             diagnostic = ""
             if self._process is not None:
-                diagnostic = " ".join(self._process.stderr_text().strip().split())[-500:]
+                diagnostic = stderr_diagnostic(self._process.stderr_text(), self._context.secrets)
             detail = f"resident process exited unexpectedly ({code})"
             if diagnostic:
                 detail += f": {diagnostic}"
