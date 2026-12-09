@@ -1,6 +1,7 @@
 """Encrypt the optional sandbox-archive access key at rest.
 
-The sandbox manager needs the secret in memory. The database stores only ciphertext
+The control plane signs hosts' archive requests with the key, so it needs the
+secret in memory; no host receives it. The database stores only ciphertext
 under the settings encryption key. Plaintext never stays in the JSONB column,
 and a missing key fails closed instead of writing the secret unprotected.
 
@@ -101,8 +102,16 @@ def archive_settings_payload(
     updated_at: Any,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Return the shared read model: sandbox manager fields plus the admin configured flag."""
-    payload = policy.as_sandbox_manager_dict()
+    """Return the control plane's read model: the policy, its key, and the admin configured flag.
+
+    The key is here for the admin save that keeps a stored secret. Neither
+    the admin answer nor a heartbeat carries the secret.
+    """
+    payload = policy.as_dict()
+    if policy.aws_access_key_id:
+        payload["aws_access_key_id"] = policy.aws_access_key_id
+    if policy.aws_secret_access_key:
+        payload["aws_secret_access_key"] = policy.aws_secret_access_key
     # The wire form omits the default; admins and the heartbeat model read
     # the resolved value.
     payload["checkpoints_enabled"] = policy.checkpoints_enabled

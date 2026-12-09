@@ -16609,18 +16609,13 @@
         "type": "object"
       },
       "HostSandboxArchiveSettings": {
-        "description": "Archive policy delivered to a sandbox manager. Empty access-key fields are omitted.",
+        "description": "Archive policy delivered to a sandbox manager, without an access key: the control plane signs every archive request a host makes.",
         "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key": {
-            "default": "",
-            "description": "Included only when an access key is configured.",
-            "title": "Aws Secret Access Key",
-            "type": "string"
+          "access_key_auth": {
+            "default": false,
+            "description": "Whether the control plane signs with a saved access key. Included only when true.",
+            "title": "Access Key Auth",
+            "type": "boolean"
           },
           "checkpoints_enabled": {
             "default": false,
@@ -34475,7 +34470,7 @@
         "summary": "Get Sandbox Archive Settings"
       },
       "put": {
-        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. A saved access key is encrypted at rest and is not\nreturned. With no key, sandbox managers authenticate with their workload\nidentity and still require the bucket owner and KMS key.",
+        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. The control plane signs every archive request a host\nmakes, with a saved access key, which is encrypted at rest and never\nreturned or sent to a host, or else with its own workload identity, which\nstill requires the bucket owner and KMS key.",
         "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
         "parameters": [
           {

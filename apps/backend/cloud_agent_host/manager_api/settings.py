@@ -83,10 +83,9 @@ class SettingsRoutes:
         """Apply one complete DB policy and confirm its exact revision.
 
         This authenticated runner-to-sandbox-manager channel carries the policy
-        alone. The sandbox manager uses no S3 credential, and drops an access key an
-        older control plane still sends: the control plane signs each of its S3
-        requests, asked through this host's archive relay. The policy names the
-        bucket; the prefix stays fixed.
+        alone, without an access key: the sandbox manager uses no S3 credential,
+        and the control plane signs each of its S3 requests, asked through this
+        host's archive relay. The policy names the bucket; the prefix stays fixed.
         """
         controller = self._context.archive_controller
         if controller is None:

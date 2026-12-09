@@ -591,6 +591,30 @@ a deployment may turn it on
   login that is not kept is lost when the sandbox stops, and the owner signs
   in again.
 
+### Archive storage
+
+No host holds an S3 credential, and the access key an administrator saves never
+leaves the control plane: no heartbeat, sandbox marker or container carries it.
+The control plane signs each archive request a host makes, for one exact
+operation on one object and for at most 5 minutes
+([operations](docs/developer/operations.md#archive-requests)), and only for
+what the host is entitled to now:
+
+- lifecycle archives, under its own namespace, for sandboxes it holds;
+- checkpoints: written for groups it holds, and read only to restore the group
+  assigned to it, from that exact object and version, under the attempt's live
+  lease;
+- environment snapshots: written by the build it runs, read by a live attempt
+  whose job may start from one, and deleted under its deletion lease.
+
+It refuses and logs (`archive_request_refused`) everything else, and a removed
+or revoked host's `aht.` credential signs nothing. The Sandbox Manager, which
+does the archive I/O and holds no control-plane credential, asks for signatures
+only through its host's archive relay, which carries batches of archive
+operations and nothing else and holds no Docker socket. In the host stack, only
+the runner and the relay mount the host's credential, the relay read-only; the
+deployment tests pin both.
+
 ### Isolation and the Docker socket
 
 - Public multi-tenant use requires Kata isolation, non-root, dropped

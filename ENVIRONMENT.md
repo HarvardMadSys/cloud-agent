@@ -269,17 +269,18 @@ its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
 bucket defaults to `freeinference`. The policy holds the bucket, region, upload
 size limits, and either an AWS access key, whose secret is encrypted with the
 settings key and never returned by the admin API, or workload identity fields
-(a customer-managed KMS key ARN and the expected bucket owner). Without an
-access key, sandbox managers use the standard AWS SDK credential chain. Each
-Sandbox Manager keeps the local state of both, restorable checkpoints included,
-in `AGENT_SANDBOX_ARCHIVE_STATE_DIR`. See
+(a customer-managed KMS key ARN and the expected bucket owner). Hosts hold no S3
+credential: the control plane signs each archive request a Sandbox Manager
+makes, with the access key or, without one, the standard AWS SDK credential
+chain. Each Sandbox Manager keeps the local state of both, restorable
+checkpoints included, in `AGENT_SANDBOX_ARCHIVE_STATE_DIR`. See
 [Sandbox archives](docs/developer/operations.md#sandbox-archives) for IAM,
 bucket versioning and rollout.
 
 | Variable | Value / who provisions |
 |---|---|
 | `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service, apart from a service's `logging` ([request logs](docs/developer/operations.md#the-edge-and-request-logs)). `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
-| Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs and verifies deletion archives through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a sandbox, the web app or the MCP listener. |
+| Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs every host's archive requests, and signs and verifies deletion archives, through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a host, a sandbox, the web app or the MCP listener. |
 
 [Sandbox archive storage](docs/developer/operations.md#sandbox-archive-storage)
 lists the permissions, retention and verification requirements.
