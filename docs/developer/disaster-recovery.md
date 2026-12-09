@@ -41,9 +41,9 @@ versions, data-root paths, container inventory, file hashes and the release
 manifest hash: identifiers only, never prompts, tokens or credentials. Preserve,
 privately:
 
-- **A full Postgres backup** of the agent database, including settings, the
-  identity namespace, hosts, placement, jobs, attempts, connections and compute
-  records; never just the conversation tables.
+- **A full Postgres backup** of the agent database, including settings,
+  accounts, hosts, placement, jobs, attempts, connections and compute records;
+  never just the conversation tables.
 - **The deployment keys, apart from the database.** The `agent-keys` volume
   holds `AGENT_SETTINGS_ENCRYPTION_KEY`, the account key and the database
   connection. Export them only to the

@@ -36,7 +36,6 @@ class GroupState(GroupStateValue):
     RUNNING = "running"
     STOPPING = "stopping"
     STOPPED = "stopped"
-    STOPPED_DIRTY = "stopped_dirty"
     LOST = "lost"
     #: Handed over: the group lives in its checkpoint until a host restores it.
     COLD = "cold"
@@ -71,7 +70,7 @@ INITIAL_GROUP_STATE = GroupState.PROVISIONING
 #: be exactly their union. Several statements do not test the state they
 #: replace (a turn's settlement, a confirmed start, Fork's materialization, a
 #: discard), so ``running``, ``lost`` and ``stopping`` are reachable from every
-#: state. Nothing writes ``stopped_dirty``; a row may still carry it.
+#: state.
 GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
     GroupState.PROVISIONING: frozenset(
         {
@@ -99,15 +98,6 @@ GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
             GroupState.STOPPING,
             GroupState.LOST,
             GroupState.COLD,
-        }
-    ),
-    GroupState.STOPPED_DIRTY: frozenset(
-        {
-            GroupState.PROVISIONING,
-            GroupState.RUNNING,
-            GroupState.STOPPING,
-            GroupState.STOPPED,
-            GroupState.LOST,
         }
     ),
     GroupState.LOST: frozenset(

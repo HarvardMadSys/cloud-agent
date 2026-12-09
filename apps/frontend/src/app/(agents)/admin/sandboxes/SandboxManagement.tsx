@@ -247,9 +247,9 @@ export function SandboxManagement({
               the host to confirm that the container has stopped.
             </p>
           )}
-          {(sandbox.state === 'stopped' || sandbox.state === 'stopped_dirty') && (
+          {sandbox.state === 'stopped' && (
             <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              The host reports this sandbox as {sandbox.state.replaceAll('_', ' ')}.
+              The host reports this sandbox as stopped.
             </p>
           )}
           {sandbox.state === 'cold' && (

@@ -7,7 +7,15 @@ import type {
   AgentJobEventApi,
   AgentThreadEventApi,
 } from '@/lib/api/agents';
-import { memo, useCallback, useRef, type CSSProperties } from 'react';
+import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import {
+  memo,
+  useCallback,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
 import { chatSubscription } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
@@ -72,6 +80,18 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
   return next;
 }
 
+/**
+ * Whether an Escape in the full-screen workspace is the reader's way out. A
+ * field, a dialog, a menu and a terminal each have their own use for Escape,
+ * and a control that already used this one (the narrow file view going back to
+ * its list) has prevented it.
+ */
+function leavesFullScreen(event: ReactKeyboardEvent<HTMLElement>): boolean {
+  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
+  const target = event.target instanceof Element ? event.target : null;
+  return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], .xterm`);
+}
+
 /** The sign-in a chat on its agent's own subscription offers in its Terminal tab. */
 function subscriptionSignIn(
   config: AgentConfigApi | null,
@@ -96,6 +116,7 @@ function WorkspacePanelsView({
   threadJobs,
   workspaceKey,
   open,
+  fullScreen,
   tab,
   chats,
   gitInitialized,
@@ -109,6 +130,7 @@ function WorkspacePanelsView({
   onAddChat,
   onCloseChat,
   onBack,
+  onToggleFullScreen,
   onCloseRecordedFile,
   onReview,
   onWatchPr,
@@ -119,6 +141,7 @@ function WorkspacePanelsView({
   threadJobs: AgentJobApi[];
   workspaceKey: string;
   open: boolean;
+  fullScreen: boolean;
   tab: WorkspaceTab;
   chats: SideChatTab[];
   gitInitialized: boolean;
@@ -132,6 +155,7 @@ function WorkspacePanelsView({
   onAddChat: () => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
   onBack: () => void;
+  onToggleFullScreen: () => void;
   onCloseRecordedFile: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
@@ -149,6 +173,8 @@ function WorkspacePanelsView({
         onAdd={onAddChat}
         onClose={onCloseChat}
         onBack={onBack}
+        fullScreen={fullScreen}
+        onToggleFullScreen={onToggleFullScreen}
       />
       <div
         id="workspace-panel-environment"
@@ -231,6 +257,7 @@ function WorkspacePanelsView({
             active={open && tab === 'files'}
             requestedPath={requestedPath}
             requestToken={requestToken}
+            fill={fullScreen}
           />
         ) : null}
       </div>
@@ -260,6 +287,50 @@ function WorkspacePanelsView({
 
 const WorkspacePanels = memo(WorkspacePanelsView);
 
+/** The workspace's region: a resizable column beside the conversation, or the whole window. */
+function WorkspacePane({
+  open,
+  fullScreen,
+  width,
+  onExitFullScreen,
+  children,
+}: {
+  open: boolean;
+  fullScreen: boolean;
+  width: number;
+  onExitFullScreen: () => void;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <aside
+      id="job-workspace-pane"
+      role="region"
+      aria-label={t('workspace.region')}
+      hidden={!open}
+      data-full-screen={fullScreen || undefined}
+      // In full screen a click on text keeps focus in the pane, where its
+      // Escape is handled, and the Escape that leaves is no stop for the run.
+      tabIndex={fullScreen ? -1 : undefined}
+      onKeyDown={(event) => {
+        if (!fullScreen || !leavesFullScreen(event)) return;
+        event.preventDefault();
+        onExitFullScreen();
+      }}
+      style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
+      className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
+        // Above the page's header, sidebar and conversation; below its
+        // dialogs, menus and notices, which may open from inside.
+        fullScreen
+          ? 'fixed inset-0 z-40 outline-none'
+          : 'h-full lg:w-[var(--job-workspace-width)] lg:shrink-0'
+      }`}
+    >
+      {children}
+    </aside>
+  );
+}
+
 export function JobDetailSidePanels({
   panels,
   job,
@@ -284,6 +355,8 @@ export function JobDetailSidePanels({
   const t = useT();
   const {
     workspaceOpen,
+    workspaceFullScreen,
+    toggleWorkspaceFullScreen,
     workspacePane,
     workspaceScope,
     workspaceInitialized,
@@ -319,7 +392,7 @@ export function JobDetailSidePanels({
   const requested = requestedFile?.scope === workspaceScope ? requestedFile : null;
   return (
     <>
-      {workspaceOpen ? (
+      {workspaceOpen && !workspaceFullScreen ? (
         <PaneResizer
           pane={workspacePane}
           label={t('workspace.resize')}
@@ -328,16 +401,12 @@ export function JobDetailSidePanels({
         />
       ) : null}
 
-      <aside
+      <WorkspacePane
         key={workspaceScope}
-        id="job-workspace-pane"
-        role="region"
-        aria-label={t('workspace.region')}
-        hidden={!workspaceOpen}
-        style={{ '--job-workspace-width': `${workspacePane.width}px` } as CSSProperties}
-        className={`${
-          workspaceOpen ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 lg:w-[var(--job-workspace-width)] lg:shrink-0`}
+        open={workspaceOpen}
+        fullScreen={workspaceFullScreen}
+        width={workspacePane.width}
+        onExitFullScreen={toggleWorkspaceFullScreen}
       >
         {workspaceInitialized ? (
           <WorkspacePanels
@@ -347,6 +416,7 @@ export function JobDetailSidePanels({
             threadJobs={threadJobs}
             workspaceKey={workspaceScope}
             open={workspaceOpen}
+            fullScreen={workspaceFullScreen}
             tab={workspaceTab}
             chats={workspaceTabs.chats}
             gitInitialized={gitInitialized}
@@ -360,12 +430,13 @@ export function JobDetailSidePanels({
             onAddChat={addSideChat}
             onCloseChat={closeSideChat}
             onBack={toggleWorkspace}
+            onToggleFullScreen={toggleWorkspaceFullScreen}
             onCloseRecordedFile={closeRecordedFile}
             onReview={onReview ? review : undefined}
             onWatchPr={onWatchPr ? watchPr : undefined}
           />
         ) : null}
-      </aside>
+      </WorkspacePane>
 
       {inspector ? (
         <PaneResizer

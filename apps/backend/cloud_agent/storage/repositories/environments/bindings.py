@@ -100,9 +100,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                     await self._environment_stored_variables(conn, row["environment_version_id"]),
                     include_secrets=include_secrets,
                 ),
-                # Task-only variables are no longer accepted, but a workspace
-                # bound before their removal keeps the ones it was given.
-                self._environment_decode(_json(row["overrides"]), include_secrets=include_secrets),
             )
             document = _json(version["document"]) if version else EnvironmentScripts().model_dump()
             if row["has_setup_override"]:
@@ -181,8 +178,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 self._environment_decode(
                     await self._environment_stored_variables(conn, latest["id"] if latest else None)
                 ),
-                # Empty for every binding made since task-only variables were removed.
-                self._environment_decode(_json(binding["overrides"])),
             )
             runtime = [v for v in merged if v.phase in ("runtime", "both")]
             # Original installation secrets remain in the base snapshot. Retain prior

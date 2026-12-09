@@ -227,7 +227,13 @@ async def get_agent_config(
         default_model_connection_id=connection_default[1] if connection_default else None,
         model_connections_enabled=model_connections_enabled(),
         model_sign_in=(
-            ModelSignInOffer(name=offer.name, base_url=offer.base_url) if offer else None
+            ModelSignInOffer(
+                name=offer.name,
+                base_url=offer.base_url,
+                creates_account=offer.creates_account,
+            )
+            if offer
+            else None
         ),
         # Whether to ask what the sign-in provider keeps for this deployment:
         # only an owner with a connection it could be added to is ever asked.

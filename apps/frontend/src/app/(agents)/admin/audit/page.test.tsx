@@ -156,14 +156,14 @@ describe('admin Audit log', () => {
   it('asks for one kind of change at a time', async () => {
     list.mockResolvedValueOnce(page([entry(2)]));
     list.mockResolvedValueOnce(
-      page([entry(9, { action: 'agent.run.event_content.read', details: { job_id: 'ajob_7f' } })]),
+      page([entry(9, { action: 'agent.database.query', details: { table: 'agent_jobs' } })]),
     );
     render(<AdminAuditLogPage />);
     await screen.findByText('Paused new work on rtx6000b');
 
     fireEvent.click(screen.getByRole('button', { name: 'Data access' }));
 
-    expect(await screen.findByText("Viewed a step's content in turn ajob_7f")).toBeInTheDocument();
+    expect(await screen.findByText('Queried database table agent_jobs')).toBeInTheDocument();
     expect(screen.queryByText('Paused new work on rtx6000b')).not.toBeInTheDocument();
     expect(list).toHaveBeenLastCalledWith(
       { ...FIRST, category: 'sensitive_access' },

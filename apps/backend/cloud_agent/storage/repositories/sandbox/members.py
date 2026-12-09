@@ -739,7 +739,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase):
         if (
             # A cold group has no container anywhere. Only the claim that
             # rehomes it (cold -> restoring) may reserve it.
-            group["state"] in {"lost", "stopped_dirty", "stopping", "cold"}
+            group["state"] in {"lost", "stopping", "cold"}
             or group["stop_requested_at"] is not None
             or group["deletion_state"] in DELETED_GROUP_STATES
             or membership["native_state"] == "lost"

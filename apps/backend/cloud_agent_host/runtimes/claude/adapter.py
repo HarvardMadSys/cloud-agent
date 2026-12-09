@@ -266,9 +266,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             # *only* source of MCP servers, and this supplies the platform's.
             # Passed even when empty, so the pairing has no gap.
             "--mcp-config",
-            json.dumps(
-                {"mcpServers": self._mcp_endpoints(mcp_config, model_base_url=model_base_url)}
-            ),
+            json.dumps({"mcpServers": self._mcp_endpoints(mcp_config)}),
             # AskUserQuestion and ExitPlanMode require owner interaction even in
             # bypassPermissions. The pinned CLI sends its can_use_tool request
             # over this control channel, and the live turn answers it with the

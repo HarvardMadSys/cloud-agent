@@ -31,8 +31,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
 DOCKERFILE_PATH = REPO_ROOT / "deploy" / "control-plane" / "Dockerfile"
@@ -99,13 +97,12 @@ def test_the_database_comes_from_the_keys_volume_never_a_default(compose: dict) 
         assert _waits_for_keys(compose, service), service
 
 
-def test_both_listeners_read_the_account_key_and_no_gateway_setting(compose: dict) -> None:
-    """Both listeners read sessions; neither is handed anything of the removed Gateway.
-    The key has no default: the keys volume supplies it where the environment does not."""
+def test_both_listeners_read_the_account_key(compose: dict) -> None:
+    """Both listeners read sessions. The key has no default: the keys volume
+    supplies it where the environment does not."""
     for service in ("control-plane", "mcp-relay"):
         environment = compose["services"][service]["environment"]
         assert environment["AGENT_LOCAL_SESSION_SECRET"] == "${AGENT_LOCAL_SESSION_SECRET:-}"
-        assert not set(environment) & set(RETIRED_GATEWAY_VARIABLES)
 
 
 def test_the_keys_service_is_isolated_and_the_postgres_password_is_its_file(
@@ -330,7 +327,6 @@ def _run_control_deploy(
     tmp_path: Path,
     *,
     readiness_exit: int,
-    identity_exit: int = 0,
     control_running: bool = True,
     mcp_running: bool = True,
     dotenv: str = "",
@@ -379,8 +375,6 @@ def _run_control_deploy(
         '    [ "${CONTROL_RUNNING}" = "1" ] && printf "%s\\n" existing-control ; exit 0 ;;\n'
         "  *' ps --status running -q mcp-relay')\n"
         '    [ "${MCP_RUNNING}" = "1" ] && printf "%s\\n" existing-mcp ; exit 0 ;;\n'
-        "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.identity_namespace --check')\n"
-        '    exit "${IDENTITY_EXIT}" ;;\n'
         "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
         '    exit "${READINESS_EXIT}" ;;\n'
         "esac\n"
@@ -419,7 +413,6 @@ def _run_control_deploy(
             "HEALTH_TIMEOUT": "1",
             "DOCKER_LOG": str(docker_log),
             "READINESS_EXIT": str(readiness_exit),
-            "IDENTITY_EXIT": str(identity_exit),
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_HEALTH_MATCH": failed_health_match,
@@ -431,39 +424,6 @@ def _run_control_deploy(
     return result, docker_log.read_text() if docker_log.exists() else ""
 
 
-@pytest.mark.parametrize("running", [True, False])
-def test_a_failed_identity_check_does_not_start_or_replace_listeners(tmp_path: Path, running: bool):
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        identity_exit=18,
-        control_running=running,
-        mcp_running=running,
-    )
-    assert result.returncode == 18
-    # Refused read-only, before anything could change the database it refused.
-    assert "cloud_agent.deployment.identity_namespace --check" in docker_calls
-    assert " run --rm --no-deps migrate" not in docker_calls
-    assert "cloud_agent.deployment.deploy_readiness" not in docker_calls
-    assert " up -d --no-deps " not in docker_calls
-    assert " up -d --remove-orphans" not in docker_calls
-    assert " stop " not in docker_calls
-
-
-@pytest.mark.parametrize("variable", RETIRED_GATEWAY_VARIABLES)
-def test_a_retired_variable_in_the_env_file_stops_the_deploy_before_docker(
-    tmp_path: Path, variable: str
-) -> None:
-    """Compose would drop it without a word; the deployment must say so instead."""
-    result, docker_calls = _run_control_deploy(
-        tmp_path, readiness_exit=0, dotenv=f"{variable}=stale\n"
-    )
-    assert result.returncode != 0
-    assert variable in result.stderr
-    assert " run --rm --no-deps migrate" not in docker_calls
-    assert " up -d" not in docker_calls
-
-
 def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     tmp_path: Path,
 ) -> None:
@@ -473,7 +433,6 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     assert (
         docker_calls.index(" build")
         < docker_calls.index(" up -d --wait --wait-timeout 1 postgres")
-        < docker_calls.index("cloud_agent.deployment.identity_namespace --check")
         < docker_calls.index(" run --rm --no-deps migrate")
         < docker_calls.index("cloud_agent.deployment.deploy_readiness")
     )

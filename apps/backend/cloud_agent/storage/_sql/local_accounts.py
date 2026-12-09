@@ -8,9 +8,8 @@ rather than leaving a session the revocation could not see. Two accounts are
 locked in id order.
 
 Whether an account's identity is verified, may sign in or may use Agent is
-read from the view ``agent_local_account_access`` (migration
-``0109_local_account_parity``), which every SQL gate shares. No statement
-here derives it again from one identity kind.
+read from the view ``agent_local_account_access``, which every SQL gate
+shares. No statement here derives it again from one identity kind.
 """
 
 from __future__ import annotations

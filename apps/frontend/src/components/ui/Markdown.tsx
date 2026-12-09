@@ -121,9 +121,25 @@ function FencedCode({ className, children }: { className?: string; children?: Re
   );
 }
 
-function Code({ className, children }: { className?: string; children?: ReactNode }) {
+/** `code` for react-markdown: highlighted inside a fence's `MarkdownPre`, a chip elsewhere. */
+export function MarkdownCode({
+  className,
+  children,
+}: {
+  className?: string;
+  children?: ReactNode;
+}) {
   if (useContext(FencedContext)) return <FencedCode className={className}>{children}</FencedCode>;
   return <code className={INLINE_CODE}>{children}</code>;
+}
+
+/** `pre` for react-markdown: a fence, whose `MarkdownCode` is a block, not a chip. */
+export function MarkdownPre({ className, children }: { className: string; children?: ReactNode }) {
+  return (
+    <FencedContext.Provider value={true}>
+      <pre className={className}>{children}</pre>
+    </FencedContext.Provider>
+  );
 }
 
 // Render each element explicitly with Tailwind utilities: the
@@ -149,13 +165,11 @@ const components: Components = {
   ),
   hr: () => <hr className="my-3 border-gray-200 dark:border-white/10" />,
   pre: ({ children }) => (
-    <FencedContext.Provider value={true}>
-      <pre className="mb-3 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
-        {children}
-      </pre>
-    </FencedContext.Provider>
+    <MarkdownPre className="mb-3 overflow-x-auto rounded-lg border border-gray-200 bg-gray-50 px-3.5 py-3 font-mono text-[12px] leading-[1.6] text-gray-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-gray-200">
+      {children}
+    </MarkdownPre>
   ),
-  code: ({ className, children }) => <Code className={className}>{children}</Code>,
+  code: ({ className, children }) => <MarkdownCode className={className}>{children}</MarkdownCode>,
   table: ({ children }) => (
     <div className="mb-3 overflow-x-auto">
       <table className="w-full border-collapse text-xs">{children}</table>

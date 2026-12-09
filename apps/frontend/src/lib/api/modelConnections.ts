@@ -115,6 +115,8 @@ export interface ModelConnectionList {
 export interface ModelSignInOffer {
   name: string;
   base_url: string;
+  /** The provider makes the owner's account itself: one click here, no trip to its page. */
+  creates_account?: boolean;
 }
 
 /** What a finished sign-in saved, and the configured models it left off. */
@@ -343,6 +345,19 @@ export async function startModelSignIn(): Promise<string> {
     cache: 'no-store',
   });
   return (await jsonOrThrow<{ authorization_url: string }>(response)).authorization_url;
+}
+
+/**
+ * Where the provider makes the owner's account itself: one request has it do
+ * so and saves the verified connection, without leaving this app.
+ */
+export async function createModelAccount(): Promise<ModelSignInResult> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, `${SIGN_IN}/account`, {
+      method: 'POST',
+      cache: 'no-store',
+    }),
+  );
 }
 
 /**

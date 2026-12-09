@@ -173,7 +173,6 @@ function host(over: Partial<Record<string, unknown>> = {}) {
   return {
     host: 'runner-a',
     active: false,
-    last_worker_id: 'worker-1',
     first_seen_at: '2026-08-01T00:00:00Z',
     last_seen_at: '2026-08-05T00:00:00Z',
     seconds_since_seen: 12,

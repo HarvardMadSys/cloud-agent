@@ -29,7 +29,7 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     pytest,
     store,
 )
-from tests.support.owners import connection_claim, on_connection
+from tests.support.owners import on_connection
 
 pytestmark = pytest.mark.asyncio
 
@@ -1025,16 +1025,12 @@ async def test_a_claim_while_the_app_is_unloaded_leaves_the_job_queued(
     app = _app_with_unloaded_github(store, key, clock, minter)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        refused = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
         while_down = dict(store.jobs[job_id])
 
         key.write_text(app_private_pem)
         clock.now += 30
-        claimed = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert refused.status_code == 503
     assert refused.json()["detail"]["error"]["type"] == "source_control_unavailable"
@@ -1058,9 +1054,7 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         job_id = await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claimed_wakeups: list[int] = []
     original_claim = store.goal_wakeups.claim_wakeups
@@ -1096,7 +1090,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     runner's request decided other owners' goals before it was acknowledged.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claims: list[tuple[int, str | None]] = []
     original_claim = store.goal_wakeups.claim_wakeups
@@ -1174,27 +1168,6 @@ async def test_reserved_base_ref_metadata_cannot_invent_a_branch(client: AsyncCl
     assert created.status_code == 201
     assert created.json()["base_ref"] is None
     assert created.json()["metadata"] is None
-
-
-async def test_reserved_oncall_mark_cannot_be_claimed_by_an_owner(
-    client: AsyncClient, store: FakeStorage
-):
-    """Only the on-call door stamps the mark; an owner's copy is dropped."""
-    created = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection(
-            {
-                "repo": "owner/name",
-                "task_prompt": "fix it",
-                "model": "m",
-                "metadata": {"oncall": True, "ticket": "ABC-1"},
-            }
-        ),
-    )
-
-    assert created.status_code == 201
-    assert created.json()["metadata"] == {"ticket": "ABC-1"}
-    assert store.jobs[created.json()["id"]]["metadata"] == {"ticket": "ABC-1"}
 
 
 async def test_an_unresolvable_branch_is_refused_at_creation(store: FakeStorage, monkeypatch):

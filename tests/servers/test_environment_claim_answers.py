@@ -23,7 +23,7 @@ from cloud_agent.workers.work_signal import WorkSignal
 
 HOST = "runner-a"
 CLAIM = "/v1/agent/worker/environment-runs/claim"
-CLAIM_BODY = {"capabilities": [], "attestation": {}}
+CLAIM_BODY = {"attestation": {}}
 WAIT = "/v1/agent/worker/wait"
 
 

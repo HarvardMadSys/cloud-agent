@@ -298,11 +298,7 @@ export function WorkspaceEnvironment({
   const failed = bound.steps.find((s) => s.state === 'failed');
   const name = bound.environment_name ?? t('environment.none');
   const sourceLabel = (source: EnvironmentVariable['source']) =>
-    source === 'global'
-      ? t('environment.sourceGlobal')
-      : source === 'override'
-        ? t('environment.sourceTask')
-        : (bound.environment_name ?? '');
+    source === 'global' ? t('environment.sourceGlobal') : (bound.environment_name ?? '');
   // Whether you may change a team's environment is known once it is opened.
   const editLabel: TranslationKey = temporary
     ? 'environment.editGlobals'

@@ -20,7 +20,7 @@ import pytest_asyncio
 import tests.integration.servers.test_pending_message_queue as queue
 from fastapi import HTTPException
 from tests.integration.servers.test_pending_message_queue import (
-    _claim_body as _queue_claim_body,
+    _claim_body,
     api as api,
     pool as pool,
 )
@@ -29,7 +29,6 @@ from tests.support.model_connections import (
     TEST_API_KEY,
     use_test_cipher,
     verified_connection,
-    with_connection_capability,
 )
 
 from cloud_agent.accounts import config
@@ -52,11 +51,6 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 OWNER = "01J0000000000000000000WNER"
 MODEL = "provider-model"
-
-
-def _claim_body(worker_id: str) -> dict[str, Any]:
-    """The queue fixture's claim, from a host that runs members on owner connections."""
-    return with_connection_capability(_queue_claim_body(worker_id))
 
 
 class _Manager:
@@ -109,7 +103,6 @@ async def _local_owner(api, monkeypatch):
     use_test_cipher(monkeypatch)
     # The fixture's owner override reads this name on every request.
     monkeypatch.setattr(queue, "_OWNER", OWNER)
-    monkeypatch.setattr(queue, "_claim_body", _claim_body)
     await make_account(api.store, "owner@example.org", admission="approved", account_id=OWNER)
     owners = LocalOwnerDirectory(api.store.local_accounts)
     api.app.dependency_overrides[get_owner_directory] = lambda: owners

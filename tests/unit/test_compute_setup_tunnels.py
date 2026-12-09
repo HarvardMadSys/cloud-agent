@@ -76,15 +76,13 @@ def test_tunnel_accounts_are_stable_distinct_and_never_management_user():
 
 
 def test_leftovers_name_the_accounts_and_sshd_files_the_script_creates():
-    with_models = tunnel_leftovers("setup-1", model=True)
-    before_models = tunnel_leftovers("setup-1", model=False)
+    leftovers = tunnel_leftovers("setup-1")
 
     roles = ("control", "mcp", "model")
-    assert with_models["accounts"] == [tunnel_username("setup-1", role) for role in roles]
-    assert before_models["accounts"] == with_models["accounts"][:2]
-    assert with_models["ssh_policy_files"] == [
+    assert leftovers["accounts"] == [tunnel_username("setup-1", role) for role in roles]
+    assert leftovers["ssh_policy_files"] == [
         f"{TUNNEL_POLICY_DIRECTORY}/{TUNNEL_POLICY_PREFIX}{account}.conf"
-        for account in with_models["accounts"]
+        for account in leftovers["accounts"]
     ]
     # The remote script names each account's policy file the same way.
     assert f"Path('{TUNNEL_POLICY_DIRECTORY}')" in _REMOTE_SCRIPT
@@ -104,9 +102,10 @@ async def test_transport_uses_fixed_script_and_json_stdin_only():
     transport = AsyncMock()
     transport.run.return_value = json.dumps({"ok": True})
     helper = SshTunnelSetup(transport=transport)
-    key = generate_tunnel_key()
-    other = generate_tunnel_key()
-    await helper.provision_control(SSH, key.public_key, other.public_key, ENDPOINT, 8092, "setup-1")
+    key, other, model = (generate_tunnel_key() for _ in range(3))
+    await helper.provision_control(
+        SSH, key.public_key, other.public_key, ENDPOINT, 8092, "setup-1", model.public_key
+    )
     call = transport.run.call_args
     assert call.args[0] == SSH
     assert call.args[1].startswith("sudo -n python3 -c ")
@@ -137,7 +136,7 @@ async def test_discovery_parses_endpoint_and_failures_do_not_echo_remote_materia
 async def test_control_requires_distinct_keys_ports_and_safe_identifiers():
     transport = AsyncMock()
     helper = SshTunnelSetup(transport=transport)
-    key = generate_tunnel_key().public_key
+    key, model = (generate_tunnel_key().public_key for _ in range(2))
     for other, reverse, setup_id in [
         (key, 8092, "setup-1"),
         (generate_tunnel_key().public_key, 8100, "setup-1"),
@@ -145,7 +144,7 @@ async def test_control_requires_distinct_keys_ports_and_safe_identifiers():
         (key + "\nother-key", 8092, "setup-1"),
     ]:
         with pytest.raises(ProviderError):
-            await helper.provision_control(SSH, key, other, ENDPOINT, reverse, setup_id)
+            await helper.provision_control(SSH, key, other, ENDPOINT, reverse, setup_id, model)
     transport.run.assert_not_awaited()
     with pytest.raises(ProviderError):
         await helper.discover_control_plane(SSH, "HEAD")
@@ -273,6 +272,7 @@ def test_remote_role_policies_and_key_options_enforce_separate_audiences():
             "setup_id": "slot-1",
             "mcp_key": "ssh-ed25519 MCP",
             "control_key": "ssh-ed25519 CONTROL",
+            "model_key": "ssh-ed25519 MODEL",
             "endpoint": ENDPOINT.model_dump(),
             "reverse_port": 18092,
         }
@@ -281,18 +281,6 @@ def test_remote_role_policies_and_key_options_enforce_separate_audiences():
     assert "8100" not in keys[0] and "permitlisten" not in keys[0]
     assert 'permitlisten="172.20.0.1:18092"' in keys[1]
     assert "8101" not in keys[1]
-    assert len(keys) == 2, "a setup saved before the model tunnel authorizes no third key"
-    keys = namespace["entries"](
-        {
-            "action": "control",
-            "setup_id": "slot-1",
-            "mcp_key": "ssh-ed25519 MCP",
-            "control_key": "ssh-ed25519 CONTROL",
-            "model_key": "ssh-ed25519 MODEL",
-            "endpoint": ENDPOINT.model_dump(),
-            "reverse_port": 18092,
-        }
-    )
     assert keys[2] == (
         'command="",restrict,port-forwarding,permitopen="127.0.0.1:8102" ssh-ed25519 MODEL'
         " cloud-agent-setup:slot-1:model"
@@ -732,16 +720,12 @@ async def test_the_model_tunnel_has_its_own_key_account_and_port():
     transport.run.reset_mock()
     for key, endpoint, reverse in [
         (mcp, ENDPOINT, 18092),
-        (model, ENDPOINT.model_copy(update={"model_port": None}), 18092),
         (model, ENDPOINT.model_copy(update={"model_port": 8101}), 18092),
         (model, ENDPOINT, 8102),
     ]:
         with pytest.raises(ProviderError):
             await helper.provision_control(SSH, mcp, control, endpoint, reverse, "setup-1", key)
     transport.run.assert_not_awaited()
-    # Without a model key nothing about the model relay is sent.
-    await helper.provision_control(SSH, mcp, control, ENDPOINT, 18092, "setup-1")
-    assert "model_key" not in json.loads(transport.run.call_args.kwargs["stdin"])
 
 
 def test_remote_provision_gives_the_model_key_its_own_account_and_port():
@@ -768,7 +752,3 @@ def test_remote_provision_gives_the_model_key_its_own_account_and_port():
         ("ca-c-x", 8100, "172.20.0.1:18092", "cloud-agent-setup:slot-1:control"),
         ("ca-md-x", 8102, None, "cloud-agent-setup:slot-1:model"),
     ]
-    accounts.clear()
-    del params["model_key"], params["model_username"]
-    namespace["provision"](params)
-    assert [account[0] for account in accounts] == ["ca-m-x", "ca-c-x"]

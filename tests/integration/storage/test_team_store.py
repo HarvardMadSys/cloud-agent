@@ -12,8 +12,6 @@ import asyncio
 
 import asyncpg
 import pytest
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.teams import DAY, expire_invitations, invite, join, new_team, token_hash
 
 from cloud_agent.domain.teams import (
@@ -456,20 +454,6 @@ async def test_audit_records_who_did_what_and_pages_backwards(job_store, job_poo
         details = await conn.fetch("SELECT details::text AS details FROM agent_team_audit_events")
     hashed = token_hash("link-bob").hex()
     assert all("link-bob" not in row["details"] and hashed not in row["details"] for row in details)
-
-
-async def test_team_migration_round_trips(job_store, job_pool):
-    config = db_config()
-    try:
-        for _ in range(2):
-            downgrade_to(config, "0078_environment_snapshots")
-            async with job_pool.acquire() as conn:
-                assert await conn.fetchval("SELECT to_regclass('agent_teams')") is None
-            apply_migrations(config, "0079_teams")
-            team = await new_team(job_store)
-            assert team.member_count == 1
-    finally:
-        apply_migrations(config)
 
 
 async def make_admin(store, team_id, user):

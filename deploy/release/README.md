@@ -140,7 +140,7 @@ labels.
 |---|---|
 | Installation with no checkout and no image build | An execution host, Kata and real jobs |
 | Registry pulls and the digest of each running container | Any other architecture |
-| The read-only account-namespace check, then real Postgres migrations | Browser sign-in |
+| Real Postgres migrations | Browser sign-in |
 | Healthy API and MCP listeners and the right web labels | User-visible console behavior |
 | Refusal of conflicting configured images before pulling | Registry validation by the downstream resolver |
 
@@ -162,7 +162,11 @@ from its label. Repository names and tags are storage conventions.
 
 After its smoke test passes, each digest is also tagged, for example
 `control-<sha>`, `web-root-<sha>` or `sandbox-<sha>`, to help people inspect
-images. Tags such as `buildcache-sandbox-2026-w42` are the publication
+images. A run on `dev` for the commit it built also attests the sandbox's build
+provenance with Sigstore: a Host is given a sandbox digest only when that
+attestation names it for the commit being deployed
+([automatic setup](../../docs/developer/operations-compute.md#automatic-setup)).
+Tags such as `buildcache-sandbox-2026-w42` are the publication
 workflow's layer cache, a new one each ISO week; unchanged layers keep their
 digests, so a host on the previous release pulls only what changed. When
 moving images between registries, check that the copy keeps the original
@@ -238,9 +242,9 @@ order, with the environment above set on each machine:
    bash /opt/cloud-agent/release/recipe/deploy/host/deploy.sh --phase prepare
    ```
 
-2. Prepare the database on the control-plane machine. This migrates and checks
-   the identity namespace; on a cold machine it also starts the API and MCP
-   listener that the host readiness probes need.
+2. Prepare the database on the control-plane machine. This migrates it; on a
+   cold machine it also starts the API and MCP listener that the host readiness
+   probes need.
 
    ```bash
    bash /opt/cloud-agent/release/recipe/deploy/control-plane/deploy.sh --phase prepare-database

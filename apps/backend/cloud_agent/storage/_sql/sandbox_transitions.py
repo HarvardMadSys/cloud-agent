@@ -516,12 +516,12 @@ STOP_ORPHANED_PROVISIONING_GROUP_SQL = f"""
 STOP_LOST_ONLY_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = CASE
-                            WHEN state IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY)} THEN state
+                            WHEN state = {GroupState.LOST.sql} THEN state
                             ELSE {GroupState.STOPPING.sql}
                         END,
                         idle_deadline = NULL, updated_at = NOW()
                     WHERE id = $1
-                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY, GroupState.STOPPING)}
+                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPING)}
                            OR idle_deadline IS NOT NULL)
                     RETURNING state
                     """

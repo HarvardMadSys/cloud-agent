@@ -132,9 +132,8 @@ def main() -> int:
     print("[3/5] The session is the administrator's", flush=True)
     status, me = client.request("/api/v1/session/me")
     require(status == 200 and me.get("id"), f"session read failed: {status} {me}")
-    status, settings = client.request("/api/admin/agent/settings")
+    status, _ = client.request("/api/admin/agent/settings")
     require(status == 200, f"the administrator could not read settings: {status}")
-    require("gateway_base_url" not in settings.get("values", {}), "a Gateway setting survived")
 
     print("[4/5] Nothing can run until the owner connects a model", flush=True)
     status, agent = client.request("/api/v1/agent/config")

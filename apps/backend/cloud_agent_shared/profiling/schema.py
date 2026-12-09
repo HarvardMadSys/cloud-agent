@@ -253,9 +253,8 @@ V3_OPERATIONS = frozenset(BOUNDARIES_BY_OPERATION)
 V3_OUTCOMES = OUTCOMES
 
 
-#: Top-level fields the current v3 producer can emit. Consumer-only aliases
-#: from older producers deliberately stay at the ingest boundary rather than
-#: making this description claim that the current producer writes them.
+#: Top-level fields the v3 producer can emit, and the only ones the ingest
+#: accepts.
 V3_RECORD_FIELDS = frozenset(
     {
         "schema_version",

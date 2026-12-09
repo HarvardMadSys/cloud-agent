@@ -1,9 +1,8 @@
 """The account system, checked and bound before anything else runs.
 
-Startup refuses retired Gateway configuration, checks the account secret and
-the credential key model connections are stored under, then binds or checks
-the database's account namespace. The lifespan then installs the account
-directory every owner check reads; see :mod:`cloud_agent.accounts.directory`.
+Startup checks the account secret and the credential key model connections
+are stored under. The lifespan then installs the account directory every owner
+check reads; see :mod:`cloud_agent.accounts.directory`.
 """
 
 from __future__ import annotations
@@ -20,24 +19,16 @@ if TYPE_CHECKING:
 
 
 async def bind_identity_source(pool: asyncpg.Pool) -> None:
-    """Refuse a configuration or database the account system cannot serve.
+    """Refuse a configuration the account system cannot serve.
 
     Raises:
-        RetiredConfiguration: A Gateway-era variable is still set.
         LocalAuthNotConfigured: No usable account secret or credential
             encryption key.
-        IdentityNamespaceError: The database's owners are not accounts.
     """
-    from cloud_agent.accounts.config import (
-        check_local_configuration,
-        refuse_retired_configuration,
-    )
-    from cloud_agent.deployment.identity_namespace import ensure_local_namespace
+    from cloud_agent.accounts.config import check_local_configuration
 
-    refuse_retired_configuration()
     check_local_configuration()
     _check_model_connection_key()
-    await ensure_local_namespace(pool)
     await _announce_setup(pool)
 
 

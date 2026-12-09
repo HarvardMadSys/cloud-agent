@@ -148,7 +148,7 @@ async def test_a_request_with_no_browser_behind_it_passes(client):
 
 
 async def test_a_bearer_caller_is_never_checked(client):
-    """Hosts, workers and the on-call relay send no cookie; nothing ambient to abuse."""
+    """Hosts and workers send no cookie; nothing ambient to abuse."""
     response = await client.post(
         "/write",
         headers={"Authorization": "Bearer aht.host.credential", "Sec-Fetch-Site": "cross-site"},
