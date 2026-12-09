@@ -183,3 +183,89 @@ async def test_the_main_listener_refuses_a_cross_site_sign_out():
     assert refused.status_code == 403
     assert "set-cookie" not in refused.headers
     assert accepted.status_code == 200
+
+
+# ── GETs that change state ────────────────────────────────────────────────
+
+#: Each GET route that starts a chat's stopped container, or records an
+#: environment action's outcome, as one concrete request of it.
+_STATE_CHANGING = [
+    "/v1/agent/jobs/ajob_1/files",
+    "/v1/agent/jobs/ajob_1/files/image",
+    "/v1/agent/jobs/ajob_1/workspace/archive",
+    "/v1/agent/jobs/ajob_1/artifacts/images",
+    "/v1/agent/jobs/ajob_1/terminals",
+    "/v1/agent/jobs/ajob_1/terminals/term_1/stream",
+    "/v1/agent/jobs/ajob_1/git",
+    "/v1/agent/jobs/ajob_1/git/metadata",
+    "/v1/agent/environment-action-runs/arun_1",
+]
+
+#: What each of those routes calls that changes state.
+_STARTS_OR_RECORDS = (
+    "_sandbox_manager_for_job",
+    "_workspace_sandbox_manager",
+    "_terminal_owner_workspace",
+    "_agent_job_git_workspace",
+    "fence_workspace_start",
+    "_action_context",
+)
+
+
+@pytest.fixture()
+async def guarded():
+    app = FastAPI()
+    app.add_middleware(CrossSiteWriteGuard)
+
+    @app.get("/{path:path}")
+    async def read(path: str) -> dict[str, str]:
+        return {"path": path}
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="https://agents.example.org"
+    ) as async_client:
+        yield async_client
+
+
+@pytest.mark.parametrize("path", _STATE_CHANGING)
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+async def test_a_get_that_starts_a_container_is_checked_as_a_write(guarded, path, site):
+    """Otherwise a page elsewhere that knew a job id could keep a victim's container up."""
+    refused = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": site})
+    same_origin = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "same-origin"})
+    no_session = await guarded.get(path, headers={"Sec-Fetch-Site": site})
+
+    assert refused.status_code == 403
+    assert refused.json()["detail"]["error"]["type"] == "cross_site_request"
+    assert (same_origin.status_code, no_session.status_code) == (200, 200)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/v1/agent/jobs/ajob_1", "/v1/agent/jobs/ajob_1/events", "/v1/agent/environment-runs/a"],
+)
+async def test_a_get_that_only_reads_still_passes_from_anywhere(guarded, path):
+    response = await guarded.get(path, headers={**_session(), "Sec-Fetch-Site": "cross-site"})
+
+    assert response.status_code == 200
+
+
+async def test_every_get_route_that_starts_a_container_is_checked():
+    """A GET route added later that starts the container is guarded, or this fails."""
+    import inspect
+    import re
+
+    from tests.servers.test_admin_surface_guards import _flatten
+
+    from cloud_agent.api._cross_site import STATE_CHANGING_GETS
+
+    found = set()
+    for route in _flatten(create_app().routes):
+        if "GET" not in route.methods:
+            continue
+        source = inspect.getsource(route.endpoint)
+        if any(re.search(rf"\b{name}\(", source) for name in _STARTS_OR_RECORDS):
+            concrete = re.sub(r"\{[^}]+\}", "x", route.path)
+            assert STATE_CHANGING_GETS.fullmatch(concrete), route.path
+            found.add(route.path)
+    assert len(found) == len(_STATE_CHANGING)
