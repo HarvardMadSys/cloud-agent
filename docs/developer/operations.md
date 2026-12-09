@@ -204,7 +204,13 @@ its client's own address:
   loopback or a private network sent it, as a tunnel on this host does: the
   nearest address in it, read from the right, that is not such a hop. From any
   other peer it takes the peer itself. A load balancer with a public address in front of it has to
-  be named in its configuration (`set_real_ip_from`).
+  be named in its configuration (`set_real_ip_from`). Where Docker forwards
+  the edge's published port with docker-proxy rather than NAT (an IPv6 address
+  without ip6tables NAT, rootless Docker, Docker Desktop), every client
+  arrives from the bridge's gateway, a private address, and could choose the
+  address recorded for it. Keep `AGENT_EDGE_BIND` on loopback behind a proxy
+  or tunnel of this host, as by default, or replace the private ranges in the
+  edge's configuration with the hops really in front.
 - **The control plane** believes `X-Forwarded-For` only from the edge, which it
   knows by its service name, `edge`. A host's tunnel, the web app's server and
   anything else that reaches port 8000 is recorded as the peer it is.
