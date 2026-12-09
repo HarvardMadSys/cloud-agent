@@ -291,18 +291,35 @@ the residency serves a running turn, the relay sends requests about the
 conversation's repository, and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
-reads it: one with a dot segment, or with an escaped character in the segments
-that name a repository. In the conversation's repository it also refuses
-branch deletion and tags; any other API write it does not list; reads of the
-repository's administration, its secrets, variables and secret-scanning
-alerts, and its unpublished vulnerability data (security advisories, code
-scanning, Dependabot and vulnerability alerts); an API path with an empty
+reads it: one with a dot segment, with an escaped character in the segments
+that name a repository, or with `#`, `?`, `;` or a control character, even
+escaped. GitHub is sent the path and query exactly as they came, or nothing.
+In the conversation's repository it also refuses branch deletion and tags;
+approving a pull request and dismissing a review; any other API write it does
+not list; a query string on a write whose JSON body it checks, and such a body
+in any other type or naming a key twice (GitHub is sent the checked document,
+written out again); reads of the repository's administration, its secrets,
+variables and secret-scanning alerts, and its unpublished vulnerability data
+(security advisories, code scanning, Dependabot and vulnerability alerts);
+comparing with a branch of another repository; an API path with an empty
 segment or a backslash; and anything but git's smart HTTP protocol at its Git
 address. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
-platform scans what goes through the relay: branch protection, GitHub's push
-protection and the repository's CI still apply
+platform scans what goes through the relay: branch protection and GitHub's
+push protection still apply
 ([operations](docs/developer/operations.md#the-github-relay)).
+
+The relay's refusals do not bind GitHub Actions. The App created from the
+dashboard asks for `workflows: write`, and the relay allows a branch push, the
+Git data API and dispatching a workflow, so a workflow the agent adds on its
+branch, or dispatches there, runs at once on GitHub's runners with the
+repository's and organization's Actions secrets, OIDC if it asks, and a
+`GITHUB_TOKEN` its file can grant write. Tags, branch deletion and secret
+values are reachable that way, and the repository's CI is part of that path,
+not a check on it. Owners and operators close it with tag and branch rulesets
+that bind GitHub Actions too, secrets kept in environments with protection
+rules, or an App registered without `workflows`, whose pushes GitHub refuses
+when they change a workflow file.
 
 ### Owner environment credentials
 

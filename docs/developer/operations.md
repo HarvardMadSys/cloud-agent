@@ -383,6 +383,7 @@ the pull requests it opens are recorded for the conversation
 ([Resume, Fork, and pull requests](#resume-fork-and-pull-requests)).
 **Watch PR and merge** asks the agent to merge once required checks and reviews
 pass; the repository's GitHub rules decide what may merge without a person.
+The relay lets the agent neither approve a pull request nor dismiss a review.
 
 Credential boundaries:
 
@@ -1203,7 +1204,11 @@ control plane (issue #47):
 **App permissions.** Checkout, pushes and pull requests need `contents: write` and
 `pull_requests: write`; an owner's user token holds only what both the App and
 the owner may do. Without `workflows`, GitHub refuses a push that changes a file
-under `.github/workflows/`. For **Create repository** in the pickers, also grant
+under `.github/workflows/`. The App created from the dashboard asks for
+`workflows: write`, so a workflow an agent pushes runs on GitHub's runners with
+what GitHub Actions gives it ([The GitHub relay](#the-github-relay)); leave
+`workflows` out of the App's permissions where that is not wanted. For
+**Create repository** in the pickers, also grant
 **Repository creation: write**; GitHub also accepts the broader
 **Administration: Read and write** (see GitHub's
 [repository creation permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-repository-creation)).
@@ -1264,22 +1269,40 @@ conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
 makes first, with the owner's GitHub App user token, and any other request with
 no credential. It refuses GraphQL, which can name any repository, and a path
 that GitHub could route differently from how the relay reads it: one with a dot
-segment, or with an escaped character in the segments that name a repository.
-In the conversation's repository it also refuses:
+segment, with an escaped character in the segments that name a repository, or
+with `#`, `?`, `;` or a control character, even escaped. GitHub is sent the
+path and query exactly as they came, or nothing; the listener runs uvicorn's
+httptools parser, pinned, so that it fails at start rather than fall back to
+h11, which leaves a raw `#` in the path. In the conversation's repository the
+relay also refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
   branch;
+- approving a pull request, and dismissing a review: a review may comment,
+  request changes or stay pending;
 - any other API write that is not on its allowlist, which holds the work of
   opening, updating, reviewing, checking and merging a pull request, and of the
   issues around it;
+- a query string on a write whose JSON body it checks (creating a ref or a pull
+  request, and a review), and such a body sent as another type or naming a key
+  twice. GitHub is sent the document the relay checked, written out again;
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts;
+- comparing with a branch of another repository (`main...user:branch`);
 - an API path with an empty segment or a backslash, and anything but git's
   smart HTTP protocol at the repository's Git address.
 
-A pull request it sees created is recorded for the conversation. The control
-plane renews the owner's token, so a long turn does not outlive it.
+Two requests about the repository still reach the rest of its fork network as
+the owner: reading a commit by its SHA, since a network's repositories share
+their objects, so a commit that exists only in a fork reads as the
+repository's; and updating a pull request's branch, which writes to the
+repository its head is in, a fork if it came from one and the owner may push
+there.
+
+A pull request it sees created is recorded for the conversation when GitHub
+answers with that pull request's page in the conversation's repository. The
+control plane renews the owner's token, so a long turn does not outlive it.
 
 To turn it on:
 
@@ -1312,9 +1335,27 @@ To turn it on:
 4. Set **Agent commit co-author** under **Admin → Settings → Source control**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
-Nothing on the platform scans what goes through the relay; branch protection,
-GitHub's push protection and the repository's CI still apply
+Nothing on the platform scans what goes through the relay; branch protection
+and GitHub's push protection still apply
 ([AGENTS.md §7](../../AGENTS.md#github)).
+
+The relay's refusals do not bind GitHub Actions. The App created from the
+dashboard asks for `workflows: write`, and the relay allows a branch push, the
+Git data API (`git/blobs`, `git/trees`, `git/commits` and `git/refs`) and
+dispatching a workflow. A workflow the agent adds on its branch, or dispatches
+there, runs at once on GitHub's runners with the repository's and the
+organization's Actions secrets, an OIDC token if it asks for one, and a
+`GITHUB_TOKEN` its file can grant write. Tags, branch deletion and secret
+values are within its reach, and the repository's CI is part of that path, not
+a check on it. To close it, an owner or operator can:
+
+- protect tags and branches with rulesets that bind GitHub Actions too;
+- keep secrets in environments with protection rules, such as required
+  reviewers or deployment branches, rather than in the repository or the
+  organization;
+- leave `workflows` out of the App's permissions, so that GitHub refuses a
+  push that changes a workflow file. The repository's own workflows still run
+  the code the agent pushes.
 
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull
