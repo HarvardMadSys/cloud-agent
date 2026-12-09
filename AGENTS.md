@@ -606,15 +606,18 @@ what the host is entitled to now:
 - checkpoints: written for groups it holds, and read only to restore the group
   assigned to it, from that exact object and version, under the attempt's live
   lease;
-- environment snapshots: written by the build it runs, read by a live attempt
-  whose job may start from one, and deleted under its deletion lease.
+- environment snapshots: written by the build it runs, under the build's live
+  lease, read by a live attempt whose job may start from one, and deleted under
+  its deletion lease.
 
 It refuses and logs (`archive_request_refused`) everything else, and a removed
 or revoked host's `aht.` credential signs nothing. Within that, a host can still
 write any number of checkpoints for a sandbox it holds, complete a multipart
 upload larger than its metadata declares (up to about 51 GiB), replace a
-sandbox's final lifecycle archive (versioning keeps the older versions), and use
-the URLs it was given for up to 5 minutes after it is removed or revoked. The
+sandbox's final lifecycle archive (versioning keeps the older versions), have
+writes signed for up to a minute after bucket versioning is suspended (the
+control plane reuses an `Enabled` answer for 60 seconds), and use the URLs it
+was given for up to 5 minutes after it is removed or revoked. The
 Sandbox Manager, which does the archive I/O and holds no control-plane
 credential, asks for signatures only through its host's archive relay, which
 carries batches of archive operations and nothing else and holds no Docker

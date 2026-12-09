@@ -68,8 +68,10 @@ hosts.
 - **Permissions.** Before deploying, grant the control plane's AWS identity, or
   the saved access key, the permissions listed under
   [Sandbox archives](operations.md#sandbox-archives), `s3:GetBucketVersioning`
-  included. Once every host runs this release, remove the bucket's permissions
-  from the hosts' own identities.
+  included. Once every host runs this release and archives, checkpoint restores
+  and snapshots have worked on it, remove the bucket's permissions from the
+  hosts' own identities. Keep them until then: a rollback to the previous
+  release needs them.
 - **Rollout.** Deploy hosts and the control plane together, as for every
   release. Until the control plane is replaced, a host of this release has
   every archive request answered 404 and handles it as a failed S3 request:
@@ -81,9 +83,9 @@ hosts.
   nothing until it is redeployed.
 - **Migration.** `0147_host_archive_namespace` adds the nullable
   `agent_runner_hosts.archive_namespace` column, where the control plane records
-  the one lifecycle archive namespace a host's credential may use, the first it
-  names after enrolling (the SHA-256 digest of its Compose project name, which
-  is not secret), and changes no row. It waits at most five seconds for the
+  the one lifecycle archive namespace a host's credential may use, the first
+  named by a lifecycle request granted to it after enrolling (the SHA-256
+  digest of its Compose project name, which is not secret), and changes no row. It waits at most five seconds for the
   table's lock, which heartbeats contend for, and fails without a change when it
   cannot get it; apply it again. The control plane being replaced never reads
   the column, so it serves on this revision until its replacement does. The

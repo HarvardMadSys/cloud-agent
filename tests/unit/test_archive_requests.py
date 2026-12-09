@@ -412,22 +412,76 @@ async def _first_refusal(access: RecordingAccess, *operations: dict[str, Any]):
     return await first_refusal(access, "runner-a", [_plan(op) for op in operations])
 
 
-async def test_a_lifecycle_write_needs_the_hosts_namespace_and_the_sandbox_at_its_generation():
+async def test_a_lifecycle_write_needs_the_sandbox_at_its_generation_and_the_hosts_namespace():
     access = RecordingAccess()
 
     assert await _first_refusal(access, _put(INITIAL, "initial")) is None
     assert access.asked == [
-        ("pin_archive_namespace", {"host": "runner-a", "namespace_sha256": NAMESPACE}),
         (
             "holds_sandbox",
             {"host": "runner-a", "sandbox_sha256": SANDBOX_SHA256, "generation": 2},
         ),
+        ("pin_archive_namespace", {"host": "runner-a", "namespace_sha256": NAMESPACE}),
     ]
 
     other_namespace = RecordingAccess(pin_archive_namespace=False)
     refused = await _first_refusal(other_namespace, _put(INITIAL, "initial"))
     assert refused is not None and "namespace" in refused[1]
-    assert [name for name, _ in other_namespace.asked] == ["pin_archive_namespace"]
+    assert [name for name, _ in other_namespace.asked] == [
+        "holds_sandbox",
+        "pin_archive_namespace",
+    ]
+
+
+async def test_a_refused_request_records_no_namespace():
+    # The pin records a host's first namespace, so it is asked only once the
+    # whole batch has passed every other check.
+    not_held = RecordingAccess(holds_sandbox=False)
+    refused = await _first_refusal(not_held, _put(INITIAL, "initial"))
+    assert (
+        refused is not None
+        and refused[1] == "this host does not hold that sandbox at that generation"
+    )
+    assert [name for name, _ in not_held.asked] == ["holds_sandbox"]
+
+    later_refused = RecordingAccess(building_snapshot=False)
+    refused = await _first_refusal(
+        later_refused, _put(INITIAL, "initial"), _put(SNAPSHOT, "checkpoint")
+    )
+    assert refused is not None and refused[0].target.key == SNAPSHOT
+    assert [name for name, _ in later_refused.asked] == ["holds_sandbox", "building_snapshot"]
+
+
+async def test_a_batch_naming_two_namespaces_is_refused_before_either_is_recorded():
+    elsewhere = lifecycle_object_key(
+        namespace_sha256=hashlib.sha256(b"another-project").hexdigest(),
+        sandbox_sha256=SANDBOX_SHA256,
+        generation=2,
+        phase="final",
+    )
+    access = RecordingAccess()
+
+    refused = await _first_refusal(access, _put(INITIAL, "initial"), _put(elsewhere, "final"))
+
+    assert refused is not None and refused[0].target.key == elsewhere
+    assert refused[1] == "the batch names more than one namespace"
+    assert "pin_archive_namespace" not in [name for name, _ in access.asked]
+
+
+async def test_the_parts_of_a_lifecycle_upload_ask_for_its_namespace_once():
+    part = {
+        "action": "upload_part",
+        "key": INITIAL,
+        "upload_id": "upload-1",
+        "content_length": MIB,
+        "checksum_sha256": CHECKSUM,
+    }
+    access = RecordingAccess()
+
+    parts = [{**part, "part_number": number} for number in range(1, 4)]
+    assert await _first_refusal(access, *parts) is None
+
+    assert [name for name, _ in access.asked] == ["holds_sandbox", "pin_archive_namespace"]
 
 
 async def test_a_checkpoint_write_needs_the_sandbox_and_no_namespace():

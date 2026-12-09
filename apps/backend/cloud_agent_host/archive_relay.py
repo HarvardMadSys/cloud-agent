@@ -28,6 +28,7 @@ group's final archive, and this stays up until Compose replaces the stack.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import secrets
@@ -128,7 +129,8 @@ def create_app(
         batch = await _batch(request)
         if isinstance(batch, Response):
             return batch
-        credential = load_credential()
+        # Off the event loop: it may read the credential file.
+        credential = await asyncio.to_thread(load_credential)
         if not credential:
             logger.warning(
                 "archive request relayed before the host enrolled",

@@ -148,7 +148,12 @@ def plan_operation(operation: ArchiveOperation, policy: SandboxArchivePolicy) ->
 async def entitlement_refusal(
     access: HostPoolRepository, host: str, planned: PlannedOperation
 ) -> str | None:
-    """Why ``host`` may not make ``planned`` now, or ``None`` when it may."""
+    """Why ``host`` may not make ``planned`` now, or ``None`` when it may.
+
+    Every question here only reads. A lifecycle key's namespace is checked
+    by :func:`first_refusal` once the whole batch has passed, because the
+    first namespace a host is granted is recorded.
+    """
     target = planned.target
     if planned.entitlement == "write":
         if target.kind == "snapshot":
@@ -157,10 +162,6 @@ async def entitlement_refusal(
             ):
                 return "this host is not building that environment snapshot"
             return None
-        if target.kind == "lifecycle" and not await access.pin_archive_namespace(
-            host=host, namespace_sha256=target.namespace_sha256
-        ):
-            return "the key names a namespace other than this host's"
         if not await access.holds_sandbox(
             host=host, sandbox_sha256=target.sandbox_sha256, generation=target.generation
         ):
@@ -188,7 +189,10 @@ async def first_refusal(
     """The first operation ``host`` may not make, with the reason; ``None`` when it may make all.
 
     The parts of one upload share a key, so each distinct object and
-    entitlement is checked once.
+    entitlement is checked once. The lifecycle keys' namespace is checked
+    last, and only for a batch that passed everything else: the first one a
+    host is granted after enrolling is recorded, so a refused request
+    records none.
     """
     checked: set[tuple[str, str, str | None]] = set()
     for operation in planned:
@@ -199,6 +203,22 @@ async def first_refusal(
         if reason is not None:
             return operation, reason
         checked.add(identity)
+    return await _namespace_refusal(access, host, planned)
+
+
+async def _namespace_refusal(
+    access: HostPoolRepository, host: str, planned: Sequence[PlannedOperation]
+) -> tuple[PlannedOperation, str] | None:
+    """Hold a granted batch's lifecycle keys to the host's one namespace, recording a first."""
+    lifecycle = [operation for operation in planned if operation.target.kind == "lifecycle"]
+    if not lifecycle:
+        return None
+    namespace = lifecycle[0].target.namespace_sha256
+    for operation in lifecycle:
+        if operation.target.namespace_sha256 != namespace:
+            return operation, "the batch names more than one namespace"
+    if not await access.pin_archive_namespace(host=host, namespace_sha256=namespace):
+        return lifecycle[0], "the key names a namespace other than this host's"
     return None
 
 

@@ -9,6 +9,7 @@ authenticated by its ``aht.`` credential against its live row just before.
 from __future__ import annotations
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState
+from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.repositories.environment_snapshots import DELETION_LEASE_S
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.environment_snapshots import owner_hash
@@ -64,6 +65,18 @@ SELECT EXISTS (
 )
 """
 
+# The build of a snapshot, by the host running it, as ``record_capture``
+# accepts its receipt: a prebuild run still running, not cancelled, and
+# holding its slot there (its lease current, not past the longest a run may
+# last).
+_BUILDING_SNAPSHOT_SQL = f"""
+SELECT s.user_id FROM agent_environment_snapshots s
+JOIN agent_environment_runs r ON r.id = s.run_id
+WHERE s.id = $1 AND s.state = 'building' AND s.host = $2
+  AND r.host = $2 AND r.purpose = 'prebuild' AND r.state = 'running'
+  AND NOT r.cancel_requested AND {env_run_holds_slot("r")}
+"""
+
 _DELETING_SNAPSHOT_SQL = """
 SELECT EXISTS (
     SELECT 1 FROM agent_environment_snapshots
@@ -84,12 +97,14 @@ class ArchiveAccessMixin(HostPoolBase):
 
         The namespace is the SHA-256 digest of the host deployment's Compose
         project name, which is not secret and which hosts may share. The first
-        lifecycle request after enrollment records the one it names, and every
-        later request must name the same, so the host's credential is held to
-        that one namespace. What keeps a host out of another host's lifecycle
-        archives is :meth:`holds_sandbox`. Of two first requests that race, the
-        second waits on the row lock, writes nothing, and is answered from what
-        the first recorded.
+        lifecycle request granted after enrollment records the one it names,
+        and every later request must name the same, so the host's credential
+        is held to that one namespace. It is asked only once a request has
+        passed every other check, so a refused request records nothing. What
+        keeps a host out of another host's lifecycle archives is
+        :meth:`holds_sandbox`. Of two first requests that race, the second
+        waits on the row lock, writes nothing, and is answered from what the
+        first recorded.
         """
         async with self._pool.acquire() as conn:
             pinned = await conn.fetchval(_NAMESPACE_SQL, host)
@@ -126,14 +141,17 @@ class ArchiveAccessMixin(HostPoolBase):
         return bool(restoring)
 
     async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
-        """Whether ``host`` claimed the run that builds this snapshot, for its own owner."""
+        """Whether ``host`` builds this snapshot for its own owner, under the run's live lease.
+
+        Writes are signed only while the build could still make the snapshot
+        ready. Once its run is cancelled, ends, loses its lease or outlasts
+        the longest a run may last, none are, even while the snapshot still
+        reads ``building``. An upload the host leaves behind is reaped by the
+        bucket's ``AbortIncompleteMultipartUpload`` rule, as for a host that
+        vanishes mid-upload.
+        """
         async with self._pool.acquire() as conn:
-            user_id = await conn.fetchval(
-                "SELECT user_id FROM agent_environment_snapshots "
-                "WHERE id = $1 AND state = 'building' AND host = $2",
-                snapshot_id,
-                host,
-            )
+            user_id = await conn.fetchval(_BUILDING_SNAPSHOT_SQL, snapshot_id, host)
         return isinstance(user_id, str) and owner_hash(user_id) == owner_sha256
 
     async def usable_snapshot(

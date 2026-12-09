@@ -548,8 +548,10 @@ class HostPoolRepository(Protocol):
     async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
         """Whether ``namespace_sha256`` is the lifecycle namespace of ``host``.
 
-        A host's first lifecycle request records the namespace it names; every
-        later one must name the same. Re-enrollment clears it.
+        The first call for a host records the namespace it names; every later
+        one must name the same. Callers ask only once a request has passed
+        every other check, so a refused request records nothing.
+        Re-enrollment clears it.
         """
         ...
 
@@ -562,7 +564,7 @@ class HostPoolRepository(Protocol):
         ...
 
     async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
-        """Whether ``host`` was assigned to build the environment snapshot ``snapshot_id``."""
+        """Whether ``host`` builds the environment snapshot ``snapshot_id`` under a live lease."""
         ...
 
     async def usable_snapshot(

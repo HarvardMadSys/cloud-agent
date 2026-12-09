@@ -4,7 +4,8 @@ Each answer is read from the live rows when a host asks for a signed request,
 so these follow a group, a restore, a snapshot build and a snapshot deletion
 through the changes that end a host's entitlement: another host claiming the
 group, the restoring attempt's lease running out, the restore finishing, a
-build ending, a deletion lease passing to another host.
+build's lease running out or the build being cancelled, a deletion lease
+passing to another host.
 """
 
 from __future__ import annotations
@@ -174,17 +175,30 @@ async def test_a_restore_whose_lease_ran_out_reads_nothing(job_pool, job_store: 
     )
 
 
-async def test_a_snapshot_is_written_only_by_the_host_building_it_for_its_owner(
-    job_pool, job_store: Storage, monkeypatch
-):
+async def _queued_snapshot(job_pool, job_store: Storage, monkeypatch) -> str:
+    """Queue one prebuild of Alice's environment; return its snapshot id."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     await enable_snapshot_archives(job_store)
     await environment_host(job_store)
     env = await save(job_store, script="npm ci")
     binding = await environment_binding(job_store, job_pool, env)
-    snapshot_id = await job_store.environment_snapshots.queue_prebuild(
+    return await job_store.environment_snapshots.queue_prebuild(
         user_id="alice", binding_id=binding, repo="org/repo", base_sha="c" * 40
     )
+
+
+async def _building_snapshot(job_pool, job_store: Storage, monkeypatch):
+    """Queue one prebuild and have the environment host claim its run; return both."""
+    snapshot_id = await _queued_snapshot(job_pool, job_store, monkeypatch)
+    run = await claim_environment_run(job_store)
+    assert await job_store.environment_snapshots.capture_target(run, "environment-host")
+    return snapshot_id, run
+
+
+async def test_a_snapshot_is_written_only_by_the_host_building_it_for_its_owner(
+    job_pool, job_store: Storage, monkeypatch
+):
+    snapshot_id = await _queued_snapshot(job_pool, job_store, monkeypatch)
     hosts = job_store.host_pool
     # Queued: no host builds it yet.
     assert not await hosts.building_snapshot(
@@ -202,6 +216,57 @@ async def test_a_snapshot_is_written_only_by_the_host_building_it_for_its_owner(
     )
     assert not await hosts.building_snapshot(
         host="runner-a", owner_sha256=owner_hash("alice"), snapshot_id=snapshot_id
+    )
+
+
+async def test_a_snapshot_build_whose_lease_ran_out_writes_nothing(
+    job_pool, job_store: Storage, monkeypatch
+):
+    snapshot_id, run = await _building_snapshot(job_pool, job_store, monkeypatch)
+    hosts = job_store.host_pool
+    assert await hosts.building_snapshot(
+        host="environment-host", owner_sha256=owner_hash("alice"), snapshot_id=snapshot_id
+    )
+
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_runs SET lease_expires_at = NOW() - INTERVAL '1 second' "
+            "WHERE id = $1",
+            run["id"],
+        )
+
+    # The snapshot still reads building until the reaper fails it, but its
+    # build no longer holds a lease.
+    async with job_pool.acquire() as conn:
+        state = await conn.fetchval(
+            "SELECT state FROM agent_environment_snapshots WHERE id = $1", snapshot_id
+        )
+    assert state == "building"
+    assert not await hosts.building_snapshot(
+        host="environment-host", owner_sha256=owner_hash("alice"), snapshot_id=snapshot_id
+    )
+
+
+async def test_a_cancelled_snapshot_build_writes_nothing(job_pool, job_store: Storage, monkeypatch):
+    snapshot_id, run = await _building_snapshot(job_pool, job_store, monkeypatch)
+    hosts = job_store.host_pool
+    assert await hosts.building_snapshot(
+        host="environment-host", owner_sha256=owner_hash("alice"), snapshot_id=snapshot_id
+    )
+
+    await job_store.environments.cancel_environment_run("alice", run["id"])
+
+    # The run keeps its slot and lease until its cleanup is confirmed, but a
+    # cancelled build can no longer make the snapshot ready.
+    async with job_pool.acquire() as conn:
+        cancelled = await conn.fetchrow(
+            "SELECT state, cleanup_complete, lease_expires_at > NOW() AS leased "
+            "FROM agent_environment_runs WHERE id = $1",
+            run["id"],
+        )
+    assert dict(cancelled) == {"state": "cancelled", "cleanup_complete": False, "leased": True}
+    assert not await hosts.building_snapshot(
+        host="environment-host", owner_sha256=owner_hash("alice"), snapshot_id=snapshot_id
     )
 
 

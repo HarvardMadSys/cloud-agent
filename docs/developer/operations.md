@@ -1892,15 +1892,15 @@ the host. Each key is checked against what the host holds at that moment:
 - lifecycle archives of a sandbox it holds, at the generation it holds it;
 - checkpoints written for a group it holds, or read by the host restoring a
   group from that exact object and version, under the attempt's live lease;
-- environment snapshots it is building, one a live attempt of its may start
-  from, or one whose deletion it was handed.
+- environment snapshots it is building, under its build's live lease, one a
+  live attempt of its may start from, or one whose deletion it was handed.
 
 A lifecycle key also names a namespace: the SHA-256 digest of the host's Compose
-project name, which is not secret and which hosts may share. The host's first
-lifecycle request after enrolling pins its credential to the namespace it names,
-and later requests must name the same. What keeps one host out of another's
-lifecycle archives is the sandbox and generation it must hold, not the
-namespace.
+project name, which is not secret and which hosts may share. The first
+lifecycle request granted to the host after it enrolls pins its credential to
+the namespace it names, and later requests must name the same; a refused
+request pins nothing. What keeps one host out of another's lifecycle archives
+is the sandbox and generation it must hold, not the namespace.
 
 Anything else refuses the whole batch with 403 `archive_request_refused`, logged
 with the host, action, key and reason. A removed or revoked host's credential
@@ -1921,6 +1921,8 @@ request, never as a missing object or a failed condition.
   not compare the declared size with the object it assembles;
 - replace a sandbox's final lifecycle archive, while bucket versioning keeps the
   older versions;
+- have writes signed for up to a minute after bucket versioning is suspended,
+  since the control plane reuses an `Enabled` answer for 60 seconds;
 - use the URLs it was already given for up to 5 minutes after it is removed or
   revoked.
 
