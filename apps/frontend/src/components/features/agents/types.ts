@@ -342,6 +342,11 @@ export interface AgentJob {
   failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
   /** How many files the owner attached to this turn's message; absent for none. */
   attachmentCount?: number;
+  /**
+   * A transcript page's bounded copy of the turn: its prompt may be cut short,
+   * and its files and goal are left out.
+   */
+  threadPreview?: true;
   repo: string;
   baseRef?: string;
   baseSha: string;

@@ -229,10 +229,17 @@ function sameValue(left: unknown, right: unknown): boolean {
   );
 }
 
-/** How many files the owner attached to the turn's message, when it had any. */
-function attachmentFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount'> {
+/**
+ * What sending the turn's message again needs to know: how many files it
+ * carried, and whether this record is a transcript page's bounded copy, whose
+ * prompt may be cut short and whose files are left out.
+ */
+function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'threadPreview'> {
   const count = job.attachments?.length ?? 0;
-  return count > 0 ? { attachmentCount: count } : {};
+  return {
+    ...(count > 0 ? { attachmentCount: count } : {}),
+    ...(job.thread_preview ? { threadPreview: true } : {}),
+  };
 }
 
 export function toDisplayJob(job: AgentJobApi, options: AdaptOptions = {}): AgentJob {
@@ -282,7 +289,7 @@ function adaptJob(
     conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
-    ...attachmentFields(job),
+    ...messageFields(job),
     // A temporary workspace has no repository; it is keyed and grouped under
     // the reserved project key instead (see `temporaryWorkspace`).
     repo: projectKey(job.repo),

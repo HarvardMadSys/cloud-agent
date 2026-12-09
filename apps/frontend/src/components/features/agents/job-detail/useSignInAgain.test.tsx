@@ -173,6 +173,15 @@ describe('the sign-in a turn that failed for want of it offers', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
+  it('asks for the message by hand when the page holds only a bounded copy of its turn', () => {
+    // A transcript page's copy may have lost the prompt's end and its files.
+    const { result } = render(failedTurn({ thread_preview: true }));
+    expect(result.current.outcome?.resend).toBe('manual');
+    act(() => result.current.outcome?.onSignIn());
+    act(() => result.current.signedIn());
+    expect(submitThreadMessage).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['another failure', failedTurn({ detail: 'agent exited 1: boom' }), CONFIG],
     ['a turn still running', failedTurn({ state: 'running', detail: null }), CONFIG],

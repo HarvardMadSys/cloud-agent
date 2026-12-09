@@ -29,9 +29,11 @@ export function signInResendRequestId(threadId: string, jobId: string): string {
  * again by itself only as the conversation's latest turn with nothing waiting
  * behind it, and only when it is the owner's own words: a goal round's prompt
  * is the platform's. Its files cannot go with it: each upload belongs to the
- * one message it was attached to.
+ * one message it was attached to. Nor can a transcript page's bounded copy of
+ * the turn send it: that copy may have lost the prompt's end and its files.
  */
 function resendOf(job: AgentJob, queue: PendingQueue): OutcomeSignIn['resend'] {
+  if (job.threadPreview) return 'manual';
   if (job.attachmentCount) return 'files';
   const latest = queue.loaded && queue.latestJobId === job.id && queue.messages.length === 0;
   return latest && !job.goalTurn && job.prompt?.trim() ? 'auto' : 'manual';
@@ -58,6 +60,10 @@ export function useSignInAgain({
   onError: (message: string) => void;
 }): { outcome: OutcomeSignIn | undefined; signedIn: () => void } {
   const t = useT();
+  // Armed by the card's button. It outlives a login that fails: the card says
+  // the message goes once its owner is signed in, so a later sign-in in this
+  // chat that succeeds still sends it. The server sends nothing if the
+  // conversation has moved on meanwhile.
   const resend = useRef<Resend | null>(null);
   const latest = useRef({ threadId: job.threadId, queue, onError, t });
   latest.current = { threadId: job.threadId, queue, onError, t };

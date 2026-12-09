@@ -47,4 +47,10 @@ describe('a turn that failed for want of a sign-in', () => {
     expect(toDisplayJob({ ...JOB, attachments: [] }, {}).attachmentCount).toBeUndefined();
     expect(toDisplayJob(JOB, {}).attachmentCount).toBeUndefined();
   });
+
+  it('knows a transcript page’s bounded copy of the turn, which may lack both', () => {
+    expect(toDisplayJob({ ...JOB, thread_preview: true }, {}).threadPreview).toBe(true);
+    expect(toDisplayJob({ ...JOB, thread_preview: false }, {}).threadPreview).toBeUndefined();
+    expect(toDisplayJob(JOB, {}).threadPreview).toBeUndefined();
+  });
 });

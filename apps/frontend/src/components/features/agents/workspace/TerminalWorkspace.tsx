@@ -106,6 +106,8 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The workspace whose listing has answered, so that its cap is known.
+  const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
   // Translated as it is shown, so the listing below needs no `t`, and a
   // change of language says a failure already on screen again.
   const [error, setError] = useState<Message | null>(null);
@@ -147,6 +149,7 @@ export function TerminalWorkspace({
     focusTabRef.current = null;
     setError(null);
     setLoadFailed(false);
+    setListedWorkspace(null);
     setLoading(false);
     setBusy(false);
     loadedWorkspaceRef.current = null;
@@ -185,6 +188,7 @@ export function TerminalWorkspace({
         const items = response.terminals;
         setMaxInputBytes(response.max_input_bytes);
         setMaxSessions(response.max_sessions);
+        setListedWorkspace(requestWorkspace);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened
@@ -300,17 +304,47 @@ export function TerminalWorkspace({
     }
   }
 
-  // A sign-in the page asked for starts once, as soon as a terminal can open.
-  const startSignIn = useRef(create);
-  startSignIn.current = create;
+  /**
+   * Show the sign-in still running here, or start one. Two logins at once
+   * would race for the same callback and the same login file. False when
+   * neither can happen yet.
+   */
+  function signInHere(): boolean {
+    const open = sessions.find(
+      (session) => signInIdsRef.current.has(session.id) && !hasExited(session, exitedIds),
+    );
+    if (open) {
+      const pane = visibleIds.indexOf(open.id);
+      select(pane < 0 ? 0 : pane, open.id, 'terminal');
+      return true;
+    }
+    if (!canCreate || busy) return false;
+    void create('new', 0, true);
+    return true;
+  }
+
+  // A sign-in the page asked for starts once, as soon as it can: after this
+  // workspace's listing has answered, so that its cap is known, and while a
+  // slot is free.
+  const startSignIn = useRef(signInHere);
+  startSignIn.current = signInHere;
   const offersSignIn = Boolean(signIn);
+  const listed = listedWorkspace === workspaceKey;
   useEffect(() => {
     if (signInRequest === undefined || handledSignInRef.current === signInRequest) return;
-    if (!offersSignIn || !canCreate || busy) return;
+    if (!offersSignIn || !listed || !startSignIn.current()) return;
     handledSignInRef.current = signInRequest;
     onSignInRequestHandled?.(signInRequest);
-    void startSignIn.current('new', 0, true);
-  }, [signInRequest, offersSignIn, canCreate, busy, onSignInRequestHandled]);
+  }, [
+    signInRequest,
+    offersSignIn,
+    listed,
+    canCreate,
+    busy,
+    sessions,
+    exitedIds,
+    onSignInRequestHandled,
+  ]);
 
   async function kill(terminalId: string) {
     if (busy) return;
@@ -321,6 +355,8 @@ export function TerminalWorkspace({
     setError(null);
     try {
       await deleteAgentTerminal(requestJobId, terminalId);
+      // A login closed before it finished is no sign-in, whatever it reports later.
+      signInIdsRef.current.delete(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
@@ -384,7 +420,9 @@ export function TerminalWorkspace({
         signIn={signIn}
         canCreate={canCreate}
         busy={busy}
-        onSignIn={() => void create('new', 0, true)}
+        onSignIn={() => {
+          signInHere();
+        }}
       />
       {error ? (
         <p
