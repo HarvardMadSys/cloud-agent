@@ -84,6 +84,7 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.drivers import DialectRuntime, InputOutcome
+    from cloud_agent_host.kept_logins import KeptLoginCopy
     from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal
     from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
     from cloud_agent_host.supervisor.native_session_fork import NativeSessionForkResult
@@ -584,6 +585,12 @@ class SharedChatSessionSupervisor:
     ) -> SharedTurnTelemetry:
         """Fence a turn whose sandbox manager stream disappeared before its result."""
         return self._sessions.abort_turn(thread_id, token, turn)
+
+    def kept_login(
+        self, thread_id: str, token: str, *, mark: str | None = None
+    ) -> KeptLoginCopy | None:
+        """A leased member's login when it changed since its marker; or mark ``mark``."""
+        return self._sessions.kept_login(thread_id, token, mark=mark)
 
     def settle(
         self,

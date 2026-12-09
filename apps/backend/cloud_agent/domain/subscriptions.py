@@ -7,6 +7,10 @@ vendor's terms decide whether a hosted service may, and the administrator is
 the one who has read them (see "Bring your own subscription" in
 ``docs/developer/operations.md``).
 
+Where the vendor does not forbid it, a third switch keeps each owner's
+sign-in across their chats (``cloud_agent_shared.kept_logins``), also off by
+default.
+
 The models are the administrator's list, never verified: nobody but the
 owner's own CLI can reach the vendor with their sign-in. A model the vendor
 does not offer that owner fails on the vendor's answer, in the turn.
@@ -52,6 +56,11 @@ def models_key(runtime: str) -> str:
     return f"subscription.{_key(runtime)}.models"
 
 
+def keep_key(runtime: str) -> str:
+    """The setting that keeps owners' ``runtime`` sign-ins across their chats."""
+    return f"subscription.{_key(runtime)}.keep_sign_in"
+
+
 #: What each vendor's terms say about a hosted service, for its switch's
 #: description. The operations guide quotes them.
 _TERMS: dict[str, str] = {
@@ -86,6 +95,24 @@ _TERMS: dict[str, str] = {
 }
 
 
+#: What each vendor's terms say about a platform keeping its users' sign-ins,
+#: for the keep switch's description. Only vendors that do not forbid it.
+_KEEP_TERMS: dict[str, str] = {
+    "codex": (
+        "Ask OpenAI whether your Sign in with ChatGPT approval covers keeping owners' "
+        "sign-ins as well."
+    ),
+    "grok": (
+        "xAI publishes no rule for or against a platform keeping its users' Grok sign-ins; "
+        "check xAI's terms for your deployment."
+    ),
+    "muse": (
+        "Meta's terms keep Muse Code's sign-in for Muse Code itself: ask Meta for written "
+        "permission to keep it as well."
+    ),
+}
+
+
 def _valid_models(value: str) -> bool:
     try:
         clean_models(split_models(value))
@@ -94,7 +121,14 @@ def _valid_models(value: str) -> bool:
     return True
 
 
-def _settings(vendor: SubscriptionVendor) -> tuple[Setting, Setting]:
+def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
+    # Where the vendor forbids a platform storing its sign-in, nothing can
+    # keep it, and the switch says only that the login is never stored.
+    stored = (
+        "unless the next setting keeps it, this service never reads, stores or forwards it"
+        if vendor.kept_login_file
+        else "this service never reads, stores or forwards it"
+    )
     return (
         Setting(
             enabled_key(vendor.runtime),
@@ -108,7 +142,7 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, Setting]:
                 f"instead of a model connection. The owner signs in to {vendor.agent} itself, "
                 "in a terminal inside each chat's sandbox. The login is kept in that sandbox's "
                 "memory, never on its disk, so it lasts while the sandbox runs and the owner "
-                "signs in again after it stops; this service never reads, stores or forwards it. "
+                f"signs in again after it stops; {stored}. "
                 f"{_TERMS.get(vendor.runtime, '')} Read the operations guide's "
                 '"Bring your own subscription" section before turning this on. Turning it '
                 "off stops new turns on it; a running turn finishes."
@@ -128,6 +162,29 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, Setting]:
                 f"{vendor.agent} takes them. Nothing verifies them: a model a subscription "
                 "does not include fails in the turn with the vendor's answer."
             ),
+        ),
+        *((_keep_setting(vendor),) if vendor.kept_login_file else ()),
+    )
+
+
+def _keep_setting(vendor: SubscriptionVendor) -> Setting:
+    return Setting(
+        keep_key(vendor.runtime),
+        f"Keep owners' {vendor.agent} sign-ins across their chats",
+        CATEGORY,
+        False,
+        kind="boolean",
+        apply_mode="next_operation",
+        description=(
+            f"Keeps each owner's {vendor.agent} sign-in, so they sign in to {vendor.account} "
+            "once rather than in every chat. At the end of each turn, the one file "
+            f"{vendor.agent} keeps its login in is copied out of the chat's sandbox and stored "
+            "encrypted with the server's credential key; the owner's other chats start with it. "
+            "Nothing else of the agent's state is kept. Owners see and forget it under "
+            "Settings → Models. Any chat of the owner can change the sign-in their other chats "
+            "then start with, and two chats refreshing it at the same moment can sign the owner "
+            f"out. {_KEEP_TERMS.get(vendor.runtime, '')} Turning this off deletes every kept "
+            f"{vendor.agent} sign-in."
         ),
     )
 
@@ -191,6 +248,7 @@ __all__ = [
     "SubscriptionOffer",
     "configured_subscription",
     "enabled_key",
+    "keep_key",
     "models_key",
     "subscription_efforts",
 ]

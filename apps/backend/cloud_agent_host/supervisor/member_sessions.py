@@ -26,6 +26,11 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import DialectRuntime, InputOutcome, PendingInput
+from cloud_agent_host.kept_logins import (
+    KeptLoginCopy,
+    mark_kept_login,
+    read_kept_login,
+)
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
@@ -809,6 +814,36 @@ class MemberSessions:
         ):
             return None
         return receipt[1]
+
+    def kept_login(
+        self, thread_id: str, token: str, *, mark: str | None = None
+    ) -> KeptLoginCopy | None:
+        """A leased member's login when it changed since its marker; or mark ``mark``.
+
+        Only between turns, while the turn that ended holds the member's
+        lease, and only for a process on its owner's subscription. The file is
+        read and the marker written as the member, outside the lock: the
+        lease keeps every other turn off the member meanwhile.
+        """
+        with self._state.lock:
+            group, member = self._state.leased_member(thread_id, token)
+            if member.current_turn is not None:
+                raise SessionBusy("cannot copy a member's login while its turn is running")
+            transport = member.transport
+            if transport is None or not transport.launch.inference_subscription:
+                raise SandboxError("no process of this member runs on its owner's sign-in")
+            launch = transport.launch
+            spec = group.spec
+        who = {
+            "slot_id": launch.slot_id,
+            "thread_id": thread_id,
+            "user_uid": MEMBER_UID_BASE + launch.slot_id,
+            "user_gid": self._manager.backend.gid,
+        }
+        if mark is not None:
+            mark_kept_login(self._manager, spec, digest=mark, **who)
+            return None
+        return read_kept_login(self._manager, spec, runtime_id=launch.runtime_id, **who)
 
     def settle(
         self,

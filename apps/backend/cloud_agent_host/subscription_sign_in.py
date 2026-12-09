@@ -12,7 +12,9 @@ place in order (:data:`_LOGIN_PLACE`), as the member, then runs the CLI's own
 command.
 
 Nothing here reads the login: the check asks the CLI's own status command,
-and only its exit status is used.
+and only its exit status is used. Where a deployment keeps an owner's sign-in
+across their chats, ``cloud_agent_host.kept_logins`` copies the one login file
+in and out; a sign-in here removes the chat's marker once it succeeds.
 
 See ``cloud_agent_shared.subscriptions`` for the vocabulary and "Subscription
 sign-in" in ``docs/developer/operations.md``.
@@ -34,6 +36,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxSpec, runtime_bin_dir
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import PRIVATE_MEMBER_STATE_ROOTS
+from cloud_agent_shared.kept_logins import KEPT_LOGIN_MARKER
 from cloud_agent_shared.subscriptions import (
     SIGN_IN_REQUIRED,
     SubscriptionVendor,
@@ -88,6 +91,13 @@ _LOGIN_PLACE = (
 )
 
 
+# Around the CLI's own login command, for an agent whose sign-in a deployment
+# may keep: once the command succeeds, the chat's login descends from no kept
+# one, so its marker goes (``cloud_agent_shared.kept_logins``). A login
+# command that fails leaves the marker as it was.
+_UNMARK_AFTER = 'marker="$1"; shift; "$@" || exit; rm -f -- "$marker"'
+
+
 class SubscriptionSignInRequired(DriverError):
     """The member's CLI holds no login of its owner's: the turn cannot start.
 
@@ -95,13 +105,21 @@ class SubscriptionSignInRequired(DriverError):
     machine-readable reason, so the web app can offer sign-in next to it.
     """
 
-    def __init__(self, vendor: SubscriptionVendor) -> None:
-        """Name the agent, the account and the way to sign in."""
+    def __init__(self, vendor: SubscriptionVendor, *, kept: bool = False) -> None:
+        """Name the agent, the account, the way to sign in and how long it lasts.
+
+        ``kept``: the deployment keeps the owner's sign-in across their chats,
+        so one sign-in serves them all.
+        """
+        lasts = (
+            "Your other chats then start signed in too."
+            if kept
+            else "A sign-in lasts while this chat's sandbox runs."
+        )
         super().__init__(
             f"{vendor.agent} is not signed in to {vendor.account} in this chat. Open this "
             f"chat's Terminal tab, choose Sign in to {vendor.account}, finish signing in "
-            "there, and send your message again. A sign-in lasts while this chat's sandbox "
-            f"runs. ({SIGN_IN_REQUIRED})"
+            f"there, and send your message again. {lasts} ({SIGN_IN_REQUIRED})"
         )
         self.vendor = vendor
 
@@ -211,12 +229,14 @@ def require_signed_in(
     thread_id: str,
     user_uid: int,
     user_gid: int,
+    kept: bool = False,
 ) -> dict[str, str]:
     """Refuse to start a member's CLI that its owner has not signed in; else its env.
 
     Puts the login's place in order, then runs the CLI's own status command as
     the member, with the member's own home: exit status 0 is signed in,
-    anything else is not. The output is not read and not kept. A CLI with no
+    anything else is not. The output is not read and not kept. ``kept``: the
+    deployment keeps the owner's sign-in, which the refusal says. A CLI with no
     status command (Grok Build) only has its login's place put in order: its
     session says itself, when it starts, whether anyone is signed in. Returns
     the CLI's launch environment ``env`` with where its login is kept, and
@@ -242,9 +262,9 @@ def require_signed_in(
     if result.returncode != 0:
         if not vendor.status:
             raise DriverError(f"{vendor.agent}'s sign-in could not be put in place in its sandbox")
-        raise SubscriptionSignInRequired(vendor)
-    kept = {name: value for name, value in env.items() if name not in vendor.clear_env}
-    return {**kept, **login_env(vendor, login_dir)}
+        raise SubscriptionSignInRequired(vendor, kept=kept)
+    passed = {name: value for name, value in env.items() if name not in vendor.clear_env}
+    return {**passed, **login_env(vendor, login_dir)}
 
 
 def sign_in_argv(runtime_id: str, binary: str, login_dir: str) -> list[str]:
@@ -283,15 +303,18 @@ def sign_in_spec(base_env: dict[str, str], sign_in: TerminalSignIn) -> SandboxSp
         vendor.home_env: home,
         **login_env(vendor, login_dir),
     }
+    command = sign_in_argv(sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary, login_dir)
+    if vendor.kept_login_file:
+        command = [
+            "/bin/sh",
+            "-c",
+            _UNMARK_AFTER,
+            "sh",
+            f"{login_dir}/{KEPT_LOGIN_MARKER}",
+            *command,
+        ]
     return SandboxSpec(
-        argv=login_place_argv(
-            vendor,
-            home=home,
-            login_dir=login_dir,
-            argv=sign_in_argv(
-                sign_in.runtime_id, get_runtime(sign_in.runtime_id).binary, login_dir
-            ),
-        ),
+        argv=login_place_argv(vendor, home=home, login_dir=login_dir, argv=command),
         workdir=CHAT_WORKDIR,
         env=env,
         member_slot=sign_in.slot_id,

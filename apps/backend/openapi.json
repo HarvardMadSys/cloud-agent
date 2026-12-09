@@ -4058,6 +4058,14 @@
             "title": "Kept Models",
             "type": "boolean"
           },
+          "kept_sign_in_runtimes": {
+            "description": "The runtime ids among `subscription_sources`' agents whose owner sign-in this deployment keeps across the owner's chats: the owner signs in once, in any chat, and the others start signed in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept Sign In Runtimes",
+            "type": "array"
+          },
           "mcp_connections": {
             "description": "MCP servers this deployment offers. Empty means none are configured.",
             "items": {
@@ -17089,6 +17097,44 @@
         "title": "JoinRequestResponse",
         "type": "object"
       },
+      "KeptLogin": {
+        "additionalProperties": false,
+        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.\n\nPresent only while the deployment keeps that agent's sign-in. ``content``\nis the login file in base64 and ``digest`` its SHA-256, both only when a\nsign-in is kept. The file is the owner's credential: masked in every\ndurable output of the turn and written only into the member's tmpfs.",
+        "properties": {
+          "content": {
+            "default": "",
+            "maxLength": 87384,
+            "title": "Content",
+            "type": "string"
+          },
+          "digest": {
+            "default": "",
+            "pattern": "^([0-9a-f]{64})?$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "runtime": {
+            "maxLength": 32,
+            "title": "Runtime",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "kept",
+              "none",
+              "forgotten"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "state"
+        ],
+        "title": "KeptLogin",
+        "type": "object"
+      },
       "KeptModelOfferView": {
         "description": "Models the sign-in provider keeps for this deployment that a connection could add.",
         "properties": {
@@ -17136,6 +17182,53 @@
           "offers"
         ],
         "title": "KeptModelOffers",
+        "type": "object"
+      },
+      "KeptSignIn": {
+        "description": "One agent whose sign-in is kept for the owner; never the sign-in itself.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "kept_at": {
+            "format": "date-time",
+            "title": "Kept At",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "agent",
+          "account",
+          "kept_at"
+        ],
+        "title": "KeptSignIn",
+        "type": "object"
+      },
+      "KeptSignInList": {
+        "description": "The owner's kept sign-ins, in runtime order.",
+        "properties": {
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptSignIn"
+            },
+            "title": "Kept",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "KeptSignInList",
         "type": "object"
       },
       "LatestContext": {
@@ -26828,6 +26921,16 @@
             "title": "Job Id",
             "type": "string"
           },
+          "kept_login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptLogin"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mcp_bindings": {
             "description": "Aliases of the MCP connections this job may reach through the control-plane relay. The runner passes them to the runtime adapter; it never learns their addresses or their credentials.",
             "items": {
@@ -27231,6 +27334,55 @@
           "cancel_requested"
         ],
         "title": "WorkerHeartbeatResponse",
+        "type": "object"
+      },
+      "WorkerKeepLoginRequest": {
+        "additionalProperties": false,
+        "description": "A chat's login file, which changed since the chat last took or gave one.",
+        "properties": {
+          "base_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Digest"
+          },
+          "content": {
+            "maxLength": 87384,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "runtime": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "content"
+        ],
+        "title": "WorkerKeepLoginRequest",
+        "type": "object"
+      },
+      "WorkerKeepLoginResponse": {
+        "description": "Whether the copy is now the owner's kept sign-in.",
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "WorkerKeepLoginResponse",
         "type": "object"
       },
       "WorkerMeasurementRequest": {
@@ -46201,6 +46353,108 @@
         ]
       }
     },
+    "/v1/agent/subscription-logins": {
+      "get": {
+        "description": "The agents whose sign-in this deployment keeps for the owner, and since when.",
+        "operationId": "list_kept_sign_ins_v1_agent_subscription_logins_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptSignInList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Kept Sign Ins",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}": {
+      "delete": {
+        "description": "Forget the owner's kept sign-in to ``runtime``.\n\nThe owner's chats stop starting with it: each one still holding it drops\nit when its agent next starts, and signs in again on its own.",
+        "operationId": "forget_kept_sign_in_v1_agent_subscription_logins__runtime__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Kept Sign In",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
     "/v1/agent/team-invitations/claim": {
       "post": {
         "description": "Ask to join with a link; the owner or an admin still has to approve.\n\nHolding the link grants nothing by itself. Claiming makes it this\naccount's: another account presenting it afterwards is refused.",
@@ -50257,6 +50511,72 @@
           }
         },
         "summary": "Worker Settle Thread Sandbox"
+      }
+    },
+    "/v1/agent/worker/jobs/{job_id}/subscription-login": {
+      "post": {
+        "description": "Keep a chat's changed login for its owner, unless another chat's change came first.\n\n``kept: false`` too while the deployment does not keep that agent's\nsign-in or cannot encrypt it: the chat keeps its own, as before.",
+        "operationId": "worker_keep_login_v1_agent_worker_jobs__job_id__subscription_login_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerKeepLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerKeepLoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Keep Login"
       }
     },
     "/v1/agent/worker/jobs/{job_id}/terminals/resume": {

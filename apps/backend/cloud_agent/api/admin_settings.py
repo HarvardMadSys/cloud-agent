@@ -15,10 +15,11 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.kept_logins import purge_unkept_logins
 from cloud_agent.deployment import site_content
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, SettingsRepository
+    from cloud_agent.ports import AuditRepository, SettingsRepository, SubscriptionLoginRepository
 
 
 class _SettingsStorage(Protocol):
@@ -26,6 +27,7 @@ class _SettingsStorage(Protocol):
 
     settings: SettingsRepository
     audit: AuditRepository
+    subscription_logins: SubscriptionLoginRepository
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -137,6 +139,8 @@ async def update_settings(
             status_code=503,
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
+    # A sign-in the deployment no longer keeps is no longer stored either.
+    await purge_unkept_logins(storage)
     current_view = _settings_view(revision, encoded)
     defaults = {
         definition["key"]: definition["default"] for definition in current_view["definitions"]

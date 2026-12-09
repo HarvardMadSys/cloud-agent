@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import secrets
 import shlex
 from dataclasses import dataclass, field, replace
@@ -25,7 +26,12 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxManager,
     ChatSandboxSpec,
 )
-from cloud_agent_host.container.sandbox import SANDBOX_PATH, SandboxProcess, runtime_bin_dir
+from cloud_agent_host.container.sandbox import (
+    SANDBOX_PATH,
+    SandboxError,
+    SandboxProcess,
+    runtime_bin_dir,
+)
 from cloud_agent_host.drivers import (
     DialectRuntime,
     DriverError,
@@ -37,6 +43,7 @@ from cloud_agent_host.drivers import (
     TurnResult,
 )
 from cloud_agent_host.github_relay_env import relay_configured
+from cloud_agent_host.kept_logins import sync_kept_login
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facet import PrepareContext
 from cloud_agent_host.launch.facets import PREPARE_ORDER, facet_differences, launch_facets
@@ -76,6 +83,7 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.environment import BoundEnvironment
+    from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 
 #: The dialect a resident transport is speaking; the transport only reads the
@@ -88,6 +96,8 @@ _SessionRuntimeT = TypeVar("_SessionRuntimeT", bound=DialectRuntime)
 _FacetT = TypeVar("_FacetT", bound="LaunchFacet")
 #: The launch's own process-fixed identity, compared before its facets and
 #: after them, in the order a refused reuse reports them.
+logger = logging.getLogger("cloud_agent_host.resident_transport")
+
 _IDENTITY_FIELDS = ("thread_id", "runtime_id", "runtime_version", "model", "reasoning_effort")
 _SLOT_FIELDS = ("slot_id",)
 
@@ -174,6 +184,12 @@ class ResidentLaunch:
     # given, ``credential`` is empty, and the CLI runs on the login its owner
     # stored for its member (``cloud_agent_host.subscription_sign_in``).
     inference_subscription: str = ""
+    # On a subscription whose sign-in the deployment keeps: what is kept for
+    # the owner, taken into the member's login dir before the CLI starts
+    # (``cloud_agent_host.kept_logins``). Not fixed at process start: a live
+    # process serves a turn whatever is kept now, and only a new one takes
+    # it. The owner's credential, never in a repr.
+    kept_login: KeptLogin | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if not self.thread_id or not self.runtime_id or not self.model:
@@ -190,6 +206,10 @@ class ResidentLaunch:
             self.credential or self.inference_relayed or self.inference_client_protocol
         ):
             raise ValueError("a subscription launch carries no key, relay or translation")
+        if self.kept_login is not None and (
+            not self.inference_subscription or self.kept_login.runtime != self.runtime_id
+        ):
+            raise ValueError("a kept sign-in comes only with its own agent's subscription")
         if self.slot_id < 0:
             raise ValueError("resident slot id cannot be negative")
         if self.residency_generation < 0:
@@ -637,6 +657,47 @@ class ResidentTransportFactory:
             )
         return base_env, environment.inference_script
 
+    def _take_kept_login(
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, kept: KeptLogin, uid: int
+    ) -> None:
+        """Take the owner's kept sign-in into the member's login dir, or drop a forgotten one.
+
+        A step that fails leaves the chat's own login as it was: the CLI's own
+        check judges that next, and the owner is asked to sign in only if it
+        holds none.
+        """
+        try:
+            action = sync_kept_login(
+                self._manager,
+                spec,
+                kept,
+                slot_id=launch.slot_id,
+                thread_id=launch.thread_id,
+                user_uid=uid,
+                user_gid=self._manager.backend.gid,
+            )
+        except (SandboxError, DriverError, ValueError) as exc:
+            logger.warning(
+                "kept sign-in was not taken into the chat",
+                extra={
+                    "event": "shared_member_kept_login_failed",
+                    "thread_id": launch.thread_id,
+                    "resident_slot_id": launch.slot_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+        if action is not None:
+            logger.info(
+                "kept sign-in synced into the chat",
+                extra={
+                    "event": "shared_member_kept_login_synced",
+                    "thread_id": launch.thread_id,
+                    "resident_slot_id": launch.slot_id,
+                    "action": action,
+                },
+            )
+
     def _launch_context(
         self,
         spec: ChatSandboxSpec,
@@ -702,6 +763,11 @@ class ResidentTransportFactory:
                         user_gid=self._manager.backend.gid,
                     )
                 self._prepare_runtime_helpers(spec, launch)
+                if launch.kept_login is not None:
+                    # Once per process start from a claim, after the reap: what
+                    # the claim says is kept is what the control plane held
+                    # when this turn began.
+                    self._take_kept_login(spec, launch, launch.kept_login, uid)
                 reaped = True
             if launch.inference_subscription:
                 # The owner's own login, kept on the member's own tmpfs: without
@@ -716,6 +782,7 @@ class ResidentTransportFactory:
                     thread_id=launch.thread_id,
                     user_uid=uid,
                     user_gid=self._manager.backend.gid,
+                    kept=launch.kept_login is not None,
                 )
             pidfile = f"{MEMBER_TMPFS_ROOT}/{launch.slot_id}/resident-{secrets.token_hex(16)}.pid"
             argv, env = steps.with_platform_instructions(argv, env, instructions)
