@@ -167,8 +167,31 @@ async def test_the_manifest_names_this_deployment_and_asks_for_no_webhook():
         "default_events": [],
         "default_permissions": flow.PERMISSIONS,
     }
-    for needed in ("contents", "pull_requests", "workflows", "repository_creation"):
+    for needed in ("contents", "pull_requests", "repository_creation"):
         assert flow.PERMISSIONS[needed] == "write"
+    assert "workflows" not in flow.PERMISSIONS
+
+
+async def test_the_app_asks_for_these_permissions_and_none_over_workflow_files():
+    """Without ``workflows``, GitHub refuses a push that creates or changes a workflow.
+
+    An owner's user token holds only what both the App and the owner may do. A
+    workflow pushed from a sandbox would run with the repository's secrets and
+    a write token, and could do with it what the GitHub relay refuses. Reruns
+    and cancels of existing runs need ``actions``, which stays.
+    """
+    started = await _start(_Store())
+
+    assert started["manifest"]["default_permissions"] == {
+        "actions": "write",
+        "checks": "read",
+        "contents": "write",
+        "issues": "write",
+        "metadata": "read",
+        "pull_requests": "write",
+        "repository_creation": "write",
+        "statuses": "read",
+    }
 
 
 async def test_an_organization_gets_its_own_page_and_a_private_app_stays_private():

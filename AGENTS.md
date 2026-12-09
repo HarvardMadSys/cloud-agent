@@ -303,6 +303,15 @@ platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
 ([operations](docs/developer/operations.md#the-github-relay)).
 
+An agent cannot change a workflow file or dispatch a workflow: the App has no
+`workflows` permission, so GitHub refuses a push that creates or changes a file
+under `.github/workflows/`, and the relay refuses a dispatch. Accepted: a push
+still runs the repository's existing workflows on the pushed code, with
+whatever secrets and token permissions those workflows give it, so deploy
+credentials belong in protected environments. An administrator who grants the
+App `workflows` themselves accepts that a sandbox can then run any workflow it
+writes with the repository's secrets.
+
 ### Owner environment credentials
 
 An owner may deliberately inject personal variables and Secrets through a

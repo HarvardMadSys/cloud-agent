@@ -73,6 +73,9 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
         ("POST", "/repos/owner/repo/issues/7/comments"),
         ("POST", "/repos/owner/repo/pulls/7/comments/9/replies"),
         ("POST", "/repos/owner/repo/actions/runs/5/rerun-failed-jobs"),
+        ("POST", "/repos/owner/repo/actions/runs/5/rerun"),
+        ("POST", "/repos/owner/repo/actions/runs/5/cancel"),
+        ("POST", "/repos/owner/repo/actions/jobs/9/rerun"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/feature/x"),
         ("GET", "/user"),
         ("GET", "/rate_limit"),
@@ -80,6 +83,19 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
 )
 def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
     assert _api(method, path).outcome is Outcome.CREDENTIAL
+
+
+@pytest.mark.parametrize("workflow", ["deploy.yml", "release.yaml", "1234"])
+def test_dispatching_a_workflow_is_refused(workflow):
+    """A dispatch starts a deploy or a release on any ref, with that workflow's secrets.
+
+    A rerun or a cancel acts on a run that already exists, with the workflow
+    file it already used, and stays allowed (above).
+    """
+    rest = f"/actions/workflows/{workflow}/dispatches"
+    decision = _api("POST", "/repos/owner/repo" + rest)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == f"POST {rest} is not something this session may do to its repository"
 
 
 @pytest.mark.parametrize(

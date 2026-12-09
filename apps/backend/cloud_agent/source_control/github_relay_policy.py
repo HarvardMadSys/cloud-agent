@@ -80,6 +80,11 @@ _API_REPO = re.compile(rf"^/repos/(?P<owner>{_NAME})/(?P<repo>{_NAME})(?P<rest>/
 #: work of opening, updating, reviewing, checking and merging a pull request,
 #: and of the issues around it. Matched against the path after
 #: ``/repos/{owner}/{repo}``. Anything not listed is refused.
+#:
+#: Rerunning or cancelling a workflow run is listed; dispatching a workflow is
+#: not. A rerun acts on a run that already exists, with the workflow file that
+#: run already used. A dispatch starts any workflow that takes one, a deploy or
+#: a release, on whatever ref the caller names, with that workflow's secrets.
 _N = r"[0-9]+"
 _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
     (frozenset(methods), re.compile(f"^{pattern}$"))
@@ -106,7 +111,6 @@ _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
         ({"POST"}, rf"/check-suites/{_N}/rerequest"),
         ({"POST"}, rf"/actions/runs/{_N}/(rerun|rerun-failed-jobs|cancel)"),
         ({"POST"}, rf"/actions/jobs/{_N}/rerun"),
-        ({"POST"}, r"/actions/workflows/[^/]+/dispatches"),
         ({"POST"}, r"/git/(blobs|trees|commits|refs)"),
         ({"PATCH"}, r"/git/refs/heads/.+"),
         ({"POST"}, r"/merges"),

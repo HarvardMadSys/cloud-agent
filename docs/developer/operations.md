@@ -1202,8 +1202,17 @@ control plane (issue #47):
 
 **App permissions.** Checkout, pushes and pull requests need `contents: write` and
 `pull_requests: write`; an owner's user token holds only what both the App and
-the owner may do. Without `workflows`, GitHub refuses a push that changes a file
-under `.github/workflows/`. For **Create repository** in the pickers, also grant
+the owner may do. `actions: write` lets an agent rerun or cancel a workflow run;
+the relay refuses dispatching a workflow. Do not grant `workflows`. Without it,
+GitHub refuses a push that creates or changes a file under `.github/workflows/`,
+so an agent cannot push a workflow of its own, which GitHub would run with the
+repository's secrets and a write token able to do what the relay refuses, such
+as pushing tags, deleting branches and publishing releases. An App that already
+has `workflows` keeps it until an administrator removes it in the App's
+settings on GitHub. An administrator who grants or keeps it accepts that a
+sandbox can run any workflow it writes with the repository's secrets
+([AGENTS.md §7](../../AGENTS.md#github)). For **Create repository** in the
+pickers, also grant
 **Repository creation: write**; GitHub also accepts the broader
 **Administration: Read and write** (see GitHub's
 [repository creation permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-repository-creation)).
@@ -1271,7 +1280,8 @@ In the conversation's repository it also refuses:
   branch;
 - any other API write that is not on its allowlist, which holds the work of
   opening, updating, reviewing, checking and merging a pull request, and of the
-  issues around it;
+  issues around it: rerunning or cancelling a workflow run is on it,
+  dispatching a workflow is not;
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts;
@@ -1300,8 +1310,10 @@ To turn it on:
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
-GitHub's push protection and the repository's CI still apply
-([AGENTS.md §7](../../AGENTS.md#github)).
+GitHub's push protection and the repository's CI still apply. A push runs the
+repository's existing workflows on the pushed code, with whatever secrets and
+token permissions those workflows give it, so keep deploy credentials in
+protected environments ([AGENTS.md §7](../../AGENTS.md#github)).
 
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull

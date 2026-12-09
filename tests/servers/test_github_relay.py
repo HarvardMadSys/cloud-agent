@@ -305,6 +305,8 @@ async def test_a_placeholder_without_a_running_turn_buys_nothing():
         ("PATCH", "https://api.github.com/repos/owner/repo"),
         ("GET", "https://api.github.com/repos/owner/repo/actions/secrets"),
         ("DELETE", "https://api.github.com/repos/owner/repo/git/refs/heads/dev"),
+        # A deploy or release workflow, started on any ref with its secrets.
+        ("POST", "https://api.github.com/repos/owner/repo/actions/workflows/deploy.yml/dispatches"),
     ],
 )
 async def test_refused_requests_never_reach_github(method, url):
