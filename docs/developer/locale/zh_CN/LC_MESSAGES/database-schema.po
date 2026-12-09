@@ -257,7 +257,8 @@ msgstr ""
 #: ../developer/database-schema.md:135
 msgid ""
 "Owners' credentials (GitHub and GitLab tokens, MCP tokens, model "
-"connection keys, SSH server keys and environment values) are encrypted "
+"connection keys, SSH server keys, environment values and kept subscription "
+"sign-ins) are encrypted "
 "under the `source_control_encryption_key` setting, and managed-server "
 "credentials under `compute_encryption_key`. Both settings are generated "
 "on first start, or imported once from "
@@ -268,7 +269,7 @@ msgid ""
 "which the database never holds ([operations](operations.md#recovery-"
 "access-and-the-settings-root-key))."
 msgstr ""
-"所有者的凭据（GitHub 和 GitLab 令牌、MCP 令牌、模型连接密钥、SSH 服务器密钥和环境变量值）用 "
+"所有者的凭据（GitHub 和 GitLab 令牌、MCP 令牌、模型连接密钥、SSH 服务器密钥、环境变量值和保留的订阅登录）用 "
 "`source_control_encryption_key` 设置加密，托管服务器的凭据用 `compute_encryption_key` "
 "加密。这两个设置在首次启动时生成，或者从 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` 和 "
 "`AGENT_COMPUTE_SECRET_KEY` 导入一次，保存在 `agent_settings` "
@@ -1863,6 +1864,26 @@ msgstr "在会自己创建账号的服务商那里代表某个所有者的随机
 
 #: ../developer/database-schema.md
 msgid "`0144_model_account_handles.py`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid "`agent_subscription_logins`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One owner's sign-in to one agent on their own subscription (Codex, Grok "
+"Build or Muse Code), kept across their chats: the agent's login file, "
+"encrypted, and its SHA-256, which a chat's copy replaces only from the "
+"version it names. Forgetting the sign-in, or an administrator no longer "
+"keeping that agent's, clears both and keeps the row."
+msgstr ""
+"某个所有者用自己的订阅登录某个 agent（Codex、Grok Build 或 Muse Code）后，在其各个对话之间保留的登录：该 agent "
+"的登录文件（已加密）及其 SHA-256；对话提交的副本只有基于当前保存的版本时才会替换它。忘记该登录，或管理员不再保留该 agent "
+"的登录时，两者都会被清除，行本身保留。"
+
+#: ../developer/database-schema.md
+msgid "`0145_subscription_logins.py`"
 msgstr ""
 
 #: ../developer/database-schema.md

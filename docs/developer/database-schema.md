@@ -133,7 +133,8 @@ are kept.
   domain that names the kind of credential (`apps/backend/cloud_agent/crypto/`),
   so a value stored as one kind cannot be decrypted as another.
 - Owners' credentials (GitHub and GitLab tokens, MCP tokens, model connection
-  keys, SSH server keys and environment values) are encrypted under the
+  keys, SSH server keys, environment values and kept subscription sign-ins)
+  are encrypted under the
   `source_control_encryption_key` setting, and managed-server credentials
   under `compute_encryption_key`. Both settings are generated on first start,
   or imported once from `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` and
@@ -449,6 +450,7 @@ current or the connection is disabled or deleted.
 | `agent_model_connection_residencies` | The owner connection, and its `credential_revision`, that one conversation's agent process started with. | `baseline/connections.py` |
 | `agent_model_connection_scan_keys` | An encrypted copy of a key handed to a sandbox group, one per group, connection and key revision, kept with the group even after the connection is deleted. Nothing reads it. | `baseline/connections.py` |
 | `agent_model_account_handles` | The random handle that stands for one owner at a provider that makes accounts: made on the owner's first one-click setup and sent unchanged after, so the provider comes back to the account it made. `claimed_until` is the owner's setup claim, which keeps two setups at once from each being issued a key. | `0144_model_account_handles.py` |
+| `agent_subscription_logins` | One owner's sign-in to one agent on their own subscription (Codex, Grok Build or Muse Code), kept across their chats: the agent's login file, encrypted, and its SHA-256, which a chat's copy replaces only from the version it names. Forgetting the sign-in, or an administrator no longer keeping that agent's, clears both and keeps the row. | `0145_subscription_logins.py` |
 | `agent_operator_model_connections` | One provided-model connection: the deployment's own endpoint and key, whose models every admitted owner can use through the model relay. The key never reaches a sandbox. | `baseline/connections.py` |
 | `agent_operator_connection_residencies` | The provided connection, and its `credential_revision`, that one conversation's agent process started with. | `baseline/connections.py` |
 | `agent_operator_model_limits` | Despite its name, no limit: the prices of one model of a provided connection, per million tokens. A model without a row has its use recorded in tokens only. | `baseline/connections.py` |
