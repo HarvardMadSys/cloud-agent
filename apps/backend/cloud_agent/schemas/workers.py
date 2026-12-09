@@ -19,6 +19,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportVersion,
     _HostVersionMenu,
 )
+from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    KeptLogin,
+)
 from cloud_agent_shared.model_connections import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ModelConnectionAccess,
 )
@@ -254,6 +257,10 @@ class WorkerClaimResponse(BaseModel):
     #: The owner's own model connection this turn runs on, key included. The
     #: control plane hands a claim out only with one.
     model_connection: ModelConnectionAccess | None = Field(None, repr=False)
+    #: On a subscription whose sign-in the deployment keeps across its owner's
+    #: chats: what is kept for the owner, the login file included. Absent
+    #: otherwise, and the turn runs on its chat's own sign-in.
+    kept_login: KeptLogin | None = Field(None, repr=False)
 
     #: How many uploads this whole conversation holds, not just this turn.
     #: A host with zero here skips the upload fetch entirely, which is every

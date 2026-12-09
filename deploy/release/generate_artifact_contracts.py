@@ -96,7 +96,7 @@ def render_schema(source: str) -> str:
 def render_publish_matrix() -> str:
     lines: list[str] = []
     for entry in catalog.artifacts():
-        cell = entry.matrix_cell()
+        cell = entry.matrix_cell(publish=True)
         lines.extend(
             [
                 f"          - name: {cell['name']}",

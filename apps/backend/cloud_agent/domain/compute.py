@@ -8,11 +8,14 @@ import hashlib
 import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: Connection status recorded when the provider refuses the saved credential
 #: itself (``credential_invalid``). Saving a new credential, a passing check or
@@ -29,6 +32,54 @@ CREDENTIAL_REJECTED_REASON = {
         "then press Check."
     ),
 }
+
+#: What each code a node's preflight, deployment or readiness check reports
+#: means, and what to change before trying again. Operations, the server check
+#: and the admin view show these texts only, never output from the node.
+BOOTSTRAP_REASONS = {
+    "supported_os": "Use Ubuntu 22.04, 24.04 or 26.04.",
+    "architecture": "The deployment requires x86-64.",
+    "privileged_deploy": (
+        "The SSH user needs passwordless sudo: add a NOPASSWD rule for it in /etc/sudoers.d."
+    ),
+    "kvm": (
+        "KVM is required for sandbox isolation: use bare metal or a virtual machine "
+        "with nested virtualization (/dev/kvm)."
+    ),
+    "docker": "Install Docker or enable prerequisite installation.",
+    "compose": "Docker Compose is unavailable.",
+    "data_mount_unavailable": (
+        "Sandbox storage must be a writable mount point, such as a mounted data disk. "
+        "On a machine with one disk, bind the folder onto itself in /etc/fstab."
+    ),
+    "data_mount_conflict": "Sandbox storage conflicts with an existing mount or retained daemon data.",
+    "data_mount_failed": "The selected sandbox storage could not be prepared.",
+    "machine_identity_changed": "The verified machine identity has changed.",
+    "deployment_identity_conflict": (
+        "The node already holds a different deployment. Inspect the node; a retry will not replace it."
+    ),
+    "unsafe_deployment_path": (
+        "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
+    ),
+    "invalid_deployment_archive": (
+        "The deployment bundle contains an unsafe entry. Fix the deployment profile before retrying."
+    ),
+    "prerequisites_update_failed": "The node could not refresh its package repositories.",
+    "prerequisites_install_failed": "The node could not install the required packages.",
+    "docker_start_failed": "Docker could not be started.",
+    "kata_install_failed": "The pinned Kata runtime could not be installed.",
+    "host_deployment_failed": "The Host deployment recipe failed.",
+    "host_readiness_failed": "The deployed Host did not pass its readiness checks.",
+}
+
+
+def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
+    """Describe the codes of ours, in order; anything else a node said is dropped."""
+    return [
+        {"code": code, "message": BOOTSTRAP_REASONS[code]}
+        for code in codes
+        if code in BOOTSTRAP_REASONS
+    ]
 
 
 class ComputeRefusal(Exception):

@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Body, Depends
 
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.sandbox_incidents import DRAIN_SCRIPT, SandboxIncidents
+from cloud_agent_host.sandbox_incidents import (
+    DRAIN_REPLY_MAX_BYTES,
+    DRAIN_SCRIPT,
+    SandboxIncidents,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -50,6 +54,7 @@ def sandbox_incidents_for(
                 input_bytes=request,
                 user_uid=ROOT_UID,
                 user_gid=manager.backend.gid,
+                max_stdout_bytes=DRAIN_REPLY_MAX_BYTES,
             )
         except SandboxError:
             return None

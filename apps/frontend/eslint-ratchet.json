@@ -280,16 +280,19 @@
       }
     },
     {
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
+      "rules": {
+        "complexity": ["error", 46]
+      }
+    },
+    {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
       "rules": {
         "complexity": ["error", 48]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/environment/EnvironmentDialog.tsx"
-      ],
+      "files": ["src/components/features/agents/environment/EnvironmentDialog.tsx"],
       "rules": {
         "complexity": ["error", 49]
       }

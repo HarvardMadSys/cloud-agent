@@ -19,6 +19,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.unit.test_chat_group_network import _NAMESPACE, FakeDocker, FakeGuard, _config
 
+from cloud_agent_host.container import chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
     CHAT_SANDBOX_LABEL,
@@ -61,9 +62,10 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
     """A running Kata group on its bridge, behind the real supervisor and endpoints.
 
     ``docker.calls`` records every Docker CLI process a request starts: the
-    lifecycle's own calls, and the execs that go through subprocess, which
-    run a short local process in their place. ``proofs`` records each group
-    network proof, the one a start makes of a running container included.
+    lifecycle's own calls, and the execs that go through subprocess or a
+    bounded capture, which run a short local process in their place.
+    ``proofs`` records each group network proof, the one a start makes of a
+    running container included.
     ``stopped_groups`` more groups are retained, stopped, each with a bridge.
     """
     config = _config()
@@ -98,6 +100,7 @@ def _hot_kata_workspace(monkeypatch, *, stopped_groups: int = 0):
 
     monkeypatch.setattr(subprocess, "run", exec_run)
     monkeypatch.setattr(subprocess, "Popen", exec_popen)
+    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", exec_run)
     # Ready for the running boot, which this Docker model starts without a StartedAt.
     ready = {"ready": True, "container_id": "sandbox-container", "boot_id": ""}
     monkeypatch.setattr(EnvironmentPreparation, "status", lambda *_args: ready)

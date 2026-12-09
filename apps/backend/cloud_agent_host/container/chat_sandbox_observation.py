@@ -57,6 +57,9 @@ GUEST_OBSERVER_PROBE_ATTEMPTS = 3
 #: Long enough for the observer's poll loop, its ring drain and its first status
 #: publication to get clear of whatever was still starting behind them.
 GUEST_OBSERVER_PROBE_RETRY_S = 2.0
+#: What one fixed observer script's exec may hold of stdout: a journal slice at
+#: its bound, and the publications printed beside it.
+OBSERVER_REPLY_MAX_BYTES = guest_observer.MAX_OBSERVATION_BYTES + 64 * 1024
 
 
 class _ObserverProbeRace(SandboxError):
@@ -359,7 +362,9 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         fenced exactly like the observation read is: the device, inode and size
         must all still describe the same journal, because a restarted observer
         would otherwise hand back bytes from a different file under the same
-        path and silently restart the counters.
+        path and silently restart the counters. One read holds at most what
+        one observation may, :data:`~guest_observer.MAX_OBSERVATION_BYTES`; a
+        longer backlog is the next read's, from the offset this one ended at.
         """
         if not cursor.available or not cursor.journal_ino:
             return b"", cursor.offset
@@ -374,11 +379,13 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 str(cursor.offset),
                 str(cursor.journal_dev),
                 str(cursor.journal_ino),
+                str(guest_observer.MAX_OBSERVATION_BYTES),
             ],
             workdir="/",
             timeout_s=timeout_s,
             user_uid=0,
             user_gid=0,
+            max_stdout_bytes=guest_observer.MAX_OBSERVATION_BYTES,
         )
         if getattr(result, "returncode", 1) != 0:
             detail = getattr(result, "stderr", b"")
@@ -477,6 +484,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 timeout_s=timeout_s,
                 user_uid=0,
                 user_gid=0,
+                max_stdout_bytes=OBSERVER_REPLY_MAX_BYTES,
             )
 
         def privileged(
@@ -617,6 +625,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 timeout_s=5,
                 user_uid=self.backend.uid,
                 user_gid=self.backend.gid,
+                max_stdout_bytes=bounded,
             )
             if result.returncode != 0 or len(result.stdout) > bounded:
                 raise SandboxError("tool-mark slice could not be read")

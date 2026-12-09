@@ -328,6 +328,12 @@ describe('accounts', () => {
     expect(accountName(null, null)).toBe('an account');
   });
 
+  it('says an account removed its phone number', () => {
+    expect(describeAuditEntry(entry('agent.local_account.remove_phone', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) removed its phone number',
+    );
+  });
+
   it('says an account linked or unlinked a sign-in provider', () => {
     expect(describeAuditEntry(entry('agent.local_account.link_provider', {}, about))).toBe(
       'alice@example.com (01M6DMPE…) linked a sign-in provider',

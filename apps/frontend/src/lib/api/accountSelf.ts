@@ -2,12 +2,13 @@
 // Adapted from HybridInference's settings calls (change-password, email/bind,
 // phone/bind, delete-account, preferences/locale). Each sensitive change is
 // proven again as the account signs in: its password, or a code sent to its
-// verified phone when it has none.
+// verified phone when it has none. Adding or removing a way to sign in (a
+// phone number, the provider link) is such a change too.
 import { agentApiBase } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
 import type { AccountIdentity } from './accounts';
 
-async function send<T>(method: 'POST' | 'PUT', path: string, body: object): Promise<T> {
+async function send<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body: object): Promise<T> {
   return jsonOrThrow<T>(
     await fetchWithAuth(agentApiBase, `/v1/auth/account${path}`, {
       method,
@@ -36,8 +37,14 @@ export const changePassword = (details: {
 }) => send<{ ok: boolean }>('POST', '/password', details);
 export const requestEmailBind = (email: string, proof: OwnerProof) =>
   send<{ email: string; email_verified: boolean }>('POST', '/email', { email, ...proof });
-export const bindPhone = (phone: string, code: string) =>
-  send<AccountIdentity>('POST', '/phone', { phone, code });
+/**
+ * Bind a number its `bind` code proves, confirmed by the owner: the number
+ * itself has no code to give for that until it is bound.
+ */
+export const bindPhone = (phone: string, code: string, proof: OwnerProof) =>
+  send<AccountIdentity>('POST', '/phone', { phone, code, ...proof });
+/** Remove the number: refused while it is this account's only way to sign in. */
+export const removePhone = (proof: OwnerProof) => send<AccountIdentity>('DELETE', '/phone', proof);
 export const deleteOwnAccount = (confirm: string, proof: OwnerProof) =>
   send<{ ok: boolean }>('POST', '/delete', { confirm, ...proof });
 export const saveAccountLocale = (locale: string, chosenAt?: string) =>
@@ -64,11 +71,5 @@ export async function startProviderLink(proof: OwnerProof): Promise<string> {
 }
 
 /** Unlink the provider's account: refused while it is this account's only way to sign in. */
-export async function unlinkProvider(): Promise<AccountIdentity> {
-  return jsonOrThrow<AccountIdentity>(
-    await fetchWithAuth(agentApiBase, '/v1/auth/account/provider', {
-      method: 'DELETE',
-      cache: 'no-store',
-    }),
-  );
-}
+export const unlinkProvider = (proof: OwnerProof) =>
+  send<AccountIdentity>('DELETE', '/provider', proof);

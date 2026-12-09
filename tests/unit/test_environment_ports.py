@@ -42,6 +42,7 @@ _FACETS: tuple[tuple[type[Protocol], set[str]], ...] = (
             "redact_environment_steps",
             "refresh_runtime_environment",
             "request_skip_environment_start",
+            "require_binding_access",
             "workspace_environment_view",
         },
     ),

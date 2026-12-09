@@ -23,6 +23,11 @@ PROFILE_IMAGE_CHOICE = "Choose a PNG, JPEG, or WebP image up to 2 MB."
 # holds several pictures (MPO); it opens as a JPEG, and only its first picture
 # is kept, since every accepted image is saved again as PNG below.
 _IMAGE_FORMATS = {"image/png": {"PNG"}, "image/jpeg": {"JPEG", "MPO"}, "image/webp": {"WEBP"}}
+# The only parsers Pillow may run on an upload. Left to choose, it offers the
+# bytes to every format it knows until one claims them, and that format's
+# parser reads them before the check against the declared type below. MPO has
+# no parser of its own: the JPEG one opens it.
+_IMAGE_PARSERS = ("PNG", "JPEG", "WEBP")
 
 
 class ProfileConflict(ValueError):
@@ -67,6 +72,7 @@ def sanitize_profile_image(data_url: str) -> str:
     Stored images are single-frame PNGs, at most 512 by 512. Arbitrary SVG,
     declared MIME types that disagree with the image, and oversized files are
     refused before storage. Re-encoding removes metadata and trailing payloads.
+    No parser but the PNG, JPEG and WebP ones reads the bytes.
     """
     prefix, separator, encoded = data_url.partition(",")
     media_type = prefix.removeprefix("data:").removesuffix(";base64")
@@ -83,7 +89,7 @@ def sanitize_profile_image(data_url: str) -> str:
             raise ValueError("Choose an image up to 2 MB.")
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(raw)) as source:
+            with Image.open(io.BytesIO(raw), formats=_IMAGE_PARSERS) as source:
                 if source.format not in _IMAGE_FORMATS[media_type]:
                     raise ValueError("The image format does not match its file type.")
                 if source.width * source.height > MAX_PROFILE_IMAGE_PIXELS:

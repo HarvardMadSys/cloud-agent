@@ -505,7 +505,7 @@ def test_the_worker_waits_for_a_policy_without_counting_failures(tmp_path, caplo
 def _fake_s3(monkeypatch) -> list[_Uploader]:
     uploaders: list[_Uploader] = []
 
-    def uploader(config: SandboxArchiveS3Config) -> _Uploader:
+    def uploader(config: SandboxArchiveS3Config, **_kwargs: Any) -> _Uploader:
         made = _Uploader(config)
         uploaders.append(made)
         return made

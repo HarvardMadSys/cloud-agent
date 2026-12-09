@@ -136,6 +136,14 @@ class AgentConfigResponse(BaseModel):
             "a subscription offers them."
         ),
     )
+    kept_sign_in_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `subscription_sources`' agents whose owner sign-in this "
+            "deployment keeps across the owner's chats: the owner signs in once, in any "
+            "chat, and the others start signed in."
+        ),
+    )
     plugin_runtimes: list[str] = Field(
         default_factory=list,
         description="Runtime ids that support plugins installed at sandbox initialization.",

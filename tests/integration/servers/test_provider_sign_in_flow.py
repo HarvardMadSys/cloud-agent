@@ -468,13 +468,23 @@ async def test_unlinking_keeps_another_way_in_and_ends_the_other_sessions(env, p
         await _finish(http, *provider.authorize(started.json()["authorization_url"], "gateway-dee"))
         assert (await _continue_with(elsewhere, provider, "gateway-dee")).status_code == 200
 
-        unlinked = await http.delete("/v1/auth/account/provider")
+        # A session alone does not take a way in away: the owner confirms it.
+        unproven = await http.request("DELETE", "/v1/auth/account/provider", json={})
+        assert unproven.status_code == 400
+        assert unproven.json()["detail"]["error"]["type"] == "wrong_password"
+        assert (await http.get("/v1/auth/account")).json()["provider_linked"] is True
+
+        unlinked = await http.request(
+            "DELETE", "/v1/auth/account/provider", json={"password": PASSWORD}
+        )
         assert unlinked.status_code == 200, unlinked.text
         assert unlinked.json()["provider_linked"] is False
         assert (await http.get("/v1/auth/account")).status_code == 200
         assert (await elsewhere.get("/v1/auth/account")).status_code == 401
 
-        missing = await http.delete("/v1/auth/account/provider")
+        missing = await http.request(
+            "DELETE", "/v1/auth/account/provider", json={"password": PASSWORD}
+        )
         assert missing.status_code == 404
         assert missing.json()["detail"]["error"]["type"] == "provider_not_linked"
 
@@ -487,7 +497,7 @@ async def test_unlinking_keeps_another_way_in_and_ends_the_other_sessions(env, p
 async def test_an_account_that_signs_in_only_with_the_provider_cannot_unlink_it(env, provider):
     async with _browser(env) as http:
         await _continue_with(http, provider, "gateway-only")
-        refused = await http.delete("/v1/auth/account/provider")
+        refused = await http.request("DELETE", "/v1/auth/account/provider", json={})
         assert refused.status_code == 409
         assert refused.json()["detail"]["error"]["type"] == "last_sign_in_method"
 

@@ -259,8 +259,10 @@ def create_app() -> FastAPI:
         context,
         environments,
         file_activity,
+        host_archive_requests,
         host_profiling,
         hosts,
+        kept_logins,
         mcp_connections,
         model_connections,
         model_sign_in,
@@ -304,11 +306,13 @@ def create_app() -> FastAPI:
     # on the order: no request is fully matched by routes of two routers
     # (tests/unit/test_route_order_independence.py).
     app.include_router(routes.router)
-    app.include_router(hosts.router)
-    # Host policy exchange. A sibling of the host routes rather than part of
-    # them: it is the profiling feature's own channel, it shares the same
-    # credential, and it should be removable without editing the host API.
-    app.include_router(host_profiling.router)
+    # The host routes, then two siblings under the same credential. Host policy
+    # exchange is the profiling feature's own channel, and archive access signs
+    # requests for the archive objects a host holds now, as hosts hold no S3
+    # credential of their own. Each should be removable without editing the
+    # host API.
+    for host_router in (hosts.router, host_profiling.router, host_archive_requests.router):
+        app.include_router(host_router)
     app.include_router(usage.router)
     app.include_router(owner_usage.router)
     app.include_router(context.router)
@@ -326,6 +330,7 @@ def create_app() -> FastAPI:
     app.include_router(agent_memory.router)
     app.include_router(user_profile.router)
     app.include_router(model_connections.router)
+    app.include_router(kept_logins.router)
     app.include_router(model_sign_in.router)
     app.include_router(teams.router)
     app.include_router(uploads.router)
@@ -540,7 +545,10 @@ def create_model_relay_app() -> FastAPI:
             finally:
                 # While the database is still open: a charge not written yet
                 # gets one last try before the process goes.
-                await model_relay.close_pending()
+                try:
+                    await model_relay.close_pending()
+                finally:
+                    model_relay.close_limits()
 
     app = FastAPI(
         title="Cloud Agent — model relay",

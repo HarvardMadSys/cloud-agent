@@ -26,10 +26,12 @@ from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
     InvalidSetting as InvalidSetting,
+    RefusedSettingKept,
     Setting,
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
     SettingValue,
+    _github_api_url,
     _github_install_url,
     _gitlab_redirect_uri,
     _numeric,
@@ -45,6 +47,9 @@ if TYPE_CHECKING:
 class SettingsEncryptionError(Exception):
     """Persisted settings cannot be encrypted or decrypted safely."""
 
+
+#: The operator's alert webhook, which the settings API checks before saving it.
+ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 
 SETTINGS: tuple[Setting, ...] = (
     Setting(
@@ -324,6 +329,14 @@ SETTINGS: tuple[Setting, ...] = (
         "https://api.github.com",
         env="AGENT_GITHUB_API",
         url=True,
+        https_only=True,
+        check=_github_api_url,
+        hint="Use an https:// address without a user name, password, query or fragment.",
+        keep_refused_saved_value=True,
+        description=(
+            "Where the control plane sends GitHub App, token and repository requests, and "
+            "with them the App's credentials and owners' tokens. Only https:// is accepted."
+        ),
     ),
     Setting(
         "gitlab_client_id",
@@ -390,13 +403,19 @@ SETTINGS: tuple[Setting, ...] = (
         description="Register <public API base>/v1/agent/mcp/oauth/callback/github on this app.",
     ),
     Setting(
-        "alert_webhook_url",
+        ALERT_WEBHOOK_SETTING,
         "Alert webhook URL",
         "Operations",
         "",
         env="AGENT_ALERT_WEBHOOK_URL",
         secret=True,
         url=True,
+        description=(
+            "Where queue and server alerts are posted as JSON. Every address its host resolves "
+            "to must be public: loopback, private, link-local and cloud metadata addresses, and "
+            "blocks in AGENT_EGRESS_PROTECTED_CIDRS, are refused when it is saved and when an "
+            "alert is sent. Redirects are not followed."
+        ),
     ),
     # How long a residency's lease lives between beats (design §7): the cap on
     # how long an idle resident process keeps running after its host goes
@@ -585,7 +604,7 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
         minimum_bytes_new_values_only=True,
-        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials. Once configured, rotation requires a separate re-encryption procedure.",
+        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials, and the subscription sign-ins kept for owners. Once configured, rotation requires a separate re-encryption procedure.",
     ),
     Setting(
         "compute_encryption_key",
@@ -639,7 +658,7 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         env="AGENT_TRUST_PROXY_HEADERS",
-        description="Enable only when a reverse proxy you control sits directly in front of the control plane and sets or appends X-Forwarded-For. Only its rightmost entry is recorded.",
+        description="The shipped edge is believed without this. Enable only when a reverse proxy of your own is the only way to the control plane and sets or appends X-Forwarded-For: the header is then believed from every peer. Only its rightmost entry is recorded.",
     ),
     Setting(
         "mcp_allow_private_targets",
@@ -784,6 +803,8 @@ def _decode(
     each described in ``problems`` rather than refusing every setting at once.
     A stored value short of a newer minimum length is kept: it is the key
     everything was signed or encrypted with, and the default is no key at all.
+    So is a refused value of a setting marked ``keep_refused_saved_value``:
+    its default is another destination, and its reader refuses the value.
     ``changed`` keys stay strict, so an update cannot save what this refuses.
     Decryption failures and unencrypted secrets always raise.
     """
@@ -809,6 +830,11 @@ def _decode(
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
+                values[setting.key] = value
+            elif isinstance(exc, RefusedSettingKept):
+                problems.append(
+                    f"{exc}; the saved value is kept, and is not used until it is replaced"
+                )
                 values[setting.key] = value
             else:
                 problems.append(f"{exc}; using the default instead")
@@ -879,6 +905,35 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             raise ValueError(
                 f"{SETTINGS_BY_KEY[key].label} cannot be replaced or reset without re-encrypting stored credentials"
             )
+    for setting in SETTINGS:
+        _refuse_moving_secret(setting, before, after, changed)
+
+
+def _refuse_moving_secret(
+    setting: Setting,
+    before: Mapping[str, SettingValue],
+    after: Mapping[str, SettingValue],
+    changed: Collection[str],
+) -> None:
+    """Refuse to send a saved secret where it was not entered for.
+
+    A secret is write-only, so an administrator who can change where it goes
+    must not be able to have it sent somewhere new without knowing it. A
+    change to a setting in its ``sent_to`` needs the secret entered again, or
+    cleared, in the same update; a secret that was never saved needs nothing.
+    Each submission of a secret is a new ciphertext, so entering the same
+    value again counts as entering it.
+    """
+    if not setting.sent_to or not before[setting.key] or setting.key in changed:
+        return
+    moved = [SETTINGS_BY_KEY[key].label for key in setting.sent_to if before[key] != after[key]]
+    if moved:
+        names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+        raise InvalidSetting(
+            setting.key,
+            f"Enter {setting.label} again, or clear it, to change {names}: a saved secret "
+            "is sent only where it was entered for.",
+        )
 
 
 def _parse_env_value(setting: Setting, raw: str) -> Any:

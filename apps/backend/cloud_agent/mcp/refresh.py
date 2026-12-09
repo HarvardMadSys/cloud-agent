@@ -51,7 +51,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import oauth
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.mcp.models import AuthKind, ConnectionErrorKind
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
 from cloud_agent.mcp.transports import (
     HttpMetadataFetcher,
     TransportError,
@@ -201,7 +201,7 @@ async def refresh_credential(
 
     try:
         token_request = _build_request(claimed, cipher=credential_cipher)
-        payload = await _post(token_request, policy=policy or EgressPolicy(), fetcher=fetcher)
+        payload = await _post(token_request, policy=policy or protected_policy(), fetcher=fetcher)
         tokens = oauth.parse_token_response(payload)
         merged = oauth.apply_refresh(
             {

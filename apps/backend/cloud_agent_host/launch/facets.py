@@ -10,6 +10,11 @@ first, for every runtime. Sandbox MCP admission follows, and starts the
 gateway before the slot's runner, as the sandbox MCP design requires. The
 runtime's own helpers (:class:`RuntimeFacet`) depend on the CLI, so its
 package installs them; the compatibility helper comes last.
+
+The first two (:data:`PREPARE_BEFORE_LAUNCH`) run before the member's CLI is
+configured, because what they start decides what it is told: the sandbox MCP
+server only once its admission and its gateway are in place. The others
+(:data:`PREPARE_AT_SPAWN`) run at the first spawn, after the member's reap.
 """
 
 from __future__ import annotations
@@ -31,13 +36,12 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-#: The trusted steps before a member's first spawn, in the order they run.
-PREPARE_ORDER: tuple[type[LaunchFacet], ...] = (
-    BrowserFacet,
-    SandboxMcpFacet,
-    RuntimeFacet,
-    InferenceFacet,
-)
+#: The trusted steps before a member's CLI is configured, in the order they run.
+PREPARE_BEFORE_LAUNCH: tuple[type[LaunchFacet], ...] = (BrowserFacet, SandboxMcpFacet)
+#: The trusted steps at a member's first spawn, after its reap, in the order they run.
+PREPARE_AT_SPAWN: tuple[type[LaunchFacet], ...] = (RuntimeFacet, InferenceFacet)
+#: Every trusted step before a member's CLI starts, in the order they run.
+PREPARE_ORDER: tuple[type[LaunchFacet], ...] = PREPARE_BEFORE_LAUNCH + PREPARE_AT_SPAWN
 
 
 def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:

@@ -121,7 +121,7 @@ through that facade.
 | `jobs`, `conversations`, `messages`, `goals` | Tasks, sessions, queues, questions, and goals |
 | `events`, `resources`, `workspace` | Event streams, measurements, files, terminals, and Git views |
 | `workers`, `hosts`, `admin_hosts` | Worker requests, enrollment, heartbeats, and admin host controls |
-| `archive_settings`, `audit`, `config` | Archive settings, admin audit, and advertised configuration |
+| `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
 | `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
 | `teams` | Teams, members, invitations, and join requests |
@@ -143,15 +143,15 @@ The host package groups its modules by concern. Paths below are relative to
 | `container/` | The Docker/Kata boundary: retained chat containers, their models and markers, and the exact-container identity gate |
 | `network/` | The sandbox network: this deployment's host rules, per-group bridges, and the workloads that depend on them |
 | `supervisor/` | The shared-session supervisor: one group's lifecycle, registration and reconciliation, its members and their native sessions |
-| `archive/` | Sandbox archives, restorable checkpoints, and verified deletion of stopped sandboxes |
+| `archive/` | Sandbox archives, restorable checkpoints, verified deletion of stopped sandboxes, and the S3 client whose requests the control plane signs |
 | `observe/` | The guest observer, member execution windows, tool windows, and Docker resource samples |
 | `member_setup/` | What the trusted host installs into a member before its CLI starts: plugins, MCP helpers, runtimes, trusted files |
 | `launch/`, `runtimes/`, `manager_api/` | Launch facets, the Agent CLI adapters, and the Sandbox Manager's HTTP layer |
 
 The top level keeps the process entry points (`runner.py`,
-`sandbox_manager.py`, `candidate_check.py`, and the `host_capacity` and
-`storage_attestation` commands that deployment runs inside a runner) and the
-modules several packages share, such as `claimed_job.py`,
+`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the
+`host_capacity` and `storage_attestation` commands that deployment runs inside
+a runner) and the modules several packages share, such as `claimed_job.py`,
 `control_plane_client.py`, `drivers.py`, `resident_transport.py` and
 `session_lifecycle.py`.
 

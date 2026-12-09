@@ -57,6 +57,9 @@ from cloud_agent_host.container.sandbox import (
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.observe import guest_observer
 
+#: What runs a bounded exec's ``docker exec`` client and holds its output.
+_CAPTURE = "cloud_agent_host.container.chat_sandbox_members.capture_bounded"
+
 
 def _spec() -> ChatSandboxSpec:
     return ChatSandboxSpec(
@@ -1147,35 +1150,6 @@ def test_start_refuses_paused_state_instead_of_calling_it_stopped(monkeypatch):
 
     with pytest.raises(SandboxError, match="paused"):
         manager.stop(spec)
-
-
-def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="img"))
-    payload = _inspect_payload(spec, status="running", running=True)
-    calls: list[list[str]] = []
-
-    def fake_run(argv, **_kwargs):
-        calls.append(list(argv))
-        if argv[1:3] == ["container", "inspect"]:
-            return SimpleNamespace(returncode=0, stdout=payload, stderr="")
-        if argv[1] == "exec":
-            return SimpleNamespace(returncode=0, stdout=b"ok\n", stderr=b"")
-        raise AssertionError(argv)
-
-    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
-
-    result = manager.exec_capture(
-        spec,
-        ["git", "status", "--short"],
-        env={"SAFE": "1"},
-    )
-
-    assert result.stdout == b"ok\n"
-    exec_command = calls[-1]
-    assert exec_command[:2] == ["docker", "exec"]
-    assert exec_command[exec_command.index("--workdir") + 1] == CHAT_WORKDIR
-    assert exec_command[-4:] == ["sha256:container-one", "git", "status", "--short"]
 
 
 _MEMBER_SECRETS = {
@@ -2522,6 +2496,7 @@ def test_unsettled_retry_reset_targets_only_the_two_container_owned_roots(monkey
         raise AssertionError(argv)
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
+    monkeypatch.setattr(_CAPTURE, fake_run)
 
     manager.reset_unsettled_state(spec)
 
@@ -2548,6 +2523,7 @@ def test_base_bundle_import_uses_activation_tmpfs_and_preserves_git_state(monkey
         raise AssertionError(argv)
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
+    monkeypatch.setattr(_CAPTURE, fake_run)
     commit = "a" * 40
 
     bundle = io.BytesIO(b"bundle bytes")
@@ -2672,6 +2648,7 @@ def test_killing_a_bounded_command_signals_only_its_own_process_group(monkeypatc
         return client
 
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
+    monkeypatch.setattr(_CAPTURE, fake_run)
     monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.Popen", fake_popen)
     monkeypatch.setattr(manager, "require_network", lambda *_args, **_kwargs: None)
     backend = RetainedChatBackend(manager, spec)

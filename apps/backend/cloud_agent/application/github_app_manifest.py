@@ -73,10 +73,16 @@ _HOUR_SECONDS = 3600
 _MAX_CONVERSION_BYTES = 64 * 1024
 
 #: What the platform asks of the App (``operations.md``, *App permissions*):
-#: checkout, pushes and pull requests; pushes that change workflows; the
-#: issues, reviews, checks and reruns the GitHub relay lets an agent touch; and
-#: **Create repository** in the pickers. No webhook and no events: nothing here
-#: listens to GitHub.
+#: checkout, pushes and pull requests; the issues, reviews, checks, reruns and
+#: cancels the GitHub relay lets an agent touch; and **Create repository** in
+#: the pickers. No webhook and no events: nothing here listens to GitHub.
+#:
+#: Not ``workflows``. An owner's user token holds only what both the App and
+#: the owner may do, so without it GitHub refuses any push that creates or
+#: changes a file under ``.github/workflows/``. With it, code in a sandbox
+#: could push a workflow of its own, which GitHub would run with the
+#: repository's secrets and a ``GITHUB_TOKEN`` that may do what the relay
+#: refuses: push tags, delete branches, publish releases.
 PERMISSIONS: dict[str, str] = {
     "actions": "write",
     "checks": "read",
@@ -86,7 +92,6 @@ PERMISSIONS: dict[str, str] = {
     "pull_requests": "write",
     "repository_creation": "write",
     "statuses": "read",
-    "workflows": "write",
 }
 
 # A GitHub login: letters, digits and single inner hyphens, at most 39.

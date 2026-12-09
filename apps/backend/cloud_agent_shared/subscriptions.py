@@ -7,14 +7,18 @@ the chat's sandbox, by running that CLI's own login command in a terminal the
 platform only relays. The login the CLI stores is kept on that chat member's
 own tmpfs, never in the sandbox's disk, so no checkpoint, archive, deletion
 backup or Fork copy carries it out of the sandbox; it lasts while the sandbox
-runs, and the owner signs in again after it stops. Cloud Agent never reads,
-copies or forwards it: a turn on a subscription starts the CLI with no
-platform key, no Base URL, no relay and no meter, and the CLI reaches its
-vendor with the login it holds.
+runs, and the owner signs in again after it stops. A turn on a subscription
+starts the CLI with no platform key, no Base URL, no relay and no meter, and
+the CLI reaches its vendor with the login it holds.
 
 A deployment offers it per agent, off by default: each vendor's terms decide
 whether a hosted service may (see "Bring your own subscription" in
-``docs/developer/operations.md``).
+``docs/developer/operations.md``). Where it also keeps an agent's sign-in
+(``cloud_agent_shared.kept_logins``), the one file the CLI keeps its login in
+is copied out at the end of a turn, stored encrypted by the control plane, and
+put in the owner's next chat before its CLI starts. Never for an agent whose
+vendor forbids it (``SubscriptionVendor.kept_login_file`` is ``None``);
+otherwise Cloud Agent never reads, copies or forwards the login.
 
 A turn names a subscription the way it names a connection, in
 ``model_connection_id``: ``sub_`` and the agent (``sub_claude-code``). It is
@@ -75,6 +79,14 @@ class SubscriptionVendor:
     session's own thinking-level option), in the platform's names, weakest
     first. A model it does not name runs at Auto only: no level is read from
     an id.
+
+    ``kept_login_file`` is the one file, relative to the member's login dir,
+    that holds the CLI's login and nothing else of its state, for an agent
+    whose sign-in a deployment may keep across its owner's chats
+    (``cloud_agent_shared.kept_logins``). Only that file is ever kept: the
+    rest of the CLI's state can name another endpoint or a command to run,
+    and a chat's agent can write it. ``None`` for an agent whose vendor
+    forbids a platform storing or relaying its sign-in.
     """
 
     runtime: str
@@ -97,6 +109,7 @@ class SubscriptionVendor:
     login_dir_flag: str | None = None
     session_dirs: tuple[str, ...] = ()
     model_efforts: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    kept_login_file: str | None = None
 
     def efforts(self, model: str) -> tuple[str, ...]:
         """The levels the vendor documents for ``model``; none for an id it does not name."""
@@ -162,6 +175,8 @@ CODEX_SUBSCRIPTION = SubscriptionVendor(
     # Terra left the picker on 2026-12-02).
     default_models=("gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"),
     protocol="responses",
+    # The file the link in the home points at: tokens and account id only.
+    kept_login_file="auth.json",
 )
 GROK_SUBSCRIPTION = SubscriptionVendor(
     runtime="grok",
@@ -206,6 +221,8 @@ GROK_SUBSCRIPTION = SubscriptionVendor(
     # the models the account's plan offers, from xAI's server.
     default_models=("grok-4.7", "grok-4.6", "grok-4.5"),
     protocol="chat_completions",
+    # The file ``GROK_AUTH_PATH`` names; the rest of the home stays per chat.
+    kept_login_file="auth.json",
 )
 MUSE_SUBSCRIPTION = SubscriptionVendor(
     runtime="muse",
@@ -257,6 +274,10 @@ MUSE_SUBSCRIPTION = SubscriptionVendor(
     default_models=("muse-wonder-1.0", "muse-wonder-full-1.0", "muse-spark-1.3", "muse-ember-1.0"),
     # Bookkeeping only: Meta's API is closest to chat completions.
     protocol="chat_completions",
+    # Its login alone (1.4.25's strings): never its ``settings.json``, whose
+    # endpoint settings can redirect its requests or run a bearer command, nor
+    # its skills.
+    kept_login_file="muse/auth.json",
 )
 
 ANTIGRAVITY_SUBSCRIPTION = SubscriptionVendor(

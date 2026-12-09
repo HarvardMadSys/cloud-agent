@@ -196,7 +196,8 @@ services:
       AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP: ${AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP:-0}
       AGENT_TENCENT_SES_TEMPLATE_NOTICE: ${AGENT_TENCENT_SES_TEMPLATE_NOTICE:-0}
       # The blocks the hosts add to the sandbox's protected space. Checking an
-      # owner's SSH server refuses an address in them, as the sandbox would.
+      # owner's SSH server or model connection, and dialling an MCP server,
+      # refuse an address in them, as the sandbox would.
       AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
       # The API enforces the same exact host-generation capability as the
       # deploy gate. Without this, a pending runner could claim queued work
@@ -237,7 +238,11 @@ services:
       # --- Behaviour switches ----------------------------------------------
       # Both default to the safe answer, so an operator who sets neither gets a
       # Secure cookie and an audit trail that records the peer rather than a
-      # header the caller chose.
+      # header the caller chose. The `edge` below needs no switch: the control
+      # plane believes its X-Forwarded-For, and only its, knowing it by this
+      # file's service name. Turn trust on only for a proxy of your own that is
+      # the only way to this listener: it believes the header from every peer,
+      # a host's tunnel and the web app's server included.
       AGENT_SESSION_COOKIE_SECURE: ${AGENT_SESSION_COOKIE_SECURE:-true}
       AGENT_TRUST_PROXY_HEADERS: ${AGENT_TRUST_PROXY_HEADERS:-false}
       # Serves the API schema and its docs pages on the main listener; for
@@ -385,6 +390,9 @@ services:
       # listener. Without this, health stays green but every connected server
       # is reported as unavailable at the first tool call.
       AGENT_SOURCE_CONTROL_ENCRYPTION_KEY: ${AGENT_SOURCE_CONTROL_ENCRYPTION_KEY:-}
+      # The relay dials each connected MCP server, and refuses an address in
+      # the blocks the hosts add to the sandbox's protected space.
+      AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
     volumes:
@@ -403,7 +411,8 @@ services:
   #
   # It terminates TLS for github.com and api.github.com with a certificate
   # this deployment's own CA signs (deploy/control-plane/github-relay-certs.sh);
-  # sandboxes trust that CA for those two names only. Behind a profile:
+  # sandboxes trust that CA for github.com and the names under it, which its
+  # name constraint admits, and its key stays offline. Behind a profile:
   # `COMPOSE_PROFILES=github-relay` turns it on, together with the host's
   # github-tunnel and AGENT_SANDBOX_GITHUB_RELAY_CA_FILE.
   github-relay:
@@ -468,9 +477,9 @@ services:
   # The model relay: where a turn on a connection the deployment provides
   # sends its model requests. A fourth listener of the same image, containing
   # the model relay's one catch-all route and a health check. It resolves a
-  # residency placeholder to the running turn it speaks for, counts the
-  # request against its owner's allowance, and forwards it to the provider
-  # with the deployment's key, which exists nowhere else. Always started: with
+  # residency placeholder to the running turn it speaks for, forwards the
+  # request to the provider with the deployment's key, which exists nowhere
+  # else, and records what the answer says it used. Always started: with
   # no provided connection saved in Admin → Settings → Models it refuses
   # every request, and only the hosts' model-tunnel reaches it.
   #
@@ -491,8 +500,9 @@ services:
     restart: unless-stopped
     logging: *logging
     # A relayed request holds two sockets, the tunnel's and the provider's, and
-    # the relay may hold 1,000 connections to providers (`_UPSTREAM_LIMITS` in
-    # apps/backend/cloud_agent/api/model_relay.py): more than the 1,024
+    # the relay may have 1,000 requests in flight, each with its connection to
+    # a provider (`MAX_IN_FLIGHT` in
+    # apps/backend/cloud_agent/api/_model_relay_limits.py): more than the 1,024
     # descriptors a container can otherwise start with, past which every new
     # socket fails.
     ulimits:
@@ -576,6 +586,11 @@ services:
   # is what lets the session cookie travel; two hostnames would not.
   #
   # Enable with `COMPOSE_PROFILES=edge` (or `--profile edge`). Loopback by default, like every other published port here: the tunnel is on this host.
+  #
+  # It records each client's own address: the tunnel connects from a private
+  # address, whose X-Forwarded-For it believes (edge.nginx.conf), and the
+  # control plane believes the edge's, finding it by this service's name.
+  # Keep the name `edge`: under another one the control plane believes nobody.
   edge:
     profiles: [edge]
     # Each third-party image here (this one, pgAdmin's, Postgres's) is named by

@@ -122,7 +122,7 @@
     "tests/unit/test_runtime_version_selection.py": 2,
     "tests/unit/test_sandbox_archive_bundle.py": 5,
     "tests/unit/test_sandbox_archive_runtime.py": 3,
-    "tests/unit/test_sandbox_archive_s3.py": 8,
+    "tests/unit/test_sandbox_archive_s3.py": 7,
     "tests/unit/test_sandbox_archive_settings.py": 1,
     "tests/unit/test_sandbox_archives.py": 8,
     "tests/unit/test_sandbox_checkpoints.py": 13,

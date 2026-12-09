@@ -28,6 +28,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
+#: What the rollout inventory's exec may hold of stdout: the 4,096 children it
+#: may name, each at the longest id it accepts, as the ASCII JSON a Codex id
+#: makes, with room to spare. An inventory past this is stopped and fails.
+INVENTORY_MAX_BYTES = 2 * 1024 * 1024
+
 
 class CodexMember(MemberLaunch):
     """Codex's steps: its private home, MCP relay policy, plugins and instructions."""
@@ -193,6 +198,7 @@ print(json.dumps(sorted(children), separators=(",", ":")))
         timeout_s=30,
         user_uid=MEMBER_UID_BASE + source_launch.slot_id,
         user_gid=manager.backend.gid,
+        max_stdout_bytes=INVENTORY_MAX_BYTES,
     )
     if result.returncode != 0:
         raise DriverError(

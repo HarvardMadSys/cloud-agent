@@ -20,12 +20,19 @@ that package but not the web service, so the shared package is the one place
 both can import it from. Host modules pass structured fields the text format
 discards — ``extra={"event": ..., "job_id": ...}`` — so a host that sets
 ``AGENT_LOG_FORMAT=json`` gets them, and one that does not is unchanged.
+
+HTTPX logs each request's method and URL at INFO, the level a host logs at.
+The query of a presigned archive URL is its signature, which sends that
+request for whoever reads it until it expires, so a configured host process
+logs URLs without their query.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+
+import httpx
 
 from cloud_agent_shared.logging_utils import JsonLogFormatter, adopt_uvicorn_loggers
 
@@ -38,6 +45,32 @@ ENV_LOG_FORMAT = "AGENT_LOG_FORMAT"
 
 _FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 
+#: The logger HTTPX names each request on.
+_HTTPX_LOGGER = "httpx"
+
+
+class _UrlWithoutQuery(logging.Filter):
+    """Have each URL an HTTPX record names appear without its query.
+
+    The line keeps the method, host, path and status; only the query goes,
+    where a presigned URL carries its signature.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                arg.copy_with(query=None) if isinstance(arg, httpx.URL) and arg.query else arg
+                for arg in record.args
+            )
+        return True
+
+
+def _log_urls_without_query() -> None:
+    """Install :class:`_UrlWithoutQuery` on HTTPX's logger, once."""
+    httpx_logger = logging.getLogger(_HTTPX_LOGGER)
+    if not any(isinstance(existing, _UrlWithoutQuery) for existing in httpx_logger.filters):
+        httpx_logger.addFilter(_UrlWithoutQuery())
+
 
 def get_logger(name: str | None = None) -> logging.Logger:
     """Return a module logger; handler configuration belongs to the entrypoint."""
@@ -49,9 +82,10 @@ def configure_process_logging(level: str | None = None, log_format: str | None =
 
     The one sanctioned place logging gets set up — module import must stay
     side-effect free. Defers to any configuration already in place: if the
-    root logger has handlers (an embedding app, or pytest's capture), this
-    changes nothing, which is what makes calling it from ``main()`` safe
-    everywhere.
+    root logger has handlers (an embedding app, or pytest's capture), its
+    handlers and level stay as they are, which is what makes calling it from
+    ``main()`` safe everywhere. Either way, HTTPX's request log names URLs
+    without their query from then on: a signed URL in a log is a credential.
 
     Args:
         level: Level name to use; defaults to ``AGENT_LOG_LEVEL`` or INFO.
@@ -59,6 +93,7 @@ def configure_process_logging(level: str | None = None, log_format: str | None =
             text. An unrecognised value falls back to text and says so, because
             a misspelled log format is not worth refusing to start over.
     """
+    _log_urls_without_query()
     resolved = (level or os.environ.get(ENV_LOG_LEVEL) or "INFO").upper()
     requested = (log_format or os.environ.get(ENV_LOG_FORMAT) or "text").strip().lower()
     if requested == "json":

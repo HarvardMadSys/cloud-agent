@@ -291,8 +291,8 @@ class ModelConnectionAccess(BaseModel):
     @model_validator(mode="after")
     def _source_kind(self) -> ModelConnectionAccess:
         # A subscription names its agent's vendor and carries nothing of it:
-        # the login stays in the member's home. A connection never has the
-        # shape of one.
+        # the login stays with the member, and a kept one travels on its own
+        # (the claim's ``kept_login``). A connection never has the shape of one.
         if self.subscription:
             if subscription_runtime(self.connection_id) is None:
                 raise ValueError("a subscription names an agent with a vendor sign-in")

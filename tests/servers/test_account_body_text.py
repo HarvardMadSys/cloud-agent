@@ -96,7 +96,9 @@ _BODIES: list[tuple[str, str, dict[str, Any]]] = [
         "/v1/auth/account/email",
         {"email": "other.person@example.edu", "password": _PASSWORD, "phone_code": _CODE},
     ),
-    ("POST", "/v1/auth/account/phone", {"phone": _PHONE, "code": _CODE}),
+    ("POST", "/v1/auth/account/phone", {"phone": _PHONE, "code": _CODE, "password": _PASSWORD}),
+    ("DELETE", "/v1/auth/account/phone", {"password": _PASSWORD, "phone_code": _CODE}),
+    ("DELETE", "/v1/auth/account/provider", {"password": _PASSWORD, "phone_code": _CODE}),
     (
         "POST",
         "/v1/auth/account/delete",

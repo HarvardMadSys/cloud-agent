@@ -339,17 +339,23 @@ if params.get('data_mount'):
     storage_script = r'''
 import json, os, subprocess, sys
 from pathlib import Path
+def storage_mounted(base):
+    # A writable mount point, never a link, with no read-only daemon store.
+    # An unprivileged user sees this exactly as root does.
+    quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
+    if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        return False
+    for name in ('docker', 'containerd'):
+        for path in (base / name, Path('/var/lib') / name):
+            if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
+                return False
+    return True
 def inspect_storage(data_mount, allow_missing=True, deployment=None):
     result = {'data_mount_available': False, 'data_mount_conflict_free': False}
-    quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
     try:
         base = Path(data_mount)
-        if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        if not storage_mounted(base):
             return result
-        for name in ('docker', 'containerd'):
-            for path in (base / name, Path('/var/lib') / name):
-                if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
-                    return result
         result['data_mount_available'] = True
         if not daemon_storage_default(allow_missing):
             return result
@@ -375,7 +381,16 @@ def inspect_storage(data_mount, allow_missing=True, deployment=None):
             storage = {}
         checks.update({key: storage.get(key) is True for key in ('data_mount_available', 'data_mount_conflict_free')})
     else:
-        checks.update({'data_mount_available': False, 'data_mount_conflict_free': False})
+        # Without sudo the root-owned daemon stores stay unread, so there is no
+        # conflict verdict. Whether the path is a mount needs no privilege: it
+        # is reported now, so both things to fix are known from one check.
+        storage = {}
+        exec(storage_script, storage)
+        try:
+            mounted = storage['storage_mounted'](Path(params['data_mount']))
+        except OSError:
+            mounted = False
+        checks.update({'data_mount_available': mounted, 'data_mount_conflict_free': False})
 machine = Path('/etc/machine-id').read_text().strip().lower()
 print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest(),
     'operating_system': osinfo.get('ID', '') + ':' + osinfo.get('VERSION_ID', ''),
@@ -829,7 +844,7 @@ class SshHostBootstrap:
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
 
-    async def _preflight(
+    async def preflight(
         self,
         node: NodeObservation,
         profile: DeploymentProfile,
@@ -853,14 +868,26 @@ class SshHostBootstrap:
         )
         result = self._json(text)
         checks = result.get("checks", {})
+        if not isinstance(checks, dict):
+            # The machine is the party being checked: its answer is read, never trusted.
+            raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         required = {"supported_os", "architecture", "privileged_deploy", "kvm"}
         if not profile.install_prerequisites:
-            required |= {"docker", "compose"}
+            required.add("docker")
+            # Compose is asked for through sudo: without sudo the answer says
+            # nothing about Compose, and privileged_deploy already blocks.
+            if checks.get("privileged_deploy") is True:
+                required.add("compose")
         blocked = [name for name in sorted(required) if checks.get(name) is not True]
         if data_mount:
             if checks.get("data_mount_available") is not True:
                 blocked.append("data_mount_unavailable")
-            elif checks.get("data_mount_conflict_free") is not True:
+            elif (
+                checks.get("privileged_deploy") is True
+                and checks.get("data_mount_conflict_free") is not True
+            ):
+                # Without sudo the daemon stores were never read: that is
+                # privileged_deploy's reason, which already blocks, not a conflict.
                 blocked.append("data_mount_conflict")
         if node.machine_identity and result.get("machine_identity") != node.machine_identity:
             blocked.append("machine_identity_changed")
@@ -1078,7 +1105,20 @@ class SshHostBootstrap:
         *,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
-        preflight = await self._preflight(
+        if not self._connection(node).verify_host_key:
+            # The archive carries the enrollment token, the Sandbox Manager
+            # token and the tunnel keys. A CloudLab server saved while the form
+            # offered unchecked SSH keeps that marker in its stored
+            # configuration, so the refusal sits here, on every install and
+            # update, before any connection to the node.
+            raise ProviderError(
+                "host_key_unverified",
+                "This server's SSH host key is not checked, so its Host credentials are not "
+                "sent to it. Release the server and add it again with SSH host-key checking "
+                "set to Registered by the node at first boot, or to verified keys saved on "
+                "the SSH key.",
+            )
+        preflight = await self.preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
         )
         if not preflight.ready:

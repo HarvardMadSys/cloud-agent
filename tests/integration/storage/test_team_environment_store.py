@@ -432,3 +432,35 @@ async def test_a_team_snapshot_is_retired_by_the_teams_changes_alone(job_store, 
         variables=[{"name": "SERVICE_TOKEN", "value": "rotated-team-token", "secret": True}],
     )
     assert await state() == ("superseded", "The installation changed")
+
+
+async def test_a_member_who_leaves_keeps_no_open_terminal_on_it(job_store, job_pool):
+    """A terminal's keystrokes, list and stream read whether its chat's team is still theirs.
+
+    One read answers every keystroke (``terminal_control_route``), so it carries
+    the answer the binding read gives, and rejoining does not bring it back.
+    """
+    team = await team_with_people(job_store)
+    env = await save(job_store, "alice", team_id=team.id)
+    personal = await save(job_store, "bob", name="Mine")
+    job, binding = await bind(job_store, job_pool, "bob", env["id"])
+    own_job, own_binding = await bind(job_store, job_pool, "bob", personal["id"])
+
+    async def revoked(job_id: str) -> bool:
+        route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id="bob")
+        assert route is not None
+        return route.team_access_revoked
+
+    assert (await revoked(job["id"]), await revoked(own_job["id"])) == (False, False)
+    await job_store.environments.require_binding_access("bob", binding)
+
+    await job_store.teams.leave_team("bob", team.id)
+
+    assert (await revoked(job["id"]), await revoked(own_job["id"])) == (True, False)
+    with pytest.raises(EnvironmentAccessRevoked):
+        await job_store.environments.require_binding_access("bob", binding)
+    await job_store.environments.require_binding_access("bob", own_binding)
+    with pytest.raises(EnvironmentNotFound):
+        await job_store.environments.require_binding_access("dave", binding)
+    await join(job_store, team.id, "bob", label="link-bob-again")
+    assert await revoked(job["id"]) is True

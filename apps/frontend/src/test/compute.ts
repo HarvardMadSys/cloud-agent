@@ -1,4 +1,4 @@
-import type { RenewalPolicy } from '@/lib/api/compute';
+import type { RenewalPolicy, ServerCheck } from '@/lib/api/compute';
 
 /** A renewal policy as the control plane sends it: its defaults, with renewal off. */
 export function renewalPolicy(overrides: Partial<RenewalPolicy> = {}): RenewalPolicy {
@@ -14,6 +14,18 @@ export function renewalPolicy(overrides: Partial<RenewalPolicy> = {}): RenewalPo
     max_node_age_seconds: 604800,
     node_types: [],
     node_type_binding: 'phystype',
+    ...overrides,
+  };
+}
+
+/** What a machine that passes server setup's checks reports. */
+export function passingCheck(overrides: Partial<ServerCheck> = {}): ServerCheck {
+  return {
+    ready: true,
+    reachable: true,
+    operating_system: 'ubuntu:24.04',
+    architecture: 'x86_64',
+    blocked_reasons: [],
     ...overrides,
   };
 }

@@ -294,6 +294,26 @@ export const saveComputeConnection = (
 
 export const createComputeServer = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/servers', body);
+
+// Server setup's read-only checks of an existing SSH machine, before it is added.
+export interface ServerCheck {
+  ready: boolean;
+  // False when the machine could not be checked at all, for example over SSH.
+  reachable: boolean;
+  operating_system: string | null;
+  architecture: string | null;
+  blocked_reasons: BlockedReason[];
+}
+export const checkComputeServer = (
+  body: Pick<
+    ServerRequest,
+    | 'provider_id'
+    | 'connection_id'
+    | 'configuration'
+    | 'deployment_profile'
+    | 'sandbox_storage_path'
+  >,
+) => write<{ check: ServerCheck }>('/servers/check', body);
 export const importComputeResource = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/compute-allocations/import', {
     request_id: body.request_id,

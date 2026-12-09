@@ -234,6 +234,11 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_SMTP_PASSWORD",
         secret=True,
+        sent_to=("accounts.smtp_host", "accounts.smtp_port", "accounts.smtp_security"),
+        description=(
+            "Sent only to the SMTP host and port it was saved for, with the same security: "
+            "changing any of them needs the password entered again, or cleared first."
+        ),
     ),
     Setting("accounts.smtp_from", "Sender address", CATEGORY, "", env="AGENT_SMTP_FROM"),
     Setting(

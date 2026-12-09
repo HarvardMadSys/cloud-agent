@@ -64,6 +64,14 @@ replacement keeps the saved value. Each field's **More actions** menu offers
 **Restore default…** or **Clear secret…**. The **Administrator setup required**
 prompt links to required or partly configured fields.
 
+A saved credential is sent only where it was entered for. The SMTP password
+goes with the SMTP host, port and security, and the provider sign-in
+**Application secret** with the **Inference Base URL**: while one is saved, a
+change to where it goes must replace it, or clear it, in the same save. The
+editor asks for it at the credential's field before the review, and the API
+refuses such an update with `422 invalid_setting` naming the credential.
+Entering the same value again is enough.
+
 The API is `GET /admin/agent/settings` and `PUT /admin/agent/settings` with a
 partial body such as `{"settings": {"max_attempts": 3}}`. Add
 `"expected_revision"` with the `revision` you read to have the write refused with
@@ -86,9 +94,10 @@ brings one back.
 
 The import refuses an `AGENT_CONTROL_TOKEN_SECRET` or
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` shorter than 32 bytes, an
-`AGENT_GITHUB_APP_INSTALL_URL` that is not an `https://github.com` URL, and an
-`AGENT_GITLAB_OAUTH_REDIRECT_URI` that is not HTTPS (HTTP on localhost is
-allowed). The listener stops with an error naming the variable before anything is
+`AGENT_GITHUB_APP_INSTALL_URL` that is not an `https://github.com` URL, an
+`AGENT_GITHUB_API` that is not an `https://` address without a user name,
+password, query or fragment, and an `AGENT_GITLAB_OAUTH_REDIRECT_URI` that is
+not HTTPS (HTTP on localhost is allowed). The listener stops with an error naming the variable before anything is
 written, so rolling back is safe. Replacing the control key means re-enrolling
 hosts, and a new encryption key orphans saved user connections.
 
@@ -96,7 +105,10 @@ When a release narrows what a setting accepts, a saved value it refuses does not
 stop the listeners. Each logs `saved setting not applied as stored: …` once per
 settings revision, naming the key but never the value, and uses the built-in
 default. A signing key, encryption key or service token below a new minimum
-length stays in use until you replace it. Save a valid value or confirm
+length stays in use until you replace it. A GitHub API URL that is not HTTPS,
+or carries a user name, password, query or fragment, is kept instead of the
+default, which would send GitHub credentials somewhere you never chose: GitHub
+stays unavailable until you replace it. Save a valid value or confirm
 **Restore default** to clear the warning. Stored credentials that cannot be
 decrypted, or are not encrypted, still stop the listener.
 
@@ -184,6 +196,35 @@ There are two request logs:
   requests browsers send through the edge, in nginx's `main` format: the
   client's `X-Forwarded-For` as the front reported it, the status nginx
   answered, the bytes sent and the user agent.
+
+Each request is recorded, and counted in the per-address abuse limits, under
+its client's own address:
+
+- **The edge** takes the address from `X-Forwarded-For` only when a hop on
+  loopback or a private network sent it, as a tunnel on this host does: the
+  nearest address in it, read from the right, that is not such a hop. From any
+  other peer it takes the peer itself. A load balancer with a public address in front of it has to
+  be named in its configuration (`set_real_ip_from`). Where Docker forwards
+  the edge's published port with docker-proxy rather than NAT (an IPv6 address
+  without ip6tables NAT, rootless Docker, Docker Desktop), every client
+  arrives from the bridge's gateway, a private address, and could choose the
+  address recorded for it. Keep `AGENT_EDGE_BIND` on loopback behind a proxy
+  or tunnel of this host, as by default, or replace the private ranges in the
+  edge's configuration with the hops really in front.
+- **The control plane** believes `X-Forwarded-For` only from the edge, which it
+  knows by its service name, `edge`. A host's tunnel, the web app's server and
+  anything else that reaches port 8000 is recorded as the peer it is.
+  `AGENT_TRUST_PROXY_HEADERS` makes it believe every peer instead, for a proxy
+  of your own that is the only way to it.
+- **An address on loopback, a private network or a link-local one** is a
+  proxy's, not one client's, and keys no per-address window: all clients
+  behind a proxy would share it, and a few junk requests would lock them all
+  out. Sign-in attempts, mail and phone-code sends from all such addresses
+  share one window per limit instead, at ten times that limit, which caps
+  password guessing and messages spread over many accounts, mailboxes or
+  numbers ([abuse limits](local-accounts.md)). The per-account and per-number
+  windows, device cookies and the captcha still apply, and the control plane
+  logs `agent_client_addresses_collapsed` once when it sees such an address.
 
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
@@ -819,6 +860,17 @@ Of the optional protocol capabilities, the platform answers only `roots`. When a
 server offers elicitation, sampling, resource subscriptions, tasks or MCP Apps,
 the connection's diagnostics mark them unsupported.
 
+Discovery runs when a connection is tested
+(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the Integrations
+page calls), and it is bounded, because the relay reloads the stored snapshot
+with every message it routes to that server. The whole discovery, connecting
+included, has 240 seconds. It keeps at most 2,000 entries per surface (tools,
+resources, resource templates, prompts) and 4,000 in all, at most 4 MiB of
+them, and reads at most 16 MiB across all pages. An entry without a name, URI
+or URI template is dropped before it counts. A catalogue past a bound is
+refused, not cut short: the test fails with a message that names the bound,
+the connection is marked failed, and its earlier snapshot is not replaced.
+
 ### Authorization and routing
 
 - **Nothing is reachable by name.** A tool name's prefix is a _binding alias_
@@ -997,13 +1049,18 @@ Chrome DevTools presets drive that browser.
   masks only longer keys. An edit keeps the stored keys only while the command
   and arguments stay the same apart from the package release; any other change
   must send the keys again.
-- **How it runs.** Before launching a member's CLI, the host writes the slot's
+- **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root, starts the image's MCP gateway, `cloud-agent-mcp`, as
   `agent-mcp` (uid 10003) on `http://127.0.0.1:47801/mcp`, then starts the
-  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). The CLI reaches the
-  servers as the MCP server `sandbox`, with its relay token. A server affects
-  only its own slot, and a failure leaves the chat without those tools but still
-  runs the turn.
+  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). Only when all three
+  succeed is the CLI told of the MCP server `sandbox`, which it reaches with its
+  relay token. A server affects only its own slot, and a failure leaves the chat
+  without those tools but still runs the turn; the host logs the step that
+  failed.
+- **The gateway's address.** The gateway starts at the first launch that names
+  sandbox servers. Its start fails while another user listens where a
+  connection to its address would arrive, and the host's log names that uid:
+  whoever holds the address would receive each CLI's relay token.
 - **No approval step.** The relay's per-tool policies do not apply: a sandbox
   server can do what the agent's shell can. Changes take effect at the next
   turn.
@@ -1193,8 +1250,11 @@ control plane (issue #47):
   answers `503 source_control_unavailable` with `Retry-After: 30`, and queued jobs
   and goal wakeups wait without spending retries.
 - The log has one `ERROR` event, `source_control_load_failed`, with a `reason`
-  (`key_file_unreadable`, `key_missing`, `key_invalid`, `unexpected`) and, for a
-  file, its path and the OS error. It repeats only when the reason changes.
+  (`key_file_unreadable`, `key_missing`, `key_invalid`, `api_url_unusable`,
+  `unexpected`) and, for a file, its path and the OS error. It repeats only when
+  the reason changes. `api_url_unusable` means the GitHub API URL is not an
+  `https://` address without a user name, password, query or fragment: every
+  App request carries a credential, so none is sent until the URL is replaced.
   Queued jobs that cannot start also fire the `queue_not_starting` alert.
 - The key is read again every 30 seconds, so fixing the file in place recovers
   within a minute (`source_control_load_recovered`). Changing the host path of
@@ -1202,8 +1262,17 @@ control plane (issue #47):
 
 **App permissions.** Checkout, pushes and pull requests need `contents: write` and
 `pull_requests: write`; an owner's user token holds only what both the App and
-the owner may do. Without `workflows`, GitHub refuses a push that changes a file
-under `.github/workflows/`. For **Create repository** in the pickers, also grant
+the owner may do. `actions: write` lets an agent rerun or cancel a workflow run;
+the relay refuses dispatching a workflow. Do not grant `workflows`. Without it,
+GitHub refuses a push that creates or changes a file under `.github/workflows/`,
+so an agent cannot push a workflow of its own, which GitHub would run with the
+repository's secrets and a write token able to do what the relay refuses, such
+as pushing tags, deleting branches and publishing releases. An App that already
+has `workflows` keeps it until an administrator removes it in the App's
+settings on GitHub. An administrator who grants or keeps it accepts that a
+sandbox can run any workflow it writes with the repository's secrets
+([AGENTS.md §7](../../AGENTS.md#github)). For **Create repository** in the
+pickers, also grant
 **Repository creation: write**; GitHub also accepts the broader
 **Administration: Read and write** (see GitHub's
 [repository creation permissions](https://docs.github.com/en/rest/authentication/permissions-required-for-github-apps#repository-permissions-for-repository-creation)).
@@ -1264,29 +1333,51 @@ conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
 makes first, with the owner's GitHub App user token, and any other request with
 no credential. It refuses GraphQL, which can name any repository, and a path
 that GitHub could route differently from how the relay reads it: one with a dot
-segment, or with an escaped character in the segments that name a repository.
-In the conversation's repository it also refuses:
+segment, a fragment or a control character, or with an escaped character in the
+segments that name a repository. In the conversation's repository it also
+refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
   branch;
+- a push whose ref updates are not whole within a minute, or within 1 MiB
+  inflated and 2 MiB as sent: the relay holds what arrives until they are;
 - any other API write that is not on its allowlist, which holds the work of
   opening, updating, reviewing, checking and merging a pull request, and of the
-  issues around it;
+  issues around it: rerunning or cancelling a workflow run is on it,
+  dispatching a workflow is not;
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
-  advisories, code scanning, Dependabot and vulnerability alerts;
-- an API path with an empty segment or a backslash, and anything but git's
-  smart HTTP protocol at the repository's Git address.
+  advisories, code scanning, Dependabot and vulnerability alerts, also when
+  whitespace or a `;` parameter sits beside the name;
+- an API path with an empty or a dot segment, also when whitespace or a `;`
+  parameter sits beside it, or with a backslash, and anything but git's smart
+  HTTP protocol at the repository's Git address.
+
+Reviewing a pull request is on the allowlist, approving and dismissing reviews
+included. Accepted: an agent can therefore approve, or dismiss a review of, any
+pull request in the conversation's repository as its owner, another person's
+included, which satisfies a required approval wherever the owner's counts
+([AGENTS.md §7](../../AGENTS.md#github)).
 
 A pull request it sees created is recorded for the conversation. The control
 plane renews the owner's token, so a long turn does not outlive it.
 
+The relay keeps 1,000 connections to GitHub, and a request holds one until its
+answer has been relayed. Each chat may have 32 requests at GitHub at once, and
+the requests that present no placeholder (git's first try at any repository,
+and requests with a token the sandbox brought itself) may have 500 together,
+since nothing tells their sandboxes apart. A request past either, or past the
+1,000, is answered `429` with `Retry-After: 5` at once.
+
 To turn it on:
 
 1. Run `deploy/control-plane/github-relay-certs.sh <dir>`. Keep `ca.key`
-   offline; give `relay.pem` and `relay.key` to the control plane
-   (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem` to every host
-   (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
+   offline, or delete it: nothing at runtime needs it, and rotating makes a new
+   CA. The CA is name-constrained to `github.com` and `api.github.com`, which,
+   as DNS name constraints do, admits every name under `github.com` as well,
+   so whoever holds `ca.key` could sign for any of them. Give `relay.pem` and
+   `relay.key` to the control plane (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem`
+   to every host (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
 2. Give `relay.key` to the relay's user. The `github-relay` container runs as
    uid 10001 and reads the directory through a read-only bind mount, which keeps
    host ownership, so a key the operator owns at `0600` fails with
@@ -1300,8 +1391,10 @@ To turn it on:
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
 Nothing on the platform scans what goes through the relay; branch protection,
-GitHub's push protection and the repository's CI still apply
-([AGENTS.md §7](../../AGENTS.md#github)).
+GitHub's push protection and the repository's CI still apply. A push runs the
+repository's existing workflows on the pushed code, with whatever secrets and
+token permissions those workflows give it, so keep deploy credentials in
+protected environments ([AGENTS.md §7](../../AGENTS.md#github)).
 
 Without an App, the runner clones anonymously, which works for public
 repositories only. Without the App and the relay, agents cannot push or open pull
@@ -1389,7 +1482,7 @@ sharding.
 | `AGENT_RUNTIME_REGISTRY_URL` | public npm | Registry for agent updates until the host's first heartbeat answer; after that, **Agent package registry** in Admin → Settings → Agent versions. pi updates come from `@earendil-works/pi-coding-agent`, so a private mirror must carry it as well as the image's `@mariozechner` package |
 | `AGENT_EGRESS_CHAT_NETWORK_POOL` | required | This deployment's RFC1918 IPv4 pool, one `/29` per active group bridge. Keep it disjoint from every other deployment's pool on the machine (of two that overlap, the host rules refuse the one installed later) and from the host's Docker, VPN and private-service routes |
 | `AGENT_EGRESS_DNS_SERVER` | required | The one IPv4 resolver sandboxes may use, on TCP and UDP 53, and the only exception to the protected ranges. Not loopback, and not inside the pool; see [Choosing the resolver](#choosing-the-resolver) |
-| `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks refuse these blocks too |
+| `AGENT_EGRESS_PROTECTED_CIDRS` | none | Extra IPv4 blocks to refuse on top of the built-in ranges, such as an institution's services on public addresses. It can only add protection. Set the same value on the control plane, whose SSH server and model connection checks and MCP connections refuse these blocks too |
 | `AGENT_RELAY_NETWORK` | derived | Where lifecycle finds the MCP relay: `<COMPOSE_PROJECT>-agent-relays`. It must exist and be `internal`, and no sandbox group joins it. Set it only to name an existing network |
 | `AGENT_RUNNER_HOST` | host name | The enrolled execution environment that the admin placement switch picks between; `sandbox_host.sh` fills it from the host's name. After enrollment the persisted credential decides identity, so editing it renames nothing. Unset keeps the host out of the pool |
 | `AGENT_PHYSICAL_HOST` | `hostname -s` | Display-only name of the physical server, used to group the admin inventory. Set it explicitly when invoking Compose directly |
@@ -1663,16 +1756,17 @@ bucket defaults to `freeinference`.
 The card saves, as one revision, the bucket, enabled state, AWS region, the
 credentials, and (under Advanced) the maximum compressed archive size, multipart
 threshold and part size. Uploads send eight parts at a time, so one upload holds
-up to 64 MiB in memory at the default 8 MiB part size. Authenticate with an AWS
-access key or with the workload-identity pair: a customer-managed KMS key ARN and
-the expected 12-digit bucket owner. With an access key the pair is optional, and
-uploads use SSE-S3 unless a KMS key is set. The secret is write-only, encrypted
-at rest, sent to the sandbox manager on the authenticated heartbeat channel and
-kept only in its memory; it never enters a container or the audit row. Updates
-carry the revision last read, so two administrators cannot overwrite each other.
-The API is admin-only `GET` and `PUT` `/admin/agent/sandbox-archive-settings`.
-Do not put the policy or an access key in `.env`. To inspect the policy and its
-rollout in Postgres:
+up to 64 MiB in memory at the default 8 MiB part size. Hosts hold no S3
+credential: the control plane signs every archive request
+([Archive requests](#archive-requests)), with an AWS access key saved here or
+with its own workload identity, which needs the pair of a customer-managed KMS
+key ARN and the expected 12-digit bucket owner. With an access key the pair is
+optional, and uploads use SSE-S3 unless a KMS key is set. The secret is
+write-only and encrypted at rest; only the control plane uses it, and it never
+reaches a host, a container or the audit row. Updates carry the revision last
+read, so two administrators cannot overwrite each other. The API is admin-only
+`GET` and `PUT` `/admin/agent/sandbox-archive-settings`. Do not put the policy
+or an access key in `.env`. To inspect the policy and its rollout in Postgres:
 
 ```sql
 SELECT sandbox_archive_settings,
@@ -1687,8 +1781,9 @@ FROM agent_runner_hosts
 ORDER BY host;
 ```
 
-The bucket must have versioning enabled. Grant the hosts' AWS workload identity,
-or the access key:
+The bucket must have versioning enabled; the control plane checks it before it
+signs a write. Grant the control plane's AWS identity (its workload role, or the
+saved access key):
 
 - `s3:GetBucketVersioning` on `arn:aws:s3:::<bucket>`;
 - `s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` prefix,
@@ -1699,6 +1794,9 @@ or the access key:
 - optionally, for snapshot cleanup, `s3:DeleteObject` and
   `s3:DeleteObjectVersion` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/env/*`
   (see [Environment installation snapshots](#environment-installation-snapshots)).
+
+Hosts need none of these: once every host runs a release with the archive relay,
+remove whatever S3 and KMS access their own identities had to the bucket.
 
 Configure lifecycle retention and access logging on the bucket, with an
 `AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. The card
@@ -1742,8 +1840,8 @@ it, but checkpoints and snapshots are read back by object version, so those in
 the previous bucket cannot be restored. Change it only when no retained group
 still needs a checkpoint from the previous bucket:
 
-1. Keep the previous bucket writable by every host's identity and the saved
-   access key (old and new), with its KMS key usable, until every host has
+1. Keep the previous bucket writable by the control plane's identity and the
+   saved access key (old and new), with its KMS key usable, until every host has
    reported the new revision and no final archive is pending. A stop fenced
    before its host applied the new revision still finishes in the previous
    bucket, and its group refuses every start and deletion until it does.
@@ -1770,6 +1868,63 @@ still needs a checkpoint from the previous bucket:
 A snapshot in the previous bucket stays on offer, but only a host that already
 holds its image can use it; elsewhere the load fails as `unavailable` and the
 group installs in full.
+
+#### Archive requests
+
+The Sandbox Manager does a host's archive I/O without an S3 credential. For each
+batch of S3 requests it is about to make, it asks the host's archive relay
+(`archive-relay` in `deploy/host/docker-compose.sandbox.yml`), which checks the
+Sandbox Manager's token, adds the host's `aht.` credential and forwards the batch
+to `POST /v1/agent/host/archive-requests` through the control-plane tunnel. The
+relay carries these batches and nothing else; it has no Docker socket and no
+place on the relay network. The control plane answers with presigned requests,
+valid for at most 5 minutes, which the Sandbox Manager sends to S3 itself, so
+archive bytes never pass through the control plane.
+
+Each request is one exact operation on one object: `HEAD`; `GET`, whole or a
+byte range, of the version recorded for the object; `PUT` with the SHA-256
+checksum and the encryption signed in; a multipart upload's create, parts,
+complete and abort; or `DELETE` of a snapshot version. An object written once is
+written, by `PUT` or by completing its parts, only with `If-None-Match: *`. The
+bucket, encryption and expected bucket owner come from the policy, never from
+the host. Each key is checked against what the host holds at that moment:
+
+- lifecycle archives of a sandbox it holds, at the generation it holds it;
+- checkpoints written for a group it holds, or read by the host restoring a
+  group from that exact object and version, under the attempt's live lease;
+- environment snapshots it is building, under its build's live lease, one a
+  live attempt of its may start from, or one whose deletion it was handed.
+
+A lifecycle key also names a namespace: the SHA-256 digest of the host's Compose
+project name, which is not secret and which hosts may share. The first
+lifecycle request granted to the host after it enrolls pins its credential to
+the namespace it names, and later requests must name the same; a refused
+request pins nothing. What keeps one host out of another's lifecycle archives
+is the sandbox and generation it must hold, not the namespace.
+
+Anything else refuses the whole batch with 403 `archive_request_refused`, logged
+with the host, action, key and reason. A removed or revoked host's credential
+no longer authenticates, so nothing more is signed for it. The other refusals
+are 409 `archives_disabled`, `archive_policy_changed` (the policy names another
+bucket) and `archive_versioning_disabled`, and 503 `archive_policy_unreadable`
+and `archive_storage_unavailable` (logged as `archive_request_signing_failed`).
+The relay logs `archive_relay_not_enrolled`, `archive_relay_unreachable` and
+`archive_relay_refused`. The Sandbox Manager handles any of these as a failed S3
+request, never as a missing object or a failed condition.
+
+**What a host can still do.** Within these checks, a host can:
+
+- write any number of checkpoint objects under a sandbox it holds, at that
+  generation, since the checkpoint id is its own choice;
+- complete a multipart upload into an object larger than its metadata declares,
+  up to about 51 GiB (at most 820 parts of at most 64 MiB each), since S3 does
+  not compare the declared size with the object it assembles;
+- replace a sandbox's final lifecycle archive, while bucket versioning keeps the
+  older versions;
+- have writes signed for up to a minute after bucket versioning is suspended,
+  since the control plane reuses an `Enabled` answer for 60 seconds;
+- use the URLs it was already given for up to 5 minutes after it is removed or
+  revoked.
 
 #### Restorable checkpoints
 
@@ -1836,7 +1991,8 @@ Sandbox Manager:
 4. loads it, creates the container with the group's limits and network, and
    resumes each native session.
 
-Restores need only the archive permissions hosts already have. Downloads are
+Restores need no permission beyond the archive grant: the control plane signs
+the restoring host's downloads. Downloads are
 unnamed files in `AGENT_SANDBOX_ARCHIVE_STATE_DIR/checkpoint-spool`. The loaded
 image,
 `freeinference-checkpoint/<sandbox hash>:<checkpoint id>`, is removed with its
@@ -1903,7 +2059,8 @@ stored like a checkpoint.
   confirmation, such as one from a host whose lease ran out and whose deletion
   was handed on, is answered 409 `snapshot_deletion_not_held`; the host logs
   `environment_snapshot_deletion_not_held` and goes on. Without the optional
-  delete permissions, the host logs `environment_snapshot_delete_failed` and
+  delete permissions on the control plane's identity, the host logs
+  `environment_snapshot_delete_failed` and
   retries; as a backstop, give the `cloud-agent/sandbox/env/` prefix a lifecycle
   rule that expires current versions after 30 days and noncurrent ones after 1
   day.
@@ -2357,9 +2514,9 @@ deploy/host/sandbox_host.sh status
 deploy/host/sandbox_host.sh down
 ```
 
-`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager,
-the two tunnels and two networks: the stack's own network and the route-less
-relay network.
+`deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager
+and its archive relay ([Archive requests](#archive-requests)), the two tunnels
+and two networks: the stack's own network and the route-less relay network.
 
 | Variable | Notes |
 | --- | --- |
@@ -2706,6 +2863,10 @@ root's name servers within three seconds.
 as an institution's services on public addresses; it can only add protection.
 The resolver stays reachable on port 53 even inside an added block. A change
 takes effect when the runner and the sandbox manager are redeployed with it.
+The control plane refuses the same blocks when its API and MCP relay dial an MCP
+server or its OAuth endpoints, and when it checks an owner's SSH server or model
+connection, even with private MCP targets allowed; give its services the hosts'
+value. A value they cannot read refuses every such dial and check.
 
 #### When something is refused
 
@@ -3050,7 +3211,8 @@ inference Base URL's host, whether sign-in made it or its owner typed it:
   owner's provider bills the owner, and passes the provider's answer through
   unchanged.
 
-The secret is sent to that host and to no other.
+The secret is sent to that host and to no other. Changing the inference
+Base URL while it is saved needs it entered again, or cleared, in the same save.
 
 Before you set it:
 
@@ -3260,7 +3422,8 @@ offered on a subscription.
 `/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID
 can open and which is not part of the sandbox's disk. No checkpoint, lifecycle
 archive, deletion backup or Fork copy carries it out of the sandbox, and the
-control plane never sees it: the terminal relays keystrokes and output, which
+control plane never sees it unless the deployment keeps it (below): the
+terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
 link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
@@ -3283,12 +3446,69 @@ deleted chat held may next run another chat, under the same UID. Account
 details the CLI keeps beside its settings (such as the account's email) stay
 in that home.
 
-So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
-default after 30 idle minutes) or moves to another host, the next turn asks the
-owner to sign in again. Each chat signs in for itself. A turn on a subscription
+So, unless the deployment keeps the agent's sign-ins (below), a sign-in lasts
+while the chat's sandbox runs, and each chat signs in for itself. After the
+sandbox stops (by default after 30 idle minutes) or moves to another host, the
+next turn asks the owner to sign in again. A turn on a subscription
 cannot be forked yet, so it offers no Fork and no side chat: a Fork child is a
 new chat, which needs its own sign-in before its CLI can start, and a Fork
 starts the child's CLI at once.
+
+**Keeping a sign-in across an owner's chats.** For Codex, Grok Build and Muse
+Code, an administrator can also switch on keeping each owner's sign-in across
+their chats (**Keep owners' Codex sign-ins across their chats**, and the same
+for the other two), off by default. An owner then signs in once, in any chat on
+the agent, and their other chats on it start signed in
+([design](../agents/specs/2026-12-09-kept-subscription-sign-in.md)). Claude
+Code and Antigravity have no such switch: Anthropic forbids a third party to
+store Claude.ai credentials or session tokens, and Google forbids using
+Antigravity's credentials outside the Antigravity runtime. Keeping a sign-in
+means that this service stores the owner's vendor credential and writes it into
+other sandboxes, so read the vendor's terms for that too: OpenAI's approval of
+a hosted service has to cover it, xAI publishes nothing on it, and Meta's
+written permission comes first.
+
+1. The owner signs in from a chat's **Terminal** tab, which says that this
+   service keeps the sign-in for their other chats. At the end of the chat's
+   next turn, while the turn still holds its lease, the host reads the login
+   file as the chat's member: Codex's and Grok Build's `auth.json`, or Muse
+   Code's `muse/auth.json`, in the chat's login directory, as a regular file of
+   at most 64 KiB, and nothing else there. It sends the file to the control
+   plane, which keeps one copy per owner and agent, encrypted with
+   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain.
+2. A later turn of any of the owner's chats on the agent carries the copy to
+   its host, which writes it into that chat's login directory, as the chat's
+   member, before the status check and the CLI start. The chat starts signed
+   in.
+3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
+   file, and the control plane takes it in place of the copy the chat started
+   from. Where another chat's refresh or sign-in came first, the other chat's
+   copy stands, and this chat takes it at its next start. A sign-in made in any
+   chat's **Terminal** tab replaces the copy, whatever the other chats hold.
+
+A sign-in made while the switch was off, or before kept sign-ins existed, was
+made when the tab said that this service never receives it, and it never does:
+the host does not read it for keeping, and a kept copy never replaces it.
+
+**Settings → Models** lists each agent whose sign-in is kept for the owner, by
+the account it signs in to, with **Forget**, which deletes the copy. Each chat
+that still holds the copy drops it when its agent next starts, and the owner
+signs in there again. Turning an agent's switch off deletes every owner's copy
+too, and each chat that holds one drops it when its agent next starts. Pausing
+the agent's subscription, or saving its models empty, deletes nothing. No route
+returns a copy. A new encryption key leaves the stored copies unreadable, so an
+owner's new chats ask for a sign-in until a chat that still holds its copy
+gives it again at the end of a turn.
+
+With keeping on, an owner also accepts that anything that runs as the member of
+any one of their chats on the agent can change the sign-in that all their other
+chats start with. Two chats that refresh the same copy may sign one of them out
+until its next start, where the vendor accepts each refresh token only once.
+Muse Code's `muse/auth.json` alone has not been checked with a signed-in Meta
+account: if Muse Code keeps more of its sign-in elsewhere in its configuration
+directory, a chat that takes the copy still asks for a sign-in. On every
+upgrade of an agent whose sign-ins are kept, check that its sign-in is still
+that one file.
 
 **What an owner accepts.** The CLI holds the login while it runs, so anything
 that runs as the chat's member during a turn (the agent's own commands, or code
@@ -3380,9 +3600,26 @@ and holds a residency placeholder (`amd.`) as its API key. The tunnel ends at th
 control plane's model relay (`create_model_relay_app`, port 8002), which
 resolves the placeholder to the running turn, checks that the turn runs on that
 connection, forwards only the inference and model-listing paths an agent CLI
-calls, for listed models, to the connection's Base URL with the deployment's
-key, and records what the answer says it used. Stop, a finished turn, a rotated
-residency or a removed host takes effect on the next request.
+calls to the connection's Base URL with the deployment's key, and records what
+the answer says it used. A request that names a model, a token count as well as
+an inference call, goes on only for a listed model an agent can use, and is
+otherwise answered `403 model_not_allowed`. Of a request's query it forwards
+only what the CLIs send there (`beta=true`, and a listing's `limit`,
+`after_id` and `before_id`), written out again from the values it checked, and
+answers any other parameter with `400 query_not_allowed`: a gateway may read a
+`model` there over the body's. The key goes as the connection's check sent it,
+`x-api-key` to Anthropic's API and a bearer token to everything else,
+whichever header the CLI used. The one exception is the model listing when the
+Base URL ends in `/v1`, where both APIs list at the same path: there the key
+goes in the header the CLI used, `x-api-key` from Claude Code and a bearer
+token from an OpenAI client, as the connection's check asks that listing both
+ways. Of the provider's answer the relay passes back only the headers the CLIs
+read (content type, length and encoding, request
+ids, `retry-after`, `retry-after-ms`, `x-should-retry`, `anthropic-ratelimit-*`,
+`x-ratelimit-*`, and Codex's `openai-model`, `x-reasoning-included` and
+`x-models-etag`), so no cookie, organization or project id, or gateway detail
+reaches a sandbox. Stop, a finished turn, a rotated residency or a removed host
+takes effect on the next request.
 
 **Models and prices.** The save reads the provider's listing (`GET …/models`) and
 offers what it lists, so limit the key at the provider to the models you want to
@@ -3403,10 +3640,33 @@ token per four bytes of text; 85, 200 or 1,000 tokens per image, audio clip or
 video), and the usage table counts those separately. A request the provider did
 not serve records nothing.
 
-**Nothing limits use here.** There is no budget, quota or cap, per owner or per
-model. The provider's own budget and limits on the key bound spending, so set
-them there, knowing that one owner's heavy use spends them for everyone. The
-recorded cost is arithmetic on listed prices, not a bill.
+**Nothing limits use here.** There is no budget, quota or cap on spending, per
+owner or per model. The provider's own budget and limits on the key bound
+spending, so set them there, knowing that one owner's heavy use spends them for
+everyone. The recorded cost is arithmetic on listed prices, not a bill.
+
+**What the relay holds at once is bounded.** Every turn's requests pass through
+the one `model-relay` process, so what a single sandbox can make it hold is
+capped (`api/_model_relay_limits.py`):
+
+- A request's placeholder is checked against its turn before any of its body is
+  read. A placeholder never expires, but one from a turn that is over costs a
+  lookup and nothing more.
+- At most 32 requests are in flight per residency, and 1,000 in all, as many as
+  the relay keeps connections to providers. Each counts until its answer has
+  been relayed.
+- A body is at most 32 MB and is held only until it has been handed to the
+  provider: at most 64 MB per residency and 1 GB in all at once. It must arrive
+  within two minutes.
+
+A request past an in-flight cap is answered 429 with `Retry-After: 5` at once,
+before its body is read; a body past a byte cap is refused the same way as it
+arrives, and one that does not arrive in time is answered 408. The agent CLIs
+retry both. A body larger than 16 KB is decoded in a
+process of the relay's own, one body at a time and one per residency at a time,
+so a large or deliberately costly body never pauses the relay's other answers,
+and one that exhausts memory ends that process, not the relay. The caps are per
+process: run one `model-relay` replica, or expect each replica to keep its own.
 
 **Setting it up.** The control plane always runs the `model-relay` service on
 `127.0.0.1:8002` (`AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT`; keep it off
@@ -3434,6 +3694,11 @@ page warns while there are none.
 
 - **A new key closes nothing**, because no process holds it. A new Base URL,
   disabling and deleting close every member process on the connection.
+- **A new Base URL needs the key again.** The saved key goes only to the Base
+  URL it was saved with, so an edit that changes the Base URL without the key
+  is refused (`422 operator_model_connection_key_required`) before any provider
+  is called, and the edit form asks for the key once the Base URL differs.
+  Enter the same key again to move a connection without rotating its key.
 - **The relay is on the path.** Requests and answers pass through the control
   plane, which stores and logs none of their content: one log line per request
   (job, account id, model, status, duration) and `agent_model_relay_charged` for
@@ -3444,9 +3709,15 @@ page warns while there are none.
   `agent_model_relay_charged_late`). A stopping relay logs
   `agent_model_relay_charge_lost` for records it could not write, and
   `agent_model_relay_charge_unknown` for one that may have landed.
-- **A refused key.** If the provider answers `401`, the relay answers `502`, logs
-  `agent_model_relay_key_refused`, and the admin page shows since when, until a
-  request succeeds or the key is replaced.
+- **A refused key.** If the provider answers `401`, the relay answers `502`
+  and lists the provider's models with the key itself, the way a connection
+  check does, with nothing from the request. One listing at a time answers
+  every `401` on that connection's key, and its answer stands for a minute, so
+  a burst of `401`s costs the provider one listing. Only if that listing is
+  refused with `401` too does it log `agent_model_relay_key_refused` and answer
+  `provider_refused_credential`, and the admin page shows since when, until a
+  request succeeds or the key is replaced. Otherwise the request, not the key,
+  was refused (`provider_refused_request`), and nothing is marked.
 - **Nothing falls back** between a provided connection and an owner's own.
   `AGENT_MODEL_CONNECTIONS_ENABLED` switches both off.
 - **Claude Code** decides some features from the host name it is pointed at, so
@@ -3533,9 +3804,11 @@ recorded in the team's audit log. See
   When a member leaves or is removed, or the team is deleted, each of their
   conversations on a team environment fails its next turn at claim with
   `team_environment_revoked` (403, logged as
-  `agent_job_team_environment_revoked`); a running turn finishes. Terminals,
-  actions, Fork, preparation and runtime refresh on such a conversation return
-  409. Rejoining does not revive old conversations, and a repository default
+  `agent_job_team_environment_revoked`); a running turn finishes. Opening a
+  terminal, an open terminal's input, resize, list and stream, actions, Fork,
+  preparation and runtime refresh on such a conversation return 409; the
+  member can still close a terminal they had open, and its shell keeps what it
+  already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
   next task.
 - **Removal.** Removing a team environment clears every member's default that

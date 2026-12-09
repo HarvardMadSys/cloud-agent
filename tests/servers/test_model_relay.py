@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.model_connections import ALL_SUPPORTED
 
 from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
@@ -28,7 +29,7 @@ from cloud_agent.domain.model_usage import (
     TokenUsage,
     estimated_prompt_tokens,
 )
-from cloud_agent.domain.operator_models import ModelPrices
+from cloud_agent.domain.operator_models import ModelPrices, relay_route
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import (
     mint_residency_github_token,
@@ -48,6 +49,11 @@ _PRICES = ModelPrices(input=2_000_000, output=10_000_000, cache_read=500_000)
 _USAGE = {"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100}
 _ANSWER = {"id": "answer", "usage": _USAGE}
 _COST = 3000
+
+
+def _verified(*models: str, revision: int = 1) -> dict[str, Any]:
+    """Each model's verification at ``revision``, on every API: any agent can use it."""
+    return {model: {**ALL_SUPPORTED, "revision": revision} for model in models}
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +80,8 @@ class _Store:
             "name": "Provider",
             "base_url": "https://provider.example/v1",
             "models": ["model-1", "model-2"],
+            "model_checks": _verified("model-1", "model-2"),
+            "config_revision": 1,
             "enabled": True,
             "deleted_at": None,
             "credential_revision": 3,
@@ -82,11 +90,11 @@ class _Store:
         }
         self.operator_models = self
 
-    async def resolve_model_relay_caller(self, *, thread_id, residency_generation, model):
+    async def resolve_model_relay_caller(self, *, thread_id, residency_generation):
         if not self.running or (thread_id, residency_generation) != ("athr_1", 2):
             return None
         connection = None if self.on_other_connection else self.connection
-        listed = connection is not None and model in connection["models"]
+        listed = [] if connection is None or self.prices is None else connection["models"]
         return {
             "job_id": "ajob_1",
             "attempt_id": 1,
@@ -95,7 +103,7 @@ class _Store:
             "model_connection_id": _CONNECTION if connection else "mconn_" + "0" * 32,
             "bound_revision": self.bound_revision if connection else None,
             "connection": connection,
-            "prices": self.prices if listed else None,
+            "prices": dict.fromkeys(listed, self.prices),
         }
 
     async def record_operator_request(self, *, connection_id, user_id, day, **charge):
@@ -330,14 +338,14 @@ async def test_a_running_turns_request_goes_out_with_the_deployments_key() -> No
     assert _KEY not in response.text and "amd." not in response.text
 
 
-async def test_an_anthropic_client_keeps_its_own_way_of_carrying_a_key() -> None:
+async def test_an_anthropic_request_carries_the_key_as_anthropic_takes_it() -> None:
+    """As ``x-api-key``, however the client carried its placeholder (here a bearer token)."""
     store, provider = _Store(), _Provider()
     response = await _send(
         store,
         provider,
         path="/v1/messages",
-        bearer=None,
-        headers={"x-api-key": _placeholder(), "anthropic-version": "2023-06-01"},
+        headers={"anthropic-version": "2023-06-01"},
         params={"beta": "true"},
     )
     assert response.status_code == 200
@@ -415,7 +423,8 @@ async def test_the_provider_is_asked_for_no_encoding_whatever_the_client_takes(a
 
 
 async def test_listing_models_and_counting_tokens_cost_nothing() -> None:
-    # Served for any model, and never recorded.
+    # Never recorded. A count names its model as an inference call does
+    # (``test_model_relay_provider``).
     store, provider = _Store(), _Provider()
     listed = await _send(store, provider, "GET", "/v1/models")
     counted = await _send(store, provider, path="/v1/messages/count_tokens")
@@ -545,6 +554,79 @@ async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
     assert provider.requests == [] and store.charges == []
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        # A LiteLLM proxy takes a ``model`` from the query over the body's.
+        ("/v1/chat/completions", "model=model-9"),
+        ("/v1/responses", "model=model-9"),
+        ("/v1/messages", "beta=true&model=model-9"),
+        ("/v1/messages", "model=model-9&beta=true"),
+        ("/v1/messages/count_tokens", "beta=true&model=model-9"),
+        # Another spelling of ``model`` is still ``model``, and still refused.
+        ("/v1/chat/completions", "%6dodel=model-9"),
+        ("/v1/chat/completions", "Model=model-9"),
+        # Parameters no agent CLI sends, on any path.
+        ("/v1/chat/completions", "api-version=2024-10-21"),
+        ("/v1/chat/completions", "stream=true"),
+        ("/v1/chat/completions", "beta=true"),
+        ("/v1/responses", "limit=1"),
+        ("/v1/messages", "beta=false"),
+        ("/v1/messages", "Beta=true"),
+        ("/v1/messages", "beta"),
+        # A repeat, which a gateway may read the first of.
+        ("/v1/messages", "beta=true&beta=true"),
+        # ``;`` separates nothing here, so the value is not ``true``.
+        ("/v1/messages", "beta=true;model=model-9"),
+    ],
+)
+async def test_a_query_parameter_no_agent_cli_sends_is_refused(path, query) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, path=f"{path}?{query}")
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "query_not_allowed"
+    assert provider.requests == [] and store.charges == []
+
+
+async def test_a_refused_query_names_the_parameter() -> None:
+    response = await _send(_Store(), _Provider(), path="/v1/chat/completions?model=model-9")
+    assert "'model'" in response.json()["error"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "query"),
+    [
+        ("POST", "/v1/messages", "beta=true"),
+        ("POST", "/v1/messages/count_tokens", "beta=true"),
+        # Claude Code's gateway discovery, and Anthropic's SDK paging a listing.
+        ("GET", "/v1/models", "limit=1000"),
+        ("GET", "/v1/models", "beta=true&limit=20&after_id=model-1&before_id=model-2"),
+    ],
+)
+async def test_the_query_parameters_agent_clis_send_go_on_unchanged(method, path, query) -> None:
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, method, f"{path}?{query}")
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert str(sent.url) == f"https://provider.example{path}?{query}"
+
+
+async def test_a_request_with_no_query_goes_on_with_none() -> None:
+    store, provider = _Store(), _Provider()
+    for path in ("/v1/chat/completions", "/v1/chat/completions?"):
+        assert (await _send(store, provider, path=path)).status_code == 200
+    assert [request.url.query for request in provider.requests] == [b"", b""]
+
+
+async def test_the_query_forwarded_is_the_relays_own_spelling() -> None:
+    """What the provider reads is what was checked, whatever the request's escapes."""
+    store, provider = _Store(), _Provider()
+    response = await _send(store, provider, path="/v1/messages?b%65ta=%74rue")
+    assert response.status_code == 200
+    [sent] = provider.requests
+    assert sent.url.query == b"beta=true"
 
 
 async def test_the_destination_is_the_connections_whatever_the_request_says() -> None:
@@ -1024,11 +1106,12 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
 
 
 def _admitted(store: _Store, pending: model_relay.PendingCharges) -> Any:
-    """A request the relay admitted, as it stands when its answer has ended."""
+    """An inference request the relay admitted, as it stands when its answer has ended."""
     return model_relay._Admitted(
         store=store,  # type: ignore[arg-type]
         pending=pending,
         caller={"connection": store.connection, "user_id": "user_1", "job_id": "ajob_1"},
+        route=relay_route("https://provider.example/v1", "POST", "/v1/chat/completions"),
         model="model-1",
         prices=_PRICES,
     )
@@ -1327,19 +1410,21 @@ class _OwnerStore(_Store):
             "name": "Provider",
             "base_url": "https://provider.example/v1",
             "models": ["model-1", "model-2"],
+            "model_checks": _verified("model-1", "model-2"),
+            "config_revision": 1,
             "enabled": True,
             "deleted_at": None,
             "credential_revision": 3,
             "api_key_ciphertext": model_connection_cipher().encrypt(_OWNER_KEY),
         }
 
-    async def resolve_model_relay_caller(self, *, thread_id, residency_generation, model):
+    async def resolve_model_relay_caller(self, *, thread_id, residency_generation):
         caller = await super().resolve_model_relay_caller(
-            thread_id=thread_id, residency_generation=residency_generation, model=model
+            thread_id=thread_id, residency_generation=residency_generation
         )
         if caller is None:
             return None
-        return {**caller, "model_connection_id": _OWNER_CONNECTION, "owned": True, "prices": None}
+        return {**caller, "model_connection_id": _OWNER_CONNECTION, "owned": True, "prices": {}}
 
     async def record_operator_request(self, **_charge: Any):
         raise AssertionError("the owner's provider bills the owner; nothing is recorded here")

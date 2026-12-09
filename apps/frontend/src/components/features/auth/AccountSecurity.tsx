@@ -6,48 +6,36 @@
 // code sent to its verified phone when it has none. Every row shows what the
 // account has; its form opens in place only when asked for, and closing it
 // unmounts the form, so nothing typed into it (a password, a code) is kept.
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+// The phone and sign-in provider rows are in AccountSignInRows, and the
+// pieces every row is built from in AccountRowParts.
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
-import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
+import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
 import {
-  bindPhone,
   changePassword,
   deleteOwnAccount,
   getOwnAccount,
   requestEmailBind,
-  startProviderLink,
-  unlinkProvider,
   type OwnerProof,
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
-import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { departure } from '@/lib/utils/tripReturn';
-import { leaveFor } from '../agents/githubAccess';
+import { getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountNotice } from './AccountFrame';
+import {
+  AccountRow,
+  ActionError,
+  Badge,
+  FormActions,
+  OwnerProofFields,
+  escapeCancels,
+  useAction,
+  type FormProps,
+  type RowProps,
+} from './AccountRowParts';
+import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
-import { PasswordInput } from './PasswordInput';
-import { PhoneCodeFields } from './PhoneCodeFields';
-import { ProviderSignInAgain, useProviderRefusal } from './ProviderSignIn';
 import { validNewPassword } from './passwordPolicy';
-import { arrivedLinked, clearLinkedFlag, rememberProviderTrip } from './providerTrip';
 import { useAuthOptions } from './useAuthOptions';
-
-type Purpose = 'set_password' | 'bind_email' | 'delete_account' | 'link_provider';
-
-/** What an open form is given: close with a notice for its row, or cancel. */
-interface FormProps {
-  onDone: (notice: string | null) => void;
-  onCancel: () => void;
-}
 
 const PANEL = 'overflow-hidden rounded-xl border border-border bg-surface';
 
@@ -71,235 +59,6 @@ function Panel({
       )}
       <div className={PANEL}>{children}</div>
     </section>
-  );
-}
-
-function Badge({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${ok ? 'bg-status-success/10 text-status-success' : 'bg-surface-muted text-muted'}`}
-    >
-      {children}
-    </span>
-  );
-}
-
-/**
- * One labelled row. With `form`, its action (short visible text, a full
- * accessible name) opens that form below the value; the form's Cancel or Esc
- * closes it, and focus returns to the action.
- */
-function AccountRow({
-  label,
-  value,
-  action,
-  actionName,
-  danger = false,
-  initialNotice,
-  form,
-}: {
-  label: string;
-  value: ReactNode;
-  action?: string;
-  actionName?: string;
-  danger?: boolean;
-  /** A notice to show when the row first appears, as if a form had just closed with it. */
-  initialNotice?: string | null;
-  form?: (props: FormProps) => ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null | undefined>(initialNotice);
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const opened = useRef(false);
-  useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>('input, button')?.focus();
-    else if (opened.current) button.current?.focus();
-    opened.current = open;
-  }, [open]);
-  const close = useCallback((message: string | null) => {
-    setNotice(message);
-    setOpen(false);
-  }, []);
-  return (
-    <div className="border-b border-border px-4 py-4 last:border-b-0 sm:px-5">
-      <div className="flex items-center justify-between gap-4">
-        <div className="grid min-h-8 min-w-0 flex-1 content-center gap-1 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
-          <span className="text-sm font-medium text-foreground">{label}</span>
-          <div className="flex min-w-0 flex-wrap items-center gap-2 break-words text-sm text-muted">
-            {value}
-          </div>
-        </div>
-        {form && action && !open && (
-          <button
-            ref={button}
-            type="button"
-            aria-label={actionName}
-            className={`ui-button ui-button-secondary shrink-0 ${danger ? 'text-red-700 dark:text-red-300' : ''}`}
-            onClick={() => {
-              setNotice(null);
-              setOpen(true);
-            }}
-          >
-            {action}
-          </button>
-        )}
-      </div>
-      {notice && (
-        <div className="mt-3 sm:pl-[11rem]">
-          <AccountNotice>{notice}</AccountNotice>
-        </div>
-      )}
-      {form && open && (
-        <div
-          ref={panel}
-          role="group"
-          aria-label={actionName}
-          className="mt-4 max-w-md sm:ml-[11rem]"
-        >
-          {form({ onDone: close, onCancel: () => close(null) })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Submit and Cancel. Cancel waits while a request is out, as does Esc. */
-function FormActions({
-  submit,
-  busy,
-  disabled = false,
-  danger = false,
-  onCancel,
-}: {
-  submit: string;
-  busy: boolean;
-  disabled?: boolean;
-  danger?: boolean;
-  onCancel: () => void;
-}) {
-  const t = useT();
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-1">
-      <button
-        type="submit"
-        className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
-        disabled={busy || disabled}
-      >
-        {submit}
-      </button>
-      <button
-        type="button"
-        className="ui-button ui-button-ghost"
-        disabled={busy}
-        onClick={onCancel}
-      >
-        {t('security.cancel')}
-      </button>
-    </div>
-  );
-}
-
-function escapeCancels(busy: boolean, onCancel: () => void) {
-  return (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.key !== 'Escape' || busy) return;
-    event.stopPropagation();
-    onCancel();
-  };
-}
-
-/** The current password, or a code sent to the account's own verified phone. */
-function OwnerProofFields({
-  account,
-  purpose,
-  proof,
-  onProof,
-  onError,
-  siteKey,
-}: {
-  account: AccountIdentity;
-  purpose: Purpose;
-  proof: OwnerProof;
-  onProof: (proof: OwnerProof) => void;
-  onError: (message: string | null) => void;
-  siteKey?: string | null;
-}) {
-  const t = useT();
-  if (account.has_password)
-    return (
-      <AccountField id={`proof-${purpose}`} label={t('security.currentPassword')}>
-        <PasswordInput
-          id={`proof-${purpose}`}
-          className="ui-input w-full"
-          autoComplete="current-password"
-          required
-          maxLength={1024}
-          value={proof.password ?? ''}
-          onChange={(e) => onProof({ password: e.target.value })}
-        />
-      </AccountField>
-    );
-  if (account.phone)
-    return (
-      <PhoneCodeFields
-        purpose={purpose}
-        phone={account.phone}
-        fixedPhone={account.phone}
-        code={proof.phone_code ?? ''}
-        onPhone={() => undefined}
-        onCode={(code) => onProof({ phone_code: code })}
-        onError={onError}
-        siteKey={siteKey}
-      />
-    );
-  // Signed in only with the provider: having signed in recently is the proof.
-  if (account.provider_linked) return null;
-  return <p className="text-sm text-muted">{t('security.noProof')}</p>;
-}
-
-/** A form's request: busy while out, and its failure described by `describe`. */
-function useAction(describe: (cause: unknown) => string = getErrorMessage) {
-  const [failed, setFailed] = useState<{ error: string | null; code: string | null }>({
-    error: null,
-    code: null,
-  });
-  const [busy, setBusy] = useState(false);
-  // An error the form finds itself has no refusal type.
-  const setError = (error: string | null) => setFailed({ error, code: null });
-  async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (cause) {
-      // The refusal's type, for a form that offers a way past it.
-      setFailed({ error: describe(cause), code: cause instanceof APIError ? cause.code : null });
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { error: failed.error, code: failed.code, setError, busy, run };
-}
-
-/**
- * A form's error. When the server wants a recent sign-in as the proof (an
- * account that signs in only with its provider), the way to sign in again.
- */
-function ActionError({
-  error,
-  code,
-  provider,
-}: {
-  error: string | null;
-  code: string | null;
-  provider: SignInProvider | null | undefined;
-}) {
-  if (!error) return null;
-  return (
-    <>
-      <AccountNotice error>{error}</AccountNotice>
-      {code === 'proof_required' && provider && <ProviderSignInAgain name={provider.name} />}
-    </>
   );
 }
 
@@ -404,47 +163,6 @@ function EmailForm({
   );
 }
 
-function PhoneForm({
-  options,
-  onChanged,
-  onDone,
-  onCancel,
-}: FormProps & { options: AuthOptions | null; onChanged: () => void }) {
-  const t = useT();
-  const { error, setError, busy, run } = useAction();
-  const [phone, setPhone] = useState('');
-  const [code, setCode] = useState('');
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void run(async () => {
-      await bindPhone(phone.trim(), code);
-      onDone(t('security.phoneBound'));
-      onChanged();
-    });
-  }
-  return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <PhoneCodeFields
-        purpose="bind"
-        phone={phone}
-        code={code}
-        onPhone={setPhone}
-        onCode={setCode}
-        onError={setError}
-        defaultCountryCode={options?.phone.default_country_code}
-        siteKey={options?.turnstile_site_key}
-      />
-      <FormActions
-        submit={t('security.bindPhone')}
-        busy={busy}
-        disabled={code.length !== 6}
-        onCancel={onCancel}
-      />
-    </form>
-  );
-}
-
 function DeleteForm({
   account,
   options,
@@ -537,12 +255,6 @@ function AccountSummary({ account, isAdmin }: { account: AccountIdentity; isAdmi
   );
 }
 
-interface RowProps {
-  account: AccountIdentity;
-  options: AuthOptions | null;
-  onChanged: () => void;
-}
-
 function EmailRow({ account, options }: Omit<RowProps, 'onChanged'>) {
   const t = useT();
   const canChange = options?.email_delivery !== false;
@@ -567,29 +279,6 @@ function EmailRow({ account, options }: Omit<RowProps, 'onChanged'>) {
   );
 }
 
-function PhoneRow({ account, options, onChanged }: RowProps) {
-  const t = useT();
-  if (!account.phone && !options?.phone.enabled) return null;
-  return (
-    <AccountRow
-      label={t('security.phoneLabel')}
-      value={
-        account.phone ? (
-          <>
-            <span className="min-w-0 break-all">{account.phone}</span>
-            <Badge ok>{t('security.verified')}</Badge>
-          </>
-        ) : (
-          t('security.notAdded')
-        )
-      }
-      action={account.phone ? undefined : t('security.add')}
-      actionName={t('security.bindPhone')}
-      form={(props) => <PhoneForm options={options} onChanged={onChanged} {...props} />}
-    />
-  );
-}
-
 function PasswordRow({ account, options, onChanged }: RowProps) {
   const t = useT();
   if (!account.has_password && !account.phone && !account.provider_linked) return null;
@@ -602,119 +291,6 @@ function PasswordRow({ account, options, onChanged }: RowProps) {
       form={(props) => (
         <PasswordForm account={account} options={options} onChanged={onChanged} {...props} />
       )}
-    />
-  );
-}
-
-/**
- * Proven as for any change of how the account signs in, off to the provider
- * to sign in there; the callback links the account the owner signs in with to
- * this one and returns to this page.
- */
-function ProviderLinkForm({
-  account,
-  options,
-  name,
-  onCancel,
-}: FormProps & { account: AccountIdentity; options: AuthOptions | null; name: string }) {
-  const t = useT();
-  const { error, setError, busy, run } = useAction(
-    useProviderRefusal('providerSignIn.linkStartFailed'),
-  );
-  const [proof, setProof] = useState<OwnerProof>({});
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void run(async () => {
-      const trip = departure(await startProviderLink(proof));
-      if (!trip.moved) rememberProviderTrip({ kind: 'link', returnTo: window.location.pathname });
-      leaveFor(trip.to);
-    });
-  }
-  return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <p className="text-sm text-muted">{t('providerSignIn.linkExplain', { name })}</p>
-      <OwnerProofFields
-        account={account}
-        purpose="link_provider"
-        proof={proof}
-        onProof={setProof}
-        onError={setError}
-        siteKey={options?.turnstile_site_key}
-      />
-      <FormActions
-        submit={t('providerSignIn.linkContinue', { name })}
-        busy={busy}
-        onCancel={onCancel}
-      />
-    </form>
-  );
-}
-
-/** Unlinks the provider's account; the server refuses while it is the only way to sign in. */
-function ProviderUnlinkForm({
-  name,
-  onChanged,
-  onDone,
-  onCancel,
-}: FormProps & { name: string; onChanged: () => void }) {
-  const t = useT();
-  const { error, busy, run } = useAction(useProviderRefusal('common.failed'));
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void run(async () => {
-      await unlinkProvider();
-      onDone(t('providerSignIn.unlinked', { name }));
-      onChanged();
-    });
-  }
-  return (
-    <form className="space-y-3" onSubmit={submit} onKeyDown={escapeCancels(busy, onCancel)}>
-      {error && <AccountNotice error>{error}</AccountNotice>}
-      <p className="text-sm text-muted">{t('providerSignIn.unlinkExplain', { name })}</p>
-      <FormActions submit={t('providerSignIn.unlink')} busy={busy} danger onCancel={onCancel} />
-    </form>
-  );
-}
-
-/** The provider's account, linked or not. Says once that a link was just made. */
-function ProviderLinkRow({ account, options, name, onChanged }: RowProps & { name: string }) {
-  const t = useT();
-  const [justLinked] = useState(arrivedLinked);
-  useEffect(() => {
-    if (justLinked) clearLinkedFlag();
-  }, [justLinked]);
-  const linked = account.provider_linked === true;
-  return (
-    <AccountRow
-      label={name}
-      value={
-        linked ? <Badge ok>{t('providerSignIn.linked')}</Badge> : t('providerSignIn.notLinked')
-      }
-      action={linked ? t('providerSignIn.unlink') : t('providerSignIn.link')}
-      actionName={t(linked ? 'providerSignIn.unlinkName' : 'providerSignIn.linkName', { name })}
-      initialNotice={justLinked && linked ? t('providerSignIn.linkedNotice', { name }) : null}
-      form={(props) =>
-        linked ? (
-          <ProviderUnlinkForm name={name} onChanged={onChanged} {...props} />
-        ) : (
-          <ProviderLinkForm account={account} options={options} name={name} {...props} />
-        )
-      }
-    />
-  );
-}
-
-/** Only on a deployment with a sign-in provider. */
-function ProviderRow({ account, options, onChanged }: RowProps) {
-  const provider = options?.sign_in_provider;
-  if (!provider) return null;
-  return (
-    <ProviderLinkRow
-      account={account}
-      options={options}
-      name={provider.name}
-      onChanged={onChanged}
     />
   );
 }

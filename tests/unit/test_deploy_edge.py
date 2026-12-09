@@ -15,6 +15,10 @@ the web app. What it must get right besides the split (which
 
 And the control plane's Docker logs rotate, while the API keeps the access log
 that is the only record of requests that never pass the edge.
+
+- **Each client is recorded as itself.** The edge believes ``X-Forwarded-For``
+  only from its local hops, and the control plane believes the edge, which it
+  finds by the service name the Compose file gives it.
 """
 
 from __future__ import annotations
@@ -448,3 +452,52 @@ def test_the_api_keeps_its_access_log() -> None:
     command = _api_command()
     assert command[:2] == ["uvicorn", "cloud_agent.app:create_app"]
     assert "--no-access-log" not in command
+
+
+# --- Client addresses ---------------------------------------------------------
+
+#: Where a tunnel or reverse proxy of the deployment connects to the edge from.
+TRUSTED_HOPS = {"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1", "fc00::/7"}
+
+
+def test_the_edge_believes_a_forwarded_address_from_its_local_hops_only(
+    edge: list, server: list
+) -> None:
+    """A client cannot choose its address; a local tunnel's client is recorded as itself.
+
+    A peer outside these ranges is the client, and its own header is ignored;
+    reading recursively, the nearest address that is not such a hop wins, so
+    whatever a caller wrote to the left of it is never believed.
+    """
+    assert _directives(edge, "set_real_ip_from") == []
+    assert {value for (value,) in _directives(server, "set_real_ip_from")} == TRUSTED_HOPS
+    assert _directive(server, "real_ip_header") == ["X-Forwarded-For"]
+    assert _directive(server, "real_ip_recursive") == ["on"]
+    for _arguments, children, _settings in _locations(server):
+        assert _directives(children, "set_real_ip_from") == []
+        assert _directive(children, "real_ip_header") is None
+
+
+def test_every_hop_the_edge_believes_is_one_the_control_plane_keys_no_window_on() -> None:
+    """An address the edge cannot see past is a proxy's: it must never be one client's bucket."""
+    from ipaddress import ip_network
+
+    from cloud_agent.api.client_address import LOCAL_NETWORKS
+
+    for hop in TRUSTED_HOPS:
+        network = ip_network(hop)
+        assert any(
+            network.version == local.version and network.subnet_of(local)  # type: ignore[arg-type]
+            for local in LOCAL_NETWORKS
+        ), hop
+
+
+def test_the_control_plane_finds_the_edge_by_its_service_name() -> None:
+    """Renamed, the edge would be believed by nobody: its requests would key no window."""
+    from cloud_agent.api.client_address import EDGE_SERVICE
+
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    edge_service = services[EDGE_SERVICE]
+    assert edge_service["image"].startswith("nginx:")
+    assert set(edge_service["networks"]) & set(services["control-plane"]["networks"])
+    assert "cloud_agent_api" in EDGE.read_text()

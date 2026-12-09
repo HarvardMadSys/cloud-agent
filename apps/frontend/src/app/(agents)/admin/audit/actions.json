@@ -95,6 +95,11 @@
     "kind": "self_service"
   },
   {
+    "action": "agent.local_account.remove_phone",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
     "action": "agent.local_account.link_provider",
     "category": "accounts",
     "kind": "self_service"

@@ -215,6 +215,7 @@ export function createFixture() {
       json(res, { avatar: null, focus_areas: [], suggestions: [] });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
+    else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/agent/mcp/invocations')
       json(res, { invocations: [], has_more: false, next_before_id: null });

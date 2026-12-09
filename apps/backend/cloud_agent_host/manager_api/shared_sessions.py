@@ -15,6 +15,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
     SharedForkRequest,
     SharedIdleStopRequest,
     SharedInputRequest,
+    SharedKeptLoginRequest,
     SharedLeaseRequest,
     SharedQuestionAnswerRequest,
     SharedResidencyLostRequest,
@@ -25,6 +26,7 @@ from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI res
 )
 from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.resident_launch_config import resident_launch
+from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 
 if TYPE_CHECKING:
@@ -217,6 +219,31 @@ class SharedSessionRoutes:
         except (SandboxError, ValueError) as exc:
             raise supervisor_error(exc) from exc
         return asdict(descriptor)
+
+    @route("POST", "/shared-sandboxes/{thread_id}/kept-login")
+    async def shared_kept_login(
+        self, thread_id: str, body: SharedKeptLoginRequest
+    ) -> dict[str, Any]:
+        """Copy a leased member's changed login out, or mark the copy that was kept.
+
+        The answer carries the owner's credential: only the turn that holds
+        the member's lease asks for it, to give it to the control plane.
+        """
+        owner = self._context.require_shared_supervisor()
+        try:
+            copy = await self._context.endpoint_calls.run(
+                owner.kept_login, thread_id, body.token, mark=body.mark
+            )
+        except (SandboxError, ValueError) as exc:
+            raise supervisor_error(exc) from exc
+        if copy is None:
+            return {"changed": False}
+        return {
+            "changed": True,
+            "content": encode_login(copy.data),
+            "digest": copy.digest,
+            "base": copy.base,
+        }
 
     @route("POST", "/shared-sandboxes/{thread_id}/abandon")
     async def abandon_shared_chat_sandbox(

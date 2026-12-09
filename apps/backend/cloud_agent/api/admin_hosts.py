@@ -294,9 +294,10 @@ async def set_sandbox_archive_settings(
     """Atomically replace the archive policy; hosts apply it on their next beat.
 
     Only the bucket of the destination is a setting; an omitted ``s3_uri``
-    keeps the stored one. A saved access key is encrypted at rest and is not
-    returned. With no key, sandbox managers authenticate with their workload
-    identity and still require the bucket owner and KMS key.
+    keeps the stored one. The control plane signs every archive request a host
+    makes, with a saved access key, which is encrypted at rest and never
+    returned or sent to a host, or else with its own workload identity, which
+    still requires the bucket owner and KMS key.
     """
     job_store = _require_store(store)
     previous = await job_store.host_pool.sandbox_archive_settings()

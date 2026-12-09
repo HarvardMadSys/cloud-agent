@@ -140,6 +140,9 @@ class OpenSshTransport:
                     f"UserKnownHostsFile={known_path}",
                 ]
             else:
+                # Only a CloudLab server saved while unchecked SSH was offered
+                # gets here. Its reads and release steps still run; the host
+                # bootstrap refuses to send it any Host credential.
                 host_key_args = [
                     "-o",
                     "StrictHostKeyChecking=no",

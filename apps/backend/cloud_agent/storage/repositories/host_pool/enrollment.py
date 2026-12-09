@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ENROLLING, normalize_capabilities
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
-from cloud_agent.storage._sql.hosts import HOST_COLUMNS
+from cloud_agent.storage._sql.hosts import (
+    HOST_COLUMNS,
+    end_host_leases,
+    lock_hosts_for_revocation,
+)
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 
 if TYPE_CHECKING:
@@ -130,6 +134,16 @@ class EnrollmentMixin(HostPoolBase):
         distinguishes the new box from the one it replaced; without the
         rotation the admin chart would join the two machines' histories into
         one line that no machine ever drew.
+
+        And it **ends the leases the replaced credential's machine holds**, in
+        the same transaction, as revoking a credential does
+        (:func:`~cloud_agent.storage._sql.hosts.end_host_leases`). The worker
+        tokens and residency credentials of its turns name no machine, and
+        the name stays enrolled, so without this the old machine kept its turns
+        alive, and minted fresh credentials for them, until each was cancelled.
+        Its groups stay bound to the name: the machine that holds it now may
+        be the same one, rebuilt in place, and a group it no longer has is
+        found missing when it is next used, as after any restart.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
@@ -142,6 +156,9 @@ class EnrollmentMixin(HostPoolBase):
                 # Removal may have invalidated this token after consumption but
                 # before registration acquired the topology fence.
                 raise StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED)
+            # What a replaced machine holds, in the order every writer that
+            # ends an attempt takes it, the host row last.
+            await lock_hosts_for_revocation(conn, [host])
             existing = await conn.fetchrow(
                 "SELECT drain_fence_active FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
                 host,
@@ -189,6 +206,10 @@ class EnrollmentMixin(HostPoolBase):
                     settings_applied = NULL,
                     settings_local = NULL,
                     sandbox_archive_settings_applied_revision = NULL,
+                    -- The lifecycle archive namespace is the replaced
+                    -- runner's deployment; the new one's first lifecycle
+                    -- request records its own.
+                    archive_namespace = NULL,
                     slots_used = (
                         SELECT count(*) FROM agent_attempts
                         WHERE host_id = EXCLUDED.host AND status = 'running'
@@ -203,6 +224,8 @@ class EnrollmentMixin(HostPoolBase):
                 json.dumps(labels or {}),
                 credential_hash,
             )
+            if existing is not None:
+                await end_host_leases(conn, [host])
         return self._host_row_to_dict(row)
 
     async def authenticate_host(self, *, host: str, credential_hash: str) -> dict[str, Any] | None:
