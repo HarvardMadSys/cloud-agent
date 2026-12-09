@@ -28,6 +28,7 @@ from cloud_agent.domain.subscriptions import (
     CATEGORY,
     SUBSCRIPTION_SETTINGS,
     enabled_key,
+    keep_key,
     models_key,
 )
 from cloud_agent.schemas.workspace import AgentTerminalSessionCreateRequest
@@ -82,10 +83,13 @@ def test_every_agent_is_off_until_the_administrator_turns_it_on() -> None:
         models_key("claude-code"),
         enabled_key("codex"),
         models_key("codex"),
+        keep_key("codex"),
         enabled_key("grok"),
         models_key("grok"),
+        keep_key("grok"),
         enabled_key("muse"),
         models_key("muse"),
+        keep_key("muse"),
         enabled_key("antigravity"),
         models_key("antigravity"),
     }

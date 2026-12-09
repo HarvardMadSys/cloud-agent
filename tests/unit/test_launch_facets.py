@@ -27,6 +27,7 @@ from cloud_agent_host.launch.runtime import RuntimeFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.shared_protocol import (
     RESIDENCY_GITHUB_CREDENTIAL_PREFIX,
@@ -189,6 +190,22 @@ _CHANGES: dict[str, list[dict[str, object]]] = {
             "inference_local_token": "",
         }
     ],
+    # The owner's kept sign-in, on that agent's subscription: taken in when a
+    # process starts, and never a reason to start one.
+    "kept_login": [
+        {
+            "kept_login": KeptLogin(runtime="codex", state="none"),
+            "runtime_id": "codex",
+            "plugins": (),
+            "inference_subscription": "1",
+            "inference_source": "sub_codex@1",
+            "inference_base_url": "https://chatgpt.com",
+            "credential": None,
+            "inference_relayed": "",
+            "inference_client_protocol": "",
+            "inference_local_token": "",
+        }
+    ],
 }
 
 #: What the runner's probe looks like: no residency credentials, no identity.
@@ -242,6 +259,13 @@ def test_every_pair_of_launches_names_what_the_hand_list_named_in_its_order():
         offered = replace(_BASE, **first, **second)
         assert _derived(_BASE, offered) == _hand_list(_BASE, offered)
         assert _derived(offered, _BASE) == _hand_list(offered, _BASE)
+
+
+def test_a_kept_sign_in_alone_never_starts_a_new_process():
+    held = replace(_BASE, **_CHANGES["kept_login"][0])
+    for kept in (None, KeptLogin(runtime="codex", state="forgotten")):
+        assert _derived(held, replace(held, kept_login=kept)) == ()
+        assert _derived(replace(held, kept_login=kept), held) == ()
 
 
 def test_the_trusted_steps_run_gateway_admission_before_the_runtime_and_its_helper():

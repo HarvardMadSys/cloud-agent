@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from 'react';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
-import { chatSubscription } from '../composer/providedModels';
+import { chatSubscription, keepsSignIn } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -96,11 +96,11 @@ function leavesFullScreen(event: ReactKeyboardEvent<HTMLElement>): boolean {
 function subscriptionSignIn(
   config: AgentConfigApi | null,
   job: WorkspaceJob,
-): { account: string; agent: string; runtime: string } | undefined {
+): { account: string; agent: string; runtime: string; kept: boolean } | undefined {
   const source = chatSubscription(config, job.modelConnectionId, job.runtime);
-  return source && job.runtime
-    ? { account: source.name, agent: source.agent, runtime: job.runtime }
-    : undefined;
+  if (!source || !job.runtime) return undefined;
+  const kept = keepsSignIn(config, job.runtime);
+  return { account: source.name, agent: source.agent, runtime: job.runtime, kept };
 }
 
 /**

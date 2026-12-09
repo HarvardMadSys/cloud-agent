@@ -40,6 +40,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -127,10 +128,11 @@ class KeptLogin(BaseModel):
         return decode_login(self.content) if self.content else b""
 
     def secrets(self) -> dict[str, str]:
-        """The file, as base64 and as text, for the output redactor.
+        """The file, as base64, as text and token by token, for the output redactor.
 
-        As text, each substantial line is masked too, so a CLI or a command
-        that prints the file shows none of its tokens.
+        As text, each substantial line is masked too; in a JSON file, which
+        every CLI's is, each long string value is as well, so a command that
+        prints one token of a file written on one line shows none of it.
         """
         if not self.content:
             return {}
@@ -141,7 +143,45 @@ class KeptLogin(BaseModel):
             text = ""
         if text.strip():
             values[f"kept-login-file:{self.runtime}"] = text
+        for index, token in enumerate(_tokens(text)):
+            values[f"kept-login-token:{self.runtime}:{index}"] = token
         return values
+
+
+#: The shortest string value of a login file masked on its own: tokens,
+#: refresh tokens and account ids are longer, words and flags shorter.
+_TOKEN_MIN_CHARS = 24
+#: The most values of one file masked on their own. A CLI's login holds a
+#: handful; the file comes out of a sandbox, so no file may make the redactor
+#: carry thousands.
+_TOKEN_MAX_COUNT = 32
+
+
+def _tokens(text: str) -> list[str]:
+    """The long string values of a JSON login file, in document order, once each.
+
+    Walked without recursion: the file comes out of a sandbox, and one nested
+    deeper than the parser allows is simply not a login, never an error.
+    """
+    if not text.strip():
+        return []
+    try:
+        document = json.loads(text)
+    except (ValueError, RecursionError):
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    pending: list[object] = [document]
+    while pending and len(found) < _TOKEN_MAX_COUNT:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(reversed(list(item.values())))
+        elif isinstance(item, list):
+            pending.extend(reversed(item))
+        elif isinstance(item, str) and len(item) >= _TOKEN_MIN_CHARS and item not in seen:
+            seen.add(item)
+            found.append(item)
+    return found
 
 
 def kept_login_action(

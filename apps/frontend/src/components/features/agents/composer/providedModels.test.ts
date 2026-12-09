@@ -13,6 +13,7 @@ import {
   hasRunnableProvidedModel,
   isProvidedId,
   isSubscriptionId,
+  keepsSignIn,
   leadingProvidedSource,
   modelSetupRequired,
   modeRuntimes,
@@ -149,6 +150,14 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(chatSubscription(loaded, 'sub_codex', 'codex')).toBeUndefined();
     expect(chatSubscription(loaded, TEST_PROVIDED, 'claude-code')).toBeUndefined();
     expect(chatSubscription(loaded, 'sub_claude-code', undefined)).toBeUndefined();
+  });
+
+  it('say whose sign-in the deployment keeps for the owner’s other chats', () => {
+    const keeping = config({ kept_sign_in_runtimes: ['codex', 'grok'] });
+    expect(keepsSignIn(keeping, 'codex')).toBe(true);
+    expect(keepsSignIn(keeping, 'claude-code')).toBe(false);
+    expect(keepsSignIn(config(), 'codex')).toBe(false);
+    expect(keepsSignIn(null, 'codex')).toBe(false);
   });
 });
 

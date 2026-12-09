@@ -332,11 +332,21 @@ def test_a_sign_in_terminal_runs_the_cli_login_as_the_member(runtime, home, logi
     )
     login_dir = f"/run/agent-members/3/logins/{_KEY}"
     assert spec.member_slot == 3
-    assert spec.argv[4:] == [login_dir, home, *login, "--", *argv]
+    vendor = SUBSCRIPTION_VENDORS[runtime]
+    place = [login_dir, home, *login, "--"]
+    assert spec.argv[4 : 4 + len(place)] == place
+    command = spec.argv[4 + len(place) :]
+    if vendor.kept_login_file:
+        # Where a deployment may keep the sign-in, a login that succeeds
+        # removes the chat's marker: the new login descends from no kept one.
+        assert command[:2] == ["/bin/sh", "-c"]
+        assert command[3:5] == ["sh", f"{login_dir}/.kept-login"]
+        assert command[5:] == argv
+    else:
+        assert command == argv
     assert spec.env["HOME"] == "/home/agent-member-3"
     # The pinned CLI first, as when the member's CLI starts.
     assert spec.env["PATH"].startswith(f"{runtime_bin_dir(runtime, '1.0.0')}:")
-    vendor = SUBSCRIPTION_VENDORS[runtime]
     assert spec.env[vendor.home_env] == home
     expected = {"HOME", "PATH", "LANG", "TERM", vendor.home_env}
     if vendor.login_dir_env:
