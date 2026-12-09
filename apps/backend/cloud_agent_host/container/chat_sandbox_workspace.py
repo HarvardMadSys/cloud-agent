@@ -170,16 +170,22 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # Normalize shared roots while pruning every private-home collection.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.
+        # What find and its chmods print is thrown away: a tree any turn can
+        # build makes find print a line for each entry it cannot reach, at a
+        # path's length, as fast as it walks. A walk that fails still fails
+        # the step, with a message of the script's own naming its root.
         trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
             "set -eu; uid=$1; "
-            f'normalize() {{ find "$@" -xdev -uid "$uid" {_OPEN_TO_GROUP}; }}; '
+            'failed() { echo "files under $1 could not be opened to the group" >&2; exit 1; }; '
+            f'normalize() {{ find "$1" -xdev -uid "$uid" {_OPEN_TO_GROUP} 2>/dev/null '
+            '|| failed "$1"; }; '
             f"normalize {CHAT_WORKDIR}; "
             f"find {CHAT_STATE_DIR} -xdev "
             f"\\( -path {CHAT_STATE_DIR}/.platform "
             f"-o -path {CHAT_STATE_DIR}/claude "
             f"{trusted_prunes}\\) -prune -o "
-            f'-uid "$uid" {_OPEN_TO_GROUP}; '
+            f'-uid "$uid" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_STATE_DIR}; '
             f"if test -d {CLAUDE_SHARED_PROJECTS_DIR}; then "
             f"normalize {CLAUDE_SHARED_PROJECTS_DIR}; fi"
         )
@@ -194,7 +200,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         if result.returncode != 0:
             raise SandboxError(
                 "shared member permission normalization failed: "
-                + result.stderr.decode("utf-8", "replace")[:300]
+                + result.stderr[-300:].decode("utf-8", "replace")
             )
 
     def reset_unsettled_state(self, spec: ChatSandboxSpec, *, keep_workspace: bool = False) -> None:

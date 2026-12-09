@@ -554,6 +554,12 @@ a deployment may turn it on
 - Public multi-tenant use requires Kata isolation, non-root, dropped
   capabilities, seccomp and resource limits. Plain Docker containers are for
   trusted internal repositories only.
+- The Sandbox Manager is one process for every group on a host. What it
+  reads back from a sandbox is held to a byte bound: a bounded exec
+  (`exec_capture`) keeps at most 1 MiB of each stream, unless its caller names
+  the larger bound its honest reply needs, and stops a command that writes
+  past it. A script that walks a tree the sandbox controls discards what
+  `find` prints about it.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host

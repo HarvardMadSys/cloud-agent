@@ -13,14 +13,18 @@ from types import SimpleNamespace
 
 import pytest
 
+from cloud_agent_host.bounded_output import OutputLimitExceeded
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.chat_sandbox_members import EXEC_CAPTURE_LIMIT_BYTES
 from cloud_agent_host.retained_workspace import (
     _IMAGES_PROGRAM,
     _READ_PROGRAM,
     _WRITE_PROGRAM,
     ARTIFACTS_RELATIVE,
+    IMAGE_MAX_BYTES,
     _error_from_result,
     read_retained_file,
+    read_retained_image,
 )
 
 
@@ -141,13 +145,22 @@ def test_retained_reader_never_returns_download_bytes_for_symlinks(tmp_path):
 def _backend(root, *, lang: str | None = None):
     """A retained backend whose exec runs the fixed argv against ``root``.
 
-    The program sees the container's environment, which names no locale.
+    The program sees the container's environment, which names no locale. Its
+    stdout is held to the bound the caller names, as a real exec holds it.
     """
 
-    def exec_capture(_spec, argv, *, workdir, timeout_s, observer=None):
+    def exec_capture(
+        _spec,
+        argv,
+        *,
+        workdir,
+        timeout_s,
+        observer=None,
+        max_stdout_bytes=EXEC_CAPTURE_LIMIT_BYTES,
+    ):
         command = [sys.executable, *argv[1:]]
         command[command.index(CHAT_WORKDIR)] = str(root)
-        return subprocess.run(
+        result = subprocess.run(
             command,
             cwd=workdir,
             env={"PATH": "/usr/bin:/bin", **({"LANG": lang} if lang else {})},
@@ -155,6 +168,9 @@ def _backend(root, *, lang: str | None = None):
             timeout=timeout_s,
             check=False,
         )
+        if len(result.stdout) > max_stdout_bytes:
+            raise OutputLimitExceeded("stdout", max_stdout_bytes, result.stdout[-4096:])
+        return result
 
     return SimpleNamespace(spec=None, manager=SimpleNamespace(exec_capture=exec_capture))
 
@@ -191,6 +207,42 @@ def test_a_directory_listed_up_to_its_entry_limit_says_so(tmp_path):
     assert capped["truncated"] is True
     assert len(whole["entries"]) == 3
     assert whole["truncated"] is False
+
+
+def test_a_listing_past_what_an_exec_holds_by_default_is_answered_whole(tmp_path):
+    """A read's exec holds what an honest reply can be, not a receipt's default."""
+    names = [f"{index:04d}-{'n' * 200}" for index in range(3000)]
+    for name in names:
+        (tmp_path / name).touch()
+
+    listing = read_retained_file(
+        _backend(tmp_path), "", max_preview_bytes=1024, max_directory_entries=5000
+    )
+
+    assert [entry["name"] for entry in listing["entries"]] == names
+    assert listing["truncated"] is False
+
+
+def test_a_preview_of_text_that_json_escapes_at_length_is_answered_whole(tmp_path):
+    # Each of these characters is printed as six: ``\u0001``.
+    raw = "\x01" * (512 * 1024)
+    (tmp_path / "control.txt").write_text(raw)
+
+    preview = read_retained_file(
+        _backend(tmp_path), "control.txt", max_preview_bytes=512 * 1024, max_directory_entries=1
+    )
+
+    assert preview["content"] == raw
+
+
+def test_an_image_at_its_bound_is_answered_whole(tmp_path):
+    raw = b"\x89PNG\r\n\x1a\n" + b"\x00" + os.urandom(IMAGE_MAX_BYTES - 9)
+    (tmp_path / "shot.png").write_bytes(raw)
+
+    image = read_retained_image(_backend(tmp_path), "shot.png")
+
+    assert image["media_type"] == "image/png"
+    assert base64.b64decode(image["content_base64"]) == raw
 
 
 @pytest.mark.parametrize("path", ["../image.png", "./image.png", "nested/../image.png"])

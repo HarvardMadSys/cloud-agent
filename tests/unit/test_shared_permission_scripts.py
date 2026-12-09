@@ -40,6 +40,19 @@ def _gnu_find() -> bool:
     return "GNU findutils" in found.stdout
 
 
+#: Root's override of file modes, which a sandbox's user never has.
+_DAC_OVERRIDES = "--bounding-set=-dac_override,-dac_read_search"
+_MODES_BIND = os.geteuid() != 0 or shutil.which("setpriv") is not None
+
+
+def _walk(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run ``script`` so that file modes bind it, as they bind the sandbox's users."""
+    argv = ["/bin/sh", "-c", script, "sh", *args]
+    if os.geteuid() == 0:
+        argv = ["setpriv", _DAC_OVERRIDES, *argv]
+    return subprocess.run(argv, capture_output=True, text=True, check=False)
+
+
 def _member_script(monkeypatch: pytest.MonkeyPatch) -> str:
     spec = ChatSandboxSpec(
         thread_id="athr_shared",
@@ -160,6 +173,32 @@ def test_the_member_pass_leaves_every_other_users_entry_alone(monkeypatch, tmp_p
     assert _mode(theirs_dir) == 0o755
     assert _mode(theirs_file) == 0o644
     assert _mode(mine) & 0o060 == 0o060
+
+
+@pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
+def test_the_member_pass_prints_nothing_of_what_find_cannot_reach(monkeypatch, tmp_path):
+    """A turn can leave a tree find reports an error for at every entry, at a path's length.
+
+    The sandbox manager would hold every one of them. The pass fails, and says
+    only where.
+    """
+    workspace = tmp_path / "workspace"
+    _make(tmp_path / "agent-state", 0o2775, directory=True)
+    _make(workspace, 0o2775, directory=True)
+    sealed = _make(workspace / "sealed", 0o755, directory=True)
+    for index in range(2000):
+        (sealed / f"{index:04d}-{'x' * 200}").touch()
+    # Readable but not searchable: find lists every name, then reaches none.
+    os.chmod(sealed, 0o644)
+    script = _relocated(_member_script(monkeypatch), tmp_path)
+
+    try:
+        result = _walk(script, str(os.getuid()))
+    finally:
+        os.chmod(sealed, 0o755)
+
+    assert result.returncode == 1
+    assert result.stderr == f"files under {workspace} could not be opened to the group\n"
 
 
 @pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")

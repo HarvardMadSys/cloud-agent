@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox
+from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_PROBE_LABEL,
     MEMBER_UID_BASE,
@@ -157,7 +157,7 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
             os.close(read_fd)
             os.close(write_fd)
 
-    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", docker_exec)
+    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", docker_exec)
     result = manager.exec_capture(
         spec,
         [

@@ -97,6 +97,11 @@ _SLOT_FIELDS = ("slot_id",)
 # in the container writable layer (not tmpfs or a host mount), so docker stop /
 # start preserves it just like /workspace and /agent-state.
 PLATFORM_STATE_DIR = "/home/agent/.freeinference-platform"
+#: The most a native Fork's journal holds: a Codex journal carries the rollout
+#: inventory it was prepared with, and the rest is a few identifiers.
+FORK_JOURNAL_MAX_BYTES = codex_member.INVENTORY_MAX_BYTES + 64 * 1024
+#: The journal read's exit status for a path that is not a regular file.
+_JOURNAL_NOT_A_FILE = 3
 
 
 def _login_entries(runtime_id: str) -> str:
@@ -970,9 +975,16 @@ class ResidentTransportFactory:
         operation_id: str,
     ) -> dict[str, object] | None:
         path = f"{PLATFORM_STATE_DIR}/session-forks/{self._journal_key(operation_id)}.json"
+        # A journal is a regular file this account wrote. Anything else at its
+        # path, a link to a device or a FIFO among them, is refused unread,
+        # and no more than one byte past a journal's bound is ever read.
+        script = (
+            f'test ! -L "$1" || exit {_JOURNAL_NOT_A_FILE}; test -e "$1" || exit 0; '
+            f'test -f "$1" || exit {_JOURNAL_NOT_A_FILE}; exec head -c "$2" -- "$1"'
+        )
         result = self._manager.exec_capture(
             spec,
-            ["/bin/sh", "-c", 'test ! -e "$1" || cat -- "$1"', "sh", path],
+            ["/bin/sh", "-c", script, "sh", path, str(FORK_JOURNAL_MAX_BYTES + 1)],
             workdir="/",
             timeout_s=15,
             # The sandbox drops every Linux capability. UID 0 therefore does
@@ -981,11 +993,16 @@ class ResidentTransportFactory:
             # for the platform journal instead of assuming root bypasses DAC.
             user_uid=self._manager.backend.uid,
             user_gid=self._manager.backend.gid,
+            max_stdout_bytes=FORK_JOURNAL_MAX_BYTES + 1,
         )
+        if result.returncode == _JOURNAL_NOT_A_FILE:
+            raise DriverError("native fork journal is not a regular file")
         if result.returncode != 0:
             raise DriverError("native fork journal could not be read")
         if not result.stdout:
             return None
+        if len(result.stdout) > FORK_JOURNAL_MAX_BYTES:
+            raise DriverError("native fork journal is larger than a journal can be")
         try:
             value = json.loads(result.stdout.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -1003,6 +1020,9 @@ class ResidentTransportFactory:
         directory = f"{PLATFORM_STATE_DIR}/session-forks"
         path = f"{directory}/{self._journal_key(operation_id)}.json"
         payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        if len(payload) > FORK_JOURNAL_MAX_BYTES:
+            # Its read would refuse it, and the Fork could not be recovered.
+            raise DriverError("native fork journal would be larger than a journal can be")
         script = (
             'set -eu; directory="$1"; target="$2"; '
             'umask 077; mkdir -p -- "$directory"; chmod 0700 -- "$directory"; '
@@ -1037,6 +1057,7 @@ class ResidentTransportFactory:
 
 
 __all__ = [
+    "FORK_JOURNAL_MAX_BYTES",
     "ResidentLaunch",
     "ResidentTransport",
     "ResidentTransportFactory",
