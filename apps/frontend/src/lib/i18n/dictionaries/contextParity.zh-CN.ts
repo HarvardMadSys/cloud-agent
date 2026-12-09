@@ -58,7 +58,6 @@ export const contextParityZhCN: Record<keyof typeof contextParityEn, string> = {
   'context.events.source.cli_compact_boundary': 'Agent CLI',
   'context.events.source.codex_context_compaction': 'Codex',
   'context.events.source.codex_thread_compacted': 'Codex',
-  'context.events.source.pi_compaction_raw': 'pi',
   'context.events.source.opencode_session_compacted': 'Agent 服务端',
   'context.events.source.turn_settings': '本轮设置',
   'context.events.source.request_usage': '请求用量',

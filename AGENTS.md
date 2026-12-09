@@ -41,19 +41,20 @@ implementation package imports the other (shared facts live in
 callers outside storage must not import repository implementations.
 
 The schema starts at one baseline revision,
-`apps/backend/migrations/versions/0001_schema_baseline.py`, and every later
-revision builds on it: most add to the schema, and a few drop what no code
-reads any more. The baseline replaced the first chain of revisions before the
-service took real traffic: that chain carried the gateway's schema and
-compatibility code for writers that no longer existed, and enforced almost none
-of the store's invariants. The baseline's docstring records the design.
+`apps/backend/migrations/versions/0141_schema_baseline.py`, which runs the
+statements of its parts under `versions/baseline/`, one part per domain. Every
+later revision builds on it. The baseline replaced the revisions before it
+while the service was unreleased: it creates exactly the schema they left,
+under the id of the last of them, so a database already there upgrades from it
+unchanged. Neither the baseline nor its parts are ever edited: a change to the
+schema is a new revision. The baseline's docstring records the design, and git
+history keeps the revisions it replaced.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
 | Module | What it owns |
 |---|---|
 | `cloud_agent/accounts/` (`agent_access.py`), `application/owner_termination.py` | The account system: sign-in, sessions, the waiting list, admission (`agent.use`, `agent.admin`), and stopping a revoked account's work ([guide](docs/developer/local-accounts.md)) |
-| `cloud_agent/deployment/identity_namespace.py` | Binds an empty database to the account system once, and refuses a Gateway-era one |
 | `cloud_agent/mcp/`, `api/mcp_connections.py`, `api/mcp_relay.py` | Per-user MCP connections, hosting, authorization and the MCP relay |
 | `cloud_agent/source_control/`, `api/github_relay.py` | The GitHub relay, its policy, and the GitHub and GitLab credentials behind it |
 | `cloud_agent/api/model_relay.py`, `api/admin_operator_models.py`, `domain/operator_models.py` | The model relay and the models a deployment provides |
@@ -154,16 +155,20 @@ move out of HybridInference and are retired.
    transport credential an operator chooses to share (SMTP) is configuration,
    not identity.
 5. **No Gateway dependency.** Never import `serving.*` in Python, and use no
-   Gateway sign-in, admission, grant or catalog. They were removed
-   ([cutover](docs/developer/upgrade-notes.md#independent-accounts-cutover)), and
-   a configuration that names them is refused at startup. Signing in at a
-   model provider to get the owner's own key (`api/model_sign_in.py`) is none
-   of these, as long as it meets the four conditions in its
+   Gateway sign-in, admission, grant or catalog: they were removed. Signing in
+   at a model provider to get the owner's own key (`api/model_sign_in.py`) is
+   none of these, as long as it meets the four conditions in its
    [design](docs/agents/specs/2026-11-28-model-provider-sign-in.md#agentsmd--5);
    a change that breaks one of them changes this rule. The one secret a
    deployment may send that provider with its requests
    (`application/model_sign_in_secret.py`) identifies no owner and is within
    them ([operations](docs/developer/operations.md#models-the-provider-keeps-for-this-deployment)).
+   A provider that makes the owner's account itself, in one click
+   (`model_sign_in.account_url`), is also sent one random handle per owner,
+   made for this alone and the same on every setup, so that it comes back to
+   the account it made. It is never matched to anything else there, and says
+   nothing about who the owner is here
+   ([design](docs/agents/specs/2026-12-07-model-provider-accounts.md#agentsmd--5)).
    Signing in with the deployment's sign-in provider (`api/auth_provider.py`),
    which a Gateway's identity service may be, is allowed while it meets the
    three conditions in its
@@ -419,7 +424,9 @@ it was made: the claim carries no key, the member's CLI holds its residency's
 `amd.` placeholder, and the model relay forwards the request with the owner's
 key and the secret. Neither enters the sandbox, and the control plane's own
 calls to that origin carry the secret too, all but one listing of the read
-below. It goes to that origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-owner-v1`).
+below, and so does the request that has the provider make an owner's account
+(`model_sign_in.account_url`, which must be on that origin). It goes to that
+origin and nowhere else. Such a turn needs a host with the model relay (`model-relay-v1`).
 The relay records nothing for it and passes the provider's answer through.
 Accepted: whatever runs in the sandbox during a running turn can reach the
 provider through the relay, as with a provided model

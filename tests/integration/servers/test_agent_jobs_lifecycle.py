@@ -25,9 +25,9 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 from tests.support.model_connections import (
+    OWNER_ID,
     use_test_cipher,
     verified_connection,
-    with_connection_capability,
 )
 from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 
@@ -52,26 +52,23 @@ from cloud_agent_shared.shared_protocol import (
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_OWNER = "user-owner"
+_OWNER = OWNER_ID
 _TEST_MODEL = "glm-5.1"
 
 
 def _claim_body(worker_id: str) -> dict[str, Any]:
-    # From a host that launches members on owner connections, as every turn runs on one.
-    return with_connection_capability(
-        {
-            "worker_id": worker_id,
-            "attestation": {
-                "sandbox_image_digest": "sha256:lifecycle-test-image",
-                "runner_capabilities": [
-                    SHARED_SANDBOX_CAPABILITY,
-                    shared_deployment_capability("test-deployment"),
-                ],
-                "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
-                "helper_versions": dict(SHARED_SANDBOX_HELPER_PINS),
-            },
-        }
-    )
+    return {
+        "worker_id": worker_id,
+        "attestation": {
+            "sandbox_image_digest": "sha256:lifecycle-test-image",
+            "runner_capabilities": [
+                SHARED_SANDBOX_CAPABILITY,
+                shared_deployment_capability("test-deployment"),
+            ],
+            "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
+            "helper_versions": dict(SHARED_SANDBOX_HELPER_PINS),
+        },
+    }
 
 
 class _FakeOwners:

@@ -262,12 +262,14 @@ async def test_an_append_whose_job_cannot_be_read_is_refused_and_wakes_nobody(mo
 
 
 def test_the_trigger_function_reads_the_setting_the_mirror_makes():
-    """``0139`` skips the row the mirror names; a different spelling brings the lock back."""
-    migration = (
-        Path(__file__).resolve().parents[2]
-        / "apps/backend/migrations/versions/0139_owner_wake_after_commit.py"
+    """``agent_notify_owner_change`` skips the row the mirror names.
+
+    A different spelling brings the lock back.
+    """
+    schema = (
+        Path(__file__).resolve().parents[2] / "apps/backend/migrations/versions/baseline/common.py"
     ).read_text(encoding="utf-8")
-    assert f"current_setting('{OWNER_WAKE_AFTER_COMMIT}', true)" in migration
+    assert f"current_setting('{OWNER_WAKE_AFTER_COMMIT}', true)" in schema
 
 
 @pytest.mark.parametrize(

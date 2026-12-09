@@ -57,7 +57,6 @@ _STATE_VIEW: dict[str, ContainerState] = {
     "running": "running",
     "stopping": "stopping",
     "stopped": "stopped",
-    "stopped_dirty": "stopped",
     "cold": "stored",
     "lost": "unavailable",
 }

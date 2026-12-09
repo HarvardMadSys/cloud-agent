@@ -10,9 +10,9 @@ sentences and its outcome all read the same entry.
 
 Who acted is not declared here. ``actor_id`` keeps the shape writers have
 always used (``admin:<account id>``, ``self:<account id>``, ``admin-token``,
-a worker's name), and the database derives the kind from it in a generated
-column (migration ``0114_admin_audit_attribution``), so a row a previous
-release writes is classified the same way as one this release writes.
+a worker's name), and the database derives the kind from it in the generated
+column ``actor_type``, so a row a previous release writes is classified the
+same way as one this release writes.
 
 Operators read the trail as "Reading a task's recorded events" in
 ``docs/developer/operations.md`` describes.
@@ -151,10 +151,6 @@ _DECLARED: tuple[AuditAction, ...] = (
             "transfer_team",
             "setup_admin",
             "import",
-            # Written while accounts were invited to a connected inference
-            # service; rows remain, so they still read as what they were.
-            "provision_invite",
-            "provision_revoke",
         )
     ),
     # An account changing itself.
@@ -257,15 +253,6 @@ _DECLARED: tuple[AuditAction, ...] = (
         "sensitive_access",
         "database",
         fixed_target="backup",
-        kind="access",
-    ),
-    # Recorded by an admin route retired before this trail had a page; rows
-    # remain, so they still read as what they were.
-    AuditAction(
-        "agent.run.event_content.read",
-        "sensitive_access",
-        "run",
-        "job_id",
         kind="access",
     ),
 )

@@ -300,8 +300,6 @@ class _ArchiveService:
 
 
 class _ArchiveController(_ArchiveService):
-    snapshots_available = False
-
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
         self.enabled = False
@@ -668,8 +666,9 @@ async def test_health_and_sandbox_inventory_are_authenticated_and_shared_only():
 
     assert denied.status_code == 401
     assert health.json()["ok"] is True
-    # The trusted publisher's base import is gone, and so is its wire format.
-    assert "base-bundle-stream-v1" not in health.json()["capabilities"]
+    # The trusted publisher's base import is gone, and the answer names no
+    # capabilities at all, so none of its wire format either.
+    assert sorted(health.json()) == ["ok", "retained_docker_data_root", "sandbox_archives"]
     rows = listed.json()["sandboxes"]
     assert len(rows) == 1
     assert {member["thread_id"] for member in rows[0]["members"]} == {

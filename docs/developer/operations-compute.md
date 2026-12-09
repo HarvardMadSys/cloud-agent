@@ -214,16 +214,42 @@ the deployment that drained the Host, or override it with
 
 When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default
 `ghcr.io/harvardmadsys/cloud-agent-sandbox`) holds `sandbox-<commit>` for this
-release, the generated Host configuration pulls
-`<repository>:sandbox-{deployment_sha}` instead of building, and a profile that
-advances with a release pulls that release's image. A pulled image is recorded
-by its digest, so another Host can restore the node's chats from their
-checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
+release, and the publish workflow attested that image, the generated Host
+configuration pulls `<repository>:sandbox-{deployment_sha}` instead of
+building, and a profile that advances with a release pulls that release's
+image. A pulled image is recorded by its digest, so another Host can restore
+the node's chats from their checkpoints ([Restoring a removed host's sandboxes](operations.md#restoring-a-removed-hosts-sandboxes));
 a built image keeps chats on their Host. The profile's
 `automatic_setup.sandbox_image` says which (`published` or `built`). Stored
 setups keep the environment they were created with: use **Start new setup** to
 move existing slots to the published image. A setup that pulls fails on a later
-release whose image was never published.
+release whose image was never published or attested.
+
+The tag says only where to look, because anyone who can write to the package
+can move it. Each deploy resolves it once, then verifies with Sigstore an
+attestation GitHub keeps for that digest: its certificate must name
+`.github/workflows/publish.yml` on `refs/heads/dev`, the
+`HarvardMadSys/cloud-agent` repository (by name and by GitHub's id) and the
+commit being deployed, and its statement must name the digest. The Host's
+`.env` then gets the digest, never the tag, and `sandbox_host.sh` refuses to
+pull a tag. A deploy whose image is not proven stops before anything reaches
+the node, with `sandbox_image_unverified`: it is retried while GitHub, the
+registry or Sigstore's trusted root (`tuf-repo-cdn.sigstore.dev`) is out of
+reach, and blocked when the proof fails. Nothing falls back to the tag. The
+workflow attests a sandbox only in its own run on `dev` for the commit it
+built, which every push to `dev` is; a `workflow_run` or dispatch that
+publishes an older commit is not, so that release has no attested sandbox and
+its Hosts are refused until a later push to `dev` publishes one.
+
+To pull a published sandbox on a Host you configure by hand, write its digest
+into `AGENT_SANDBOX_IMAGE` after making the same check:
+
+```bash
+gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<digest> \
+  --repo HarvardMadSys/cloud-agent \
+  --signer-workflow HarvardMadSys/cloud-agent/.github/workflows/publish.yml \
+  --source-ref refs/heads/dev --source-digest <commit>
+```
 
 Automatic setup needs a control-plane image built with its full release
 revision, plus the compute encryption key and the sandbox manager token, which a

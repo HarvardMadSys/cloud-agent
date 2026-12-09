@@ -1,8 +1,6 @@
 """The account system's deployment settings.
 
-Cloud Agent has one account system, in its own database. Configuration left
-over from the removed Gateway sign-in is refused at startup rather than
-reinterpreted: see :func:`refuse_retired_configuration`.
+Cloud Agent has one account system, in its own database.
 """
 
 from __future__ import annotations
@@ -27,9 +25,7 @@ ENV_WEB_BASE_URL = "AGENT_WEB_BASE_URL"
 
 MIN_SECRET_BYTES = 32
 
-#: The session cookie. ``__Host-`` binds it to this host over HTTPS. The name is
-#: unchanged from the account system's first release, so sessions survive an
-#: upgrade.
+#: The session cookie. ``__Host-`` binds it to this host over HTTPS.
 LOCAL_SESSION_COOKIE = "__Host-cloud_agent_local_session"
 #: The plain-HTTP development name, used only where the cookie is not Secure.
 LOCAL_SESSION_COOKIE_INSECURE = "cloud_agent_local_session"
@@ -59,72 +55,6 @@ RESET_PASSWORD_TTL_S = 60 * 60
 
 class LocalAuthNotConfigured(RuntimeError):
     """A setting the account system needs is missing or unsafe."""
-
-
-#: Where an operator reads how to move a Gateway-era deployment to accounts.
-CUTOVER_RUNBOOK = "docs/developer/upgrade-notes.md#independent-accounts-cutover"
-
-#: Variables that configured the removed Gateway sign-in, admission and
-#: inference. Each one set means the deployment still expects Gateway
-#: behaviour, so startup stops instead of silently ignoring it.
-RETIRED_GATEWAY_VARIABLES = (
-    "AGENT_AUTH_MODE",
-    "AGENT_GATEWAY_SSH_HOST",
-    "AGENT_GATEWAY_URL",
-    "AGENT_SESSION_REDIRECT_URI",
-    "AGENT_WEB_GATEWAY_URL",
-    # The documentation assistant the Gateway served; the web app has no
-    # switch for it any more.
-    "AGENT_WEB_FEATURE_RAG",
-    "GATEWAY_AUTHORIZE_URL",
-    "GATEWAY_BASE_URL",
-    "GATEWAY_GRANT_BASE_PATH",
-    "GATEWAY_GRANT_BINDING_ID",
-    "GATEWAY_GRANT_DISPATCH_TOKEN",
-    "GATEWAY_ISSUER",
-    "GATEWAY_JWKS_URL",
-    "IDENTITY_ALLOWED_REDIRECTS",
-    "IDENTITY_ISSUER",
-    "IDENTITY_JWT_PRIVATE_KEY",
-    "IDENTITY_JWT_RETIRING_PUBLIC_KEYS",
-    "AGENT_ONCALL_DISPATCH_TOKEN",
-    "AGENT_ONCALL_USER_ID",
-)
-
-
-class RetiredConfiguration(LocalAuthNotConfigured):
-    """The environment still configures the removed Gateway integration."""
-
-
-def retired_configuration(environ: dict[str, str] | None = None) -> list[str]:
-    """The retired Gateway variables set (non-empty) in ``environ``."""
-    env = os.environ if environ is None else environ
-    return [name for name in RETIRED_GATEWAY_VARIABLES if (env.get(name) or "").strip()]
-
-
-def refuse_retired_configuration(environ: dict[str, str] | None = None) -> None:
-    """Stop startup while any retired Gateway variable is set.
-
-    Raises:
-        RetiredConfiguration: Names every such variable and the runbook. An
-            ``AGENT_AUTH_MODE=local`` left from before is refused too: there
-            is no mode to select, and accepting it would hide that the rest of
-            the old configuration was never reviewed.
-    """
-    found = retired_configuration(environ)
-    if found:
-        moved = (
-            " AGENT_SESSION_REDIRECT_URI was also this API's public address: set "
-            "AGENT_PUBLIC_API_URL to it without /v1/session/callback."
-            if "AGENT_SESSION_REDIRECT_URI" in found
-            else ""
-        )
-        raise RetiredConfiguration(
-            "Cloud Agent no longer supports Gateway sign-in or Gateway inference; "
-            f"remove {', '.join(found)} from this deployment's environment. Accounts "
-            "live in Cloud Agent's own database and models run on each owner's model "
-            f"connections.{moved} See {CUTOVER_RUNBOOK}."
-        )
 
 
 def _local_secret() -> bytes:
@@ -202,23 +132,18 @@ def mail_web_base_url(*, allow_http: bool) -> str:
 
 
 __all__ = [
-    "CUTOVER_RUNBOOK",
     "ENV_LOCAL_SESSION_SECRET",
     "ENV_SESSION_COOKIE_SECURE",
     "ENV_WEB_BASE_URL",
     "LOCAL_SESSION_COOKIE",
     "LOCAL_SESSION_COOKIE_INSECURE",
     "RESET_PASSWORD_TTL_S",
-    "RETIRED_GATEWAY_VARIABLES",
     "VERIFY_EMAIL_TTL_S",
     "LocalAuthNotConfigured",
-    "RetiredConfiguration",
     "check_local_configuration",
     "derived_key",
     "local_session_ttl_s",
     "mail_web_base_url",
-    "refuse_retired_configuration",
-    "retired_configuration",
     "session_cookie_is_secure",
     "signup_flag_enabled",
 ]

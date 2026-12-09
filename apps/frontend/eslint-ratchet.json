@@ -272,7 +272,8 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
@@ -297,12 +298,6 @@
       "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
       "rules": {
         "complexity": ["error", 52]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": {
-        "complexity": ["error", 56]
       }
     },
     {
@@ -474,7 +469,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1111
+            "max": 935
           }
         ]
       }

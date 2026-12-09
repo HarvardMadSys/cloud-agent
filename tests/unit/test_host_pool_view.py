@@ -14,11 +14,10 @@ from cloud_agent.domain.host_pool import HOST_ONLINE
 @pytest.mark.parametrize(
     "row",
     [
-        # The optional phase-G fields may still be absent, but migration 0051
-        # backfills the protocol generation before this API starts.
+        # The optional display fields may be absent from a hand-built row, but
+        # the protocol generation never is: the column is NOT NULL.
         {
             "host": "legacy",
-            "last_worker_id": "w-1",
             "first_seen_at": datetime.now(UTC),
             "last_seen_at": datetime.now(UTC),
             "is_active": False,

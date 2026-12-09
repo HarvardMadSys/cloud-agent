@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.sandbox_group import GroupState, sql_list
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
@@ -286,7 +286,7 @@ async def fail_discontinuous_follow_ups(
                   AND ($1::text IS NULL OR parent.id = $1)
                   AND (
                         m.context_status = 'lost' OR m.native_state = 'lost'
-                        OR g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)}
+                        OR g.state = {GroupState.LOST.sql}
                   )
             )
             UPDATE agent_jobs pending

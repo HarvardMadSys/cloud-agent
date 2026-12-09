@@ -7,18 +7,26 @@ production code against the database.
 
 from __future__ import annotations
 
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.model_connections import CHAT_COMPLETIONS_ONLY as _WORKS
+from tests.support.model_connections import (
+    CHAT_COMPLETIONS_ONLY as _WORKS,
+    OWNER_ID,
+    admit_owner,
+)
 
 from cloud_agent.api import model_connections as api
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.application import model_connection_check as check
 from cloud_agent.application.model_connections import model_connection_cipher
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -60,12 +68,16 @@ def provider(monkeypatch) -> _Provider:
     return fake
 
 
-def _client(store) -> AsyncClient:
+@asynccontextmanager
+async def _client(store) -> AsyncIterator[AsyncClient]:
+    """The routes as the owner, an admitted account: only one saves a connection."""
+    await admit_owner(store, OWNER_ID)
     app = FastAPI()
     app.include_router(api.router)
     app.dependency_overrides[get_storage] = lambda: store
-    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "user-1"}
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": OWNER_ID}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
 
 
 _CREATE = {
@@ -106,7 +118,7 @@ async def test_a_verified_create_lands_with_its_facts_in_one_insert(job_pool, jo
     [row] = await _rows(job_pool)
     assert model_connection_cipher().decrypt(row["api_key_ciphertext"]) == _KEY
     stored = await job_store.model_connections.get_model_connection(
-        user_id="user-1", connection_id=row["id"]
+        user_id=OWNER_ID, connection_id=row["id"]
     )
     assert {m: r["revision"] for m, r in stored["model_checks"].items()} == {
         "gpt-4.1": 1,
@@ -118,7 +130,7 @@ async def test_a_create_past_the_budget_dials_nothing_and_stores_nothing(
     job_pool, job_store, provider
 ):
     reserved = await job_store.model_connections.reserve_model_connection_checks(
-        user_id="user-1", count=check.CHECKS_PER_HOUR - 1, limit=check.CHECKS_PER_HOUR, seconds=3600
+        user_id=OWNER_ID, count=check.CHECKS_PER_HOUR - 1, limit=check.CHECKS_PER_HOUR, seconds=3600
     )
     assert reserved
     async with _client(job_store) as client:
@@ -156,7 +168,7 @@ async def test_a_disable_made_while_a_new_key_is_verified_wins(job_pool, job_sto
 
         async def disable() -> None:
             await job_store.model_connections.update_model_connection(
-                user_id="user-1", connection_id=created["id"], changes={"enabled": False}
+                user_id=OWNER_ID, connection_id=created["id"], changes={"enabled": False}
             )
 
         provider.during = disable

@@ -170,15 +170,6 @@ fi
 # exotic one. A default would be a value somebody forgets to override exactly
 # once.
 COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
-# Configuration for the removed Gateway inference relay is refused rather than
-# ignored: a host that still names it expects a tunnel that no longer exists.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_GATEWAY_HOSTNAME \
-  AGENT_TUNNEL_SSH_DESTINATION AGENT_TUNNEL_SSH_PORT AGENT_TUNNEL_SSH_KEY \
-  AGENT_TUNNEL_SSH_KNOWN_HOSTS AGENT_TUNNEL_REMOTE_HOST AGENT_TUNNEL_REMOTE_PORT \
-  AGENT_TUNNEL_LISTEN_PORT; do
-  [[ -z "$(env_or_dotenv "$retired")" ]] \
-    || die "remove $retired from this host's environment and .env: hosts no longer use a Gateway inference relay or an account mode"
-done
 TUNNEL_PREFIXES=(AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL)
 # The model relay's tunnel is this host's only when it names the relay; its
 # service otherwise waits idle (deploy/host/agent-ssh-tunnel.sh).
@@ -225,7 +216,8 @@ SANDBOX_IMAGE="${SANDBOX_IMAGE:-freeinference-cloud-agent-job:latest}"
 # A source deployment normally builds its sandbox image. With this set it
 # pulls AGENT_SANDBOX_IMAGE instead: the image published for this same commit,
 # whose registry digest every host can fetch, so a group created here can be
-# restored on another host from its checkpoint.
+# restored on another host from its checkpoint. Pulled by digest only; see
+# pull_published_sandbox_image.
 SANDBOX_IMAGE_PULL="$(env_or_dotenv AGENT_SANDBOX_IMAGE_PULL)"
 case "${SANDBOX_IMAGE_PULL:-false}" in
   true|false) ;;
@@ -1004,6 +996,22 @@ resolve_host_identity() {
   fi
 }
 
+# A tag names whatever was last pushed to it, by anyone who can write to the
+# package, so a pulled sandbox is named by its digest: the control plane writes
+# one into .env only after the image's Sigstore attestation proved that this
+# repository's publish workflow built it from the commit being deployed
+# (cloud_agent/providers/compute/sandbox_provenance.py). A tag here was never
+# through that check (a hand-written .env, say), and this host cannot make it,
+# so it refuses rather than pulling whatever the tag names. Pulling by digest
+# makes Docker check the bytes it receives against it.
+pull_published_sandbox_image() {
+  if [[ ! "$SANDBOX_IMAGE" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    die "AGENT_SANDBOX_IMAGE_PULL=true pulls a sandbox image by digest (<repository>@sha256:<digest>), not '${SANDBOX_IMAGE}': a tag can be moved after the image it named was verified"
+  fi
+  log "pulling the published sandbox image (${SANDBOX_IMAGE})"
+  docker pull "$SANDBOX_IMAGE"
+}
+
 # Everything a rollout does while the generation it replaces is still serving.
 #
 # The boundary is the one the comment below `check_candidate` has always drawn:
@@ -1034,8 +1042,7 @@ cmd_prepare() {
     log "pulling sandbox image (${SANDBOX_IMAGE})"
     docker pull "$SANDBOX_IMAGE"
   elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
-    log "pulling the published sandbox image (${SANDBOX_IMAGE})"
-    docker pull "$SANDBOX_IMAGE"
+    pull_published_sandbox_image
   else
     # No build argument is passed: the image carries exactly the Dockerfile's
     # reviewed pins, which the runner and control plane attest as one protocol

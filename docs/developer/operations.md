@@ -148,13 +148,11 @@ only when the deployment sets `ADMIN_TOKEN`, goes through the ordinary
 administrator API and audit trail, and keeps the token only in page memory.
 
 `AGENT_SETTINGS_ENCRYPTION_KEY` is the settings root key on both listeners; back
-it up apart from the database. `AGENT_SESSION_SECRET` is no longer read as a
-root, and a start that still names it without the root key is refused: set
-`AGENT_SETTINGS_ENCRYPTION_KEY` to its **same value** and remove it. Changing the
-root key needs the stored settings re-encrypted and a coordinated listener rollout;
-replacing the environment value alone makes existing ciphertext unreadable. The
-API refuses to replace or reset an existing credential encryption key without a
-separate re-encryption procedure.
+it up apart from the database. Changing the root key needs the stored settings
+re-encrypted and a coordinated listener rollout; replacing the environment value
+alone makes existing ciphertext unreadable. The API refuses to replace or reset
+an existing credential encryption key without a separate re-encryption
+procedure.
 
 Database access, the settings encryption root, recovery authentication, host
 provisioning, networking and listeners, host isolation, build routing, mounted
@@ -846,8 +844,7 @@ the connection's diagnostics mark them unsupported.
   answers requests only.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
-  with an error that asks for its Streamable HTTP address, and a connection
-  saved on that transport fails the same way until it is added again.
+  with an error that asks for its Streamable HTTP address.
 
 Tools and prompts appear as `<alias>__<name>`, looked up in the catalogue, never
 split on `__`; ambiguous or long names get a stable, bounded suffix. Resources
@@ -921,7 +918,7 @@ runtime without MCP support is refused at creation.
 | `claude-code` | 2.1.337 | `--mcp-config` with the platform's servers | `--strict-mcp-config`, verified against the CLI: without it a committed `.mcp.json` is loaded alongside ours with no approval step |
 | `opencode` | 1.18.9 | the reviewed `opencode-freeinference` wrapper merges the relay endpoints into the `OPENCODE_CONFIG` it writes | the wrapper exports `OPENCODE_DISABLE_PROJECT_CONFIG`, which covers both `opencode.json` and `.opencode/` |
 | `kilo` | 7.4.17 | the reviewed wrapper configures the authenticated merged relay for run and serve; the live bridge verifies connection before reporting ready | the pinned build patches the legacy MCP loader to honor `KILO_DISABLE_PROJECT_CONFIG`, covering `.kilo/mcp.json` and `.kilocode/mcp.json` alongside the regular project configuration |
-| `codex` | 0.174.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs the deployment's exact relay URL as the sole server identity in `/etc/codex/requirements.toml` before launch; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that one-relay policy with the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
+| `codex` | 0.174.0 | exec and app-server share the merged relay URL and token environment reference; app-server verifies MCP startup | trusted guest-root bootstrap atomically installs two server identities in `/etc/codex/requirements.toml` before launch: `session`, the deployment's exact relay URL, and `sandbox`, the image's MCP gateway at its fixed address; repository and user configuration cannot expand that system allowlist. After `AGENT_SANDBOX_MCP_URL` changes, a retained container's next Codex launch replaces that policy with one naming the new URL, unless another Codex member of the group is still running; any other policy shape is refused, never replaced |
 | `pi` | 0.73.1 | the reviewed `pi-mcp-bridge.ts` shipped at `/usr/local/libexec/`, loaded with an explicit `-e` | `--no-extensions` disables every other extension source (the project's `.pi/extensions/`, the global directory, and anything a settings file names), so the explicit path is the only way in. Verified against the pinned binary and against 1.2.0 from `@earendil-works/pi-coding-agent`, the package pi moved to: a repository's own extension does not load, the relay's tools are registered as `<alias>__<tool>`, and a call reaches the upstream. On 1.2.0 the flag also keeps pi's built-in MCP client off, so neither `.pi/mcp.json` nor the config directory's `mcp.json` starts a server, with the project trusted or not |
 
 **Use the runtime's credential-reference syntax.** Claude Code expands
@@ -1864,8 +1861,7 @@ A new task whose environment has an install script can start from a saved
 installation: a container after installation, without the repository's files,
 stored like a checkpoint.
 
-- **Requirements.** Archives and **Save restorable checkpoints** must be on, and
-  prebuilds go only to hosts that advertise `environment-snapshot-v1`.
+- **Requirements.** Archives and **Save restorable checkpoints** must be on.
 - **Storage.** `cloud-agent/sandbox/env/v1/<sha256(owner)>/<snapshot id>.oci.tar`,
   under the checkpoint rules. The building host keeps the image as
   `freeinference-environment/<owner hash>:<snapshot id>`, and other hosts load it
@@ -2363,8 +2359,7 @@ deploy/host/sandbox_host.sh down
 
 `deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager,
 the two tunnels and two networks: the stack's own network and the route-less
-relay network. A host environment that still sets the removed inference tunnel
-(`AGENT_GATEWAY_URL`, `AGENT_GATEWAY_HOSTNAME`, `AGENT_TUNNEL_*`) is refused.
+relay network.
 
 | Variable | Notes |
 | --- | --- |
@@ -2920,9 +2915,6 @@ accepted risks.
   saved one (only at the Base URL it was saved with; otherwise
   `422 model_connection_key_required`). It spends one hourly check and writes
   nothing.
-- **Hosts.** Runners advertise `model-connections-v1`, and
-  `model-protocol-translation-v1` when they can run a translated member; a
-  runner without what a turn needs hands it back without spending an attempt.
 - **What a turn does.** The claim carries the Base URL, protocol, credential
   revision and key (masked by the runner), and the residency binds the member to
   that revision. The CLI gets the key in its environment and activation tmpfs,
@@ -3062,9 +3054,9 @@ The secret is sent to that host and to no other.
 
 Before you set it:
 
-1. Upgrade every server that has a model relay. Only a server advertising
-   `model-relay-owner-v1` runs such a task, and a task waits until one is
-   free. A deployment with no model relay should leave the secret empty.
+1. Make sure a server has the model relay. Only a server advertising
+   `model-relay-v1` runs such a task, and a task waits until one is free. A
+   deployment with no model relay should leave the secret empty.
 2. Register the same secret with the provider for this deployment. On the
    HybridInference Gateway, add `<web app host>=<secret>` to
    `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`, and list the models in
@@ -3094,6 +3086,49 @@ connection's next task; a task already running keeps the way it started.
 The model requests of these tasks pass through the control plane, so allow
 for that traffic. What an owner runs in their own sandbox during a running
 task can reach the provider through the relay too.
+
+#### One click, where the provider makes the account
+
+A provider may instead make the owner's account itself, so that setting up
+models takes one click and the owner never leaves Cloud Agent
+([design](../agents/specs/2026-12-07-model-provider-accounts.md)). The
+composer's set-up notice and **Settings → Models** then show **Set up
+models**. The button and its text do not name the provider. The connection it
+saves is named after the provider, as a sign-in's is.
+
+1. The browser asks `POST /v1/agent/model-sign-in/account`. The control plane
+   takes the owner's setup claim, so a second setup by the same owner in the
+   meantime gets 409 `model_sign_in_in_progress`. It re-checks the owner's
+   connections and reserves the hourly checks, as a sign-in does before its
+   exchange.
+2. It asks the account creation URL for a key: a JSON POST of `application`,
+   the web app URL's host, and `handle`, with the application secret in
+   `X-Application-Secret`, answered with `{"key": "…"}`. The handle is a random
+   value made for the owner on their first setup and sent unchanged after, so
+   the provider comes back to the account it made. Nothing else about the
+   owner is sent: no email, name or account id. The call follows the same
+   address rules as verification.
+3. The key is verified and the connection saved, as in step 4 above. If no
+   model verifies, or verification times out, nothing is saved. The whole
+   setup ends within seven minutes, inside its claim. The claim is given back
+   however the setup ends, only by the setup that holds it, and lapses after
+   ten minutes if the control plane stopped in the middle.
+
+To turn it on, set **Account creation URL** in the same section, and the
+**Application secret**. The URL must be on the inference Base URL's origin,
+the only place the secret goes. With the secret unset or the URL elsewhere,
+nothing is offered. The authorization page and key exchange URLs are not used
+while the URL is set, and the sign-in routes refuse. On the HybridInference
+Gateway, the URL is `<gateway origin>/v1/auth/application-accounts`, and the
+web app host must be listed in `API_KEY_AUTHORIZATION_ACCOUNT_APPLICATIONS`
+beside its secret in `API_KEY_AUTHORIZATION_APPLICATION_SECRETS`.
+
+The owner is not shown the provider's page, so say in the **Terms** (**Admin →
+Settings → Accounts**) that setting up models makes them an account at the
+provider. Anyone holding the application secret can have the provider make
+accounts and issue keys, so keep it as close as the credential encryption key.
+Erasing a Cloud Agent account erases its handle. The provider's account stays,
+and the provider knows it only by that handle.
 
 ## Bring your own subscription
 
@@ -3383,9 +3418,8 @@ only that forward, plus `AGENT_SANDBOX_MODEL_RELAY_URL` and
 `model-relay-v1`; only those hosts get turns on provided models, and the admin
 page warns while there are none.
 
-1. Make sure at least one host advertises the model relay. Give a server set up
-   before the model tunnel existed a new setup under **Admin → Servers**. A host
-   that **Add server** did not set up needs a `model-tunnel` key of its own
+1. Make sure at least one host advertises the model relay. A host that
+   **Add server** did not set up needs a `model-tunnel` key of its own
    (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, and
    `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:
 

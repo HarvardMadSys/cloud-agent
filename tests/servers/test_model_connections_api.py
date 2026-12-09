@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -49,6 +49,7 @@ from cloud_agent.application.model_connections import (
 )
 from cloud_agent.application.pending_messages import prepare_message
 from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 PATH = "/v1/agent/model-connections"
@@ -72,6 +73,10 @@ class FakeModelConnections:
         self.bound: list[dict[str, Any]] = []
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
+        #: Per owner: the handle a provider that makes accounts knows them by,
+        #: and when the claim a setup holds ends.
+        self.handles: dict[str, str] = {}
+        self.claimed: dict[str, datetime] = {}
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -169,6 +174,17 @@ class FakeModelConnections:
             return False
         self.checks.extend([user_id] * count)
         return True
+
+    async def claim_model_account(self, *, user_id, handle, seconds):
+        if user_id in self.claimed:
+            return None
+        until = datetime.now(UTC) + timedelta(seconds=seconds)
+        self.claimed[user_id] = until
+        return ModelAccountClaim(handle=self.handles.setdefault(user_id, handle), until=until)
+
+    async def release_model_account(self, *, user_id, until):
+        if self.claimed.get(user_id) == until:
+            del self.claimed[user_id]
 
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext
@@ -1388,15 +1404,12 @@ class _ConnectionClaimStore(_ClaimStore):
         )
 
 
-async def _claim(store, capabilities=("model-connections-v1",)):
+async def _claim(store):
     app = _claim_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
             "/v1/agent/worker/claim",
-            json={
-                "worker_id": "w1",
-                "attestation": {"runner_capabilities": list(capabilities)},
-            },
+            json={"worker_id": "w1", "attestation": {"runner_capabilities": []}},
         )
 
 
@@ -1437,9 +1450,9 @@ async def test_a_claude_claim_carries_the_messages_protocol():
 @pytest.mark.parametrize(
     ("runtime", "client"), [("codex", "responses"), ("claude-code", "anthropic_messages")]
 )
-async def test_a_translated_claim_names_both_protocols_and_needs_the_compat_host(runtime, client):
+async def test_a_translated_claim_names_both_protocols(runtime, client):
     store = _ConnectionClaimStore(_connection_row(), runtime=runtime)
-    response = await _claim(store, ("model-connections-v1", "model-protocol-translation-v1"))
+    response = await _claim(store)
 
     assert response.status_code == 200, response.text
     access = response.json()["model_connection"]
@@ -1463,15 +1476,10 @@ async def test_a_translated_claim_names_both_protocols_and_needs_the_compat_host
     )
     assert _KEY not in access["local_token"]
 
-    older = _ConnectionClaimStore(_connection_row(), runtime=runtime)
-    refused = await _claim(older, ("model-connections-v1",))
-    assert refused.status_code == 503
-    assert older.released and older.failed == []
 
-
-async def test_a_direct_claim_never_asks_for_the_compat_host():
+async def test_a_direct_claim_has_no_translator():
     store = _ConnectionClaimStore(_connection_row(), runtime="pi")
-    response = await _claim(store, ("model-connections-v1",))
+    response = await _claim(store)
     assert response.status_code == 200, response.text
     assert "client_protocol" not in response.json()["model_connection"]
     assert "local_token" not in response.json()["model_connection"]
@@ -1757,7 +1765,7 @@ async def test_the_composer_offers_exactly_what_the_gates_accept():
 @pytest.mark.parametrize(("model", "client"), [("chat-only", "responses"), ("responses-only", "")])
 async def test_a_claim_resolves_codex_natively_or_through_the_helper_per_model(model, client):
     store = _ConnectionClaimStore(_auto_row(**_MIXED), runtime="codex", model=model)
-    response = await _claim(store, ("model-connections-v1", "model-protocol-translation-v1"))
+    response = await _claim(store)
 
     assert response.status_code == 200, response.text
     access = response.json()["model_connection"]

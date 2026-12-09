@@ -300,6 +300,58 @@ def test_the_human_tag_names_the_cell_and_the_commit() -> None:
     )
 
 
+def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
+    """A Host is given a sandbox digest only if this attestation names it.
+
+    Signed by dev's copy of this workflow, and only for the commit the run was
+    started for, since that is the commit its certificate names; the control
+    plane accepts nothing else (`sandbox_provenance.py`). After the smoke, so
+    only an image that started is attested; before the tag, so a tag names an
+    attested image.
+    """
+    attest = step("Attest the sandbox's build provenance")
+    assert attest["uses"] == (
+        "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+    )
+    assert attest["with"] == {
+        "subject-name": "${{ env.PUBLISH_REPOSITORY }}",
+        "subject-digest": "${{ env.IMAGE_DIGEST }}",
+    }
+    condition = " ".join(str(attest["if"]).split())
+    for clause in (
+        "matrix.artifact.name == 'sandbox'",
+        "github.ref == 'refs/heads/dev'",
+        "github.sha == needs.commit.outputs.sha",
+    ):
+        assert clause in condition, clause
+    assert not attest.get("continue-on-error")
+    recorded = str(step("Record the digest")["run"])
+    assert 'echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"' in recorded
+    assert position("Start it") < position("Attest the sandbox") < position("Tag the digest")
+
+
+def test_the_sandbox_s_tag_names_the_digest_its_attestation_names() -> None:
+    """Hosts find a commit's sandbox by its `sandbox-<sha>` tag, then need an
+    attestation for the digest the tag names. `imagetools create` copies an
+    image index as it is, and the build pushes one because buildx attaches its
+    own provenance by default: measured on a release, the tag and the pushed
+    digest agree. A build told `provenance: false` would push a single
+    manifest, which `imagetools create` wraps in a new index of its own, under
+    a digest nothing attests, and every Host would be refused.
+    """
+    for fragment in (
+        "Build ${{ matrix.artifact.name }} and push it by digest",
+        "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
+    ):
+        options = step(fragment)["with"]
+        assert "provenance" not in options, fragment
+        assert "attests" not in options, fragment
+    tag = str(step("Tag the digest")["run"])
+    assert "imagetools create --tag" in tag and '"${IMAGE_REF}"' in tag
+    # An annotation would make it write a new index, as a manifest would.
+    assert "--annotation" not in tag
+
+
 def test_cleanup_is_scoped_to_this_cell_and_always_runs() -> None:
     cleanup = step("Drop this run's")
     assert cleanup["if"] == "always()"
@@ -469,7 +521,13 @@ def test_no_other_workflow_touches_the_release_cache() -> None:
 def test_write_permissions_sit_only_where_writing_happens() -> None:
     assert workflow()["permissions"] == {"contents": "read"}
     assert job("commit")["permissions"] == {"contents": "read", "actions": "read"}
-    assert job("artifacts")["permissions"] == {"contents": "read", "packages": "write"}
+    # `id-token` and `attestations` are for signing the sandbox's provenance.
+    assert job("artifacts")["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
     assert job("ci")["permissions"] == {"actions": "read"}
     assert job("publish")["permissions"] == {"contents": "write"}
 

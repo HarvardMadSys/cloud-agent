@@ -36,7 +36,6 @@ from cloud_agent_host.runtimes import (
     RuntimeConnectionUnsupportedError,
 )
 from cloud_agent_shared.model_connections import (
-    MODEL_CONNECTION_CAPABILITY,
     ModelConnectionAccess,
     runtime_protocol,
 )
@@ -70,8 +69,7 @@ def _claim_body(**changes: object) -> dict[str, object]:
     return body
 
 
-def test_the_capability_and_protocol_matrix_are_shared_vocabulary():
-    assert MODEL_CONNECTION_CAPABILITY == "model-connections-v1"
+def test_the_protocol_matrix_is_shared_vocabulary():
     runtimes = ("opencode", "kilo", "pi", "codex", "claude-code")
     assert {name: runtime_protocol(name) for name in runtimes} == {
         "opencode": "chat_completions",

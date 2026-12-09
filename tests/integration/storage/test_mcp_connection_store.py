@@ -23,8 +23,6 @@ Postgres, and each item below is a race or a scope that a fake cannot fail:
   mutual-exclusion mechanism; a check-then-write passes every sequential test
   and loses these races.
 - **A decision after the deadline does not revive a call.**
-- **``0007`` maps the legacy provider-name list onto bindings**, and quarantines
-  what it cannot map, instead of guessing which connection a name meant.
 """
 
 from __future__ import annotations
@@ -35,7 +33,6 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.support.db import db_config, reset_agent_tables
 from tests.support.mcp_connections import (
     OWNER as _OWNER,
     URL as _URL,
@@ -44,7 +41,6 @@ from tests.support.mcp_connections import (
     invocation as _invocation,
     permission_binding as _permission_binding,
 )
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.mcp import refresh
 from cloud_agent.mcp.registry import mcp_cipher, oauth_cipher
@@ -53,7 +49,6 @@ from cloud_agent.storage.assembly import Storage
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _OTHER = "user-other"
-_PREVIOUS_REVISION = "0007_attempt_turn_resources"
 
 
 async def test_concurrent_setup_retries_resume_one_pending_connection(mcp_store):
@@ -174,7 +169,6 @@ async def test_bulk_create_rolls_back_when_a_later_credential_insert_is_rejected
         {"label": "Work Notion"},
         {"account_label": "work"},
         {"url": "https://other.example.com/mcp"},
-        {"transport": "http-sse"},
         {"request_timeout_s": 120},
     ],
 )
@@ -1068,19 +1062,6 @@ async def test_concurrent_replacements_cannot_merge_two_distinct_selections(mcp_
     )
 
 
-async def test_policy_sequence_migration_starts_above_previous_approval_revisions(
-    mcp_store, mcp_pool
-):
-    """Removing bindings cannot hide the largest historical approval revision."""
-    job = await _create_job(mcp_store)
-    connection = await _connect(mcp_store, _OWNER)
-    await _invocation(mcp_store, job, connection, policy_revision=5000)
-    downgrade_to(db_config(), "0009_mcp_refresh_lease")
-    apply_migrations(db_config())
-    async with mcp_pool.acquire() as conn:
-        assert await conn.fetchval("SELECT nextval('agent_mcp_policy_revision_seq')") > 5000
-
-
 async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     mcp_store: Storage,
 ) -> None:
@@ -1134,7 +1115,7 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     assert [tool["name"] for tool in replaced["tools"]] == ["list_issues"]
 
 
-# -- the 0007 migration ------------------------------------------------
+# -- fences, refreshes, held calls and permissions ---------------------
 
 
 @pytest.mark.parametrize(
@@ -1317,7 +1298,6 @@ async def _authorized(store: Storage, auth_kind: str) -> dict[str, Any]:
         ("static", {"url": "https://elsewhere.example.com/mcp"}),
         ("oauth", {"auth_kind": "static"}),
         ("static", {"auth_kind": "oauth"}),
-        ("oauth", {"transport": "http-sse"}),
     ],
 )
 async def test_a_new_target_does_not_inherit_the_old_targets_credential(mcp_store, auth_kind, edit):
@@ -2209,164 +2189,6 @@ async def test_a_per_service_timeout_is_stored_without_moving_the_versions(
     # row got from the migration.
     plain = await _connect(mcp_store, _OWNER)
     assert plain["request_timeout_s"] is None
-
-
-async def test_the_0007_migration_maps_legacy_server_names_onto_bindings() -> None:
-    """Build the pre-0007 shape, upgrade over it, and read what it decided.
-
-    A legacy entry maps only when the thread's owner has exactly one connection
-    for that provider. Anything else is quarantined rather than guessed at: a
-    connection created later must not inherit a session that was authorized
-    against a different one. The mapped binding is created ``selection_pending``
-    so every call is confirmed once instead of inheriting an approval nobody
-    gave.
-    """
-    config = db_config()
-    apply_migrations(config)
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=2)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    try:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        downgrade_to(config, _PREVIOUS_REVISION)
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO agent_threads (id, user_id, repo, title, execution_profile, "
-                "mcp_servers) VALUES ($1, $2, 'example-org/example-repo', 'Legacy', "
-                "'trusted-v1', $3)",
-                "athr_legacy",
-                _OWNER,
-                ["github", "sentry"],
-            )
-            await conn.execute(
-                "INSERT INTO agent_threads (id, user_id, repo, title, execution_profile, "
-                "mcp_servers) VALUES ($1, $2, 'example-org/example-repo', 'Other', "
-                "'trusted-v1', $3)",
-                "athr_other",
-                _OTHER,
-                ["github"],
-            )
-            owner_github = await conn.fetchval(
-                "INSERT INTO agent_mcp_connections (user_id, server, account_label, "
-                "access_token_ciphertext) VALUES ($1, 'github', 'octocat', 'ciphertext-mine') "
-                "RETURNING id",
-                _OWNER,
-            )
-            other_github = await conn.fetchval(
-                "INSERT INTO agent_mcp_connections (user_id, server, account_label, "
-                "access_token_ciphertext) VALUES ($1, 'github', 'someone-else', "
-                "'ciphertext-theirs') RETURNING id",
-                _OTHER,
-            )
-            # 'sentry' exists only for the other user: the legacy thread must not
-            # reach across owners to find it, so its entry has to be quarantined
-            # rather than silently dropped.
-            await conn.execute(
-                "INSERT INTO agent_mcp_connections (user_id, server, account_label, "
-                "access_token_ciphertext) VALUES ($1, 'sentry', 'someone-else', "
-                "'ciphertext-sentry')",
-                _OTHER,
-            )
-
-        apply_migrations(config, "0008_generic_mcp_connections")
-
-        async with pool.acquire() as conn:
-            mapped = await conn.fetch(
-                "SELECT connection_id, alias, enabled, selection_pending "
-                "FROM agent_mcp_thread_bindings WHERE thread_id = 'athr_legacy'"
-            )
-            quarantined = await conn.fetch(
-                "SELECT server, reason, user_id FROM agent_mcp_legacy_bindings "
-                "WHERE thread_id = 'athr_legacy' ORDER BY server"
-            )
-            other_mapped = await conn.fetch(
-                "SELECT connection_id, alias FROM agent_mcp_thread_bindings "
-                "WHERE thread_id = 'athr_other'"
-            )
-            legacy_selection = await conn.fetchval(
-                "SELECT mcp_servers FROM agent_threads WHERE id = 'athr_legacy'"
-            )
-            # Compatibility is a read shape, never another authorization path.
-            with pytest.raises(asyncpg.CheckViolationError):
-                await conn.execute(
-                    "UPDATE agent_threads SET mcp_servers = ARRAY['github'] "
-                    "WHERE id = 'athr_legacy'"
-                )
-
-        assert [(row["alias"], row["enabled"], row["selection_pending"]) for row in mapped] == [
-            ("github", True, True)
-        ]
-        assert mapped[0]["connection_id"] == owner_github
-        assert [(row["server"], row["reason"], row["user_id"]) for row in quarantined] == [
-            ("sentry", "no_connection", _OWNER)
-        ]
-        # The same provider name in another conversation maps to *that* owner's
-        # connection, which is the property a name-keyed migration gets wrong.
-        assert [(row["connection_id"], row["alias"]) for row in other_mapped] == [
-            (other_github, "github")
-        ]
-        assert legacy_selection == []
-    finally:
-        # Always leave the shared per-worker database at head and empty. An
-        # interrupted downgrade can leave the predecessor's unique constraint
-        # missing, and the upgrade drops it by name before anything else.
-        async with pool.acquire() as conn:
-            revision = await conn.fetchval("SELECT version_num FROM alembic_version")
-            if revision == _PREVIOUS_REVISION:
-                present = await conn.fetchval(
-                    "SELECT count(*) FROM pg_constraint WHERE conname = "
-                    "'uq_agent_mcp_connections_server'"
-                )
-                if not present:
-                    await conn.execute(
-                        "ALTER TABLE agent_mcp_connections ADD CONSTRAINT "
-                        "uq_agent_mcp_connections_server UNIQUE (user_id, server)"
-                    )
-        apply_migrations(config)
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        await pool.close()
-
-
-async def test_the_ambiguous_quarantine_branch_cannot_be_reached_from_the_old_schema() -> None:
-    """The one shape ``0007`` quarantines as ambiguous cannot exist at ``0006``.
-
-    The migration maps a legacy name only when exactly one connection matches,
-    and quarantines it as ``ambiguous_connection`` otherwise. But duplicates for
-    one owner and provider are what ``uq_agent_mcp_connections_server`` forbade,
-    and the upgrade drops that constraint by name as its first statement -- so a
-    database the upgrade can start on cannot contain them. The branch is
-    defensive, and this pins why no test can drive it: the insert raises.
-    """
-    config = db_config()
-    apply_migrations(config)
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=2)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    try:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        downgrade_to(config, _PREVIOUS_REVISION)
-        async with pool.acquire() as conn:
-            with pytest.raises(asyncpg.UniqueViolationError):
-                await conn.execute(
-                    "INSERT INTO agent_mcp_connections (user_id, server, account_label, "
-                    "access_token_ciphertext) VALUES ($1, 'github', 'one', 'ciphertext-a'), "
-                    "($1, 'github', 'two', 'ciphertext-b')",
-                    _OWNER,
-                )
-    finally:
-        apply_migrations(config)
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        await pool.close()
 
 
 async def test_public_catalog_snapshot_uses_settings_and_database_generation_fences(mcp_pool):

@@ -1079,7 +1079,6 @@ describe('sandbox inventory controls', () => {
     ['starting', 'Starting'],
     ['stopping', 'Stopping'],
     ['stopped', 'Stopped'],
-    ['stopped_dirty', 'Stopped dirty'],
     ['lost', 'Lost'],
   ])('loads the selected %s lifecycle state from the server', async (state, label) => {
     render(<AdminSandboxesPage />);

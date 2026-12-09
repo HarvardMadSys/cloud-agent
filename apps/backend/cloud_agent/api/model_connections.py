@@ -497,7 +497,13 @@ async def list_connections(
         configured=configured,
         enabled=model_connections_enabled(),
         connections=[_view(row) for row in rows],
-        sign_in=ModelSignInOffer(name=offer.name, base_url=offer.base_url) if offer else None,
+        sign_in=ModelSignInOffer(
+            name=offer.name,
+            base_url=offer.base_url,
+            creates_account=offer.creates_account,
+        )
+        if offer
+        else None,
     )
 
 

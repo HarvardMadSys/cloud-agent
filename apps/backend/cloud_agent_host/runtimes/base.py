@@ -469,7 +469,7 @@ class AgentRuntime:
         return []
 
     @staticmethod
-    def relay_urls(config: RuntimeMCPConfig, *, model_base_url: str) -> dict[str, str]:
+    def relay_urls(config: RuntimeMCPConfig) -> dict[str, str]:
         """Resolve one run's MCP configuration into the sandbox-local relay URL.
 
         The agent is told this service's fixed MCP-only relay URL, and nothing
@@ -523,9 +523,7 @@ class AgentRuntime:
         return endpoints
 
     @classmethod
-    def _mcp_endpoints(
-        cls, config: RuntimeMCPConfig, *, model_base_url: str
-    ) -> dict[str, dict[str, Any]]:
+    def _mcp_endpoints(cls, config: RuntimeMCPConfig) -> dict[str, dict[str, Any]]:
         """The relay endpoint in Claude Code's own dialect and header syntax.
 
         **The token is referenced, not embedded.** ``${AGENT_MCP_TOKEN}`` is
@@ -545,7 +543,7 @@ class AgentRuntime:
                 "timeout": 1560000,
                 "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
             }
-            for server_id, url in cls.relay_urls(config, model_base_url=model_base_url).items()
+            for server_id, url in cls.relay_urls(config).items()
         }
 
     def parse_event(self, line: str) -> NormalizedEvent | None:
@@ -563,13 +561,7 @@ class AgentRuntime:
                 f"runtime {self.name!r} cannot use MCP servers until its isolated relay path is enabled"
             )
 
-    def _accept_mcp(
-        self,
-        config: RuntimeMCPConfig,
-        *,
-        model_base_url: str,
-        env: dict[str, str],
-    ) -> None:
+    def _accept_mcp(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Carry the relay endpoints into the run, or refuse to.
 
         The default refuses, and an adapter overrides this only when it can do
@@ -579,16 +571,10 @@ class AgentRuntime:
         with no MCP at all, so there is no override that supplies endpoints
         without a verified suppression.
         """
-        del model_base_url, env
+        del env
         self._require_empty_mcp_config(config)
 
-    def _wrapper_mcp_env(
-        self,
-        config: RuntimeMCPConfig,
-        *,
-        model_base_url: str,
-        env: dict[str, str],
-    ) -> None:
+    def _wrapper_mcp_env(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Publish the relay endpoint for an image-shipped wrapper to merge.
 
         Written even when the run has no servers. A key that appears only
@@ -596,7 +582,7 @@ class AgentRuntime:
         for itself on the turns where it is absent, which is the shape the
         suppression exists to prevent.
         """
-        endpoints = self.relay_urls(config, model_base_url=model_base_url)
+        endpoints = self.relay_urls(config)
         env[MCP_SERVERS_ENV] = json.dumps(endpoints, sort_keys=True)
         # The wrapper's config references this name; it has to resolve, to the
         # token or to the empty string when the run has no servers. Setting it

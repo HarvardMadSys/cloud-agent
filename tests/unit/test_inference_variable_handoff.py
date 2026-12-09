@@ -299,13 +299,12 @@ async def test_preparation_sends_the_whole_binding(client_kind):
     bound = _bound(_OWNER_KEY).model_copy(
         update={"update_script": "npm run generate", "setup_fingerprint": "f" * 64}
     )
-    capabilities = ["environment-snapshot-v1"]
     requests = []
 
     def respond(request):
         requests.append(request)
         if request.url.path == "/health":
-            return httpx.Response(200, json={"capabilities": capabilities})
+            return httpx.Response(200, json={"ok": True})
         return httpx.Response(200, json={"status": "ready"})
 
     if client_kind == "control-plane":

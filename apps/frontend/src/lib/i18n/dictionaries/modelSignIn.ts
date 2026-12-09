@@ -9,6 +9,13 @@ export const modelSignInEn = {
   'modelSignIn.noticeDescription':
     'Create a {name} account, or link the one you have, to get a key of your own in one step. You can also add the Base URL, API key and model ID from another provider.',
   'modelSignIn.manual': 'Add a connection by hand',
+  'modelSignIn.setUp': 'Set up models',
+  'modelSignIn.settingUp': 'Setting up your models…',
+  'modelSignIn.setUpDescription':
+    'Get models to run your agents with, in one click. They are added to your connections, already verified.',
+  'modelSignIn.setUpNoticeDescription':
+    'Set up models in one click to run tasks. You can also add the Base URL, API key and model ID from another provider.',
+  'modelSignIn.setUpFailed': 'Could not set up models. Try again.',
   'modelSignIn.startFailed': 'Could not start signing in. Try again.',
   'modelSignIn.finishing': 'Saving your new model connection…',
   'modelSignIn.failedTitle': 'Could not connect your model provider',

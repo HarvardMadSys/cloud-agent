@@ -23,7 +23,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.migrations import apply_migrations
 
 from cloud_agent.domain.host_pool import HOST_ONLINE, hash_secret
 from cloud_agent.schemas.capacity_protocol import (
@@ -39,8 +39,6 @@ from cloud_agent.storage.repositories.host_capacity import (
 )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-_EPOCH_BEFORE_CAPACITY = "0004_residency_on_membership"
 
 
 @pytest_asyncio.fixture
@@ -628,33 +626,3 @@ async def test_the_history_endpoint_maps_real_database_rows(db, store):
     assert observed[0].memory_used_bytes == 128 * 1024**3 - 86 * 1024**3
     # Every bucket nobody observed is still a hole, not a zero.
     assert all(point.cpu_percent is None for point in response.points if point.sampled_at is None)
-
-
-# ── The migration over rows that predate it ───────────────────────────
-
-
-async def test_existing_hosts_each_get_their_own_epoch_and_no_invented_sample(db, store):
-    """The upgrade runs against a live table, not an empty one.
-
-    A single shared default would silently make two different machines look
-    like one generation — which is the exact confusion the epoch exists to
-    prevent — and a backfilled snapshot would draw a curve nobody measured.
-    """
-    await _enrol(store, "runner-a")
-    await _enrol(store, "runner-b")
-
-    config = db_config()
-    downgrade_to(config, _EPOCH_BEFORE_CAPACITY)
-    apply_migrations(config)
-
-    async with db.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT host, capacity_epoch, capacity_snapshot, capacity_sampled_at "
-            "FROM agent_runner_hosts ORDER BY host"
-        )
-    assert [row["host"] for row in rows] == ["runner-a", "runner-b"]
-    epochs = {row["capacity_epoch"] for row in rows}
-    assert len(epochs) == 2
-    assert None not in epochs
-    assert all(row["capacity_snapshot"] is None for row in rows)
-    assert all(row["capacity_sampled_at"] is None for row in rows)

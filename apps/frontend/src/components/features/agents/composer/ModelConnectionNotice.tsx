@@ -51,9 +51,11 @@ function noticeCopy(config: AgentConfigApi, t: Translate): NoticeCopy {
   const signIn = config.model_sign_in ?? null;
   const description = provided
     ? t('modelSource.setupDescriptionProvided', { name: provided.name })
-    : signIn
-      ? t('modelSignIn.noticeDescription', { name: signIn.name })
-      : t('modelSource.setupDescription');
+    : signIn?.creates_account
+      ? t('modelSignIn.setUpNoticeDescription')
+      : signIn
+        ? t('modelSignIn.noticeDescription', { name: signIn.name })
+        : t('modelSource.setupDescription');
   return {
     title: 'modelSource.setupTitle',
     description,

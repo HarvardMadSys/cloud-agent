@@ -210,9 +210,17 @@ jobs:
     needs: commit
     if: needs.commit.outputs.existing == ''
     runs-on: ${{ fromJSON(matrix.artifact.arch == 'arm64' && needs.commit.outputs.arm64 || matrix.artifact.runner) }}
+    # `id-token` and `attestations` are the sandbox cell's, for the step that
+    # signs its build provenance: the first lets the job ask GitHub for an
+    # OIDC token, which Sigstore exchanges for a certificate naming this
+    # workflow, this repository and this commit; the second stores the signed
+    # statement with the repository's attestations. Permissions are per job,
+    # not per cell, so the other cells hold both and use neither.
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -426,6 +434,7 @@ jobs:
             echo "::error title=Publish::the build reported no digest, so nothing was pushed"
             exit 1
           fi
+          echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"
           echo "IMAGE_REF=${PUBLISH_REPOSITORY}@${digest}" >> "${GITHUB_ENV}"
           echo "pushed ${PUBLISH_REPOSITORY}@${digest}"
 
@@ -478,11 +487,40 @@ jobs:
             --source-commit "${SHA}" \
             --output "cells/${{ matrix.artifact.name }}.json"
 
-      # A tag for people. Nothing selects on it — the manifest names the
-      # digest — but `docker pull …/cloud-agent:control-<sha>` is how a person
-      # looks at what a release contains, and an untagged manifest is a version
-      # the registry's UI can only show as a hash. Written after the smoke, so
-      # a tag exists only for an image that started.
+      # What a Host checks before it runs this sandbox. The `sandbox-<sha>` tag
+      # below says which image a commit published, but anyone who can write to
+      # the package can move it. A Sigstore signature cannot be moved: its
+      # certificate names the workflow file and ref that ran, this repository,
+      # and the commit the run was started for. The control plane refuses a
+      # sandbox digest unless such a statement names it for the commit being
+      # deployed (cloud_agent/providers/compute/sandbox_provenance.py), and
+      # hands the Host the digest, never the tag.
+      #
+      # Only dev's own copy of this file, and only when the run's commit is
+      # the one these bytes were built from: the certificate names the commit
+      # the run was started for, which for a `workflow_run` is the head of the
+      # default branch and for a dispatch the head of the branch it ran on.
+      # A release published without an attestation has no sandbox a Host will
+      # pull; its Hosts are refused rather than given the tag, and the next
+      # push to dev publishes one they will. Before the tag, so a tag written
+      # by a routine push names an image already attested.
+      - name: Attest the sandbox's build provenance
+        if: >-
+          ${{ matrix.artifact.name == 'sandbox' &&
+          github.ref == 'refs/heads/dev' &&
+          github.sha == needs.commit.outputs.sha }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.PUBLISH_REPOSITORY }}
+          subject-digest: ${{ env.IMAGE_DIGEST }}
+
+      # A tag for people. Nothing trusts it — the manifest names the digest,
+      # and the control plane, which finds a commit's sandbox by its
+      # `sandbox-<sha>` tag, keeps the digest only if the attestation above
+      # names it — but `docker pull …/cloud-agent:control-<sha>` is how a
+      # person looks at what a release contains, and an untagged manifest is a
+      # version the registry's UI can only show as a hash. Written after the
+      # smoke, so a tag exists only for an image that started.
       - name: Tag the digest for humans
         run: docker buildx imagetools create --tag "${PUBLISH_REPOSITORY}:${{ matrix.artifact.name }}-${SHA}" "${IMAGE_REF}"
 

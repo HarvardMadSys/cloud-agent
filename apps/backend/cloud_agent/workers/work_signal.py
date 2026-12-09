@@ -3,18 +3,18 @@
 A host that finds nothing to claim parks a request on ``/v1/agent/worker/wait``
 instead of sleeping. This process answers it the moment Postgres notifies
 ``agent_work_available``, which triggers on ``agent_jobs`` do when a job is
-queued, requeued or ends (migration ``0029``), and the host claims again. The
+queued, requeued or ends, and the host claims again. The
 connection that hears it is the process's shared listener (``notifications``).
 
 A notification names the host when only that host can take the work: a
-retained conversation's turn runs where its group lives (migration ``0092``),
+retained conversation's turn runs where its group lives,
 and while an operator pins new chats to one host, a conversation with no group
-yet runs there (``0129``). Then only that host is woken, and every other host
+yet runs there. Then only that host is woken, and every other host
 keeps waiting instead of spending a claim on work it cannot take.
 
 Otherwise the work is a turn any host may take, such as every new
-conversation's, and the notification names the turn (``:`` and its job id,
-``0129``). It wakes one waiting host rather than all of them: woken together, a
+conversation's, and the notification names the turn (``:`` and its job
+id). It wakes one waiting host rather than all of them: woken together, a
 thousand idle hosts spent a thousand claims and two thousand credential reads
 on one turn, and held the whole pool for a second. The one woken is the host
 whose own wait ends soonest, so its claim is one it was about to make anyway.
@@ -89,7 +89,7 @@ WAKE_HOSTS = 1
 #: Checked lazily (``WorkSignal._expire``).
 CLAIM_ANSWER_S = 1.0
 
-#: What starts a payload that names a turn rather than a host (``0129``). No host
+#: What starts a payload that names a turn rather than a host. No host
 #: name can start with it (``HOST_NAME_PATTERN``).
 TURN_PREFIX = ":"
 

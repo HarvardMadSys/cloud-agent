@@ -253,7 +253,7 @@ async def test_current_use_sums_fresh_samples_of_running_containers_only(ledger_
 
 
 async def test_pages_continue_without_gaps_or_repeats(ledger_db, ledger_store):
-    states = ["stopped", "running", "stopped", "stopped_dirty", "running", "stopped", "lost"]
+    states = ["stopped", "running", "stopped", "stopped", "running", "stopped", "lost"]
     for index, state in enumerate(states):
         job = await _create_job(ledger_store)
         await container(

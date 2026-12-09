@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from tests.servers.test_worker_claim import _ATTEMPT, _JOB, _app, _ClaimStore
-from tests.support.owners import connection_claim
 
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.application.claim_credentials import mint_clone_token
@@ -55,9 +54,7 @@ async def _claim(store: _ClaimStore, github: Any) -> Response:
     app = _app(store)
     app.dependency_overrides[get_agent_app_credentials] = lambda: github
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        return await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
 
 @pytest.mark.parametrize("answer", ["ok", "missing", "error"])
