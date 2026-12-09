@@ -10,15 +10,18 @@ owner's GitHub token (``CREDENTIAL``), as are the reads of ``/user`` and
 ``/rate_limit`` that ``gh`` makes first (``_ACCOUNT_READS``). A request that is
 not about that repository is forwarded with no credential at all
 (``ANONYMOUS``), so an agent can still read public repositories and pages, but
-as nobody. GraphQL, which can name any repository, is refused (``REFUSE``), and
-so is a request about the conversation's repository that is not allowed:
-deleting a branch or a tag, or pushing or creating any ref but a branch
-(:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
-allowlist does not hold (``_WRITE_ALLOWLIST``); a read of the repository's
-administration and secrets, or of its security alerts and advisories
-(``_DENIED_READS``); an API path with an empty segment or a backslash, which
-GitHub could route differently from these rules; and anything but git's smart
-HTTP protocol at its Git address.
+as nobody. GraphQL, which can name any repository, is refused (``REFUSE``), as
+is a path holding ``#``, ``?``, ``;`` or a control character, which a server
+on the way could read as ending the path or a segment. So is a request about
+the conversation's repository that is not allowed: deleting a branch or a tag,
+or pushing or creating any ref but a branch (:func:`check_push_commands`,
+:func:`check_ref_creation`); approving a pull request (:func:`check_review`);
+an API write the allowlist does not hold (``_WRITE_ALLOWLIST``), or one whose
+body the relay checks sent with a query string; a read of the repository's
+administration and secrets, or of its security alerts and advisories, or a
+comparison with another repository (``_DENIED_READS``); an API path with an
+empty segment or a backslash, which GitHub could route differently from these
+rules; and anything but git's smart HTTP protocol at its Git address.
 
 The repository check is the whole reason the user's token may be used here.
 GitHub cannot narrow a user token to one repository, so this module does.
@@ -67,6 +70,14 @@ class Decision:
     records_pull_request: bool = False
     #: ``POST /repos/{owner}/{repo}/git/refs``: the body's ``ref`` must be a branch.
     inspect_ref_creation: bool = False
+    #: ``POST`` of a pull request's review, or of a pending review's ``events``:
+    #: the body's ``event`` may not approve (:func:`check_review`).
+    inspect_review: bool = False
+
+    @property
+    def inspect_json(self) -> bool:
+        """Whether the relay reads the JSON body, and sends GitHub only what it read."""
+        return self.records_pull_request or self.inspect_ref_creation or self.inspect_review
 
 
 _NAME = r"[A-Za-z0-9_.-]{1,100}"
@@ -80,6 +91,11 @@ _API_REPO = re.compile(rf"^/repos/(?P<owner>{_NAME})/(?P<repo>{_NAME})(?P<rest>/
 #: work of opening, updating, reviewing, checking and merging a pull request,
 #: and of the issues around it. Matched against the path after
 #: ``/repos/{owner}/{repo}``. Anything not listed is refused.
+#:
+#: A review may comment or request changes, never approve
+#: (:func:`check_review`), and no review is dismissed: a person's review, and
+#: the approvals a branch's rules require, are not the session's to give or
+#: take away.
 _N = r"[0-9]+"
 _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
     (frozenset(methods), re.compile(f"^{pattern}$"))
@@ -90,7 +106,7 @@ _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
         ({"POST", "DELETE"}, rf"/pulls/{_N}/requested_reviewers"),
         ({"POST"}, rf"/pulls/{_N}/reviews"),
         ({"PUT", "DELETE"}, rf"/pulls/{_N}/reviews/{_N}"),
-        ({"POST", "PUT"}, rf"/pulls/{_N}/reviews/{_N}/(events|dismissals)"),
+        ({"POST"}, rf"/pulls/{_N}/reviews/{_N}/events"),
         ({"POST"}, rf"/pulls/{_N}/comments(/{_N}/replies)?"),
         ({"PATCH", "DELETE"}, rf"/pulls/comments/{_N}"),
         ({"POST"}, r"/issues"),
@@ -158,6 +174,14 @@ _DENIED_READS: tuple[tuple[re.Pattern[str], str], ...] = (
         _denied(r"security-advisories", r"code-scanning", r"dependabot", r"vulnerability-alerts"),
         "a repository's security alerts and advisories are not relayed",
     ),
+    (
+        # ``main...user:branch`` and ``main...user:repo:branch`` compare with a
+        # branch of another repository in the fork network, which the owner's
+        # token may read where this session may not. A ref name cannot hold
+        # ``:``, so no comparison within the repository is lost.
+        re.compile(r"^/compare(\.[^/]*)?/.*:", re.IGNORECASE | re.DOTALL),
+        "comparing with another repository is not relayed",
+    ),
 )
 
 
@@ -179,17 +203,30 @@ def _same_repo(owner: str, repo: str, session_repo: str | None) -> bool:
     return f"{owner}/{name}".casefold() == session_repo.casefold()
 
 
+#: Characters a server on the way could read as ending the path or one of its
+#: segments (a fragment, a query, a path parameter), and control characters.
+#: Every rule here reads the decoded path, where each is part of a name: no
+#: rule denies ``hooks?x``, which a server that took the ``?`` for a query
+#: would read as ``hooks``.
+_PATH_DELIMITERS = re.compile(r"[#?;\x00-\x1f\x7f]")
+
+
 def decide(*, host: str, method: str, path: str, query: str, session_repo: str | None) -> Decision:
     """Classify one request the relay received for ``host``.
 
+    ``path`` is the decoded path and ``query`` the query string as it is sent.
     ``session_repo`` is the conversation's ``owner/name``, or ``None`` for a
     conversation without a repository, which therefore never speaks as anyone.
     """
     method = method.upper()
+    if _PATH_DELIMITERS.search(path):
+        return Decision(
+            Outcome.REFUSE, "a path that holds #, ?, ; or a control character is not relayed"
+        )
     if host == WEB_HOST:
         return _decide_web(method=method, path=path, query=query, session_repo=session_repo)
     if host == API_HOST:
-        return _decide_api(method=method, path=path, session_repo=session_repo)
+        return _decide_api(method=method, path=path, query=query, session_repo=session_repo)
     return Decision(Outcome.REFUSE, f"the GitHub relay does not serve {host!r}")
 
 
@@ -214,7 +251,7 @@ def _decide_web(*, method: str, path: str, query: str, session_repo: str | None)
     return Decision(Outcome.CREDENTIAL)
 
 
-def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision:
+def _decide_api(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
     if path.rstrip("/") == "/graphql":
         return Decision(Outcome.REFUSE, GRAPHQL_REFUSAL)
     if path in _ACCOUNT_READS and method in {"GET", "HEAD"}:
@@ -240,15 +277,30 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         return Decision(Outcome.CREDENTIAL)
     for methods, pattern in _WRITE_ALLOWLIST:
         if method in methods and pattern.match(rest):
-            return Decision(
-                Outcome.CREDENTIAL,
-                records_pull_request=(method == "POST" and rest == "/pulls"),
-                inspect_ref_creation=(method == "POST" and rest == "/git/refs"),
-            )
+            return _allowed_write(method, rest, query)
     return Decision(
         Outcome.REFUSE,
         f"{method} {rest or '/'} is not something this session may do to its repository",
     )
+
+
+#: A review, or a pending review's submission: its body says whether it approves.
+_REVIEW = re.compile(rf"^/pulls/{_N}/reviews(/{_N}/events)?$")
+
+
+def _allowed_write(method: str, rest: str, query: str) -> Decision:
+    """An allowlisted write, with what of its body the relay must check first."""
+    decision = Decision(
+        Outcome.CREDENTIAL,
+        records_pull_request=(method == "POST" and rest == "/pulls"),
+        inspect_ref_creation=(method == "POST" and rest == "/git/refs"),
+        inspect_review=(method == "POST" and _REVIEW.match(rest) is not None),
+    )
+    if query and decision.inspect_json:
+        # GitHub may read a parameter from the query string as from the body,
+        # so a query could say what the body the relay checked does not.
+        return Decision(Outcome.REFUSE, f"a query string is not relayed with {method} {rest}")
+    return decision
 
 
 # -- git push ---------------------------------------------------------------
@@ -261,7 +313,7 @@ MAX_PUSH_COMMAND_BYTES = 1 << 20
 
 
 class PushRefused(Exception):
-    """A push the relay will not forward, with the reason git shows the agent."""
+    """A push or request body the relay will not forward, with the reason the agent is shown."""
 
 
 @dataclass(frozen=True)
@@ -328,3 +380,25 @@ def check_ref_creation(ref: object) -> None:
     """``POST git/refs`` may create a branch, never a tag or another ref."""
     if not isinstance(ref, str) or not ref.startswith("refs/heads/") or ref == "refs/heads/":
         raise PushRefused("only branches may be created from this session")
+
+
+#: What a review may do besides stay pending, which it does with no ``event``.
+#: Not approve: GitHub counts the owner's approval toward the reviews a
+#: branch's rules require, and that is a person's to give, not the session's.
+#: Any other word is refused with it, so no spelling GitHub might still read
+#: as an approval gets through.
+_REVIEW_EVENTS = frozenset({"COMMENT", "REQUEST_CHANGES"})
+
+
+def check_review(document: object) -> None:
+    """A review may comment, request changes or stay pending; never approve."""
+    if not isinstance(document, dict):
+        raise PushRefused("a review is a JSON object")
+    for key, event in document.items():
+        # ``Event`` too: what is refused does not rest on GitHub's letter case.
+        if str(key).casefold() != "event" or event is None:
+            continue
+        if not isinstance(event, str) or event.upper() not in _REVIEW_EVENTS:
+            raise PushRefused(
+                "a review from this session may comment or request changes, not approve"
+            )

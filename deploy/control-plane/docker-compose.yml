@@ -417,6 +417,11 @@ services:
       - uvicorn
       - cloud_agent.app:create_github_relay_app
       - --factory
+      # httptools, never `auto`, which falls back to h11 without a word when
+      # httptools is missing: h11 leaves a raw `#` in a request's path. The
+      # relay refuses such a path either way; pinned, it fails at start.
+      - --http
+      - httptools
       - --host
       - "0.0.0.0"
       - --port

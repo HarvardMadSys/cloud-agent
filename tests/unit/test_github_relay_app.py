@@ -3,13 +3,29 @@
 from __future__ import annotations
 
 import contextlib
+from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 from tests.support.held_upstream import HeldUpstream
 
 from cloud_agent import app as app_module
 from cloud_agent.api import github_relay
+
+COMPOSE = Path(__file__).resolve().parents[2] / "deploy/control-plane/docker-compose.yml"
+
+
+def test_the_listener_parses_requests_with_httptools_or_does_not_start():
+    """uvicorn's ``--http auto`` falls back to h11, without a word, when httptools is missing.
+
+    h11 leaves a raw ``#`` in a request's path, where the relay's decision
+    reads it as part of a name. The relay refuses such a path under either
+    parser; pinned, a missing httptools stops the listener at start instead.
+    """
+    command = yaml.safe_load(COMPOSE.read_text())["services"]["github-relay"]["command"]
+    assert command[:2] == ["uvicorn", "cloud_agent.app:create_github_relay_app"]
+    assert command[command.index("--http") + 1] == "httptools"
 
 
 @pytest.mark.asyncio

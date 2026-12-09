@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import gzip
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import github_relay
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.tokens import mint_residency_github_token
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = pytest.mark.asyncio
 
@@ -100,6 +106,18 @@ def _upstream(github: _GitHub) -> httpx.AsyncClient:
     return github_relay.relay_client(httpx.MockTransport(github.handle))
 
 
+def _relay(store: _Store, upstream: httpx.AsyncClient) -> FastAPI:
+    """The relay's route over ``store``, forwarding with ``upstream``."""
+    app = FastAPI()
+    app.include_router(github_relay.router)
+    app.dependency_overrides[get_storage] = lambda: store
+    app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
+        cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN)
+    )
+    app.dependency_overrides[github_relay.get_relay_client] = lambda: upstream
+    return app
+
+
 async def _send(
     store: _Store,
     github: _GitHub,
@@ -110,14 +128,8 @@ async def _send(
     upstream: httpx.AsyncClient | None = None,
     **kwargs: Any,
 ) -> httpx.Response:
-    app = FastAPI()
-    app.include_router(github_relay.router)
-    app.dependency_overrides[get_storage] = lambda: store
-    app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
-        cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN)
-    )
     client_for_github = upstream if upstream is not None else _upstream(github)
-    app.dependency_overrides[github_relay.get_relay_client] = lambda: client_for_github
+    app = _relay(store, client_for_github)
     headers = dict(kwargs.pop("headers", {}))
     if auth is not None:
         headers["Authorization"] = auth
@@ -188,6 +200,84 @@ async def test_an_escaped_backslash_does_not_reach_github(method, url):
     assert response.status_code == 403
     assert response.json() == {"message": "a backslash in a path is not relayed"}
     assert github.requests == []
+
+
+@contextlib.asynccontextmanager
+async def _listening(upstream: httpx.AsyncClient, parser: str) -> AsyncIterator[int]:
+    """The relay under real uvicorn and its ``parser``, on the loopback port it yields.
+
+    An ASGI transport hands the relay a path httpx has already parsed; only a
+    server shows what each of uvicorn's parsers makes of the bytes a sandbox
+    sends.
+    """
+    server = uvicorn.Server(
+        uvicorn.Config(
+            _relay(_Store(), upstream),
+            host="127.0.0.1",
+            port=0,
+            http=parser,
+            lifespan="off",
+            log_config=None,
+            access_log=False,
+        )
+    )
+    serving = asyncio.create_task(server.serve())
+    try:
+        async with asyncio.timeout(30):
+            while not server.started:
+                assert not serving.done(), "the relay stopped before it listened"
+                await asyncio.sleep(0.01)
+        yield server.servers[0].sockets[0].getsockname()[1]
+    finally:
+        server.should_exit = True
+        await serving
+
+
+async def _status_of(port: int, target: str, host: str = "api.github.com") -> int:
+    """Send ``GET target`` with the placeholder, byte for byte; the answer's status."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        writer.write(
+            f"GET {target} HTTP/1.1\r\nHost: {host}\r\n"
+            f"Authorization: token {_placeholder()}\r\nConnection: close\r\n\r\n".encode()
+        )
+        await writer.drain()
+        status_line = await asyncio.wait_for(reader.readline(), timeout=30)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+    return int(status_line.split()[1])
+
+
+@pytest.mark.parametrize("parser", ["httptools", "h11"])
+async def test_a_path_a_parser_and_github_could_read_apart_never_reaches_github(parser):
+    """Refused under both of uvicorn's parsers, while an ordinary request goes as it came.
+
+    h11 leaves a raw ``#`` in the path, where the policy read it as part of a
+    name and the upstream URL as a fragment it did not send: GitHub was asked
+    for ``hooks`` with the owner's token. Escaped, ``#``, ``?``, ``;`` and a NUL
+    are part of a name in the decoded path the policy reads, where a server on
+    the way may end the path or a segment.
+    """
+    github = _GitHub()
+    refused = [
+        ("/repos/owner/repo/hooks#x", "api.github.com"),
+        ("/repos/owner/repo/actions/secrets#", "api.github.com"),
+        ("/repos/owner/repo/hooks%23x", "api.github.com"),
+        ("/repos/owner/repo/hooks%3Fx", "api.github.com"),
+        ("/repos/owner/repo/hooks;x", "api.github.com"),
+        ("/repos/owner/repo/hooks%3Bx", "api.github.com"),
+        ("/repos/owner/repo/hooks%00", "api.github.com"),
+        ("/owner/repo.git/info/refs#?service=git-receive-pack", "github.com"),
+    ]
+    async with _upstream(github) as upstream, _listening(upstream, parser) as port:
+        statuses = {target: await _status_of(port, target, host) for target, host in refused}
+        ordinary = await _status_of(port, "/repos/owner/repo/pulls?state=open")
+    assert all(status in {400, 403} for status in statuses.values()), statuses
+    assert ordinary == 200
+    (sent,) = github.requests
+    assert sent.url.raw_path == b"/repos/owner/repo/pulls?state=open"
+    assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
 
 
 async def test_a_method_override_header_does_not_reach_github():
@@ -305,6 +395,8 @@ async def test_a_placeholder_without_a_running_turn_buys_nothing():
         ("PATCH", "https://api.github.com/repos/owner/repo"),
         ("GET", "https://api.github.com/repos/owner/repo/actions/secrets"),
         ("DELETE", "https://api.github.com/repos/owner/repo/git/refs/heads/dev"),
+        ("PUT", "https://api.github.com/repos/owner/repo/pulls/9/reviews/77/dismissals"),
+        ("GET", "https://api.github.com/repos/owner/repo/compare/main...someone:fork:secret"),
     ],
 )
 async def test_refused_requests_never_reach_github(method, url):
@@ -425,6 +517,47 @@ async def test_a_created_pull_request_is_recorded_for_the_conversation():
     ]
 
 
+async def _create_pull_request(store: _Store, html_url: str) -> httpx.Response:
+    github = _GitHub(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
+    return await _send(
+        store,
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        json={"title": "Fix", "head": "fix", "base": "dev"},
+    )
+
+
+@pytest.mark.parametrize(
+    "html_url",
+    [
+        "https://evil.example/owner/repo/pull/42",
+        "https://github.com.evil.example/owner/repo/pull/42",
+        "http://github.com/owner/repo/pull/42",
+        "javascript:alert(1)//https://github.com/owner/repo/pull/42",
+        "https://github.com/other/repo/pull/42",
+        "https://github.com/owner/repo/pull/43",
+        "https://github.com/owner/repo/pull/42/files",
+        "https://github.com/owner/repo/pull/42\n",
+    ],
+)
+async def test_an_answer_naming_another_page_records_no_pull_request(html_url):
+    """The conversation shows the address as a link, so only GitHub's own page for it is one."""
+    store = _Store()
+    response = await _create_pull_request(store, html_url)
+    assert response.status_code == 201
+    assert response.json()["html_url"] == html_url
+    assert store.recorded == []
+
+
+async def test_a_pull_request_page_in_github_s_letter_case_is_recorded():
+    """GitHub names a repository in its own letter case, whatever the conversation's."""
+    store = _Store()
+    await _create_pull_request(store, "https://github.com/Owner/Repo/pull/42")
+    assert [row["url"] for row in store.recorded] == ["https://github.com/Owner/Repo/pull/42"]
+
+
 async def test_creating_a_tag_through_the_api_is_refused():
     github = _GitHub()
     response = await _send(
@@ -437,6 +570,155 @@ async def test_creating_a_tag_through_the_api_is_refused():
     )
     assert response.status_code == 403
     assert github.requests == []
+
+
+@pytest.mark.parametrize("event", ["APPROVE", "approve", "Approve"])
+@pytest.mark.parametrize(
+    "path",
+    ["/repos/owner/repo/pulls/9/reviews", "/repos/owner/repo/pulls/9/reviews/77/events"],
+    ids=["review", "pending-review"],
+)
+async def test_an_approving_review_never_reaches_github(path, event):
+    """GitHub would count it, as the owner's, toward the reviews the branch requires."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        f"https://api.github.com{path}",
+        auth=f"token {_placeholder()}",
+        json={"event": event, "body": "LGTM"},
+    )
+    assert response.status_code == 403
+    assert response.json() == {
+        "message": "a review from this session may comment or request changes, not approve"
+    }
+    assert github.requests == []
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        {"event": "COMMENT", "body": "One question."},
+        {"event": "REQUEST_CHANGES", "body": "This breaks the build."},
+        {"body": "Pending until submitted."},
+    ],
+    ids=["comment", "request-changes", "pending"],
+)
+async def test_a_review_that_comments_requests_changes_or_waits_reaches_github(review):
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls/9/reviews",
+        auth=f"token {_placeholder()}",
+        json=review,
+    )
+    assert response.status_code == 200
+    (sent,) = github.requests
+    assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
+    assert json.loads(github.bodies[0]) == review
+
+
+@pytest.mark.parametrize(
+    ("url", "body"),
+    [
+        (
+            "https://api.github.com/repos/owner/repo/pulls/9/reviews?event=APPROVE",
+            {"body": "LGTM"},
+        ),
+        (
+            "https://api.github.com/repos/owner/repo/git/refs?ref=refs/tags/v1",
+            {"ref": "refs/heads/x", "sha": _OID},
+        ),
+    ],
+    ids=["review", "ref-creation"],
+)
+async def test_a_checked_body_with_a_query_string_never_reaches_github(url, body):
+    """GitHub may read a parameter from the query string as from the body the relay checked."""
+    github = _GitHub()
+    response = await _send(_Store(), github, "POST", url, auth=f"token {_placeholder()}", json=body)
+    assert response.status_code == 403
+    assert github.requests == []
+
+
+@pytest.mark.parametrize(
+    ("url", "status"),
+    [
+        ("https://api.github.com/repos/owner/repo/git/refs", 403),
+        ("https://api.github.com/repos/owner/repo/pulls", 400),
+        ("https://api.github.com/repos/owner/repo/pulls/9/reviews", 403),
+    ],
+    ids=["ref-creation", "pull-request", "review"],
+)
+async def test_a_checked_body_sent_as_a_form_never_reaches_github(url, status):
+    """A form could read as another document than the JSON the relay checked."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        url,
+        auth=f"token {_placeholder()}",
+        content=json.dumps({"ref": "refs/heads/x", "sha": _OID, "body": "&event=APPROVE&"}),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response.status_code == status
+    assert response.json() == {
+        "message": "the request body must be sent as JSON (Content-Type: application/json)"
+    }
+    assert github.requests == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"ref": "refs/tags/v1", "sha": "' + _OID.encode() + b'", "ref": "refs/heads/x"}',
+        b'{"ref": "refs/heads/x", "sha": "' + _OID.encode() + b'", "REF": "refs/tags/v1"}',
+    ],
+    ids=["twice", "in-another-letter-case"],
+)
+async def test_a_key_named_twice_never_reaches_github(body):
+    """Readers differ on which of the two they keep, so the check might read the other."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/git/refs",
+        auth=f"token {_placeholder()}",
+        content=body,
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 403
+    assert response.json() == {"message": "the request body names a key twice"}
+    assert github.requests == []
+
+
+async def test_github_is_sent_the_checked_document_not_the_bytes_it_came_as():
+    """Written out again, with the relay's own type and length, and no encoding of the caller's."""
+    github = _GitHub()
+    body = b'{ "ref" : "refs/heads/x",\n  "sha": "' + _OID.encode() + b'", "note": "caf\\u00e9" }'
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/git/refs",
+        auth=f"token {_placeholder()}",
+        content=body,
+        headers={
+            "Content-Type": "application/vnd.github+json; charset=utf-8",
+            "Content-Encoding": "identity",
+        },
+    )
+    assert response.status_code == 200
+    checked = json.dumps({"ref": "refs/heads/x", "sha": _OID, "note": "café"}).encode()
+    assert github.bodies == [checked]
+    (sent,) = github.requests
+    assert sent.headers["content-type"] == "application/json"
+    assert sent.headers["content-length"] == str(len(checked))
+    assert "content-encoding" not in sent.headers
 
 
 async def test_a_branch_push_is_forwarded_byte_for_byte_as_the_owner():
@@ -633,6 +915,24 @@ async def test_a_json_body_nested_past_what_python_reads_is_refused_as_not_json(
         headers={"Content-Type": "application/json"},
     )
     assert response.status_code == status
+    assert response.json() == {"message": "the request body is not JSON"}
+    assert github.requests == []
+
+
+@pytest.mark.parametrize("number", [b"NaN", b"-Infinity", b"1e999"])
+async def test_a_json_body_holding_a_number_json_cannot_write_is_refused(number: bytes) -> None:
+    """Python reads each as a float that, written out again for GitHub, would not be JSON."""
+    github = _GitHub()
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls/9/reviews",
+        auth=f"token {_placeholder()}",
+        content=b'{"event": "COMMENT", "body": "x", "line": ' + number + b"}",
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 403
     assert response.json() == {"message": "the request body is not JSON"}
     assert github.requests == []
 

@@ -12,6 +12,7 @@ from cloud_agent.source_control.github_relay_policy import (
     RefUpdate,
     check_push_commands,
     check_ref_creation,
+    check_review,
     decide,
     split_push_commands,
 )
@@ -37,8 +38,8 @@ def _secret(monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "relay-policy-test-secret")
 
 
-def _api(method: str, path: str, repo: str | None = _REPO):
-    return decide(host=API_HOST, method=method, path=path, query="", session_repo=repo)
+def _api(method: str, path: str, repo: str | None = _REPO, query: str = ""):
+    return decide(host=API_HOST, method=method, path=path, query=query, session_repo=repo)
 
 
 def _web(method: str, path: str, query: str = "", repo: str | None = _REPO):
@@ -70,6 +71,10 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
         ("POST", "/repos/owner/repo/pulls"),
         ("PATCH", "/repos/owner/repo/pulls/7"),
         ("PUT", "/repos/owner/repo/pulls/7/merge"),
+        ("PUT", "/repos/owner/repo/pulls/7/update-branch"),
+        ("POST", "/repos/owner/repo/pulls/7/reviews"),
+        ("POST", "/repos/owner/repo/pulls/7/reviews/9/events"),
+        ("PUT", "/repos/owner/repo/pulls/7/reviews/9"),
         ("POST", "/repos/owner/repo/issues/7/comments"),
         ("POST", "/repos/owner/repo/pulls/7/comments/9/replies"),
         ("POST", "/repos/owner/repo/actions/runs/5/rerun-failed-jobs"),
@@ -150,10 +155,32 @@ def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path)
         "/repos/owner/repo/deployments",
         "/repos/owner/repo/actions/runs/5/jobs",
         "/repos/owner/repo/",
+        "/repos/owner/repo/compare/main...feature/x",
+        "/repos/owner/repo/compare/" + _OID + "..." + "b" * 40,
     ],
 )
 def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path):
     assert _api("GET", path).outcome is Outcome.CREDENTIAL
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/compare/main...someone:private-fork:secret",
+        "/repos/owner/repo/compare/main...someone:feature",
+        "/repos/owner/repo/compare/someone:main...feature",
+        "/repos/owner/repo/compare/main...someone:feature/x",
+        "/repos/owner/repo/COMPARE/main...someone:feature",
+    ],
+)
+def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
+    """``user:ref`` names a branch of a fork, which the owner's token may read.
+
+    A ref name cannot hold ``:``, so no comparison within the repository is lost.
+    """
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "comparing with another repository is not relayed"
 
 
 @pytest.mark.parametrize(
@@ -210,6 +237,33 @@ def test_a_backslash_in_a_path_is_refused(method, path):
     assert decision.reason == "a backslash in a path is not relayed"
 
 
+@pytest.mark.parametrize(
+    ("host", "method", "path"),
+    [
+        # A server on the way may end the path, or a segment, at each of these.
+        (API_HOST, "GET", "/repos/owner/repo/hooks#x"),
+        (API_HOST, "GET", "/repos/owner/repo/actions/secrets#"),
+        (API_HOST, "GET", "/repos/owner/repo/hooks?x"),
+        (API_HOST, "GET", "/repos/owner/repo/hooks;x"),
+        (API_HOST, "GET", "/repos/owner/repo/hooks\x00"),
+        (API_HOST, "GET", "/repos/owner/repo/hooks\x7f"),
+        # ``$`` matches before a final newline: these matched the allowlist and
+        # the Git address, but not the exact paths whose body is checked.
+        (API_HOST, "POST", "/repos/owner/repo/git/refs\n"),
+        (API_HOST, "POST", "/repos/owner/repo/pulls/7/reviews\n"),
+        (WEB_HOST, "POST", "/owner/repo.git/git-receive-pack\n"),
+        # Wherever the path points.
+        (API_HOST, "GET", "/user#"),
+        (API_HOST, "GET", "/repos/other/repo/pulls#x"),
+    ],
+)
+def test_a_path_a_server_could_end_early_is_refused(host, method, path):
+    """The decision reads the decoded path, where each of these is part of a name."""
+    decision = decide(host=host, method=method, path=path, query="", session_repo=_REPO)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a path that holds #, ?, ; or a control character is not relayed"
+
+
 def test_graphql_is_refused_with_the_rest_alternative():
     decision = _api("POST", "/graphql")
     assert decision.outcome is Outcome.REFUSE
@@ -258,6 +312,104 @@ def test_creating_a_pull_request_is_recorded_and_creating_a_ref_is_inspected():
     for ref in ("refs/tags/v1", "refs/heads/", "refs/notes/x", None):
         with pytest.raises(PushRefused):
             check_ref_creation(ref)
+
+
+def test_a_review_is_read_before_it_is_sent():
+    for path in ("/repos/owner/repo/pulls/7/reviews", "/repos/owner/repo/pulls/7/reviews/9/events"):
+        decision = _api("POST", path)
+        assert decision.outcome is Outcome.CREDENTIAL
+        assert decision.inspect_review and decision.inspect_json
+    # Rewording a review, or deleting a pending one, cannot approve anything.
+    for method in ("PUT", "DELETE"):
+        decision = _api(method, "/repos/owner/repo/pulls/7/reviews/9")
+        assert decision.outcome is Outcome.CREDENTIAL
+        assert not decision.inspect_review
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("PUT", "/repos/owner/repo/pulls/7/reviews/9/dismissals"),
+        ("POST", "/repos/owner/repo/pulls/7/reviews/9/dismissals"),
+        # GitHub submits a pending review with POST alone.
+        ("PUT", "/repos/owner/repo/pulls/7/reviews/9/events"),
+    ],
+)
+def test_a_review_is_never_dismissed_as_the_owner(method, path):
+    """A person's review, changes they requested included, is not the session's to take away."""
+    assert _api(method, path).outcome is Outcome.REFUSE
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        {},
+        {"body": "pending"},
+        {"event": None, "body": "pending"},
+        {"event": "COMMENT", "body": "x"},
+        {"event": "REQUEST_CHANGES", "body": "x"},
+        {"event": "comment"},
+        {"event": "Request_Changes"},
+        {"Event": "COMMENT"},
+    ],
+)
+def test_a_review_may_comment_request_changes_or_stay_pending(review):
+    check_review(review)
+
+
+@pytest.mark.parametrize(
+    "review",
+    [
+        {"event": "APPROVE"},
+        {"event": "approve"},
+        {"event": "Approve"},
+        # No other word either, so no spelling GitHub might read as an approval.
+        {"event": " APPROVE"},
+        {"event": "APPROVED"},
+        {"event": ""},
+        {"event": ["APPROVE"]},
+        {"event": True},
+        # The key in another letter case is read as the event as well.
+        {"Event": "APPROVE"},
+        {"EVENT": "approve"},
+        {"event": "COMMENT", "Event": "APPROVE"},
+        ["APPROVE"],
+        "APPROVE",
+        None,
+    ],
+)
+def test_a_review_never_approves(review):
+    with pytest.raises(PushRefused):
+        check_review(review)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/pulls",
+        "/repos/owner/repo/git/refs",
+        "/repos/owner/repo/pulls/7/reviews",
+        "/repos/owner/repo/pulls/7/reviews/9/events",
+    ],
+)
+def test_a_body_the_relay_checks_comes_with_no_query_string(path):
+    """GitHub may read a parameter from the query string as from the body."""
+    assert _api("POST", path).outcome is Outcome.CREDENTIAL
+    decision = _api("POST", path, query="event=APPROVE")
+    assert decision.outcome is Outcome.REFUSE
+    assert (
+        decision.reason
+        == f"a query string is not relayed with POST {path[len('/repos/owner/repo') :]}"
+    )
+
+
+def test_a_query_string_stays_where_no_body_is_checked():
+    for method, path in (
+        ("GET", "/repos/owner/repo/pulls"),
+        ("POST", "/repos/owner/repo/issues/7/comments"),
+        ("PUT", "/repos/owner/repo/pulls/7/merge"),
+    ):
+        assert _api(method, path, query="state=open").outcome is Outcome.CREDENTIAL
 
 
 def _pkt(text: str) -> bytes:
