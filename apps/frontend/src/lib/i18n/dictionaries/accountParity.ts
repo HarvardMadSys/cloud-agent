@@ -110,6 +110,11 @@ export const accountParityEn = {
   'security.emailAlready': 'This address is already your email.',
   'security.bindPhone': 'Add phone number',
   'security.phoneBound': 'Phone number added.',
+  'security.remove': 'Remove',
+  'security.removePhoneName': 'Remove phone number',
+  'security.removePhoneExplain':
+    'This number will no longer sign in to this account, and its other sessions are signed out. You can add a number again later.',
+  'security.phoneRemoved': 'Phone number removed. This account’s other sessions were signed out.',
   'security.dangerZone': 'Delete account',
   'security.deleteExplanation':
     'Deleting signs you out everywhere and stops your Agent work. An administrator can restore the account, but not its Agent access.',

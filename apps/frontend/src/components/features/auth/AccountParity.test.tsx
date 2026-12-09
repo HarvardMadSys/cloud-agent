@@ -47,6 +47,7 @@ vi.mock('@/lib/api/accountSelf', () => ({
   changePassword: vi.fn(),
   requestEmailBind: vi.fn(),
   bindPhone: vi.fn(),
+  removePhone: vi.fn(),
   deleteOwnAccount: vi.fn(),
 }));
 
@@ -356,6 +357,69 @@ describe('account security', () => {
     await open('Set a password');
     expect(screen.getByText(/A code will be sent to your verified number/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Current password')).toBeNull();
+  });
+  it('adds a number only with its code and the owner’s proof', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
+    vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
+    vi.mocked(self.bindPhone).mockResolvedValue({ ...IDENTITY, phone: '+8613800138000' });
+    render(<AccountSecurity />);
+    await open('Add phone number');
+    const form = screen.getByRole('group', { name: 'Add phone number' });
+    fill('Phone number', '13800138000');
+    fireEvent.click(within(form).getByRole('button', { name: 'Send code' }));
+    await waitFor(() =>
+      expect(api.sendPhoneCode).toHaveBeenCalledWith('13800138000', 'bind', undefined),
+    );
+    fill('Verification code', '123456');
+    fill('Current password', 'Oldpass123');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add phone number' }));
+    await waitFor(() =>
+      expect(self.bindPhone).toHaveBeenCalledWith('13800138000', '123456', {
+        password: 'Oldpass123',
+      }),
+    );
+    expect(await screen.findByText('Phone number added.')).toBeInTheDocument();
+  });
+  it('removes the number with the owner’s proof', async () => {
+    vi.mocked(self.getOwnAccount)
+      .mockResolvedValueOnce({ ...IDENTITY, phone: '+8613800138000' })
+      .mockResolvedValue(IDENTITY);
+    vi.mocked(self.removePhone).mockResolvedValue(IDENTITY);
+    render(<AccountSecurity />);
+    await open('Remove phone number');
+    expect(screen.getByText(/will no longer sign in to this account/)).toBeInTheDocument();
+    fill('Current password', 'Oldpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    await waitFor(() => expect(self.removePhone).toHaveBeenCalledWith({ password: 'Oldpass123' }));
+    expect(await screen.findByText(/Phone number removed/)).toBeInTheDocument();
+    expect(self.getOwnAccount).toHaveBeenCalledTimes(2);
+  });
+  it('confirms removing a number without a password by a code to it, and says why it stays', async () => {
+    vi.mocked(self.getOwnAccount).mockResolvedValue({
+      ...IDENTITY,
+      email: null,
+      email_verified: false,
+      has_password: false,
+      phone: '+8613800138000',
+      label: '+8613800138000',
+    });
+    vi.mocked(api.sendPhoneCode).mockResolvedValue({ ok: true, retry_after: 60 });
+    vi.mocked(self.removePhone).mockRejectedValue(
+      new APIError('last_sign_in_method', 'Add an email address and a password first.', 409),
+    );
+    render(<AccountSecurity />);
+    await open('Remove phone number');
+    expect(screen.queryByLabelText('Current password')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await waitFor(() =>
+      expect(api.sendPhoneCode).toHaveBeenCalledWith('+8613800138000', 'remove_phone', undefined),
+    );
+    fill('Verification code', '654321');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Add an email address and a password first.',
+    );
+    expect(self.removePhone).toHaveBeenCalledWith({ phone_code: '654321' });
   });
   it('deletes only once the identifier is typed, and never for an administrator', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);

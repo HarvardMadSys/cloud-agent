@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.accounts import IdentifierTaken
+from cloud_agent.domain.accounts import IdentifierTaken, keeps_a_way_in
 from cloud_agent.ports.accounts import EmailBinding, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
@@ -365,7 +365,8 @@ class CredentialsMixin:
 
         As HybridInference, binding never replaces or merges: an account that
         already has a different number keeps it (``False``), and so does one
-        that is not active.
+        that is not active. The caller confirmed the owner: a number is
+        another way into the account.
 
         Raises:
             IdentifierTaken: Another account signs in with the number.
@@ -428,7 +429,7 @@ class CredentialsMixin:
         active. Every other session ends, as with a password change: a session
         the provider opened cannot be told from the rest, and unlinking is
         what an owner does when that account is no longer theirs alone.
-        ``keep_session_id`` stays signed in.
+        ``keep_session_id`` stays signed in. The caller confirmed the owner.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
@@ -436,11 +437,7 @@ class CredentialsMixin:
                 return "unavailable"
             if current.provider_key is None:
                 return "not_linked"
-            password_sign_in = current.has_password and (
-                current.login_name is not None
-                or (current.email is not None and current.email_verified)
-            )
-            if current.phone is None and not password_sign_in:
+            if not keeps_a_way_in(current, without="provider"):
                 return "last_method"
             await conn.execute(
                 "DELETE FROM agent_local_login_identities "
@@ -452,6 +449,36 @@ class CredentialsMixin:
             )
             await conn.execute(BUMP_VERSION_SQL, account_id)
             return "unlinked"
+
+    async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the account's phone number; what happened, as one word.
+
+        ``removed``; ``not_bound`` when it has none; ``last_method`` when it
+        would be left with no other way to sign in (the provider link, or a
+        password with a login name or a verified email); ``unavailable`` when
+        it is not active. Every other session ends, as when the provider is
+        unlinked: a session the number's codes opened cannot be told from the
+        rest, and an owner removes a number that may no longer be theirs
+        alone. ``keep_session_id`` stays signed in. The caller confirmed the
+        owner.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            current = await locked_account(conn, account_id)
+            if current.status != "active":
+                return "unavailable"
+            if current.phone is None:
+                return "not_bound"
+            if not keeps_a_way_in(current, without="phone"):
+                return "last_method"
+            await conn.execute(
+                "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'phone'",
+                account_id,
+            )
+            await conn.execute(
+                REVOKE_OTHER_SESSIONS_SQL, account_id, "phone_removed", keep_session_id
+            )
+            await conn.execute(BUMP_VERSION_SQL, account_id)
+            return "removed"
 
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""

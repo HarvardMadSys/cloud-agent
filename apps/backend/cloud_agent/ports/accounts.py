@@ -398,6 +398,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Remove the provider link while another way to sign in remains; end other sessions."""
         ...
 
+    async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the phone number while another way to sign in remains; end other sessions."""
+        ...
+
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""
         ...

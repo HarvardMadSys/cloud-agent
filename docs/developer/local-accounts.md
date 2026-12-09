@@ -207,13 +207,14 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
-  a password with a login name or verified email. It ends the account's other
-  sessions. A deleted account keeps its link, as it keeps its other
+  a password with a login name or verified email. Its owner confirms it as for
+  linking, with the password or, for an account without one, a code sent to
+  its phone. It ends the account's other sessions. A deleted account keeps its link, as it keeps its other
   identifiers, so Continue answers `account_deleted` until an administrator
   erases the account; erasing frees the provider account to make a new one.
 - **An account that signs in only with the provider** confirms its own changes
-  (a first password, an email, deletion) by having signed in within the last
-  ten minutes. Otherwise its owner signs out, continues with the provider
+  (a first password, an email, a phone number, deletion) by having signed in
+  within the last ten minutes. Otherwise its owner signs out, continues with the provider
   again, and retries. Until it has an email or phone, the account is known by
   its id, in Admin and where deleting it asks for its identifier.
 
@@ -364,7 +365,7 @@ repeating a password or token.
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
-| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes) |
+| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
@@ -389,14 +390,18 @@ Each change is proven again the way the account signs in: with its current
 password, counted against the sign-in limits, or for an account without one, a
 code sent to its verified phone. An account that signs in only with the
 sign-in provider proves it by a sign-in with the provider in the last ten
-minutes.
+minutes. A session alone proves nothing: one lifted from a shared computer
+would otherwise add its holder's own way in, which a later password change or
+reset would not take away. Each code is bound to the change it confirms
+(`set_password`, `bind_email`, `delete_account`, `link_provider`,
+`unlink_provider`, `remove_phone`).
 
 | Change | Rules |
 |---|---|
 | Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
-| Phone | Bind a code-proven number to an account that has none. A bound number is not removed or replaced |
-| Sign-in provider | Link with the proof and a sign-in at the provider; unlink while another way in remains, which ends the other sessions |
+| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
+| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 

@@ -104,6 +104,11 @@ export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
   'security.emailAlready': '这已经是你的邮箱。',
   'security.bindPhone': '添加手机号',
   'security.phoneBound': '手机号已添加。',
+  'security.remove': '移除',
+  'security.removePhoneName': '移除手机号',
+  'security.removePhoneExplain':
+    '此手机号将不能再登录此账号，账号的其他会话也会退出登录。之后可以重新添加手机号。',
+  'security.phoneRemoved': '手机号已移除，此账号的其他会话已退出登录。',
   'security.dangerZone': '删除账号',
   'security.deleteExplanation':
     '删除后将在所有设备上退出登录，并停止你的 Agent 工作。管理员可以恢复账号，但不会恢复 Agent 权限。',

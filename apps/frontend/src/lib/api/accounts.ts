@@ -122,7 +122,9 @@ export type PhonePurpose =
   | 'delete_account'
   | 'bind_email'
   | 'set_password'
-  | 'link_provider';
+  | 'link_provider'
+  | 'unlink_provider'
+  | 'remove_phone';
 export interface BrowserAccount {
   id: string;
   label: string;

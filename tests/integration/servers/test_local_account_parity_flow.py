@@ -397,17 +397,21 @@ async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, po
             await conn.execute(
                 "UPDATE agent_local_phone_codes SET created_at = NOW() - INTERVAL '2 minutes'"
             )
-        await http.post("/v1/auth/phone/code", json={"phone": other, "purpose": "bind"})
-        bound = await http.post(
-            "/v1/auth/account/phone", json={"phone": other, "code": texts.code_for(other)}
-        )
-        assert bound.status_code == 200 and bound.json()["phone"] == other
-        # Another account's number: no code is sent, and none binds it.
+        # Another account's number: no code is sent, and none binds it, even
+        # with the owner's proof.
         before = len(texts.sent)
         await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
         assert len(texts.sent) == before
-        taken = await http.post("/v1/auth/account/phone", json={"phone": phone, "code": "123456"})
+        taken = await http.post(
+            "/v1/auth/account/phone", json={"phone": phone, "code": "123456", "password": PASSWORD}
+        )
         assert taken.json()["detail"]["error"]["type"] == "invalid_code"
+        await http.post("/v1/auth/phone/code", json={"phone": other, "purpose": "bind"})
+        bound = await http.post(
+            "/v1/auth/account/phone",
+            json={"phone": other, "code": texts.code_for(other), "password": PASSWORD},
+        )
+        assert bound.status_code == 200 and bound.json()["phone"] == other
 
 
 async def test_phone_sign_in_is_refused_until_switched_on(env):
@@ -516,7 +520,8 @@ async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env,
         assert (await _login(claimant, "boss@example.edu")).status_code == 200
         await claimant.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
         bound = await claimant.post(
-            "/v1/auth/account/phone", json={"phone": phone, "code": texts.code_for(phone)}
+            "/v1/auth/account/phone",
+            json={"phone": phone, "code": texts.code_for(phone), "password": PASSWORD},
         )
         assert bound.status_code == 200, bound.text
     async with _client(env) as holder:
