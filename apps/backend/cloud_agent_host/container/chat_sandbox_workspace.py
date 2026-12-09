@@ -62,7 +62,9 @@ PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
 #: installer's files (another UID, which the sandbox user may not chmod); they
 #: keep the modes the installer gave them, as in a workspace that installs in
 #: full, where installation runs after this step. A directory of theirs the
-#: sandbox user cannot search is skipped rather than failing the turn.
+#: sandbox user cannot search is skipped rather than failing the turn. The
+#: member pass skips a sibling's the same way: ``mkdir -m 700`` in one
+#: member's turn must not fail every other member's.
 _NOT_OURS_AND_UNSEARCHABLE = '\\( -type d ! -uid "$me" ! \\( -readable -executable \\) -prune \\)'
 #: What both permission passes do to an entry they reach: open a directory to
 #: the group (rwx and setgid, ``-2070``) or a file (rw, ``-0060``) unless it
@@ -167,7 +169,9 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # Claude loads settings and its sessions/ process registry from
         # /home/agent-member-N/.claude-members, outside this traversal; of
         # /agent-state/claude, only projects/ is shared, so only it is opened.
-        # Normalize shared roots while pruning every private-home collection.
+        # Normalize shared roots while pruning every private-home collection,
+        # and every directory of a sibling's this member cannot search: it is
+        # not this member's to open, and walking into it would fail the pass.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.
         # What find and its chmods print is thrown away: a tree any turn can
@@ -176,16 +180,16 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # the step, with a message of the script's own naming its root.
         trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
-            "set -eu; uid=$1; "
+            "set -eu; me=$1; "
             'failed() { echo "files under $1 could not be opened to the group" >&2; exit 1; }; '
-            f'normalize() {{ find "$1" -xdev -uid "$uid" {_OPEN_TO_GROUP} 2>/dev/null '
-            '|| failed "$1"; }; '
+            f'normalize() {{ find "$1" -xdev {_NOT_OURS_AND_UNSEARCHABLE} '
+            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed "$1"; }}; '
             f"normalize {CHAT_WORKDIR}; "
             f"find {CHAT_STATE_DIR} -xdev "
             f"\\( -path {CHAT_STATE_DIR}/.platform "
             f"-o -path {CHAT_STATE_DIR}/claude "
-            f"{trusted_prunes}\\) -prune -o "
-            f'-uid "$uid" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_STATE_DIR}; '
+            f"{trusted_prunes}\\) -prune -o {_NOT_OURS_AND_UNSEARCHABLE} "
+            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_STATE_DIR}; '
             f"if test -d {CLAUDE_SHARED_PROJECTS_DIR}; then "
             f"normalize {CLAUDE_SHARED_PROJECTS_DIR}; fi"
         )

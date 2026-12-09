@@ -202,6 +202,37 @@ def test_the_member_pass_prints_nothing_of_what_find_cannot_reach(monkeypatch, t
 
 
 @pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
+@pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
+def test_the_member_pass_skips_a_directory_a_sibling_keeps_to_itself(monkeypatch, tmp_path):
+    """A sibling's ``mkdir -m 700`` failed every other member's pass, and with it the turn.
+
+    The pass runs as a member that owns nothing here, so the tree is a
+    sibling's, and the sibling's directories are ones it cannot enter.
+    """
+    workspace = tmp_path / "workspace"
+    state = tmp_path / "agent-state"
+    _make(workspace, 0o2775, directory=True)
+    _make(state, 0o2775, directory=True)
+    kept = [
+        _make(workspace / "theirs", 0o700, directory=True),
+        _make(state / "theirs", 0o700, directory=True),
+    ]
+    for directory in kept:
+        _make(directory / "inside.txt", 0o600)
+        os.chmod(directory, 0o000)
+    script = _relocated(_member_script(monkeypatch), tmp_path)
+
+    try:
+        result = _walk(script, str(os.getuid() + 1))
+    finally:
+        for directory in kept:
+            os.chmod(directory, 0o700)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert all(_mode(directory / "inside.txt") == 0o600 for directory in kept)
+
+
+@pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
 def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     workspace = tmp_path / "workspace"
     state = tmp_path / "agent-state"
