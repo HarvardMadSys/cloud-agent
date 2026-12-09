@@ -46,13 +46,37 @@ BOOTSTRAP_REASONS = {
         "KVM is required for sandbox isolation: use bare metal or a virtual machine "
         "with nested virtualization (/dev/kvm)."
     ),
-    "docker": "Install Docker or enable prerequisite installation.",
+    "docker": (
+        "Install Docker, with its docker and containerd services, or enable prerequisite "
+        "installation."
+    ),
     "compose": "Docker Compose is unavailable.",
     "data_mount_unavailable": (
         "Sandbox storage must be a writable mount point, such as a mounted data disk. "
         "On a machine with one disk, bind the folder onto itself in /etc/fstab."
     ),
-    "data_mount_conflict": "Sandbox storage conflicts with an existing mount or retained daemon data.",
+    "daemon_storage_customized": (
+        "Docker or containerd does not use its default storage: /etc/docker/daemon.json or "
+        "/etc/containerd/config.toml moves it, or the service runs a different program or "
+        "options. Server setup needs both to keep their data in /var/lib/docker and "
+        "/var/lib/containerd."
+    ),
+    "daemon_mount_conflict": (
+        "/var/lib/docker, /var/lib/containerd or their folders in the sandbox storage are "
+        "already set up another way: a link, a file, a mount of another disk, or an entry in "
+        "/etc/fstab or a systemd mount unit. Remove that setup so server setup can bind both "
+        "stores to the sandbox storage."
+    ),
+    "daemon_data_present": (
+        "Docker or containerd already keeps data in /var/lib/docker or /var/lib/containerd, "
+        "or in the docker or containerd folder of the sandbox storage. Server setup never "
+        "moves or deletes it: stop Docker and containerd, unmount a store an earlier setup "
+        "left mounted, then move that data aside."
+    ),
+    "data_mount_conflict": (
+        "Sandbox storage conflicts with an existing mount or retained daemon data. Retry "
+        "setup to see which."
+    ),
     "data_mount_failed": "The selected sandbox storage could not be prepared.",
     "machine_identity_changed": "The verified machine identity has changed.",
     "deployment_identity_conflict": (

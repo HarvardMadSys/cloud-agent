@@ -34,6 +34,10 @@ READY = {
     "compose": False,
     "data_mount_available": True,
     "data_mount_conflict_free": True,
+    "daemon_storage_default": True,
+    "daemon_services_installed": True,
+    "daemon_mounts_compatible": True,
+    "daemon_data_releasable": True,
 }
 
 
@@ -173,6 +177,19 @@ async def test_a_ready_machine_passes_and_is_still_not_added(check_api):
     assert check["ready"] is True and check["reachable"] is True
     assert check["blocked_reasons"] == []
     assert len(machine.calls) == 2
+    assert_nothing_recorded(repo)
+
+
+@pytest.mark.asyncio
+async def test_a_machine_that_already_ran_docker_is_told_to_move_its_data_aside(check_api):
+    client, repo, machine = check_api
+    machine.checks.update(data_mount_conflict_free=False, daemon_data_releasable=False)
+    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    assert response.status_code == 200, response.text
+    assert response.json()["check"]["blocked_reasons"] == [
+        {"code": "daemon_data_present", "message": BOOTSTRAP_REASONS["daemon_data_present"]}
+    ]
+    assert "move that data aside" in BOOTSTRAP_REASONS["daemon_data_present"]
     assert_nothing_recorded(repo)
 
 

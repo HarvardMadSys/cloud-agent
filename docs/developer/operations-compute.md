@@ -76,17 +76,46 @@ storage path in place of `/mydata`:
   sudo mount /mydata
   ```
 
+- no Docker or containerd data of its own. Setup binds `/var/lib/docker` and
+  `/var/lib/containerd` onto the `docker` and `containerd` folders of the
+  sandbox storage and never moves or deletes what is already in any of them,
+  so a machine that has run Docker, even once, is refused until that data is
+  moved aside. Stop both daemons, unmount a store an earlier setup left
+  mounted, and keep the old data in dated `.old-` folders, which you can
+  remove once nothing in them is needed. A store that is not there is
+  skipped, so the commands can run again:
+
+  ```bash
+  sudo systemctl stop docker.socket docker containerd
+  for store in /var/lib/docker /var/lib/containerd; do
+    if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
+  done
+  for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
+    if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
+  done
+  ```
+
+  Both daemons must also keep their default storage: no `data-root` in
+  `/etc/docker/daemon.json`, no `root` in `/etc/containerd/config.toml`, and
+  the distribution's service commands.
+
 **Add server** checks an existing machine before it records anything. It signs
 in with the selected key and runs setup's read-only checks of the operating
 system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
 fails, the form lists what to fix, with these commands for the user and path
 you entered, and adds nothing; press **Add server** again once the machine is
 fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
-stores, so a storage conflict shows only once `sudo` works. Setup checks again
-before it installs anything. A CloudLab node does not exist until its server is
-added, so setup checks it once it boots. The API for the check is
+stores, so a storage conflict shows only once `sudo` works. A storage conflict
+names each part that failed: a daemon off its default storage, another mount or
+link at the daemon stores, or data already in them. Setup checks again before
+it installs anything. A CloudLab node does not exist until its server is added,
+so setup checks it once it boots. The API for the check is
 `POST /admin/agent/servers/check`, with the provider, credential, configuration
 and storage path of the server it would add; it records nothing.
+
+If setup stops after a server is added, the server's **Overview** shows why,
+with the same commands, and **Retry setup**. The setup operation under
+**Activity** has the same retry.
 
 ### Preferred CloudLab node types
 
