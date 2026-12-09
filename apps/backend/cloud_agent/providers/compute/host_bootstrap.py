@@ -1078,6 +1078,19 @@ class SshHostBootstrap:
         *,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
+        if not self._connection(node).verify_host_key:
+            # The archive carries the enrollment token, the Sandbox Manager
+            # token and the tunnel keys. A CloudLab server saved while the form
+            # offered unchecked SSH keeps that marker in its stored
+            # configuration, so the refusal sits here, on every install and
+            # update, before any connection to the node.
+            raise ProviderError(
+                "host_key_unverified",
+                "This server's SSH host key is not checked, so its Host credentials are not "
+                "sent to it. Release the server and add it again with SSH host-key checking "
+                "set to Registered by the node at first boot, or to verified keys saved on "
+                "the SSH key.",
+            )
         preflight = await self._preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
         )
