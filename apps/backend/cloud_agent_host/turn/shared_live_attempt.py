@@ -979,6 +979,9 @@ class _SharedLiveAttempt:
             sandbox_mcp_servers=job.sandbox_mcp_servers if job.mcp_bindings else (),
             slot_id=slot_id,
             residency_generation=int(self.running.get("residency_generation") or 0),
+            # A probe never carries the kept sign-in: only a process opened
+            # below takes it in (``_open_resident``).
+            kept_login=None,
             **model_connection_launch(job),
         )
 

@@ -121,9 +121,11 @@ class KeptLogin(BaseModel):
     runtime: str = Field(..., max_length=32)
     state: KeptLoginState
     content: Annotated[str, MASKED] = Field(
-        "", repr=False, max_length=KEPT_LOGIN_MAX_CHARS, exclude_if=lambda value: not value
+        default="", repr=False, max_length=KEPT_LOGIN_MAX_CHARS, exclude_if=lambda value: not value
     )
-    digest: str = Field("", pattern=r"^([0-9a-f]{64})?$", exclude_if=lambda value: not value)
+    digest: str = Field(
+        default="", pattern=r"^([0-9a-f]{64})?$", exclude_if=lambda value: not value
+    )
 
     @model_validator(mode="after")
     def _consistent(self) -> KeptLogin:

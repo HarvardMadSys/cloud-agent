@@ -834,16 +834,28 @@ class MemberSessions:
                 raise SandboxError("no process of this member runs on its owner's sign-in")
             launch = transport.launch
             spec = group.spec
-        who = {
-            "slot_id": launch.slot_id,
-            "thread_id": thread_id,
-            "user_uid": MEMBER_UID_BASE + launch.slot_id,
-            "user_gid": self._manager.backend.gid,
-        }
+        slot_id = launch.slot_id
+        uid, gid = MEMBER_UID_BASE + slot_id, self._manager.backend.gid
         if mark is not None:
-            mark_kept_login(self._manager, spec, digest=mark, **who)
+            mark_kept_login(
+                self._manager,
+                spec,
+                slot_id=slot_id,
+                thread_id=thread_id,
+                digest=mark,
+                user_uid=uid,
+                user_gid=gid,
+            )
             return None
-        return read_kept_login(self._manager, spec, runtime_id=launch.runtime_id, **who)
+        return read_kept_login(
+            self._manager,
+            spec,
+            runtime_id=launch.runtime_id,
+            slot_id=slot_id,
+            thread_id=thread_id,
+            user_uid=uid,
+            user_gid=gid,
+        )
 
     def settle(
         self,

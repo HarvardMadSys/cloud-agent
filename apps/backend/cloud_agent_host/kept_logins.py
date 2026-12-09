@@ -172,33 +172,27 @@ def sync_kept_login(
     """
     login_file = _login_file(kept.runtime)
     login_dir = member_login_dir(slot_id, thread_id)
-    who = {"user_uid": user_uid, "user_gid": user_gid}
-    state = _step(
-        manager,
-        spec,
-        _STATE,
-        [login_dir, login_file, KEPT_LOGIN_MARKER, str(KEPT_LOGIN_MAX_BYTES)],
-        **who,
-    )
+
+    def step(
+        script: str, args: list[str], data: bytes | None = None
+    ) -> subprocess.CompletedProcess[bytes]:
+        return _step(
+            manager, spec, script, args, user_uid=user_uid, user_gid=user_gid, input_bytes=data
+        )
+
+    state = step(_STATE, [login_dir, login_file, KEPT_LOGIN_MARKER, str(KEPT_LOGIN_MAX_BYTES)])
     if state.returncode != 0:
         raise SandboxError("the chat's sign-in could not be compared with the kept one")
     current, _, marker = state.stdout.partition(b" ")
     action = kept_login_action(kept, _digest(current), _marker(marker))
     if action == "restore":
-        result = _step(
-            manager,
-            spec,
-            _RESTORE,
-            [login_dir, login_file, KEPT_LOGIN_MARKER, kept.digest],
-            input_bytes=kept.data,
-            **who,
-        )
+        result = step(_RESTORE, [login_dir, login_file, KEPT_LOGIN_MARKER, kept.digest], kept.data)
     elif action == "mark":
-        result = _step(manager, spec, _MARK, [login_dir, KEPT_LOGIN_MARKER, kept.digest], **who)
+        result = step(_MARK, [login_dir, KEPT_LOGIN_MARKER, kept.digest])
     elif action == "forget":
-        result = _step(manager, spec, _FORGET, [login_dir, login_file, KEPT_LOGIN_MARKER], **who)
+        result = step(_FORGET, [login_dir, login_file, KEPT_LOGIN_MARKER])
     elif action == "renew":
-        result = _step(manager, spec, _MARK, [login_dir, KEPT_LOGIN_MARKER, KEPT_LOGIN_NEW], **who)
+        result = step(_MARK, [login_dir, KEPT_LOGIN_MARKER, KEPT_LOGIN_NEW])
     else:
         return None
     if result.returncode != 0:
