@@ -347,8 +347,9 @@ trust domain for its environments, as for a repository they can all push to
   run time, so the installation is the same for everyone.
 - A binding records the member's access generation. Every read that hands its
   values to a container (each turn's claim, terminals, actions, Fork,
-  preparation, tests) refuses once the member has left or the team is deleted.
-  A value already read cannot be taken back: rotate it.
+  preparation, tests) refuses once the member has left or the team is deleted,
+  and so does an open terminal's input, resize, list and stream; only closing
+  it is still allowed. A value already read cannot be taken back: rotate it.
 
 ### Owner SSH servers
 

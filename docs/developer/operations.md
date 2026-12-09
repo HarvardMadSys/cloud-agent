@@ -3631,9 +3631,11 @@ recorded in the team's audit log. See
   When a member leaves or is removed, or the team is deleted, each of their
   conversations on a team environment fails its next turn at claim with
   `team_environment_revoked` (403, logged as
-  `agent_job_team_environment_revoked`); a running turn finishes. Terminals,
-  actions, Fork, preparation and runtime refresh on such a conversation return
-  409. Rejoining does not revive old conversations, and a repository default
+  `agent_job_team_environment_revoked`); a running turn finishes. Opening a
+  terminal, an open terminal's input, resize, list and stream, actions, Fork,
+  preparation and runtime refresh on such a conversation return 409; the
+  member can still close a terminal they had open, and its shell keeps what it
+  already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
   next task.
 - **Removal.** Removing a team environment clears every member's default that

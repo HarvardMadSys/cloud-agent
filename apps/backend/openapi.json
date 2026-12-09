@@ -40335,7 +40335,7 @@
     },
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}": {
       "delete": {
-        "description": "Idempotently kill an interactive terminal, even while a new job runs.",
+        "description": "Idempotently kill an interactive terminal, even while a new job runs.\n\nEven for an owner who left the team whose environment the chat runs:\nclosing the shell that holds its values is what they may still do.",
         "operationId": "delete_agent_job_terminal_v1_agent_jobs__job_id__terminals__terminal_id__delete",
         "parameters": [
           {
