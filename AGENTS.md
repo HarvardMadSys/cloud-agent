@@ -482,12 +482,20 @@ sixteen) to every admitted owner alike, with no setup on their part
 - The relay is not a proxy. It dials only the connection's Base URL, under the
   rules of a connection check (public IPv4 HTTPS, pinned, no redirect, no
   proxy). It forwards only the inference and model-listing paths an agent CLI
-  calls, matched whole, with only the query parameters those CLIs send, for a
-  model the connection lists, and refuses any credential but its own
-  placeholder, so no sandbox presents a provider key here. Nothing falls back
-  between a provided connection and an owner's own. The one owner connection
-  it serves is a relayed one, with that owner's own key
-  ([Owner model connections](#owner-model-connections)).
+  calls, matched whole, with only the query parameters those CLIs send. A
+  request whose body names a model, a token count included, goes on only for
+  a model the connection lists and an agent can use there, and names no
+  other. The relay refuses any credential but its own placeholder, so no
+  sandbox presents a provider key here, and sends the key the way the
+  connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
+  bearer token otherwise), however the CLI carried its placeholder. Of the
+  provider's answer only the headers the CLIs read go back: its type, request
+  ids, retry and rate-limit headers, never a cookie or the key's organization
+  or project. A provider's `401` marks the key refused only when the provider
+  also refuses it on its model listing, which nothing from the sandbox is part
+  of. Nothing falls back between a provided connection and an owner's own.
+  The one owner connection it serves is a relayed one, with that owner's own
+  key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that
   key bound what the deployment spends. What a sandbox can make the relay hold
   at once is bounded instead: a request's turn is checked before any of its

@@ -13,6 +13,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.model_connections import ALL_SUPPORTED
 
 from cloud_agent.api import model_relay
 from cloud_agent.api.deps import get_storage
@@ -28,7 +29,7 @@ from cloud_agent.domain.model_usage import (
     TokenUsage,
     estimated_prompt_tokens,
 )
-from cloud_agent.domain.operator_models import ModelPrices
+from cloud_agent.domain.operator_models import ModelPrices, relay_route
 from cloud_agent.ports.operator_models import ChargeOutcomeUnknown
 from cloud_agent.tokens import (
     mint_residency_github_token,
@@ -48,6 +49,11 @@ _PRICES = ModelPrices(input=2_000_000, output=10_000_000, cache_read=500_000)
 _USAGE = {"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100}
 _ANSWER = {"id": "answer", "usage": _USAGE}
 _COST = 3000
+
+
+def _verified(*models: str, revision: int = 1) -> dict[str, Any]:
+    """Each model's verification at ``revision``, on every API: any agent can use it."""
+    return {model: {**ALL_SUPPORTED, "revision": revision} for model in models}
 
 
 @pytest.fixture(autouse=True)
@@ -74,6 +80,8 @@ class _Store:
             "name": "Provider",
             "base_url": "https://provider.example/v1",
             "models": ["model-1", "model-2"],
+            "model_checks": _verified("model-1", "model-2"),
+            "config_revision": 1,
             "enabled": True,
             "deleted_at": None,
             "credential_revision": 3,
@@ -330,14 +338,14 @@ async def test_a_running_turns_request_goes_out_with_the_deployments_key() -> No
     assert _KEY not in response.text and "amd." not in response.text
 
 
-async def test_an_anthropic_client_keeps_its_own_way_of_carrying_a_key() -> None:
+async def test_an_anthropic_request_carries_the_key_as_anthropic_takes_it() -> None:
+    """As ``x-api-key``, however the client carried its placeholder (here a bearer token)."""
     store, provider = _Store(), _Provider()
     response = await _send(
         store,
         provider,
         path="/v1/messages",
-        bearer=None,
-        headers={"x-api-key": _placeholder(), "anthropic-version": "2023-06-01"},
+        headers={"anthropic-version": "2023-06-01"},
         params={"beta": "true"},
     )
     assert response.status_code == 200
@@ -415,7 +423,8 @@ async def test_the_provider_is_asked_for_no_encoding_whatever_the_client_takes(a
 
 
 async def test_listing_models_and_counting_tokens_cost_nothing() -> None:
-    # Served for any model, and never recorded.
+    # Never recorded. A count names its model as an inference call does
+    # (``test_model_relay_provider``).
     store, provider = _Store(), _Provider()
     listed = await _send(store, provider, "GET", "/v1/models")
     counted = await _send(store, provider, path="/v1/messages/count_tokens")
@@ -1097,11 +1106,12 @@ async def test_a_charge_cancelled_while_it_is_written_is_reported(caplog) -> Non
 
 
 def _admitted(store: _Store, pending: model_relay.PendingCharges) -> Any:
-    """A request the relay admitted, as it stands when its answer has ended."""
+    """An inference request the relay admitted, as it stands when its answer has ended."""
     return model_relay._Admitted(
         store=store,  # type: ignore[arg-type]
         pending=pending,
         caller={"connection": store.connection, "user_id": "user_1", "job_id": "ajob_1"},
+        route=relay_route("https://provider.example/v1", "POST", "/v1/chat/completions"),
         model="model-1",
         prices=_PRICES,
     )
@@ -1400,6 +1410,8 @@ class _OwnerStore(_Store):
             "name": "Provider",
             "base_url": "https://provider.example/v1",
             "models": ["model-1", "model-2"],
+            "model_checks": _verified("model-1", "model-2"),
+            "config_revision": 1,
             "enabled": True,
             "deleted_at": None,
             "credential_revision": 3,

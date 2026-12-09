@@ -20,7 +20,8 @@ key is what caps spending.
 **The relay's routes.** The model relay forwards exactly the inference and
 listing paths an agent CLI calls under the connection's Base URL, matched
 whole, and nothing else under that prefix; and of a request's query, only the
-parameters those CLIs send on that path.
+parameters those CLIs send on that path. A request whose body names a model,
+an inference call or a count of one's tokens, is checked for that model.
 
 See "Provided models" in ``docs/developer/operations.md``.
 """
@@ -174,6 +175,20 @@ class RelayRoute:
     #: The query parameters an agent CLI sends on this path, each with the
     #: pattern its value must match whole (:func:`relay_query`).
     query: tuple[tuple[str, str], ...] = ()
+    #: Whether the request counts the tokens of an inference call it describes.
+    #: Its body names the model as an inference call's does, and nothing is
+    #: recorded for it.
+    counts_tokens: bool = False
+
+    @property
+    def names_model(self) -> bool:
+        """Whether the request's body names the model it is for, which the relay checks.
+
+        A count of tokens is checked as an inference call is: it goes out with
+        the same key, and a gateway may route it by a ``fallbacks`` field as
+        readily.
+        """
+        return self.inference or self.counts_tokens
 
 
 #: The query parameters the agent CLIs send on the relay's paths, with the
@@ -223,7 +238,7 @@ def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
             True, anthropic=True, api=MESSAGES, query=_BETA
         ),
         ("POST", f"{anthropic}/v1/messages/count_tokens"): RelayRoute(
-            inference=False, anthropic=True, query=_BETA
+            inference=False, anthropic=True, query=_BETA, counts_tokens=True
         ),
     }
     # Claude Code and an OpenAI client both list ``…/v1/models``; where the two

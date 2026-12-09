@@ -21,10 +21,14 @@ the next request, with nothing to revoke anywhere.
 **It is not a proxy.** The destination is the connection's Base URL and
 nothing a request says changes it. Only the inference and listing paths an
 agent CLI calls under that URL are forwarded, matched whole
-(:func:`cloud_agent.domain.operator_models.relay_route`), and only for a model
-the connection lists. A credential that is not a placeholder is refused, not
-passed on: no sandbox presents a provider key here. Of a request's headers
-only a short list goes on (``_FORWARDED_HEADERS``), and of its query only the
+(:func:`cloud_agent.domain.operator_models.relay_route`), and a request whose
+body names a model, a count of tokens as well as an inference call, only for
+one the connection lists and an agent can use there
+(``domain.model_connections.model_paths``). A credential that is not a
+placeholder is refused, not passed on: no sandbox presents a provider key
+here. The key goes on the way the connection's check sent it for that API,
+whichever way the client carried its placeholder. Of a request's headers only
+a short list goes on (``_FORWARDED_HEADERS``), and of its query only the
 parameters an agent CLI sends on that path, rewritten from what was checked
 (:func:`cloud_agent.domain.operator_models.relay_query`); any other parameter
 is refused. A sandbox borrows the deployment's key, not what a header or a
@@ -70,7 +74,15 @@ read once to find the model it names and forwarded unchanged; an answer is
 streamed back as it arrives, the provider's errors included, and read only
 for its usage record. The provider is asked for no content encoding, so that
 record can be read. The client every request is forwarded with keeps no
-cookie from one answer to the next.
+cookie from one answer to the next, and of an answer's headers only those an
+agent CLI reads go back (``_ANSWER_HEADERS``): never a cookie, nor the
+organization or project the key belongs to.
+
+**A refused key is the administrator's, and only when it is the key.** A 401
+from the provider is answered as a 502, which no CLI reads as its own
+credential being wrong. It marks the deployment's key refused only when the
+provider refuses the key again on a request the sandbox had no part in
+(``_model_relay_key``).
 
 **A caller that leaves ends its request.** A stopped turn's CLI closes its
 connection; from then on the provider is no longer waited for, and the
@@ -98,6 +110,7 @@ from cloud_agent.api._model_relay_charges import (
     report,
     write_charge,
 )
+from cloud_agent.api._model_relay_key import key_refused
 from cloud_agent.api._model_relay_limits import (
     BODY_DEADLINE_S,
     MAX_BODY_BYTES,
@@ -116,6 +129,7 @@ from cloud_agent.application.model_connections import (
 )
 from cloud_agent.application.model_sign_in_secret import secret_headers
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
+from cloud_agent.domain.model_connections import model_paths
 from cloud_agent.domain.model_usage import TokenUsage, UsageReader
 from cloud_agent.domain.operator_models import (
     RelayQueryRefused,
@@ -144,21 +158,38 @@ logger = get_logger("cloud_agent.model_relay")
 
 router = APIRouter()
 
-#: Never forwarded in either direction: they describe this hop, not the request.
-_HOP_HEADERS = frozenset(
+#: The only headers of a provider's answer that go back to the sandbox: what
+#: the agent CLIs read of an answer to decode it, tell its errors apart and
+#: back off. Claude Code reads ``request-id``, ``retry-after``,
+#: ``retry-after-ms``, ``x-should-retry`` and the rate-limit headers; Codex
+#: ``x-request-id``, ``x-oai-request-id``, ``request-id``, ``cf-ray``,
+#: ``retry-after``, ``openai-model``, ``x-reasoning-included`` and
+#: ``x-models-etag``; the OpenAI SDK and AI SDK the others run on, the request
+#: id and the retry headers. Codex also reads ``x-codex-turn-state``, only to
+#: send it back, which the relay does not forward (``_FORWARDED_HEADERS``).
+#:
+#: Whatever else a provider says goes no further: a cookie, the organization
+#: or project the deployment's key belongs to, its gateway's account of the
+#: key's spend or of where it routed the call, a redirect's destination.
+_ANSWER_HEADERS = frozenset(
     {
-        "connection",
-        "keep-alive",
-        "proxy-authenticate",
-        "proxy-authorization",
-        "te",
-        "trailer",
-        "transfer-encoding",
-        "upgrade",
-        "host",
+        "content-type",
         "content-length",
+        "content-encoding",
+        "request-id",
+        "x-request-id",
+        "x-oai-request-id",
+        "cf-ray",
+        "retry-after",
+        "retry-after-ms",
+        "x-should-retry",
+        "openai-model",
+        "x-reasoning-included",
+        "x-models-etag",
     }
 )
+#: And the rate-limit headers, Anthropic's and OpenAI's, by their prefixes.
+_ANSWER_HEADER_PREFIXES = ("anthropic-ratelimit-", "x-ratelimit-")
 #: The only headers of a client's request that go on to the provider, beside
 #: the key and the content encoding the relay writes itself. A
 #: provider reads some headers as instructions about the key: which
@@ -346,18 +377,30 @@ class _Admitted:
         """Whether that connection is the turn owner's own, not one the deployment provides."""
         return bool(self.caller.get("owned"))
 
+    @property
+    def recorded(self) -> bool:
+        """Whether what the request uses is recorded: an inference call on a provided connection."""
+        return (
+            self.model is not None
+            and not self.owned
+            and self.route is not None
+            and self.route.inference
+        )
+
     async def charge(self, used: TokenUsage, *, estimated: bool) -> None:
         """Add what the request used, and what that cost, to its owner's use today, once.
 
         ``used`` is what the answer named, or the estimate of it
-        (``estimated``). A request that is not an inference call is never
-        recorded, and neither is one on the owner's own connection, which the
-        owner's provider bills. A model with no listed prices is recorded by its tokens, at
-        no cost. A write that failed is kept and written later; one whose
-        outcome is unknown is reported, not written twice.
+        (``estimated``). A request that is not an inference call, a count of
+        tokens included, is never recorded, and neither is one on the owner's
+        own connection, which the owner's provider bills. A model with no
+        listed prices is recorded by its tokens, at no cost. A write that
+        failed is kept and written later; one whose outcome is unknown is
+        reported, not written twice.
         """
-        if self.charged or self.model is None or self.owned:
+        if self.charged or not self.recorded:
             return
+        assert self.model is not None
         self.charged = True
         charge = Charge(
             connection_id=str(self.connection["id"]),
@@ -438,14 +481,18 @@ def _refusal(raw_path: str, refused: _Refused) -> Response:
     return JSONResponse(body, status_code=refused.status, headers=refused.headers)
 
 
-def _presented(request: Request) -> tuple[str, str] | None:
-    """The credential a request carries and how: ``("bearer" | "x-api-key", value)``."""
+def _presented(request: Request) -> str | None:
+    """The credential a request carries, as ``x-api-key`` or a bearer token.
+
+    How it was carried decides nothing: the key goes on the way the path's API
+    takes it (``_upstream_headers``).
+    """
     key = (request.headers.get("x-api-key") or "").strip()
     if key:
-        return "x-api-key", key
+        return key
     scheme, _, value = (request.headers.get("authorization") or "").partition(" ")
     if scheme.lower() == "bearer" and value.strip():
-        return "bearer", value.strip()
+        return value.strip()
     return None
 
 
@@ -504,8 +551,13 @@ def _live_connection(caller: dict[str, Any]) -> dict[str, Any]:
     return connection
 
 
-def _admit_inference(admitted: _Admitted, read: ModelRequest) -> None:
-    """Check the request names a model the connection lists, and only that one, or refuse."""
+def _admit_model(admitted: _Admitted, read: ModelRequest) -> None:
+    """Check the request names one model an agent can use on the connection, and only it.
+
+    Or refuse. A model the connection lists but no agent can use there (never
+    verified, verified on an earlier key or Base URL, or verified with no API
+    an agent speaks) is refused as an unlisted one is: no turn was offered it.
+    """
     if read.model is None:
         raise _Refused(400, "invalid_request", "The request body must be JSON naming a model.")
     if read.repeats_a_field:
@@ -518,11 +570,11 @@ def _admit_inference(admitted: _Admitted, read: ModelRequest) -> None:
             "model_not_allowed",
             "A request may name only its one model; model fallbacks and routes are not relayed.",
         )
-    if read.model not in admitted.connection["models"]:
+    if not model_paths(admitted.connection, read.model):
         raise _Refused(
             403,
             "model_not_allowed",
-            "The model connection this task runs on does not list that model."
+            "No agent can use that model on the model connection this task runs on."
             if admitted.owned
             else "This deployment does not provide that model to this task.",
         )
@@ -532,9 +584,15 @@ def _admit_inference(admitted: _Admitted, read: ModelRequest) -> None:
 
 
 def _upstream_headers(
-    request: Request, *, style: str, api_key: str, base_url: str
+    request: Request, *, route: RelayRoute, api_key: str, base_url: str
 ) -> dict[str, str]:
     """The headers the provider is sent: the client's few that matter, and the key.
+
+    The key goes as the path's API takes it, as the connection's check sent
+    it: ``x-api-key`` on an Anthropic path, a bearer token on any other. The
+    client's own way of carrying its placeholder decides nothing, so no
+    sandbox can have the key sent a way the provider refuses, and that refusal
+    read as the key's.
 
     And the deployment's secret, when ``base_url`` is on the sign-in
     provider's origin (``secret_headers``). It is written after the client's
@@ -547,7 +605,7 @@ def _upstream_headers(
     # The answer is streamed back as the provider sent it and read for its
     # usage record on the way, so the provider is asked not to encode it.
     headers["accept-encoding"] = "identity"
-    if style == "x-api-key":
+    if route.anthropic:
         headers["x-api-key"] = api_key
     else:
         headers["authorization"] = f"Bearer {api_key}"
@@ -555,10 +613,11 @@ def _upstream_headers(
 
 
 def _downstream_headers(response: httpx.Response) -> dict[str, str]:
+    """The headers of the provider's answer that go back to the sandbox (``_ANSWER_HEADERS``)."""
     return {
         name: value
         for name, value in response.headers.items()
-        if name.lower() not in _HOP_HEADERS or name.lower() == "content-length"
+        if name.lower() in _ANSWER_HEADERS or name.lower().startswith(_ANSWER_HEADER_PREFIXES)
     }
 
 
@@ -578,9 +637,9 @@ async def relay(
     started = time.monotonic()
     admitted: _Admitted | None = None
     try:
-        admitted, style = await _admit(request, store, pending, limits, raw_path)
+        admitted = await _admit(request, store, pending, limits, raw_path)
         body = await _read(request, admitted)
-        response = await _forward(request, http, guard, admitted, style, body, raw_path)
+        response = await _forward(request, http, guard, admitted, body, raw_path)
     except _Refused as refused:
         if admitted is not None:
             admitted.release()
@@ -611,7 +670,7 @@ async def _admit(
     pending: PendingCharges,
     limits: RelayLimits,
     raw_path: str,
-) -> tuple[_Admitted, str]:
+) -> _Admitted:
     """Resolve the placeholder to its turn and settle whether this request may go on.
 
     Before any of its body is read: a placeholder whose turn is over, a path or
@@ -619,12 +678,12 @@ async def _admit(
     cost no more than this.
     """
     presented = _presented(request)
-    if presented is None or not is_residency_model_credential(presented[1]):
+    if presented is None or not is_residency_model_credential(presented):
         raise _Refused(
             401, "invalid_credential", "This relay accepts only a task's own credential."
         )
     try:
-        residency = parse_residency_model_token(presented[1])
+        residency = parse_residency_model_token(presented)
     except InvalidAgentToken:
         raise _Refused(
             401, "invalid_credential", "This credential is not one this relay issued."
@@ -654,18 +713,17 @@ async def _admit(
     except BaseException:
         slot.release()
         raise
-    admitted = _Admitted(
+    return _Admitted(
         store=store, pending=pending, caller=caller, route=route, query=query, slot=slot
     )
-    return admitted, presented[0]
 
 
 async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
-    """The request's body, held in the relay's limits; an inference call's is checked."""
+    """The request's body, held in the relay's limits; checked when it names a model."""
     slot = admitted.slot
     assert slot is not None
     body = await _bounded_body(request, slot) if request.method == "POST" else b""
-    if admitted.route is not None and admitted.route.inference:
+    if admitted.route is not None and admitted.route.names_model:
         try:
             read = await slot.read(body)
         except ReadFailed:
@@ -680,7 +738,7 @@ async def _read(request: Request, admitted: _Admitted) -> _HeldBody:
                 "The model relay could not read this request. Try again.",
                 retry_after=RETRY_AFTER_S,
             ) from None
-        _admit_inference(admitted, read)
+        _admit_model(admitted, read)
     return _HeldBody(body, slot)
 
 
@@ -716,25 +774,30 @@ def _query(route: RelayRoute, query: str) -> str:
         ) from None
 
 
+def _provider_key(admitted: _Admitted) -> str:
+    """The key the request goes on with: the deployment's, or the owner's own."""
+    cipher = model_connection_cipher() if admitted.owned else operator_connection_cipher()
+    try:
+        return cipher.decrypt(str(admitted.connection["api_key_ciphertext"]))
+    except CredentialCipherError:
+        raise _Refused(
+            503, "relay_unavailable", "This deployment cannot read the provider key."
+        ) from None
+
+
 async def _send(
     request: Request,
     client: httpx.AsyncClient,
     guard: Callable[[str], Awaitable[None]],
     admitted: _Admitted,
-    style: str,
+    api_key: str,
     body: _HeldBody,
     raw_path: str,
 ) -> httpx.Response | None:
     """Hand the request to the connection's endpoint: its answer, or ``None`` once the caller left."""
-    connection = admitted.connection
-    base_url = str(connection["base_url"])
-    cipher = model_connection_cipher() if admitted.owned else operator_connection_cipher()
-    try:
-        api_key = cipher.decrypt(str(connection["api_key_ciphertext"]))
-    except CredentialCipherError:
-        raise _Refused(
-            503, "relay_unavailable", "This deployment cannot read the provider key."
-        ) from None
+    base_url = str(admitted.connection["base_url"])
+    route = admitted.route
+    assert route is not None
     unreachable = _Refused(
         502, "provider_unreachable", "The model provider could not be reached from the relay."
     )
@@ -744,7 +807,7 @@ async def _send(
         raise unreachable from None
     origin = httpx.URL(base_url).copy_with(raw_path=b"/")
     target = raw_path + (f"?{admitted.query}" if admitted.query else "")
-    headers = _upstream_headers(request, style=style, api_key=api_key, base_url=base_url)
+    headers = _upstream_headers(request, route=route, api_key=api_key, base_url=base_url)
     content = None
     if request.method == "POST":
         # Its length written out, as the client sent it, and not chunked.
@@ -771,7 +834,6 @@ async def _forward(
     http: httpx.AsyncClient | None,
     guard: Callable[[str], Awaitable[None]],
     admitted: _Admitted,
-    style: str,
     body: _HeldBody,
     raw_path: str,
 ) -> Response:
@@ -783,7 +845,8 @@ async def _forward(
             await client.aclose()
 
     try:
-        answer = await _send(request, client, guard, admitted, style, body, raw_path)
+        api_key = _provider_key(admitted)
+        answer = await _send(request, client, guard, admitted, api_key, body, raw_path)
     except BaseException:
         await close_client()
         raise
@@ -810,8 +873,12 @@ async def _forward(
             finally:
                 await close_client()
 
+    async def refused() -> bool | None:
+        base_url = str(admitted.connection["base_url"])
+        return await key_refused(client, guard, base_url=base_url, api_key=api_key)
+
     try:
-        await _settle(admitted, answer.status_code)
+        await _settle(admitted, answer.status_code, refused)
     except BaseException:
         # The answer is not relayed, so its usage is never read. A refusal
         # records nothing; after a failure the caller records an estimate.
@@ -907,12 +974,16 @@ class _Relayed(StreamingResponse):
             await self._on_end()
 
 
-async def _settle(admitted: _Admitted, status: int) -> None:
+async def _settle(
+    admitted: _Admitted, status: int, refused: Callable[[], Awaitable[bool | None]]
+) -> None:
     """Act on the provider's status before its answer is relayed.
 
-    A 401 is the provider refusing the deployment's key, which the member's
-    CLI must not read as its own credential being wrong: it is answered as a
-    502 and remembered for the administrator.
+    A 401 is answered as a 502: the member's CLI must not read it as its own
+    credential being wrong. It is the provider refusing the deployment's key
+    only when ``refused`` finds the key refused on a request the sandbox had
+    no part in (``_model_relay_key``); then it is remembered for the
+    administrator. Otherwise the request itself was refused, and nothing is.
 
     On the owner's own connection nothing is acted on. The key is the
     owner's, so the provider's answer about it is theirs to read.
@@ -922,6 +993,12 @@ async def _settle(admitted: _Admitted, status: int) -> None:
     connection = admitted.connection
     connection_id = str(connection["id"])
     if status == 401:
+        if not await refused():
+            raise _Refused(
+                502,
+                "provider_refused_request",
+                "The model provider refused to authorize this request.",
+            )
         await admitted.store.operator_models.mark_operator_key_refused(
             connection_id=connection_id, refused=True
         )

@@ -816,11 +816,12 @@ async def bounded_get(
     return b"".join(chunks)
 
 
-def _models_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
+def listing_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
     """Where to list models, and how to authenticate, in the order to try.
 
     An OpenAI-style ``GET /models`` under the Base URL, then the way the
-    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``.
+    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``. The model
+    relay asks the same to learn whether the provider refuses a key itself.
     """
     return [
         (base_url + "/models", _bearer(api_key)),
@@ -856,7 +857,7 @@ async def discover_listing(
     the sign-in provider's secret (``application.kept_models``). Raises
     ``CheckStop``.
     """
-    attempts = _models_requests(base_url, api_key)
+    attempts = listing_requests(base_url, api_key)
     async with asyncio.timeout(_CONNECT_TIMEOUT_S + _READ_TIMEOUT_S):
         await guard_base_url(base_url, resolve=resolve)
         for position, (url, headers) in enumerate(attempts):
@@ -919,6 +920,7 @@ __all__ = [
     "discover_listing",
     "discover_models",
     "guard_base_url",
+    "listing_requests",
     "streamed_answer",
     "verify_model",
     "verify_models",

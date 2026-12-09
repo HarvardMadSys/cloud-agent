@@ -364,6 +364,23 @@ def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
 
 
 @pytest.mark.parametrize(
+    ("method", "path", "names_model"),
+    [
+        ("POST", "/v1/chat/completions", True),
+        ("POST", "/v1/responses", True),
+        ("POST", "/v1/messages", True),
+        # Not an inference call, but its body names the model it counts for.
+        ("POST", "/v1/messages/count_tokens", True),
+        ("GET", "/v1/models", False),
+    ],
+)
+def test_a_route_whose_body_names_a_model_has_it_checked(method, path, names_model) -> None:
+    route = relay_route("https://p.example/v1", method, path)
+    assert route is not None and route.names_model is names_model
+    assert route.counts_tokens is path.endswith("/count_tokens")
+
+
+@pytest.mark.parametrize(
     ("method", "path"),
     [
         # Whatever else the provider serves under the same prefix.

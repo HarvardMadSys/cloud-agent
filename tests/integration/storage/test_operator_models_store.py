@@ -16,7 +16,7 @@ import pytest_asyncio
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
-from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_connections import ModelConnectionConflict, model_paths
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
@@ -356,6 +356,8 @@ async def test_the_placeholder_resolves_only_for_the_residency_bound_to_the_conn
         job["user_id"],
     )
     assert caller["connection"]["id"] == _ID and caller["bound_revision"] == 1
+    # Each model's verification, which decides the models the relay serves.
+    assert model_paths(caller["connection"], "m1") and model_paths(caller["connection"], "m2")
     # Every model's prices: the relay asks before it reads which model a
     # request names.
     assert caller["prices"] == {"m1": _PRICES, "m2": _PRICES}
@@ -450,6 +452,11 @@ async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_c
     assert connection["api_key_ciphertext"] == f"ciphertext-of-{job['user_id']}"
     assert connection["models"] == ["m1"] and connection["enabled"]
     assert caller["bound_revision"] == connection["credential_revision"] == 1
+    # Each model's verification at the revision it tested, decoded: the
+    # relay serves only a model an agent can use on the connection.
+    assert connection["model_checks"]["m1"]["revision"] == connection["config_revision"]
+    assert set(model_paths(connection, "m1")) == {"claude-code", "codex", "kilo", "opencode", "pi"}
+    assert model_paths(connection, "m2") == {}
     # The owner's provider bills the owner: no listed price is ever read.
     assert caller["prices"] == {}
 

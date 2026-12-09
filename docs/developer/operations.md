@@ -3413,13 +3413,22 @@ and holds a residency placeholder (`amd.`) as its API key. The tunnel ends at th
 control plane's model relay (`create_model_relay_app`, port 8002), which
 resolves the placeholder to the running turn, checks that the turn runs on that
 connection, forwards only the inference and model-listing paths an agent CLI
-calls, for listed models, to the connection's Base URL with the deployment's
-key, and records what the answer says it used. Of a request's query it forwards
+calls to the connection's Base URL with the deployment's key, and records what
+the answer says it used. A request that names a model, a token count as well as
+an inference call, goes on only for a listed model an agent can use, and is
+otherwise answered `403 model_not_allowed`. Of a request's query it forwards
 only what the CLIs send there (`beta=true`, and a listing's `limit`,
 `after_id` and `before_id`), written out again from the values it checked, and
 answers any other parameter with `400 query_not_allowed`: a gateway may read a
-`model` there over the body's. Stop, a finished turn, a rotated residency or a
-removed host takes effect on the next request.
+`model` there over the body's. The key goes as the connection's check sent it,
+`x-api-key` to Anthropic Messages and a bearer token to everything else,
+whichever header the CLI used. Of the provider's answer the relay passes back
+only the headers the CLIs read (content type, length and encoding, request
+ids, `retry-after`, `retry-after-ms`, `x-should-retry`, `anthropic-ratelimit-*`,
+`x-ratelimit-*`, and Codex's `openai-model`, `x-reasoning-included` and
+`x-models-etag`), so no cookie, organization or project id, or gateway detail
+reaches a sandbox. Stop, a finished turn, a rotated residency or a removed host
+takes effect on the next request.
 
 **Models and prices.** The save reads the provider's listing (`GET …/models`) and
 offers what it lists, so limit the key at the provider to the models you want to
@@ -3509,9 +3518,13 @@ page warns while there are none.
   `agent_model_relay_charged_late`). A stopping relay logs
   `agent_model_relay_charge_lost` for records it could not write, and
   `agent_model_relay_charge_unknown` for one that may have landed.
-- **A refused key.** If the provider answers `401`, the relay answers `502`, logs
-  `agent_model_relay_key_refused`, and the admin page shows since when, until a
-  request succeeds or the key is replaced.
+- **A refused key.** If the provider answers `401`, the relay answers `502`
+  and lists the provider's models with the key itself, the way a connection
+  check does, with nothing from the request. Only if that listing is refused
+  with `401` too does it log `agent_model_relay_key_refused` and answer
+  `provider_refused_credential`, and the admin page shows since when, until a
+  request succeeds or the key is replaced. Otherwise the request, not the key,
+  was refused (`provider_refused_request`), and nothing is marked.
 - **Nothing falls back** between a provided connection and an owner's own.
   `AGENT_MODEL_CONNECTIONS_ENABLED` switches both off.
 - **Claude Code** decides some features from the host name it is pointed at, so

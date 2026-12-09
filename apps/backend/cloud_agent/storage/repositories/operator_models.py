@@ -67,22 +67,19 @@ async def _read_owner_connection(
     """An owner's own connection as the model relay reads it, tombstones included.
 
     Scoped to ``user_id``, the owner of the turn asking: a connection of
-    anybody else's reads as missing.
+    anybody else's reads as missing. With each model's verification, which
+    decides the models the relay forwards a request for.
     """
     row = await conn.fetchrow(
         """
         SELECT id, user_id, name, base_url, models, enabled, api_key_ciphertext,
-               credential_revision, deleted_at
+               model_checks, config_revision, credential_revision, deleted_at
         FROM agent_model_connections WHERE id = $1 AND user_id = $2
         """,
         connection_id,
         user_id,
     )
-    if row is None:
-        return None
-    result = dict(row)
-    result["models"] = list(result.get("models") or [])
-    return result
+    return None if row is None else _connection(row)
 
 
 async def _listed_prices(conn: Any, connection_id: str) -> dict[str, ModelPrices]:
