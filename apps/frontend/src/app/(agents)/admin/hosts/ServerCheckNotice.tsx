@@ -23,12 +23,21 @@ function commandsFor(code: string, user: string, path: string): string | null {
     ].join('\n');
   }
   if (code === 'daemon_data_present') {
-    // Moved aside, never deleted: the .old folders keep the old containers
-    // and images until the administrator removes them.
+    // Moved aside, never deleted: dated .old folders keep the old containers
+    // and images until the administrator removes them. The data can be in
+    // /var/lib or in the sandbox storage's own folders. A store an earlier
+    // setup left mounted is unmounted first, since a mount point cannot be
+    // renamed. A link is moved, never followed, and a store that is not there
+    // is skipped, so the commands can run again.
+    const storage = path || '<path>';
     return [
       'sudo systemctl stop docker.socket docker containerd',
-      'sudo mv /var/lib/docker /var/lib/docker.old',
-      'sudo mv /var/lib/containerd /var/lib/containerd.old',
+      'for store in /var/lib/docker /var/lib/containerd; do',
+      '  if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi',
+      'done',
+      `for store in /var/lib/docker /var/lib/containerd ${storage}/docker ${storage}/containerd; do`,
+      '  if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi',
+      'done',
     ].join('\n');
   }
   return null;

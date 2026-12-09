@@ -374,34 +374,47 @@ async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("failed", "install", "blocked"),
+    ("failed", "install", "tools", "blocked"),
     [
-        (["daemon_storage_default"], True, ("daemon_storage_customized",)),
-        (["daemon_mounts_compatible"], True, ("daemon_mount_conflict",)),
-        (["daemon_data_releasable"], True, ("daemon_data_present",)),
+        (["daemon_storage_default"], True, {}, ("daemon_storage_customized",)),
+        (["daemon_mounts_compatible"], True, {}, ("daemon_mount_conflict",)),
+        (["daemon_data_releasable"], True, {}, ("daemon_data_present",)),
         (
             ["daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable"],
             True,
+            {},
             ("daemon_storage_customized", "daemon_mount_conflict", "daemon_data_present"),
         ),
-        # Docker that is not installed has no storage settings to attest.
-        (["daemon_storage_default"], False, ("compose", "docker")),
+        # Docker that is not installed has no services either: "docker" says so once.
+        (["daemon_services_installed"], False, {}, ("compose", "docker")),
+        # Settings a Docker installed later would pick up are named in the same check.
         (
-            ["daemon_storage_default", "daemon_data_releasable"],
+            ["daemon_storage_default", "daemon_services_installed", "daemon_data_releasable"],
             False,
-            ("compose", "docker", "daemon_data_present"),
+            {},
+            ("compose", "docker", "daemon_storage_customized", "daemon_data_present"),
         ),
+        # Docker on the PATH without its services, as from a snap, is not what setup runs.
+        (["daemon_services_installed"], False, {"docker": True, "compose": True}, ("docker",)),
     ],
 )
-async def test_a_storage_conflict_names_each_part_that_failed(tmp_path, failed, install, blocked):
+async def test_a_storage_conflict_names_each_part_that_failed(
+    tmp_path, failed, install, tools, blocked
+):
     """Each part of the storage check has its own reason, so one check lists every fix."""
     bootstrap, profile, transport, _ = setup(tmp_path)
     profile = profile.model_copy(
         update={"sandbox_storage_path": "/selected-disk", "install_prerequisites": install}
     )
-    parts = ("daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable")
+    parts = (
+        "daemon_storage_default",
+        "daemon_services_installed",
+        "daemon_mounts_compatible",
+        "daemon_data_releasable",
+    )
     checks = {
         **PREFLIGHT["checks"],
+        **tools,
         "data_mount_available": True,
         "data_mount_conflict_free": False,
         **{part: part not in failed for part in parts},

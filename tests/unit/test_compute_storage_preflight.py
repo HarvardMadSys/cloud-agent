@@ -160,7 +160,12 @@ def inspect(disk, monkeypatch, capsys, *, selected="/mydata", install=True, depl
     return result["checks"]
 
 
-STORAGE_PARTS = ("daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable")
+STORAGE_PARTS = (
+    "daemon_storage_default",
+    "daemon_services_installed",
+    "daemon_mounts_compatible",
+    "daemon_data_releasable",
+)
 
 
 def failed_parts(checks):
@@ -307,6 +312,25 @@ def test_a_customized_daemon_and_its_data_are_both_named_by_one_check(
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
     assert failed_parts(checks) == {"daemon_storage_default", "daemon_data_releasable"}
+
+
+@pytest.mark.parametrize("install", [True, False])
+@pytest.mark.parametrize("leftover_config", [False, True])
+def test_daemons_that_are_not_installed_are_reported_apart_from_their_settings(
+    disk, monkeypatch, capsys, install, leftover_config
+):
+    for service in ("docker", "containerd"):
+        disk.units[service] = {"LoadState": "not-found", "ExecStart": "", "MainPID": "0"}
+    if leftover_config:
+        # Docker installed later would read it: named even before Docker exists.
+        (disk.root / "etc/docker/daemon.json").write_text(json.dumps({"data-root": "/srv/docker"}))
+    checks = inspect(disk, monkeypatch, capsys, install=install)
+    assert checks["data_mount_available"]
+    # Missing services matter only when setup does not install them.
+    assert failed_parts(checks) == (
+        ({"daemon_storage_default"} if leftover_config else set())
+        | (set() if install else {"daemon_services_installed"})
+    )
 
 
 @pytest.mark.parametrize(

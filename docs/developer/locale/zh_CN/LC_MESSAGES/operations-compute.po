@@ -160,18 +160,21 @@ msgstr "为[沙箱存储路径](#sandbox-storage-path)准备一个挂载点。�
 #: ../developer/operations-compute.md:79
 msgid ""
 "no Docker or containerd data of its own. Setup binds `/var/lib/docker` "
-"and `/var/lib/containerd` onto the sandbox storage and never moves or "
-"deletes what is already there, so a machine that has run Docker, even "
-"once, is refused until that data is moved aside. Stop both daemons and "
-"keep the old data in `.old` folders, which you can remove once nothing in"
-" them is needed:"
+"and `/var/lib/containerd` onto the `docker` and `containerd` folders of "
+"the sandbox storage and never moves or deletes what is already in any of "
+"them, so a machine that has run Docker, even once, is refused until that "
+"data is moved aside. Stop both daemons, unmount a store an earlier setup "
+"left mounted, and keep the old data in dated `.old-` folders, which you "
+"can remove once nothing in them is needed. A store that is not there is "
+"skipped, so the commands can run again:"
 msgstr ""
 "不能保留机器自己的 Docker 或 containerd 数据。部署会把 `/var/lib/docker` 和 "
-"`/var/lib/containerd` 绑定挂载到沙箱存储上，并且从不移动或删除其中已有的内容；因此只要机器运行过 "
-"Docker，哪怕只有一次，部署都会拒绝，直到这些数据被移开。请停止这两个守护进程，把旧数据移到 `.old` "
-"文件夹里；等其中的内容不再需要时，可以删除这些文件夹："
+"`/var/lib/containerd` 绑定挂载到沙箱存储的 `docker` 和 `containerd` "
+"文件夹上，并且从不移动或删除其中任何一处已有的内容；因此只要机器运行过 "
+"Docker，哪怕只有一次，部署都会拒绝，直到这些数据被移开。请停止这两个守护进程，卸载之前的部署留下的存储挂载，再把旧数据移到带日期的 "
+"`.old-` 文件夹里；等其中的内容不再需要时，可以删除这些文件夹。不存在的存储会被跳过，所以这些命令可以重复运行："
 
-#: ../developer/operations-compute.md:91
+#: ../developer/operations-compute.md:98
 msgid ""
 "Both daemons must also keep their default storage: no `data-root` in "
 "`/etc/docker/daemon.json`, no `root` in `/etc/containerd/config.toml`, "
@@ -180,7 +183,7 @@ msgstr ""
 "这两个守护进程还必须保持默认的存储设置：`/etc/docker/daemon.json` 里不设置 `data-"
 "root`，`/etc/containerd/config.toml` 里不设置 `root`，并使用发行版自带的服务命令。"
 
-#: ../developer/operations-compute.md:95
+#: ../developer/operations-compute.md:102
 msgid ""
 "**Add server** checks an existing machine before it records anything. It "
 "signs in with the selected key and runs setup's read-only checks of the "
@@ -206,7 +209,7 @@ msgstr ""
 " 节点要等服务器添加后才会创建，所以部署会在它启动后再检查。这项检查的 API 是 `POST "
 "/admin/agent/servers/check`，请求里带上将要添加的服务器的服务商、凭据、配置和存储路径；它不会记录任何东西。"
 
-#: ../developer/operations-compute.md:109
+#: ../developer/operations-compute.md:116
 msgid ""
 "If setup stops after a server is added, the server's **Overview** shows "
 "why, with the same commands, and **Retry setup**. The setup operation "

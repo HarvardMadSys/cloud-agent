@@ -53,15 +53,23 @@ function setup(overrides: Partial<ComputeOperation> = {}): ComputeOperation {
 function renderNotice(operations: ComputeOperation[], allocation: ComputeAllocation = server) {
   const onOperation = vi.fn();
   const onShowOperation = vi.fn();
-  render(
+  const element = (shown: ComputeAllocation, current: ComputeOperation[]) => (
     <SetupNeedsAttention
-      allocation={allocation}
-      operations={operations}
+      allocation={shown}
+      operations={current}
       onOperation={onOperation}
       onShowOperation={onShowOperation}
-    />,
+    />
   );
-  return { onOperation, onShowOperation };
+  const { rerender } = render(element(allocation, operations));
+  // ComputeResources renders the notice in one place for whichever server is open.
+  const openOther = () =>
+    rerender(
+      element({ ...server, id: 'other', name: 'other' }, [
+        setup({ id: 'setup-2', allocation_id: 'other' }),
+      ]),
+    );
+  return { onOperation, onShowOperation, openOther };
 }
 
 const notice = () => screen.queryByRole('region', { name: 'Setup needs attention' });
@@ -77,10 +85,20 @@ describe('SetupNeedsAttention', () => {
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
     const { onOperation } = renderNotice([setup()]);
     expect(notice()).toHaveTextContent(dataPresent.message);
-    // The data is moved aside for the administrator to remove, never deleted.
+    expect(notice()).toHaveTextContent('sudo systemctl stop docker.socket docker containerd');
+    // A store an earlier setup left mounted is unmounted first; a link is not followed.
     expect(notice()).toHaveTextContent(
-      'sudo systemctl stop docker.socket docker containerd sudo mv /var/lib/docker /var/lib/docker.old sudo mv /var/lib/containerd /var/lib/containerd.old',
+      'if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi',
     );
+    // Both places the data can be, moved aside for the administrator to remove,
+    // never deleted, and skipped when absent so the commands can run again.
+    expect(notice()).toHaveTextContent(
+      'for store in /var/lib/docker /var/lib/containerd /home/agent/cloud-agent/docker /home/agent/cloud-agent/containerd; do',
+    );
+    expect(notice()).toHaveTextContent(
+      'if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi',
+    );
+    expect(notice()).not.toHaveTextContent(/\brm\b/);
     fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
     expect(screen.getByRole('button', { name: 'Retrying setup…' })).toBeDisabled();
     await waitFor(() => expect(onOperation).toHaveBeenCalledWith(retried));
@@ -96,6 +114,29 @@ describe('SetupNeedsAttention', () => {
     expect(notice()).toHaveTextContent(
       "echo '/home/agent/cloud-agent /home/agent/cloud-agent none bind 0 0' | sudo tee -a /etc/fstab",
     );
+  });
+
+  it('shows a placeholder for a server without a storage path of its own', () => {
+    renderNotice([setup()], { ...server, sandbox_storage_path: null });
+    expect(notice()).toHaveTextContent('/var/lib/containerd <path>/docker <path>/containerd; do');
+  });
+
+  it('does not carry a retry still running for one server over to the next', () => {
+    vi.mocked(api.actOnComputeOperation).mockReturnValue(new Promise<never>(() => {}));
+    const { openOther } = renderNotice([setup()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
+    expect(screen.getByRole('button', { name: 'Retrying setup…' })).toBeDisabled();
+    openOther();
+    expect(screen.getByRole('button', { name: 'Retry setup' })).toBeEnabled();
+  });
+
+  it("does not carry one server's refused retry over to the next", async () => {
+    vi.mocked(api.actOnComputeOperation).mockRejectedValue(new Error('Setup refused.'));
+    const { openOther } = renderNotice([setup()]);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup refused.');
+    openOther();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each<[string, ComputeAllocation['nodes'], string]>([

@@ -77,15 +77,22 @@ storage path in place of `/mydata`:
   ```
 
 - no Docker or containerd data of its own. Setup binds `/var/lib/docker` and
-  `/var/lib/containerd` onto the sandbox storage and never moves or deletes
-  what is already there, so a machine that has run Docker, even once, is
-  refused until that data is moved aside. Stop both daemons and keep the old
-  data in `.old` folders, which you can remove once nothing in them is needed:
+  `/var/lib/containerd` onto the `docker` and `containerd` folders of the
+  sandbox storage and never moves or deletes what is already in any of them,
+  so a machine that has run Docker, even once, is refused until that data is
+  moved aside. Stop both daemons, unmount a store an earlier setup left
+  mounted, and keep the old data in dated `.old-` folders, which you can
+  remove once nothing in them is needed. A store that is not there is
+  skipped, so the commands can run again:
 
   ```bash
   sudo systemctl stop docker.socket docker containerd
-  sudo mv /var/lib/docker /var/lib/docker.old
-  sudo mv /var/lib/containerd /var/lib/containerd.old
+  for store in /var/lib/docker /var/lib/containerd; do
+    if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
+  done
+  for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
+    if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
+  done
   ```
 
   Both daemons must also keep their default storage: no `data-root` in

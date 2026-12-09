@@ -341,7 +341,7 @@ checks = {
     'docker': bool(shutil.which('docker')),
     'compose': bool(shutil.which('docker')) and works(['sudo', '-n', 'docker', 'compose', 'version']),
 }
-STORAGE_CHECKS = ('data_mount_available', 'data_mount_conflict_free', 'daemon_storage_default', 'daemon_mounts_compatible', 'daemon_data_releasable')
+STORAGE_CHECKS = ('data_mount_available', 'data_mount_conflict_free', 'daemon_storage_default', 'daemon_services_installed', 'daemon_mounts_compatible', 'daemon_data_releasable')
 if params.get('data_mount'):
     # Root-owned daemon stores need privileged inspection. This helper only
     # reads paths and mount state; preflight never mounts or changes state.
@@ -359,6 +359,15 @@ def storage_mounted(base):
             if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
                 return False
     return True
+def daemon_services_installed():
+    for service in ('docker', 'containerd'):
+        try:
+            shown = subprocess.run(['systemctl', 'show', service, '--property=LoadState'], capture_output=True, text=True)
+        except OSError:
+            return False
+        if shown.returncode or 'LoadState=not-found' in shown.stdout.splitlines():
+            return False
+    return True
 def inspect_storage(data_mount, allow_missing=True, deployment=None):
     result = dict.fromkeys(STORAGE_CHECKS, False)
     try:
@@ -367,7 +376,12 @@ def inspect_storage(data_mount, allow_missing=True, deployment=None):
             return result
         result['data_mount_available'] = True
         # Each part is read on its own, so one check names every conflict to fix.
-        result['daemon_storage_default'] = daemon_storage_default(allow_missing)
+        # Storage settings are read whether or not a daemon is installed; with
+        # installation off, setup runs the services already there, so both
+        # must exist. Together the two are the deploy script's
+        # daemon_storage_default(allow_missing).
+        result['daemon_storage_default'] = daemon_storage_default(True)
+        result['daemon_services_installed'] = allow_missing or daemon_services_installed()
         result['daemon_mounts_compatible'] = storage_layout_compatible(base)
         result['daemon_data_releasable'] = storage_data_releasable(base, deployment_storage_owned(deployment))
         result['data_mount_conflict_free'] = all(result[key] for key in STORAGE_CHECKS[2:])
@@ -747,6 +761,9 @@ def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
 #: preflight it can only mean the machine changed while setup ran.
 _STORAGE_CONFLICTS = (
     ("daemon_storage_default", "daemon_storage_customized"),
+    # With installation off, a missing service is Docker not installed as
+    # setup runs it: the "docker" reason, given once.
+    ("daemon_services_installed", "docker"),
     ("daemon_mounts_compatible", "daemon_mount_conflict"),
     ("daemon_data_releasable", "daemon_data_present"),
 )
@@ -906,16 +923,11 @@ class SshHostBootstrap:
             ):
                 # Without sudo the daemon stores were never read: that is
                 # privileged_deploy's reason, which already blocks, not a conflict.
+                # An answer without its parts keeps the generic reason.
                 conflicts = [
                     reason for check, reason in _STORAGE_CONFLICTS if checks.get(check) is False
-                ]
-                if "docker" in blocked:
-                    # Docker that is not installed has no storage settings to
-                    # attest: "docker" already says what to do.
-                    conflicts = [code for code in conflicts if code != "daemon_storage_customized"]
-                elif not conflicts:
-                    conflicts = ["data_mount_conflict"]
-                blocked.extend(conflicts)
+                ] or ["data_mount_conflict"]
+                blocked.extend(reason for reason in conflicts if reason not in blocked)
         if node.machine_identity and result.get("machine_identity") != node.machine_identity:
             blocked.append("machine_identity_changed")
         return PreflightResult(

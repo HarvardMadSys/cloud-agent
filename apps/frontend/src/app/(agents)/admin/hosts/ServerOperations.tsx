@@ -24,24 +24,33 @@ function stoppedSetup(
   return setup.allowed_actions.includes('retry') ? setup : null;
 }
 
+interface SetupProps {
+  allocation: ComputeAllocation;
+  onOperation: (operation: ComputeOperation) => void;
+  onShowOperation: (id: string) => void;
+}
+
 // A server whose setup stopped says why, with the retry, on its Overview: that
 // is where an administrator looks when a new server does not come up. The
 // operation's own panel, under Activity, keeps the same retry.
 export function SetupNeedsAttention({
-  allocation,
   operations,
+  ...props
+}: SetupProps & { operations: ComputeOperation[] }) {
+  const setup = stoppedSetup(props.allocation.id, operations);
+  // Keyed by the operation, so a retry still running or refused for one
+  // server never shows on the next server opened.
+  return setup ? <StoppedSetup key={setup.id} setup={setup} {...props} /> : null;
+}
+
+function StoppedSetup({
+  setup,
+  allocation,
   onOperation,
   onShowOperation,
-}: {
-  allocation: ComputeAllocation;
-  operations: ComputeOperation[];
-  onOperation: (operation: ComputeOperation) => void;
-  onShowOperation: (id: string) => void;
-}) {
+}: SetupProps & { setup: ComputeOperation }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const setup = stoppedSetup(allocation.id, operations);
-  if (!setup) return null;
   const { id } = setup;
 
   async function retry() {
@@ -66,7 +75,7 @@ export function SetupNeedsAttention({
         <ServerFixes
           reasons={setup.blocked_reasons}
           user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
-          path={allocation.sandbox_storage_path ?? ''}
+          path={allocation.sandbox_storage_path ?? '<path>'}
         />
       ) : (
         <p>{setup.message}</p>

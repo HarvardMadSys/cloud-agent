@@ -35,6 +35,7 @@ READY = {
     "data_mount_available": True,
     "data_mount_conflict_free": True,
     "daemon_storage_default": True,
+    "daemon_services_installed": True,
     "daemon_mounts_compatible": True,
     "daemon_data_releasable": True,
 }
