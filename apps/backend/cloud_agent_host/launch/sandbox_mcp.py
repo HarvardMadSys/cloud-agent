@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, override
 
 from cloud_agent_host.launch.facet import LaunchFacet
-from cloud_agent_host.sandbox_mcp import admit_sandbox_mcp, gateway_token
+from cloud_agent_host.sandbox_mcp import admit_sandbox_mcp
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,17 +22,12 @@ class SandboxMcpFacet(LaunchFacet):
 
     Reported under the relay's name, ``mcp``: to the CLI both are its MCP
     servers, fixed at process start.
-
-    Its trusted step is :meth:`admit`, not ``prepare``: it runs before the
-    launch context is built, because its outcome decides whether the CLI is
-    told of the gateway at all.
     """
 
     servers: tuple[SandboxMcpServer, ...]
-    # The gateway reports a server's tools to the relay with the relay's
-    # credential, at the relay's address, and the CLI's gateway token is
-    # derived from it. The relay's facet names that credential among its
-    # secrets; this one names the token.
+    # The gateway authenticates the relay's credential, and a server reports
+    # through the relay's address. The relay's facet names that credential
+    # among its secrets, so this one does not.
     relay_credential: str = field(repr=False)
     relay_url: str
     # The chat's environment, for the servers' ${NAME} references.
@@ -40,23 +35,15 @@ class SandboxMcpFacet(LaunchFacet):
     # The chat the servers run for, which the gateway names in its incident reports.
     thread_id: str = ""
 
-    @property
-    def token(self) -> str:
-        """The token this launch's CLI opens the gateway with; empty without servers."""
-        return gateway_token(self.relay_credential) if self.servers else ""
-
     @override
     def fingerprint(self) -> Mapping[str, object]:
         return {"mcp": self.servers}
 
-    def admit(self, context: PrepareContext) -> str:
-        """Admit the servers, or remove an earlier launch's; the token once they are served.
-
-        Empty when there are none or any step failed: the member then starts
-        without them, never without its turn (admit_sandbox_mcp). The gateway
-        starts before the slot's runner.
-        """
-        return admit_sandbox_mcp(
+    @override
+    def prepare(self, context: PrepareContext) -> None:
+        # Its sandbox MCP servers, or the removal of an earlier launch's. The
+        # gateway starts before the slot's runner (admit_sandbox_mcp).
+        admit_sandbox_mcp(
             context.manager,
             context.spec,
             slot_id=context.slot_id,
@@ -69,9 +56,4 @@ class SandboxMcpFacet(LaunchFacet):
 
     @override
     def secrets(self) -> dict[str, str]:
-        values = {
-            name: value for server in self.servers for name, value in server.secrets().items()
-        }
-        if self.token:
-            values["sandbox_mcp_token"] = self.token
-        return values
+        return {name: value for server in self.servers for name, value in server.secrets().items()}

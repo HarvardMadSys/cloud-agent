@@ -180,11 +180,8 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
     )
     factory = ResidentTransportFactory(manager)
 
-    # In open()'s order: the group's services before the launch context, whose
-    # MCP config waits on the sandbox's gateway; the runtime's helpers at the spawn.
-    factory._start_services(spec, launch)
-    context = factory._launch_context(spec, launch, credential="inference-grant")
     factory._prepare_runtime_helpers(spec, launch)
+    context = factory._launch_context(spec, launch, credential="inference-grant")
 
     assert events[0] == ("exec", LAUNCHER, BROWSER_SERVICE_UID)
     # The image names the shared browser's paths; a member gets none of its own.

@@ -13,11 +13,9 @@ reviewed, can affect only its own member:
 
 - **The admission** says which servers a member's slot may use. The host writes
   it as root (``admit``), into a root-owned directory; nothing below can change
-  it. It names the SHA-256 of the member's gateway token, which the host
-  derives from the member's relay credential for this gateway alone
-  (``cloud_agent_host.sandbox_mcp.gateway_token``) and which the member's CLI
-  sends here and nowhere else. A token without the gateway's prefix
-  (``asm.``), a relay credential among them, opens nothing here.
+  it. It names the SHA-256 of the member's MCP credential, the token the
+  member's CLI already sends to the relay, so one header reaches both servers;
+  the credential itself is never written here.
 - **The gateway** (``agent-mcp``, uid 10003) serves the fixed address
   ``http://127.0.0.1:47801/mcp``, so Codex's root-owned allowlist names it
   once. It runs no server. For each request it finds the admission that
@@ -29,15 +27,9 @@ reviewed, can affect only its own member:
   cannot write an admission, signal the gateway or reach another slot.
 
 None of them is a member's UID, so no member's turn-end reap stops them. The
-host starts the gateway and then the runner, which are idempotent, after
-writing an admission. The address is a loopback port in the group's one
-network namespace, which a member could listen on before the gateway does. So
-the gateway's start fails unless the kernel shows its user alone listening
-where a connection to the address lands, and the host tells a member's CLI of
-the gateway only once every step succeeded: a member that took the address
-first gets no other member's token and serves no other member tools. An
-admission written before the container last started is ignored: whoever held
-its token is gone with that container.
+host starts the runner and the gateway, which are idempotent, after writing an
+admission. An admission written before the container last started is ignored:
+whoever held its token is gone with that container.
 
 Tools are presented as ``<alias>__<tool>``, as the relay names them. Only tools
 are forwarded; the runner offers the servers no client capabilities (roots,
@@ -52,16 +44,12 @@ start``, which also starts the runner's download courier). They may also use
 credentials: an ``env`` value ``secret://NAME`` and a ``${NAME}`` anywhere are
 filled from the values the host gave this slot's runner alone, in a file only
 the runner's user can read (``runner start`` reads them on stdin). Neither the
-admission nor the gateway ever holds a server's credential.
+admission nor the gateway ever holds one.
 
 The gateway reports the tools each server lists to the admission's
-``report_url`` (the relay), as its ``cloud_agent/sandbox_tools`` method, so the
-owner's settings can show them; only when a list changes. It authenticates
-with the member's relay credential, never with the token the CLI sent, which
-the relay would refuse. The host gives the credential to the gateway alone
-(``service start <slot>`` reads it on stdin), and the gateway keeps it in its
-own directory, bound to the admission it came with: it reports a slot's tools
-only while the slot's admission names that token.
+``report_url`` (the relay), as its ``cloud_agent/sandbox_tools`` method and
+with the bearer token the member's CLI sent, so the owner's settings can show
+them; only when a list changes.
 
 Installs run with npm's ``ignore-scripts`` on. The host has already refused a
 package without an exact version.
@@ -101,9 +89,6 @@ SERVER_NAME = "sandbox"
 ADMISSION_OWNER_UID = 0
 GATEWAY_UID = 10003
 RUNNER_UID_BASE = 12001
-#: What every gateway token starts with (cloud_agent_shared.sandbox_mcp). A
-#: relay credential never does, so one sent here opens nothing.
-TOKEN_PREFIX = "asm."
 NAMESPACE_SEPARATOR = "__"
 #: The relay's limit for a presented name (cloud_agent.mcp.protocol): a CLI
 #: prefixes ``mcp__<server>__``, and ``sandbox`` is as long as ``session``.
@@ -237,10 +222,6 @@ class Paths:
 
     def runner_secrets(self, slot: int) -> str:
         return os.path.join(self.slot_dir(slot), "secrets.json")
-
-    def report_credential(self, slot: int) -> str:
-        """The relay credential the gateway reports a slot's tools with; only its own."""
-        return os.path.join(self.state, f"report-{slot}.json")
 
     def server_log(self, slot: int, alias: str) -> str:
         return os.path.join(self.slot_dir(slot), f"{alias}.log")
@@ -412,38 +393,6 @@ def parse_secrets(document: Any) -> dict[str, dict[str, str]]:
     return parsed
 
 
-#: The most a relay credential may be.
-MAX_CREDENTIAL_BYTES = 4096
-
-
-def parse_report_credential(document: Any) -> tuple[str, str]:
-    """A relay credential as the host hands it over: the admission digest it is for, and it."""
-    if not isinstance(document, dict) or set(document) != {"token_sha256", "credential"}:
-        raise GatewayError("a relay credential is {token_sha256, credential}")
-    digest, credential = document["token_sha256"], document["credential"]
-    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        raise GatewayError("token_sha256 must be 64 lowercase hex digits")
-    if (
-        not isinstance(credential, str)
-        or len(credential) > MAX_CREDENTIAL_BYTES
-        or not re.fullmatch(r"[!-~]+", credential)
-    ):
-        raise GatewayError("the relay credential must be one printable token")
-    return digest, credential
-
-
-def read_report_credential(path: str) -> tuple[str, str] | None:
-    """A stored relay credential, if only this user can have written it, and its digest."""
-    try:
-        info = os.lstat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            return None
-        with open(path, encoding="utf-8") as handle:
-            return parse_report_credential(json.load(handle))
-    except (OSError, ValueError, GatewayError):
-        return None
-
-
 def token_digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -500,9 +449,7 @@ class Admissions:
         )
 
     def for_token(self, token: str) -> Admission | None:
-        # A gateway token or nothing: a relay credential, which a CLI sends to
-        # the relay alone, matches no admission and is not even looked up.
-        if not token.startswith(TOKEN_PREFIX):
+        if not token:
             return None
         digest = token_digest(token)
         found = None
@@ -900,7 +847,7 @@ class Runner:
         return admission.servers if admission is not None else ()
 
     def member(self) -> str:
-        """The token digest of the member the slot's admission serves now."""
+        """The credential digest of the member the slot's admission serves now."""
         admission = self.admissions.get(self.slot)
         return admission.token_sha256 if admission is not None else ""
 
@@ -1190,28 +1137,15 @@ class Gateway:
 
     # -- reporting tools to the owner's settings ---------------------------
 
-    def relay_credential(self, admission: Admission) -> str:
-        """The relay credential the host gave with this admission; empty without one.
-
-        Only while the slot's admission names the token the credential came
-        with: a slot that passed to another member reports nothing until the
-        host gives that member's.
-        """
-        stored = read_report_credential(self.paths.report_credential(admission.slot))
-        if stored is None or not hmac.compare_digest(stored[0], admission.token_sha256):
-            return ""
-        return stored[1]
-
-    def report(self, admission: Admission, by_server: dict[str, Any]) -> None:
+    def report(self, admission: Admission, token: str, by_server: dict[str, Any]) -> None:
         """Send the servers' tool lists to the relay once they change; never wait for it.
 
-        The relay authenticates the member's relay credential
-        (:meth:`relay_credential`), never the token the CLI sent here, and
-        stores each list for the connection the alias is bound to, so the
-        owner's settings show the tools. A failed report is tried again at the
-        next listing.
+        The relay authenticates the member's own credential, the one this
+        request carried, and stores each list for the connection the alias is
+        bound to, so the owner's settings show the tools. A failed report is
+        tried again at the next listing.
         """
-        if not admission.report_url or not isinstance(by_server, dict):
+        if not admission.report_url or not token or not isinstance(by_server, dict):
             return
         body = json.dumps(
             {"jsonrpc": "2.0", "id": 1, "method": REPORT_METHOD, "params": {"servers": by_server}},
@@ -1222,13 +1156,10 @@ class Gateway:
         key = (admission.slot, admission.token_sha256)
         if self.reported.get(key) == digest:
             return
-        credential = self.relay_credential(admission)
-        if not credential:
-            return
         self.reported[key] = digest
 
         async def send() -> None:
-            ok = await asyncio.to_thread(_post_report, admission.report_url, credential, body)
+            ok = await asyncio.to_thread(_post_report, admission.report_url, token, body)
             if not ok and self.reported.get(key) == digest:
                 del self.reported[key]
 
@@ -1264,7 +1195,7 @@ class Gateway:
             return HttpResponse("202 Accepted")  # notifications, responses: nothing to do
         method = message.get("method")
         _log(f"slot {admission.slot}: {method if isinstance(method, str) else '?'}")
-        response = self._json(await self.dispatch(admission, message))
+        response = self._json(await self.dispatch(admission, message, token))
         if method == "initialize":
             response.headers["Mcp-Session-Id"] = secrets.token_urlsafe(16)
         return response
@@ -1279,7 +1210,9 @@ class Gateway:
 
     # -- MCP --------------------------------------------------------------
 
-    async def dispatch(self, admission: Admission, message: dict[str, Any]) -> dict[str, Any]:
+    async def dispatch(
+        self, admission: Admission, message: dict[str, Any], token: str = ""
+    ) -> dict[str, Any]:
         request_id, method = message["id"], message.get("method")
         params = message.get("params") if isinstance(message.get("params"), dict) else {}
         try:
@@ -1306,7 +1239,7 @@ class Gateway:
                 reply = await ask_runner(
                     self.paths, admission.slot, {"op": "list"}, START_TIMEOUT_S + 30
                 )
-                self.report(admission, reply.get("by_server") or {})
+                self.report(admission, token, reply.get("by_server") or {})
                 return _rpc_result(request_id, {"tools": reply.get("tools", [])})
             if method == "tools/call":
                 name = params.get("name")
@@ -1531,102 +1464,19 @@ def _locked(lock_path: str):
     return fd
 
 
-#: The kernel's tables of this network namespace's TCP sockets, and the state
-#: a listening socket is in there.
-SOCKET_TABLES = ("/proc/net/tcp", "/proc/net/tcp6")
-_TCP_LISTEN = "0A"
-#: 127.0.0.1 as the tables spell it, and every address a connection to it can
-#: be accepted on: it, 0.0.0.0, and the IPv6 any-address and both IPv4-mapped.
-_LOOPBACK = "0100007F"
-_COVERS_LOOPBACK = frozenset(
-    {
-        _LOOPBACK,
-        "00000000",
-        "0" * 32,
-        "0000000000000000FFFF0000" + _LOOPBACK,
-        "0000000000000000FFFF000000000000",
-    }
-)
-
-
-def listeners(port: int, tables: tuple[str, ...] = SOCKET_TABLES) -> list[tuple[str, int]]:
-    """Each socket listening on ``port``: its local address, as the table spells it, and owner."""
-    found = []
-    for table in tables:
-        try:
-            with open(table, encoding="ascii") as handle:
-                lines = handle.read().splitlines()[1:]
-        except FileNotFoundError:
-            continue  # a kernel without IPv6
-        for line in lines:
-            fields = line.split()
-            if len(fields) < 8 or fields[3] != _TCP_LISTEN:
-                continue
-            address, _, hex_port = fields[1].rpartition(":")
-            with contextlib.suppress(ValueError):
-                if int(hex_port, 16) == port:
-                    found.append((address.upper(), int(fields[7])))
-    return found
-
-
-def confirm_listener(port: int = PORT) -> None:
-    """Refuse unless this user alone listens where a connection to the gateway lands.
-
-    The gateway listens before it writes its record, so a running gateway
-    holds its address; this asks the kernel rather than trusting that.
-    Another user listening on the port, on the address or on one that covers
-    it, could take a member's connection, and its token, meant for the
-    gateway.
-    """
-    held = [(address, uid) for address, uid in listeners(port) if address in _COVERS_LOOPBACK]
-    others = sorted({uid for _, uid in held if uid != os.getuid()})
-    if others:
-        raise GatewayError(f"uid {others[0]} also listens on {HOST}:{port}")
-    if (_LOOPBACK, os.getuid()) not in held:
-        raise GatewayError(f"the gateway is not listening on {HOST}:{port}")
-
-
-def forget_stale_credentials(paths: Paths, keep: int) -> None:
-    """Remove each relay credential whose slot no longer has the admission it came with."""
-    admissions = Admissions(paths)
-    for name in os.listdir(paths.state):
-        match = re.fullmatch(r"report-(\d{1,3})\.json", name)
-        if match is None or int(match.group(1)) == keep:
-            continue
-        slot, path = int(match.group(1)), os.path.join(paths.state, name)
-        admission = admissions.get(slot) if slot < MAX_SLOTS else None
-        stored = read_report_credential(path)
-        if admission is None or stored is None or stored[0] != admission.token_sha256:
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(path)
-
-
-def service_start(paths: Paths, slot: int | None = None, report: Any = None) -> dict[str, Any]:
-    """Start the gateway unless it runs, and confirm it alone listens. Idempotent; as agent-mcp.
-
-    With ``slot``, ``report`` (as :func:`parse_report_credential` reads it)
-    is the relay credential the gateway reports that slot's tools with:
-    written 0600 in the gateway's own directory, which no other user can
-    read, and read from there by the running gateway. Another slot's whose
-    admission has changed since is removed.
-    """
+def service_start(paths: Paths) -> dict[str, Any]:
+    """Start the gateway unless it runs. Idempotent; as agent-mcp."""
     if os.getuid() != GATEWAY_UID:
         raise GatewayError(f"the gateway runs as uid {GATEWAY_UID}")
     ensure_private_dir(paths.state)
     lock = _locked(paths.lock)
     try:
-        if slot is not None:
-            digest, credential = parse_report_credential(report)
-            document = {"token_sha256": digest, "credential": credential}
-            write_file(paths.report_credential(slot), json.dumps(document), 0o600)
-            forget_stale_credentials(paths, keep=slot)
         record = _running(paths.record, b"_serve")
         if record is None:
             _spawn(["_serve"], paths.log)
             record = _running(paths.record, b"_serve")
         if record is None:
             raise GatewayError("the gateway started but left no record")
-        confirm_listener()
         return record
     finally:
         os.close(lock)
@@ -1686,12 +1536,8 @@ USAGE = """usage: cloud-agent-mcp <command>   (the platform's)
                          command, args, env}]}; no servers removes it
   runner start|stop <slot>
                          as agent-mcp-<slot>: run or end that slot's servers
-  service start [<slot>] as agent-mcp: run the gateway on
-                         http://127.0.0.1:47801/mcp, alone on its port; with a
-                         slot, the relay credential it reports that slot's
-                         tools with, on stdin: {"token_sha256": "...",
-                         "credential": "..."}
-  service stop           as agent-mcp: end the gateway
+  service start|stop     as agent-mcp: run or end the gateway on
+                         http://127.0.0.1:47801/mcp
   status                 print the gateway's state as JSON
 """
 
@@ -1710,15 +1556,6 @@ def _slot(raw: str) -> int:
     return int(raw)
 
 
-def _stdin_json(refusal: str) -> Any:
-    """What the host sent on stdin, as JSON; ``None`` for nothing. Never an argument."""
-    raw = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read(1 << 20)
-    try:
-        return json.loads(raw) if raw.strip() else None
-    except ValueError as exc:
-        raise GatewayError(refusal) from exc
-
-
 def main(argv: list[str]) -> int:
     command, rest = (argv[1] if len(argv) > 1 else ""), argv[2:]
     paths = resolve_paths()
@@ -1734,11 +1571,8 @@ def main(argv: list[str]) -> int:
             # where every member reads what they write.
             os.umask(0o007)
             return asyncio.run(Runner(paths, slot, idle_s=idle_s).run(ready_fd))
-        if command == "service" and rest[:1] == ["start"] and len(rest) <= 2:
-            slot = _slot(rest[1]) if len(rest) == 2 else None
-            # The relay credential comes on stdin, never as an argument.
-            report = _stdin_json("the relay credential is not JSON") if slot is not None else None
-            service_start(paths, slot, report)
+        if command == "service" and rest == ["start"]:
+            service_start(paths)
             print(ENDPOINT)
             return 0
         if command == "service" and rest == ["stop"]:
@@ -1748,7 +1582,11 @@ def main(argv: list[str]) -> int:
             slot = _slot(rest[1])
             if rest[0] == "start":
                 # Secret values come on stdin, never as arguments.
-                secrets = _stdin_json("the secrets are not JSON")
+                raw = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read(1 << 20)
+                try:
+                    secrets = json.loads(raw) if raw.strip() else None
+                except ValueError as exc:
+                    raise GatewayError("the secrets are not JSON") from exc
                 runner_start(paths, slot, idle_s=_idle_s(), secrets=secrets)
                 print(f"slot {slot} runner running")
             else:

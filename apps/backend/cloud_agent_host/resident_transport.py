@@ -38,7 +38,6 @@ from cloud_agent_host.drivers import (
     stderr_diagnostic,
 )
 from cloud_agent_host.github_relay_env import relay_configured
-from cloud_agent_host.launch.browser import BrowserFacet
 from cloud_agent_host.launch.environment import EnvironmentFacet
 from cloud_agent_host.launch.facet import PrepareContext
 from cloud_agent_host.launch.facets import (
@@ -49,7 +48,6 @@ from cloud_agent_host.launch.facets import (
 )
 from cloud_agent_host.launch.github_relay import GitHubRelayFacet
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.member_setup.member_homes import (
     NEW_PRIVATE_MEMBER_HOME_PROLOGUE,
     PRIVATE_MEMBER_STATE_ROOTS,
@@ -425,7 +423,6 @@ class ResidentTransportFactory:
         driver = get_driver(runtime_id)
         state_dir = member_state_dir(launch)
         preparation, member_processes_reaped = self._member_preparation(spec, launch, state_dir)
-        sandbox_mcp_token = self._start_services(spec, launch)
         context = self._launch_context(
             spec,
             launch,
@@ -434,7 +431,6 @@ class ResidentTransportFactory:
             state_dir=state_dir,
             member_processes_reaped=member_processes_reaped,
             preparation=preparation,
-            sandbox_mcp_token=sandbox_mcp_token,
         )
         if launch.plugins:
             # Every installer finds its slot reaped and its home prepared.
@@ -595,24 +591,12 @@ class ResidentTransportFactory:
                     + result.stderr.decode("utf-8", "replace")[-300:]
                 )
 
-    def _start_services(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> str:
-        """Start the group's services for this member; its gateway token if its servers serve.
-
-        The browser service, then the member's sandbox MCP admission, whose
-        servers may name the browser. Both before the launch context is built:
-        the CLI is told of the sandbox's MCP gateway only when the host
-        started it and the slot's runner for this launch, and a failure of
-        either leaves the member without those servers, never without its turn.
-        """
-        context = PrepareContext(self._manager, spec, launch.slot_id)
-        launch.facet(BrowserFacet).prepare(context)
-        return launch.facet(SandboxMcpFacet).admit(context)
-
     def _prepare_runtime_helpers(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> None:
         """Run each facet's trusted step before the first spawn.
 
-        In :data:`~cloud_agent_host.launch.facets.PREPARE_ORDER`: the
-        runtime's helpers (its CLI package's), then the compatibility helper.
+        In :data:`~cloud_agent_host.launch.facets.PREPARE_ORDER`: the browser
+        service, sandbox MCP admission, the runtime's helpers (its CLI
+        package's), then the compatibility helper.
         """
         context = PrepareContext(self._manager, spec, launch.slot_id)
         for kind in PREPARE_ORDER:
@@ -668,14 +652,11 @@ class ResidentTransportFactory:
         state_dir: str | None = None,
         member_processes_reaped: bool = False,
         preparation: MemberPreparation | None = None,
-        sandbox_mcp_token: str = "",
     ) -> LaunchContext:
         """Build one member-isolated launch seam used by live and fork probes.
 
         ``preparation`` holds what the member's UID still has to do before its
         CLI starts; the first spawn adds its own steps and runs them all.
-        ``sandbox_mcp_token`` is what :meth:`_start_services` returned: the
-        CLI is told of the sandbox's MCP gateway only with it.
         """
         uid = MEMBER_UID_BASE + launch.slot_id
         runtime_id = launch.runtime_id
@@ -788,10 +769,9 @@ class ResidentTransportFactory:
                 server_ids=launch.mcp_server_ids,
                 base_url=launch.mcp_base_url if mcp_enabled else "",
                 credential=launch.mcp_credential if mcp_enabled else "",
-                # Only a gateway this launch's admission started, with a token
-                # for it alone: a CLI told of one whose start failed could be
-                # talking to whatever else listens on its address.
-                sandbox_credential=sandbox_mcp_token if mcp_enabled else "",
+                # The gateway authenticates the relay's credential, so a launch
+                # with no relay has none to reach it with.
+                sandbox=mcp_enabled and bool(launch.sandbox_mcp_servers),
             ),
             state_dir=CHAT_STATE_DIR,
             session_state_dir=state_dir or CHAT_STATE_DIR,

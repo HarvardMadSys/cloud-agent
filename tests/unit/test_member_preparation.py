@@ -411,10 +411,8 @@ def _name(argv: list[str]) -> str:
     return argv[0]
 
 
-#: The sandbox's shared browser service, started as its own user, and the revoke
-#: of any sandbox MCP admission the slot held. Both come before the launch
-#: context is built, whose MCP config waits on the admission's outcome, so
-#: before the member's own queue: neither runs as the member's UID.
+#: The sandbox's shared browser service, started as its own user before each CLI,
+#: and the first launch's revoke of any sandbox MCP admission the slot held.
 _BROWSER = ("exec", LAUNCHER, BROWSER_SERVICE_UID)
 _MCP_REVOKE = ("exec", GATEWAY, 0)
 
@@ -537,9 +535,9 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
     factory.open(_SPEC, _launch(runtime_id))
 
     assert guest.events == [
+        ("runner", queue, MEMBER_UID_BASE + 1),
         _BROWSER,
         _MCP_REVOKE,
-        ("runner", queue, MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
 
@@ -552,10 +550,10 @@ def test_owner_credentials_are_written_by_their_own_exec_after_the_reap(driver, 
 
     factory.open(_SPEC, _launch(runtime_id, environment=_OWNER_SECRET))
 
-    (browser, revoke, runner, write, spawn) = guest.events
-    assert (browser, revoke) == (_BROWSER, _MCP_REVOKE)
+    (runner, write, browser, revoke, spawn) = guest.events
     assert runner[0] == "runner" and "reap" in runner[1]
     assert write == ("exec", "inference-env", MEMBER_UID_BASE + 1)
+    assert (browser, revoke) == (_BROWSER, _MCP_REVOKE)
     assert spawn[0] == "spawn"
 
 
@@ -588,13 +586,13 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
     hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
     assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
         ("runner", ["reap", "stale", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
         *hooks,
         ("exec", "inference-env", MEMBER_UID_BASE + 1),
+        _BROWSER,
+        _MCP_REVOKE,
         ("spawn", None, None),
     ]
 
@@ -616,12 +614,7 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
     with pytest.raises(DriverError, match="codex member state could not be prepared"):
         factory.open(_SPEC, _launch("codex"))
 
-    # The queue stops at the home: no reap, and no CLI.
-    assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
-        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
-    ]
+    assert guest.events == [("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1)]
 
 
 def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(driver):
@@ -631,11 +624,11 @@ def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(
     factory.open(_SPEC, _launch("opencode"))
 
     assert guest.events == [
-        _BROWSER,
-        _MCP_REVOKE,
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("exec", "collections", None),  # as the sandbox user, never a member
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+        _BROWSER,
+        _MCP_REVOKE,
         ("spawn", None, None),
     ]
 

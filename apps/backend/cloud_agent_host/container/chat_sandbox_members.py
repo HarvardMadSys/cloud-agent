@@ -635,11 +635,6 @@ class MemberExecMixin(GuestRootExec):
             '""|*[!0-9]*) ;; *) ready=1; break;; esac;; esac; fi; '
             "attempt=$((attempt + 1)); sleep 0.05; done; "
             '[ "$ready" = 1 ] || exit 125; '
-            # No process writes a receipt naming PID 0 or 1, as the census
-            # fence refuses them too (_parse_member_processes): their group
-            # is no command's, and ``kill -TERM -1`` signals every process
-            # the reaper may signal, which as Kata's guest root is all of them.
-            '[ "$pid" -gt 1 ] 2>/dev/null || { rm -f -- "$pidfile"; exit 126; }; '
             '[ "$(stat -c %u "/proc/$pid" 2>/dev/null || :)" = "$expected_uid" ] '
             '|| { rm -f -- "$pidfile"; continue; }; '
             'fields=$(sed "s/^[^)]*) //" "/proc/$pid/stat" 2>/dev/null || :); '

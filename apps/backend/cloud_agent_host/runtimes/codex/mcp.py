@@ -7,10 +7,8 @@ launch environment. No host mount or additional container capability is needed.
 The allowlist names two servers: the relay, as ``session``, and the sandbox's
 own MCP gateway, as ``sandbox`` (cloud_agent_shared.sandbox_mcp). The gateway's
 address is the same in every sandbox, so naming it never changes a policy a
-sibling Codex member is running against; the gateway itself decides, by the
-member's own gateway token, what a request may reach. A launch whose gateway
-did not start leaves the entry out of its config: the policy allows it, and
-never requires it.
+sibling Codex member is running against; the gateway itself decides, per
+member credential, what a request may reach.
 """
 
 from __future__ import annotations

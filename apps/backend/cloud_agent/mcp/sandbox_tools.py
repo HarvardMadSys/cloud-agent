@@ -9,13 +9,11 @@ owner's settings show the same tools the agent sees.
 The report is one more JSON-RPC method on the relay's own endpoint, not a
 route of its own: the relay listener serves the bare relay and nothing beneath
 it (``tests/unit/test_mcp_listener_isolation.py``). It arrives already
-authenticated, with the member's own MCP credential, which the host hands the
-gateway when it admits the member's servers (the CLI itself sends the gateway
-a token that opens the gateway alone, never this credential), and it is
-applied only to the chat that credential is running a turn for, and only to
-that chat's enabled bindings of the owner's own sandbox connections. It can
-write a tool list and nothing else: no policy, no approval, no other
-connection.
+authenticated, with the member's own MCP credential, which the gateway
+forwards from the CLI's request, and it is applied only to the chat that
+credential is running a turn for, and only to that chat's enabled bindings of
+the owner's own sandbox connections. It can write a tool list and nothing
+else: no policy, no approval, no other connection.
 
 A report is stored only when it differs from what is stored. Storing a list
 moves the connection's capability revision, and that marks every binding

@@ -26,7 +26,6 @@ from cloud_agent_host.launch.mcp_relay import McpRelayFacet
 from cloud_agent_host.launch.runtime import RuntimeFacet
 from cloud_agent_host.launch.sandbox_mcp import SandboxMcpFacet
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
-from cloud_agent_host.sandbox_mcp import gateway_token
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.shared_protocol import (
@@ -246,11 +245,7 @@ def test_every_pair_of_launches_names_what_the_hand_list_named_in_its_order():
 
 
 def test_the_trusted_steps_run_gateway_admission_before_the_runtime_and_its_helper():
-    # The browser service and gateway admission run earlier still, before the
-    # launch context is built (ResidentTransportFactory._start_services): the
-    # admission's outcome decides whether the CLI is told of the gateway.
-    assert (RuntimeFacet, InferenceFacet) == PREPARE_ORDER
-    assert BrowserFacet not in PREPARE_ORDER and SandboxMcpFacet not in PREPARE_ORDER
+    assert (BrowserFacet, SandboxMcpFacet, RuntimeFacet, InferenceFacet) == PREPARE_ORDER
 
 
 def test_each_facet_names_the_secrets_it_brings_into_the_sandbox():
@@ -260,12 +255,7 @@ def test_each_facet_names_the_secrets_it_brings_into_the_sandbox():
         "compat_token": _BASE.inference_local_token,
     }
     assert launch.facet(McpRelayFacet).secrets() == {"mcp_credential": _BASE.mcp_credential}
-    assert launch.facet(SandboxMcpFacet).secrets() == {
-        **_KEYED.secrets(),
-        # What its CLI opens the gateway with, derived from the relay's credential.
-        "sandbox_mcp_token": gateway_token(_BASE.mcp_credential),
-    }
-    assert replace(_BASE, sandbox_mcp_servers=()).facet(SandboxMcpFacet).secrets() == {}
+    assert launch.facet(SandboxMcpFacet).secrets() == _KEYED.secrets()
     assert launch.facet(GitHubRelayFacet).secrets() == {
         "github_credential": _BASE.github_credential
     }

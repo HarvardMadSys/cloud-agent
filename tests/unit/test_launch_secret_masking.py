@@ -45,7 +45,6 @@ from cloud_agent_host.launch.mcp_relay import McpRelayFacet
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.runtimes import EMPTY_RUNTIME_MCP_CONFIG, CodexRuntime, NormalizedEvent
 from cloud_agent_host.runtimes.live import driver_for
-from cloud_agent_host.sandbox_mcp import gateway_token
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
@@ -212,9 +211,6 @@ def test_launch_secrets_names_the_residency_credentials():
     assert values["mcp_credential"] == _MCP
     assert values["github_credential"] == _GITHUB
     assert values["inference_credential"] == _fake("owner-key")
-    # And the token its CLI opens the sandbox's MCP gateway with, which the
-    # host derives from the relay credential rather than handing it back.
-    assert values["sandbox_mcp_token"] == gateway_token(_MCP)
 
 
 def test_launch_secrets_leaves_a_short_value_out():

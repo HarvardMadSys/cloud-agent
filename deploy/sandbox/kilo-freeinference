@@ -37,14 +37,14 @@ MCP_SERVERS_ENV = "AGENT_MCP_SERVERS"
 #: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 
-#: The sandbox MCP gateway's own token, which only its entry, ``sandbox``,
-#: references: the gateway's address is a loopback port, so it is never sent
-#: the relay's token. Kept in step with ``SANDBOX_MCP_TOKEN_ENV`` and
-#: ``SANDBOX_MCP_SERVER_NAME`` on the host.
-SANDBOX_MCP_TOKEN_ENV = "AGENT_MCP_SANDBOX_TOKEN"
-SANDBOX_MCP_SERVER_NAME = "sandbox"
+#: How this CLI interpolates an environment variable in a config file. Checked
+#: against the pinned binary: it is a text substitution over the raw file, run
+#: before parsing, so the reference has to survive JSON encoding as plain text
+#: -- which it does, and which is why the wrong syntax here fails silently as a
+#: literal ``{env:...}`` bearer token rather than as a config error.
+_ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 
-#: Characters that cannot survive the substitution (:func:`env_reference`): a token is written
+#: Characters that cannot survive the substitution above: the token is written
 #: into the config *text* before it is parsed, so an unescaped quote or
 #: backslash would corrupt the document. Tokens this platform mints are
 #: base64url and contain neither; this guards a future format.
@@ -64,23 +64,6 @@ def plugin_sources() -> list[str]:
         sys.stderr.write("kilo-freeinference: AGENT_PLUGIN_PATHS must contain absolute paths.\n")
         raise SystemExit(64)
     return [Path(path).as_uri() for path in paths]
-
-
-def token_env(alias: str) -> str:
-    """The variable the entry ``alias`` takes its bearer token from."""
-    return SANDBOX_MCP_TOKEN_ENV if alias == SANDBOX_MCP_SERVER_NAME else MCP_TOKEN_ENV
-
-
-def env_reference(variable: str) -> str:
-    """How this CLI interpolates ``variable`` in a config file.
-
-    Checked against the pinned binary: it is a text substitution over the raw
-    file, run before parsing, so the reference has to survive JSON encoding as
-    plain text -- which it does, and which is why the wrong syntax here fails
-    silently as a literal ``{env:...}`` bearer token rather than as a config
-    error.
-    """
-    return "{env:" + variable + "}"
 
 
 def mcp_servers() -> dict[str, object]:
@@ -108,26 +91,19 @@ def mcp_servers() -> dict[str, object]:
     if not isinstance(endpoints, dict):
         sys.stderr.write(f"kilo-freeinference: {MCP_SERVERS_ENV} must be an object.\n")
         raise SystemExit(64)
-    # Each read by its own name: the relay's token, and the gateway's.
-    tokens = {
-        MCP_TOKEN_ENV: os.environ.get(MCP_TOKEN_ENV, ""),
-        SANDBOX_MCP_TOKEN_ENV: os.environ.get(SANDBOX_MCP_TOKEN_ENV, ""),
-    }
-    for alias in endpoints:
-        variable = token_env(str(alias))
-        token = tokens[variable]
-        if not token:
-            sys.stderr.write(
-                f"kilo-freeinference: {MCP_SERVERS_ENV} names {alias} but {variable} is "
-                "empty; every call would be refused.\n"
-            )
-            raise SystemExit(64)
-        if any(character in token for character in _UNSAFE_IN_TOKEN):
-            sys.stderr.write(
-                f"kilo-freeinference: {variable} contains a character that cannot survive "
-                "config interpolation.\n"
-            )
-            raise SystemExit(64)
+    token = os.environ.get(MCP_TOKEN_ENV, "")
+    if endpoints and not token:
+        sys.stderr.write(
+            f"kilo-freeinference: {MCP_SERVERS_ENV} names connections but {MCP_TOKEN_ENV} is "
+            "empty; every call would be refused.\n"
+        )
+        raise SystemExit(64)
+    if any(character in token for character in _UNSAFE_IN_TOKEN):
+        sys.stderr.write(
+            f"kilo-freeinference: {MCP_TOKEN_ENV} contains a character that cannot survive config "
+            "interpolation.\n"
+        )
+        raise SystemExit(64)
     return {
         str(alias): {
             "type": "remote",
@@ -137,10 +113,7 @@ def mcp_servers() -> dict[str, object]:
             # Use a fresh relay socket for each request. The pinned Bun client
             # can race the relay's idle close when it reuses a pooled socket;
             # retrying a failed tool request could duplicate an external write.
-            "headers": {
-                "Authorization": "Bearer " + env_reference(token_env(str(alias))),
-                "Connection": "close",
-            },
+            "headers": {"Authorization": "Bearer " + _ENV_REFERENCE, "Connection": "close"},
             # The relay speaks MCP with a job token, not OAuth. Left on, the CLI
             # would probe this platform for authorization-server metadata and
             # fail the server as unauthenticated before the first call.

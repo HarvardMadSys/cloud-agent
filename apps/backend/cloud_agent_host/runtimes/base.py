@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -29,19 +29,6 @@ from .events import RAW, NormalizedEvent, raw_payload
 # generated MCP config references this name rather than carrying the value,
 # so the credential never becomes a process argument.
 MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
-
-# Where the sandbox MCP gateway's own token is handed to the CLI, for the
-# server ``sandbox`` alone (cloud_agent_shared.sandbox_mcp). Never the relay's
-# credential: the gateway's address is a loopback port, which any member of
-# the group could try to listen on first, so what is sent there must open
-# nothing else.
-SANDBOX_MCP_TOKEN_ENV = "AGENT_MCP_SANDBOX_TOKEN"
-
-
-def mcp_token_env(server_name: str) -> str:
-    """The variable a CLI reads the bearer token for ``server_name`` from."""
-    return SANDBOX_MCP_TOKEN_ENV if server_name == SANDBOX_MCP_SERVER_NAME else MCP_TOKEN_ENV
-
 
 # Where the relay entry is handed to an image-shipped wrapper, as one JSON
 # object of ``{name: url}``.
@@ -415,19 +402,10 @@ class RuntimeMCPConfig:
     base_url: str = ""
     #: The ``mcp``-scoped token. Never the inference credential.
     credential: str = ""
-    #: The sandbox MCP gateway's token for this run, given only once the host
-    #: admitted its servers and started the gateway for this launch
-    #: (cloud_agent_host.sandbox_mcp). Never the relay's credential.
-    sandbox_credential: str = field(default="", repr=False)
-
-    @property
-    def sandbox(self) -> bool:
-        """Whether the run also reaches the sandbox's MCP gateway, as the server ``sandbox``.
-
-        Only with the gateway's own token: a run whose admission failed is not
-        told of an address that whatever listens there may be answering.
-        """
-        return bool(self.sandbox_credential)
+    #: Whether the run also reaches the sandbox's MCP gateway, as the server
+    #: ``sandbox`` (cloud_agent_shared.sandbox_mcp). The gateway checks the
+    #: same credential, so every dialect's one header serves both servers.
+    sandbox: bool = False
 
 
 EMPTY_RUNTIME_MCP_CONFIG = RuntimeMCPConfig()
@@ -544,20 +522,6 @@ class AgentRuntime:
             endpoints[SANDBOX_MCP_SERVER_NAME] = SANDBOX_MCP_URL
         return endpoints
 
-    @staticmethod
-    def mcp_tokens(config: RuntimeMCPConfig) -> dict[str, str]:
-        """The variables the MCP entries' token references read: always both.
-
-        The relay's credential, and the sandbox gateway's own token, which
-        only the entry ``sandbox`` references (:func:`mcp_token_env`). Each
-        is set even when empty, so a reference never dangles; the gateway's
-        is empty unless the run is told of the gateway.
-        """
-        return {
-            MCP_TOKEN_ENV: config.credential,
-            SANDBOX_MCP_TOKEN_ENV: config.sandbox_credential if config.server_ids else "",
-        }
-
     @classmethod
     def _mcp_endpoints(cls, config: RuntimeMCPConfig) -> dict[str, dict[str, Any]]:
         """The relay endpoint in Claude Code's own dialect and header syntax.
@@ -569,7 +533,6 @@ class AgentRuntime:
         event payload the owner can read. Verified against the real CLI: with
         the header written this way and the variable exported, the proxy
         authenticates the request and the argv carries only the placeholder.
-        The sandbox gateway's entry references its own token instead.
         """
         return {
             server_id: {
@@ -578,7 +541,7 @@ class AgentRuntime:
                 # Use the same bounded window for per-server request/tool
                 # timers and the environment's overall/idle timers.
                 "timeout": 1560000,
-                "headers": {"Authorization": f"Bearer ${{{mcp_token_env(server_id)}}}"},
+                "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
             }
             for server_id, url in cls.relay_urls(config).items()
         }
@@ -621,11 +584,11 @@ class AgentRuntime:
         """
         endpoints = self.relay_urls(config)
         env[MCP_SERVERS_ENV] = json.dumps(endpoints, sort_keys=True)
-        # The wrapper's config references these names; they have to resolve,
-        # to a token or to the empty string when the run has no such server.
-        # Setting one only sometimes would leave the reference dangling on the
-        # turns where it was absent, which is the shape a stale token hides in.
-        env.update(self.mcp_tokens(config))
+        # The wrapper's config references this name; it has to resolve, to the
+        # token or to the empty string when the run has no servers. Setting it
+        # only sometimes would leave the reference dangling on the turns where
+        # it was absent, which is the shape a stale token hides in.
+        env[MCP_TOKEN_ENV] = config.credential
 
     @staticmethod
     def _wrapper_env(model_base_url: str, credential: str) -> dict[str, str]:

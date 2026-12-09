@@ -5,16 +5,11 @@ names a refused reuse reports are recorded in that order, between the
 launch's own identity fields and its slot
 (``ResidentTransport.incompatible_fields``).
 
-**Preparation order** is :data:`PREPARE_ORDER`, the trusted steps at a
-member's first spawn. The runtime's own helpers (:class:`RuntimeFacet`)
-depend on the CLI, so its package installs them; the compatibility helper
-comes last.
-
-The sandbox's services come earlier, before the launch context is built
-(``ResidentTransportFactory._start_services``): the browser service, for
-every runtime, then sandbox MCP admission (:meth:`SandboxMcpFacet.admit`),
-whose servers may name the browser and whose outcome decides whether the CLI
-is told of the gateway.
+**Preparation order** is :data:`PREPARE_ORDER`. The browser service comes
+first, for every runtime. Sandbox MCP admission follows, and starts the
+gateway before the slot's runner, as the sandbox MCP design requires. The
+runtime's own helpers (:class:`RuntimeFacet`) depend on the CLI, so its
+package installs them; the compatibility helper comes last.
 """
 
 from __future__ import annotations
@@ -36,8 +31,13 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
-#: The trusted steps at a member's first spawn, in the order they run.
-PREPARE_ORDER: tuple[type[LaunchFacet], ...] = (RuntimeFacet, InferenceFacet)
+#: The trusted steps before a member's first spawn, in the order they run.
+PREPARE_ORDER: tuple[type[LaunchFacet], ...] = (
+    BrowserFacet,
+    SandboxMcpFacet,
+    RuntimeFacet,
+    InferenceFacet,
+)
 
 
 def launch_facets(launch: ResidentLaunch) -> tuple[LaunchFacet, ...]:

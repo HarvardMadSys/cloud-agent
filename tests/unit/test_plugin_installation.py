@@ -277,8 +277,6 @@ def test_installation_precedes_the_first_private_claude_launch(monkeypatch, fail
     manager = Mock()
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
-    # The group's services, which open() starts before the driver launches.
-    manager.exec_capture.return_value = subprocess.CompletedProcess([], 0, b"", b"")
     manager.reap_member_processes.side_effect = lambda *_args, **_kwargs: events.append("reap")
     factory = ResidentTransportFactory(manager)
     monkeypatch.setattr(claude_member, "prepare_member_state", lambda *_a: events.append("prepare"))
@@ -320,8 +318,6 @@ def test_other_runtime_installers_receive_private_env_before_launch(monkeypatch,
     manager = Mock()
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
-    # The group's services, which open() starts before the driver launches.
-    manager.exec_capture.return_value = subprocess.CompletedProcess([], 0, b"", b"")
     factory = ResidentTransportFactory(manager)
     monkeypatch.setattr(factory, "_prepare_member_state", lambda *_a: None)
 

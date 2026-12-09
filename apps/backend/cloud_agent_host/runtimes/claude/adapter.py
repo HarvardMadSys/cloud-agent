@@ -14,6 +14,7 @@ from cloud_agent_shared.subscriptions import CLAUDE_SUBSCRIPTION
 from ..base import (
     COMPAT_ORIGIN,
     EMPTY_RUNTIME_MCP_CONFIG,
+    MCP_TOKEN_ENV,
     AgentRuntime,
     ExactBaseUrl,
     MessagesBaseUrl,
@@ -292,9 +293,8 @@ class ClaudeCodeRuntime(AgentRuntime):
             # Referenced by the MCP config above rather than written into it,
             # so the job token never appears in a process argument.
             # The MCP relay's token, which is *not* the inference credential
-            # above. Two services, two scopes, two blast radii. Beside it, the
-            # sandbox gateway's own token, which only its entry references.
-            **self.mcp_tokens(mcp_config),
+            # above. Two services, two scopes, two blast radii.
+            MCP_TOKEN_ENV: mcp_config.credential,
             "ANTHROPIC_MODEL": model,
             "ANTHROPIC_SMALL_FAST_MODEL": model,
             # Every subagent runs the granted model. Since 2.1.251 this names

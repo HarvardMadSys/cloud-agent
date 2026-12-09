@@ -19,11 +19,6 @@ owner's environment:
 Neither value goes into the gateway's admission, which every slot can read
 (:meth:`SandboxMcpServer.admission`). The host hands them to the slot's runner
 alone (``cloud_agent_host.sandbox_mcp``).
-
-The member's CLI opens the gateway with a token of the gateway's own
-(:data:`SANDBOX_MCP_TOKEN_PREFIX`), never with its relay credential: the
-gateway's address is a loopback port, which any member of the group could try
-to listen on first.
 """
 
 from __future__ import annotations
@@ -41,10 +36,6 @@ if TYPE_CHECKING:
 #: The gateway's fixed loopback address, and the name the CLIs know it by.
 SANDBOX_MCP_URL = "http://127.0.0.1:47801/mcp"
 SANDBOX_MCP_SERVER_NAME = "sandbox"
-#: What every token that opens the gateway starts with
-#: (``cloud_agent_host.sandbox_mcp.gateway_token``). The gateway refuses any
-#: other, so a relay credential sent to its address opens nothing there.
-SANDBOX_MCP_TOKEN_PREFIX = "asm."
 #: The package runners a sandbox server may start with: each installs one
 #: pinned package. The gateway refuses anything else whatever it is sent.
 SANDBOX_MCP_COMMANDS = ("npx", "uvx")
