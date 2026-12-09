@@ -4,11 +4,19 @@
 import type { subscriptionSignInEn } from './subscriptionSignIn';
 
 export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, string> = {
+  'subscription.modeOffer': '自己有某个 agent 厂商的套餐？',
+  'subscription.modeUse': '用你自己的订阅运行',
+  'subscription.modeTitle': '你自己的订阅',
+  'subscription.modeDescription':
+    'agent 用你自己在其厂商处的套餐运行，而不是模型连接。对话开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
+  'subscription.modeLeave': '改用模型连接',
   'subscription.choice': '{model} · 你的 {account} 套餐',
   'subscription.choiceUnknown': '{model} · 你自己的订阅',
   'subscription.signIn': '登录 {account}',
   'subscription.signInHint':
     '此对话用你自己的 {account} 套餐运行 {agent}。请用 {agent} 自带的登录命令登录，它在这里以此对话的 agent 身份运行。登录只保存在此对话的沙箱里，本服务不会收到。沙箱运行期间登录一直有效；沙箱停止后，请在这里重新登录。',
+  'subscription.signInHintKept':
+    '此对话用你自己的 {account} 套餐运行 {agent}。请用 {agent} 自带的登录命令登录，它在这里以此对话的 agent 身份运行。本服务会加密保存该登录，供你的其他对话使用：登录一次，其他对话启动时也已登录。如需删除，请在“设置 → 模型”中忘记它。',
   'subscription.signInClaude':
     '打开它显示的链接，登录 Claude，然后把 Claude 给出的代码粘贴到终端中。',
   'subscription.signInCodex':
@@ -17,4 +25,11 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.signInMuse': '打开它显示的链接，用你的 Meta 账号登录，然后批准它显示的代码。',
   'subscription.signInAntigravity':
     '打开它显示的链接，用你的 Google 账号登录，然后把 Google 给出的代码粘贴到终端中。',
+  'subscription.keptTitle': '为你的对话保存的登录',
+  'subscription.keptDescription':
+    '你曾在某个对话中用 agent 自带的登录命令登录这些账号。本服务会加密保存这次登录，让你在该 agent 上的其他对话启动时即已登录。忘记某个登录即可将其删除：仍持有它的对话会在其 agent 下次启动时丢弃它，你需要在那里重新登录。',
+  'subscription.keptItem': '{agent} · 你的 {account} 套餐',
+  'subscription.keptForget': '忘记',
+  'subscription.keptForgetLabel': '忘记你在 {agent} 上的 {account} 登录',
+  'subscription.keptForgetFailed': '无法忘记该登录，请重试。',
 };

@@ -1,4 +1,4 @@
-"""Migration-chain hygiene: one head, unique numbers, and no orphaned tables.
+"""Migration-chain hygiene: one head, unique numbers, no orphaned tables, no undocumented ones.
 
 Both failure modes are quiet, which is why they are pinned:
 
@@ -122,6 +122,15 @@ def _baseline_text() -> str:
 
 def _live_tables() -> set[str]:
     """Tables standing after the last revision, computed by replaying the chain."""
+    return set(_replay())
+
+
+def _replay() -> dict[str, str]:
+    """Each table standing after the last revision, and the file under ``versions/`` creating it.
+
+    That file is the baseline part for a table the baseline creates, and the
+    revision's own file for a table a later revision creates.
+    """
     chain = _chain()
     ordered: list[str] = []
     done: set[str] = set()
@@ -135,15 +144,24 @@ def _live_tables() -> set[str]:
             progressed = True
         assert progressed, "the migration chain has a cycle or a missing parent"
 
-    live: set[str] = set()
+    live: dict[str, str] = {}
     for revision in ordered:
         path = chain[revision][0]
-        body = _baseline_text() if not chain[revision][1] else _upgrade_text(path)
-        for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
-            live.add(match.group(1))
-        # One DROP may name several tables, as tables that reference each other must.
-        for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
-            live.difference_update(re.split(r"\s*,\s*", match.group(1)))
+        sources = (
+            [(path.name, _upgrade_text(path))]
+            if chain[revision][1]
+            else [
+                (f"{BASELINE_PARTS.name}/{part.name}", part.read_text(encoding="utf-8"))
+                for part in sorted(BASELINE_PARTS.glob("*.py"))
+            ]
+        )
+        for source, body in sources:
+            for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
+                live[match.group(1)] = source
+            # One DROP may name several tables, as tables that reference each other must.
+            for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
+                for table in re.split(r"\s*,\s*", match.group(1)):
+                    live.pop(table, None)
     return live
 
 
@@ -291,3 +309,41 @@ def test_the_replay_reads_the_baseline_parts() -> None:
     """The baseline's revision file holds no DDL; reading only it would miss every table."""
     assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
     assert "agent_mcp_transport_sessions" in _live_tables()
+
+
+# ── the schema page ───────────────────────────────────────────────────────
+
+SCHEMA_PAGE = REPO / "docs/developer/database-schema.md"
+
+
+def test_the_schema_page_describes_every_table_the_chain_leaves() -> None:
+    """The schema page has one row for each live table, and none for a dropped one.
+
+    It is where a reader looks up what a table is for, and each row ends with
+    the file under ``versions/`` whose statement creates the table: a baseline
+    part, or a later revision. A table added without a row is invisible there,
+    and a row left for a dropped table describes a schema that no longer exists.
+    """
+    page = SCHEMA_PAGE.relative_to(REPO)
+    rows = re.findall(
+        r"^\| `(agent_\w+)` \|.*\| `([\w/.]+)` \|$",
+        SCHEMA_PAGE.read_text(encoding="utf-8"),
+        re.M,
+    )
+    counts = collections.Counter(table for table, _ in rows)
+    twice = sorted(table for table, count in counts.items() if count > 1)
+    assert not twice, f"{page} has more than one row for: {twice}"
+    live = _replay()
+    missing = sorted(set(live) - set(counts))
+    assert not missing, (
+        f"{page} has no row for these tables. Add `| `<table>` | <what a row is> | "
+        f"`<file that creates it>` |` to the section for their area: {missing}"
+    )
+    dropped = sorted(set(counts) - set(live))
+    assert not dropped, (
+        f"{page} describes tables the chain drops or never creates; remove their rows: {dropped}"
+    )
+    wrong = sorted(
+        f"{table} names {named}, not {live[table]}" for table, named in rows if live[table] != named
+    )
+    assert not wrong, f"{page} names the wrong file for: {wrong}"

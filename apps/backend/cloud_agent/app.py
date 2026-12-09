@@ -261,6 +261,7 @@ def create_app() -> FastAPI:
         file_activity,
         host_profiling,
         hosts,
+        kept_logins,
         mcp_connections,
         model_connections,
         model_sign_in,
@@ -326,6 +327,7 @@ def create_app() -> FastAPI:
     app.include_router(agent_memory.router)
     app.include_router(user_profile.router)
     app.include_router(model_connections.router)
+    app.include_router(kept_logins.router)
     app.include_router(model_sign_in.router)
     app.include_router(teams.router)
     app.include_router(uploads.router)

@@ -3298,7 +3298,15 @@ may offer this is the vendor's decision, not this setting's. As read on
 A deployment never pays for an owner's subscription use: never list a model it
 pays for as a subscription, and never share one owner's login with another.
 
-**How an owner signs in.** The composer lists the offered models as
+**How an owner signs in.** New task keeps these agents in a mode of their own.
+Below the composer, **Run on your own subscription** switches to it, and a box
+above the composer then says that the agent runs on the owner's plan and signs
+in from the chat's **Terminal** tab, with **Use a model connection instead** to
+switch back. The other mode lists no plan model and none of the agents only a
+plan runs (Grok Build, Muse Code and Antigravity), and still asks an owner with
+no model connection to set one up. New task opens in the mode
+the owner's default model runs in, and a follow-up offers only models of the
+kind its chat runs on. The subscription mode lists the offered models as
 *model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
 plan*, *model · your Meta plan* or *model · your Google plan*. They run at Auto
 reasoning only, the agent choosing its own level, except Antigravity's Gemini
@@ -3340,7 +3348,8 @@ offered on a subscription.
 `/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID
 can open and which is not part of the sandbox's disk. No checkpoint, lifecycle
 archive, deletion backup or Fork copy carries it out of the sandbox, and the
-control plane never sees it: the terminal relays keystrokes and output, which
+control plane never sees it unless the deployment keeps it (below): the
+terminal relays keystrokes and output, which
 it keeps in memory for replay and does not log. Claude Code is pointed there
 with `CLAUDE_SECURESTORAGE_CONFIG_DIR`; Codex's `$CODEX_HOME/auth.json` is a
 link there; Grok Build is given its login file there with `GROK_AUTH_PATH`, and
@@ -3363,12 +3372,69 @@ deleted chat held may next run another chat, under the same UID. Account
 details the CLI keeps beside its settings (such as the account's email) stay
 in that home.
 
-So a sign-in lasts while the chat's sandbox runs. After the sandbox stops (by
-default after 30 idle minutes) or moves to another host, the next turn asks the
-owner to sign in again. Each chat signs in for itself. A turn on a subscription
+So, unless the deployment keeps the agent's sign-ins (below), a sign-in lasts
+while the chat's sandbox runs, and each chat signs in for itself. After the
+sandbox stops (by default after 30 idle minutes) or moves to another host, the
+next turn asks the owner to sign in again. A turn on a subscription
 cannot be forked yet, so it offers no Fork and no side chat: a Fork child is a
 new chat, which needs its own sign-in before its CLI can start, and a Fork
 starts the child's CLI at once.
+
+**Keeping a sign-in across an owner's chats.** For Codex, Grok Build and Muse
+Code, an administrator can also switch on keeping each owner's sign-in across
+their chats (**Keep owners' Codex sign-ins across their chats**, and the same
+for the other two), off by default. An owner then signs in once, in any chat on
+the agent, and their other chats on it start signed in
+([design](../agents/specs/2026-12-09-kept-subscription-sign-in.md)). Claude
+Code and Antigravity have no such switch: Anthropic forbids a third party to
+store Claude.ai credentials or session tokens, and Google forbids using
+Antigravity's credentials outside the Antigravity runtime. Keeping a sign-in
+means that this service stores the owner's vendor credential and writes it into
+other sandboxes, so read the vendor's terms for that too: OpenAI's approval of
+a hosted service has to cover it, xAI publishes nothing on it, and Meta's
+written permission comes first.
+
+1. The owner signs in from a chat's **Terminal** tab, which says that this
+   service keeps the sign-in for their other chats. At the end of the chat's
+   next turn, while the turn still holds its lease, the host reads the login
+   file as the chat's member: Codex's and Grok Build's `auth.json`, or Muse
+   Code's `muse/auth.json`, in the chat's login directory, as a regular file of
+   at most 64 KiB, and nothing else there. It sends the file to the control
+   plane, which keeps one copy per owner and agent, encrypted with
+   `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under its own domain.
+2. A later turn of any of the owner's chats on the agent carries the copy to
+   its host, which writes it into that chat's login directory, as the chat's
+   member, before the status check and the CLI start. The chat starts signed
+   in.
+3. When the CLI refreshes its sign-in, the end of the turn sends the refreshed
+   file, and the control plane takes it in place of the copy the chat started
+   from. Where another chat's refresh or sign-in came first, the other chat's
+   copy stands, and this chat takes it at its next start. A sign-in made in any
+   chat's **Terminal** tab replaces the copy, whatever the other chats hold.
+
+A sign-in made while the switch was off, or before kept sign-ins existed, was
+made when the tab said that this service never receives it, and it never does:
+the host does not read it for keeping, and a kept copy never replaces it.
+
+**Settings → Models** lists each agent whose sign-in is kept for the owner, by
+the account it signs in to, with **Forget**, which deletes the copy. Each chat
+that still holds the copy drops it when its agent next starts, and the owner
+signs in there again. Turning an agent's switch off deletes every owner's copy
+too, and each chat that holds one drops it when its agent next starts. Pausing
+the agent's subscription, or saving its models empty, deletes nothing. No route
+returns a copy. A new encryption key leaves the stored copies unreadable, so an
+owner's new chats ask for a sign-in until a chat that still holds its copy
+gives it again at the end of a turn.
+
+With keeping on, an owner also accepts that anything that runs as the member of
+any one of their chats on the agent can change the sign-in that all their other
+chats start with. Two chats that refresh the same copy may sign one of them out
+until its next start, where the vendor accepts each refresh token only once.
+Muse Code's `muse/auth.json` alone has not been checked with a signed-in Meta
+account: if Muse Code keeps more of its sign-in elsewhere in its configuration
+directory, a chat that takes the copy still asks for a sign-in. On every
+upgrade of an agent whose sign-ins are kept, check that its sign-in is still
+that one file.
 
 **What an owner accepts.** The CLI holds the login while it runs, so anything
 that runs as the chat's member during a turn (the agent's own commands, or code

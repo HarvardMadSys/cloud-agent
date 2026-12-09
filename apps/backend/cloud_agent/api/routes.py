@@ -1,7 +1,7 @@
 """The agent API's single mount point: surface routers behind one prefix.
 
 The handlers live in the surface modules this mounts — ``worker_events``,
-``worker``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
+``worker``, ``kept_logins``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
 ``prompt_rewrite``, ``catalog``, ``turns`` and ``workspace`` — each owns its
 own prefix, its own dependencies and the capabilities it reaches the store for.
 This module exists so that ``app.py`` mounts one router, and so that the
@@ -36,6 +36,7 @@ from cloud_agent.api import (
     changes,
     config,
     jobs,
+    kept_logins,
     prompt_rewrite,
     source_control,
     threads,
@@ -56,6 +57,7 @@ router = APIRouter()
 SURFACE_ROUTERS = (
     worker_events.router,
     worker.router,
+    kept_logins.worker_router,
     threads.router,
     changes.router,
     config.router,

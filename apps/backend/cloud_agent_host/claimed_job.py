@@ -7,11 +7,15 @@ process, or heartbeat orchestration.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, fields
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import ValidationError
+
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, validate_sandbox_plugins
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer, parse_sandbox_mcp_servers
@@ -38,6 +42,38 @@ def _snapshot_ref(raw: Any) -> EnvironmentSnapshotRef | None:
     try:
         return EnvironmentSnapshotRef.model_validate(raw)
     except ValueError:
+        return None
+
+
+logger = logging.getLogger("cloud_agent_host.claimed_job")
+
+
+def _kept_login(raw: object) -> KeptLogin | None:
+    """The claim's kept sign-in; ``None``, with a warning, where this host cannot read it.
+
+    A control plane newer than this host may keep another agent's sign-in, or
+    say something of one this host does not know. The turn then runs on its
+    chat's own sign-in, as with nothing kept, instead of failing its claim.
+    Only where the claim was not understood is logged: its file is the
+    owner's credential.
+    """
+    if not raw:
+        return None
+    try:
+        return KeptLogin.model_validate(raw)
+    except ValidationError as exc:
+        logger.warning(
+            "the claim's kept sign-in was not understood; the turn runs on its chat's own",
+            extra={
+                "event": "kept_login_not_understood",
+                "fields": sorted(
+                    {
+                        ".".join(str(part) for part in error["loc"]) or "kept_login"
+                        for error in exc.errors(include_url=False, include_input=False)
+                    }
+                ),
+            },
+        )
         return None
 
 
@@ -77,6 +113,10 @@ class ClaimedJob:
     # only for an environment test, which runs no agent. Its key is the
     # member's credential.
     model_connection: ModelConnectionAccess | None = field(default=None, repr=False)
+    # On a subscription whose sign-in the deployment keeps across its owner's
+    # chats: what is kept for the owner, the login file included, put in the
+    # chat before its CLI starts (cloud_agent_host.kept_logins). None otherwise.
+    kept_login: KeptLogin | None = field(default=None, repr=False)
     # Explicit CLI plugins installed in this chat's private member state.
     plugins: list[dict[str, str]] = field(default_factory=list)
     # Read-only, single-repo, short-lived: what the runner clones with. Never
@@ -146,6 +186,7 @@ class ClaimedJob:
             model_connection=ModelConnectionAccess.model_validate(body["model_connection"])
             if body.get("model_connection")
             else None,
+            kept_login=_kept_login(body.get("kept_login")),
             plugins=plugins,
             runtime=body["runtime"],
             model=body["model"],

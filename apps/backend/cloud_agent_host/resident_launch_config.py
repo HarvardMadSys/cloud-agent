@@ -20,6 +20,9 @@ from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_shared.environment import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     BoundEnvironment,
 )
+from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    KeptLogin,
+)
 from cloud_agent_shared.model_connections import (
     MAX_BASE_URL_CHARS,
     MODEL_RELAY_URL_ENV,
@@ -79,6 +82,10 @@ class SharedResidentLaunchConfig(BaseModel):
     # ``"1"`` on its owner's own vendor sign-in: the CLI runs on the login in
     # its member's home, with no key, relay or translation.
     inference_subscription: Literal["", "1"] = ""
+    # On a subscription whose sign-in the deployment keeps: what is kept for
+    # the owner, the login file included, taken into the member's login dir
+    # before its CLI starts. Not fixed at process start; never in a repr.
+    kept_login: KeptLogin | None = Field(None, repr=False)
 
 
 def model_relay_url() -> str:
@@ -125,6 +132,10 @@ def resident_launch(
         body.inference_relayed or body.inference_client_protocol or body.credential
     ):
         raise SandboxError("a subscription launch carries no key, relay or translation")
+    if body.kept_login is not None and (
+        not body.inference_subscription or body.kept_login.runtime != body.runtime_id
+    ):
+        raise SandboxError("a kept sign-in comes only with its own agent's subscription")
     return ResidentLaunch(
         thread_id=thread_id,
         runtime_id=body.runtime_id,
@@ -164,4 +175,5 @@ def resident_launch(
         inference_client_protocol=body.inference_client_protocol,
         inference_local_token=body.inference_local_token,
         inference_subscription=body.inference_subscription,
+        kept_login=body.kept_login,
     )

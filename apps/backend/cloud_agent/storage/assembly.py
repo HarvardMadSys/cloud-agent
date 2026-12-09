@@ -63,6 +63,7 @@ from cloud_agent.storage.repositories import (
     PostgresSkillRepository,
     PostgresSourceControlRepository,
     PostgresSshServerRepository,
+    PostgresSubscriptionLoginRepository,
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresUserProfileRepository,
@@ -121,6 +122,7 @@ if TYPE_CHECKING:
         SkillRepository,
         SourceControlRepository,
         SshServerRepository,
+        SubscriptionLoginRepository,
         TeamAdminQueries,
         TeamRepository,
         UserProfileRepository,
@@ -199,6 +201,9 @@ class Storage:
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers: SshServerRepository = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
+        self.subscription_logins: SubscriptionLoginRepository = PostgresSubscriptionLoginRepository(
+            pool
+        )
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights: PostgresWorkInsightsRepository = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)

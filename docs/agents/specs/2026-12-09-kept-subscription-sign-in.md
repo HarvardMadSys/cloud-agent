@@ -1,0 +1,88 @@
+# Keeping an owner's subscription sign-in across their chats
+
+- **Date**: 2026-12-09.
+- **Status**: Implemented for Codex, Grok Build and Muse Code, each behind a switch of its own, off by default. Never for Claude Code or Antigravity.
+- **Builds on**: [running an agent on its owner's own subscription](2026-12-05-subscription-sign-in.md), where each chat signs in for itself and the login lasts while the chat's sandbox runs.
+
+## Decision
+
+Owners asked for one sign-in per account instead of one per sandbox. A sign-in lasted while the chat's sandbox ran, so every new chat, every stop after 30 idle minutes and every move to another host asked for another.
+
+So, where an administrator switches it on for an agent, Cloud Agent keeps each owner's sign-in to it, encrypted, and writes it into the owner's other chats before their CLI starts. The login stays the CLI's own: the CLI's own login command makes it, in a chat's sandbox. Only the one file holding it travels: Codex's and Grok Build's `auth.json`, and Muse Code's `muse/auth.json`.
+
+**Never for Claude Code or Antigravity.** Anthropic forbids a third party to collect, store or intermediate Claude.ai credentials or session tokens. Google forbids using Antigravity's credentials (such as its OAuth tokens) in software outside the Antigravity runtime ([operations](../../developer/operations.md#bring-your-own-subscription)). Neither agent has the switch. For the others, OpenAI asks a hosted service to be approved before it offers ChatGPT sign-ins, xAI says nothing either way, and Meta's terms call for its written permission before Muse Code serves anyone else. An administrator reads those terms before switching one on.
+
+**Only a sign-in made to be kept.** Before the owner signs in, a chat's Terminal tab says whether the sign-in is kept for their other chats or stays in the chat's sandbox. A sign-in made where nothing was kept, or before keeping existed, was made under "this service never receives it", so the service never does receive it. The host never reads it for keeping, and a kept sign-in never replaces it.
+
+**Not chosen: a login that survives a stop, per chat** (the first design's deferred option). It would keep a chat signed in after a stop, but each new chat would still ask for a sign-in, and that is what owners asked to end.
+
+**Not chosen: keeping the CLI's whole state.** Only the login file is kept. A CLI's settings, sessions and account details stay in the chat, so nothing that a repository or a turn writes there reaches another chat, except the login itself.
+
+**Not chosen: a 409 for a refused copy.** The host reads a 409 from the control plane as a lost lease and stops the turn. So a refresh that another chat replaced first is answered 200 with `kept: false`.
+
+## The protocol
+
+Beside the login, in the member's login directory on its tmpfs, the chat's *marker* (`.kept-login`) says where the login comes from:
+
+| Marker | The chat's login |
+|---|---|
+| a kept file's SHA-256 | descends from that kept file: the one the chat last took from the control plane or gave it |
+| `new` | a sign-in the owner made in the chat's Terminal while the deployment kept the agent's sign-ins, not given yet |
+| none | the chat's own, made where nothing was kept: never read for keeping, never replaced |
+
+A Terminal sign-in sets the marker once the CLI's login command succeeds. The marker is `new` where the control plane says the deployment keeps the agent's sign-ins (`keep` on the terminal's sign-in), and there is none where it does not. A login command that fails leaves the marker as it was. Where the deployment keeps nothing for the agent, a claim carries no `kept_login`, and the host neither reads nor writes a login.
+
+**Out, at the end of a turn.** While the turn still holds its lease and its member, the host reads the login as the member. It reads only the one file, as a regular file of at most 64 KiB, and sends it only whole: a JSON object, as every CLI's login file is. A file cut short because its CLI was rewriting it as it was read is left for the next turn's end.
+
+- A new sign-in is sent with no base.
+- A login that descends from a kept file is sent once it differs from that file (the CLI refreshed it), with that file's SHA-256 as its base.
+
+The control plane stores the copy encrypted, under the user credential key in a domain of its own (`cloud-agent/subscription-login/v1`), one row per owner and agent. It decides by compare-and-swap. It takes a copy with no base, or one whose base is the stored copy's SHA-256, and answers `kept: true`; the host then marks the chat with the copy's SHA-256. It refuses any other copy (`kept: false`), because another chat's refresh or sign-in came first, and the marker stays as it was.
+
+The row remembers the SHA-256s of the last 32 copies it held. One of them given again changes nothing and is answered `kept: true`. That happens when a chat's marker was not written after the control plane took its copy, or the answer was lost. The chat marks the copy, and its next start restores the kept one or drops it. Sent again with no base and stored, the stale copy would undo a Forget or a newer refresh. The kept copy itself, given again, is stored again, which re-encrypts it after a key change.
+
+**In, before the CLI starts.** This happens once per process, after the slot's reap and before the CLI's status check. The claim carries what the control plane holds (`kept_login`: `kept` with the file, `forgotten`, `none`, or `off`), and the host applies `kept_login_action`:
+
+| Held | The chat's login | What the host does |
+|---|---|---|
+| kept | none, or one that descends from an older kept file | writes the kept file and marks it (`restore`) |
+| kept | the kept file itself | marks it (`mark`) |
+| kept | a refresh of the kept file, a new sign-in, or the chat's own | nothing |
+| forgotten | one that descends from a kept file, refreshed or not | removes it and its marker (`forget`) |
+| forgotten | a new sign-in, or the chat's own | nothing: a new sign-in is kept at the end of the turn |
+| none | one that descends from a kept file | marks it `new` (`renew`), so it is kept again; a marker with no login left goes (`forget`) |
+| off | one that descends from a kept file, refreshed or not | removes it and its marker (`forget`) |
+| off | a new sign-in, or the chat's own | nothing; and the end of the turn gives nothing |
+
+`none` means the owner has no row, or the row no longer decrypts (after a key change). `off` means that the deployment does not keep the agent's sign-ins now: its switch is off, or the agent's subscription is paused.
+
+**Forget.** Settings → Models lists each agent whose sign-in is kept for the owner, with **Forget**. Forget clears the row's copy and leaves the row as a tombstone. Turning an agent's switch off does the same to every owner's row for that agent; pausing the agent's subscription forgets nothing. While keeping is off, claims say so (`off`): a chat that holds a copy drops it at its CLI's next start, and no turn's end gives anything. A refresh that a chat sends after a Forget names a base that the tombstone refuses.
+
+## What Cloud Agent does
+
+- **Settings.** `subscription.<agent>.keep_sign_in` for Codex, Grok Build and Muse Code, beside the agent's other subscription settings, off by default. Saving settings forgets every owner's sign-in to an agent whose switch is off.
+- **Storage.** `agent_subscription_logins` (migration 0145) holds the owner, the agent, the encrypted file and its SHA-256 (both, or neither for a tombstone), the SHA-256s of the last 32 copies it held, and when the row changed. An upload is fenced by the attempt's live lease, as every host write is, and taken only for a job on that agent's subscription.
+- **Claim.** A claim of a turn on a kept agent's subscription carries `kept_login`, which no repr shows. The host's redactor masks the file whole, line by line, and each of its long string values.
+- **Routes.**
+  - For the host: `POST /v1/agent/worker/jobs/{id}/subscription-login`.
+  - For the owner: `GET /v1/agent/subscription-logins` (the agent, the account and when, never the file) and `DELETE /v1/agent/subscription-logins/{runtime}`.
+  - `/v1/agent/config` lists the kept agents as `kept_sign_in_runtimes`.
+- **Host.**
+  - The sandbox manager's `POST /shared-sandboxes/{thread}/kept-login` reads or marks a member's login, under the turn's lease and never while a turn runs.
+  - Every step runs as the member, from `/`, with the file on stdin or stdout, never in an argument or the environment.
+  - A link where the file or its directory should be is replaced, never followed.
+  - A claim's `kept_login` that the host cannot read (a newer control plane's) is dropped with a warning that names no value. The turn runs on its chat's own sign-in.
+- **Web app.** The chat's Terminal tab says that the sign-in is kept for the owner's other chats, and where to forget it. Settings → Models lists the kept sign-ins, with Forget.
+
+## Risks accepted
+
+- **One chat can change every chat's sign-in.** Anything that runs as the member of one of the owner's chats can rewrite the login file, and the end of the turn keeps the rewritten file for the owner's other chats. As before, it can also send the login out.
+- **Concurrent refreshes.** Two chats that refresh the same kept file each get a new login from the vendor. The first to end its turn is kept, and the other chat takes it at its next start. A vendor that rotates refresh tokens may sign that other chat out until then.
+- **The latest sign-in wins.** A sign-in in any chat replaces the kept one, whatever the other chats hold.
+- **Forget takes effect at each chat's next CLI start**, not at once. A running chat keeps using the copy it holds until then.
+- **Muse Code's login file alone** has not been checked with a signed-in Meta account. If Muse Code needs more of its configuration directory to stay signed in, a chat that takes the kept file still asks for a sign-in.
+- **The vendors' terms.** Keeping a sign-in means that this service stores the owner's vendor credential and writes it into other sandboxes, which a vendor's terms may not allow for a hosted service. Each switch is off by default, and its description says so.
+
+## Follow-ups
+
+- **One-click sign-in from a failed turn.** A **Sign in** on the message that failed with `subscription_sign_in_required`. It opens the chat's Terminal with the login running, and sends the message again once the login succeeds. It would serve every agent, and Claude Code and Antigravity, whose sign-ins are never kept, most of all.

@@ -914,6 +914,45 @@ class _SharedLiveAttempt:
         self.launch = launch
         self._record_resident(resident_descriptor, resident_call)
 
+    def _give_kept_login(self, supervisor: SandboxManagerClient, token: str) -> None:
+        """Give the control plane the chat's login when it changed in this chat.
+
+        Only on a subscription whose sign-in the deployment keeps: the claim
+        carried what was kept. Copied out while this turn still holds the
+        member, marked once the control plane has kept it. Anything but a
+        lost lease leaves the chat's own login as it is, and the next turn's
+        end gives it again; only the error's type is logged.
+        """
+        job = self.job
+        if job.kept_login is None or not job.kept_login.keeping:
+            return
+        try:
+            copy = supervisor.capture_kept_login(job.thread_id, token=token)
+            if not copy.get("changed"):
+                return
+            kept = self.control.keep_subscription_login(
+                runtime=job.kept_login.runtime,
+                content=str(copy["content"]),
+                base_digest=copy.get("base"),
+            )
+            if kept:
+                supervisor.mark_kept_login(job.thread_id, token=token, digest=str(copy["digest"]))
+            logger.info(
+                "chat sign-in given to the control plane",
+                extra={"event": "kept_login_given", "job_id": job.job_id, "kept": kept},
+            )
+        except LeaseLost:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "chat sign-in was not given to the control plane",
+                extra={
+                    "event": "kept_login_not_given",
+                    "job_id": job.job_id,
+                    "error_type": type(exc).__name__,
+                },
+            )
+
     def _resident_launch(self) -> ResidentLaunch:
         job = self.job
         slot_id = int(
@@ -940,6 +979,9 @@ class _SharedLiveAttempt:
             sandbox_mcp_servers=job.sandbox_mcp_servers if job.mcp_bindings else (),
             slot_id=slot_id,
             residency_generation=int(self.running.get("residency_generation") or 0),
+            # A probe never carries the kept sign-in: only a process opened
+            # below takes it in (``_open_resident``).
+            kept_login=None,
             **model_connection_launch(job),
         )
 
@@ -975,6 +1017,9 @@ class _SharedLiveAttempt:
             credential=credential,
             mcp_credential=mcp_credential,
             residency_generation=int(residency["generation"]),
+            # Only to a process about to start: a probe borrows a live one,
+            # which took what was kept when it started.
+            kept_login=job.kept_login,
             **residency_github_launch(job.repo, residency),
         )
         # The claim's values built the redactor before the residency existed;
@@ -1169,6 +1214,7 @@ class _SharedLiveAttempt:
         supervisor, token = self._acquired()
         job = self.job
         self.stage = _stage(self.measurement, "settlement")
+        self._give_kept_login(supervisor, token)
         local_settle = _retry_lifecycle_receipt(
             "supervisor_settlement_retry",
             job.job_id,

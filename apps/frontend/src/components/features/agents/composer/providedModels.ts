@@ -31,6 +31,50 @@ export function subscriptionSources(config: AgentConfigApi | null): Subscription
 }
 
 /**
+ * The new-task composer's two modes. `models` runs on a model connection, the
+ * owner's own or one the deployment provides; `subscription` runs an agent on
+ * its owner's own plan with the agent's vendor. Few owners bring one, so the
+ * first mode lists none of it, and the second lists nothing else.
+ */
+export type ComposerMode = 'models' | 'subscription';
+
+/** The mode a choice's source belongs to. */
+export function sourceMode(connectionId: string | null | undefined): ComposerMode {
+  return isSubscriptionId(connectionId) ? 'subscription' : 'models';
+}
+
+/**
+ * The agents a mode offers, in the deployment's order: in `subscription`, the
+ * ones some subscription runs; in `models`, every agent but those only a
+ * subscription runs.
+ */
+export function modeRuntimes(config: AgentConfigApi | null, mode: ComposerMode): string[] {
+  const runtimes = config?.runtimes ?? [];
+  if (mode === 'subscription') {
+    const offered = new Set(
+      subscriptionSources(config).flatMap((source) => Object.values(source.model_runtimes).flat()),
+    );
+    return runtimes.filter((runtime) => offered.has(runtime));
+  }
+  const signInOnly = new Set(config?.sign_in_only_runtimes ?? []);
+  return runtimes.filter((runtime) => !signInOnly.has(runtime));
+}
+
+/**
+ * The mode the composer shows: the one the owner chose, else the one their
+ * default model's source belongs to. Never `subscription` once a loaded
+ * config offers no agent on one.
+ */
+export function composerMode(
+  config: AgentConfigApi | null,
+  chosen: ComposerMode | null,
+): ComposerMode {
+  const mode = chosen ?? sourceMode(config?.default_model_connection_id);
+  if (mode === 'subscription' && config && !modeRuntimes(config, mode).length) return 'models';
+  return mode;
+}
+
+/**
  * The subscription a chat runs on, while this deployment offers it for the
  * chat's agent: what its sign-in is named by. `undefined` for any other source.
  */
@@ -45,6 +89,15 @@ export function chatSubscription(
       source.id === connectionId &&
       Object.values(source.model_runtimes).some((runtimes) => runtimes.includes(runtime)),
   );
+}
+
+/**
+ * Whether this deployment keeps the owner's sign-in to `runtime`'s vendor for
+ * their other chats: one sign-in, in any chat, signs in the rest. False on an
+ * older server, which never keeps one.
+ */
+export function keepsSignIn(config: AgentConfigApi | null, runtime: string): boolean {
+  return (config?.kept_sign_in_runtimes ?? []).includes(runtime);
 }
 
 /** The provided sources on offer; none where model connections are switched off. */

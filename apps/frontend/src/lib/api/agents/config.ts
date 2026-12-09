@@ -98,6 +98,18 @@ export interface AgentConfigApi {
    * Missing from a server that has none.
    */
   subscription_sources?: SubscriptionModelSourceApi[];
+  /**
+   * The agents among `runtimes` that run only on their owner's own vendor
+   * subscription (Grok Build): no connection can run them. Missing from an
+   * older server.
+   */
+  sign_in_only_runtimes?: string[];
+  /**
+   * The agents among `subscription_sources` whose owner sign-in this
+   * deployment keeps across the owner's chats: signed in once, in any chat,
+   * the others start signed in. Missing from an older server.
+   */
+  kept_sign_in_runtimes?: string[];
   /** Whether this deployment lets owners add and run on their own connections. */
   model_connections_enabled: boolean;
   /**

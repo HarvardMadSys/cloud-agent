@@ -19,6 +19,13 @@ ADMIN = {"Authorization": "Bearer test-settings-admin"}
 SECRET = "private-settings-credential"
 
 
+class NoKeptLogins:
+    """Saving settings forgets the kept sign-ins of every agent no longer kept: none here."""
+
+    async def purge_logins(self, *, runtimes: list[str]) -> int:
+        return 0
+
+
 class FakeSettings:
     def __init__(self) -> None:
         self.revision = 4
@@ -101,7 +108,9 @@ async def settings_api(monkeypatch):
     )
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -142,7 +151,9 @@ async def test_recovery_access_can_read_missing_setup_before_any_sign_in(monkeyp
     repository = FakeSettings()
     repository.values = {}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=FakeAudit())
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=FakeAudit(), subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     try:
@@ -246,7 +257,9 @@ async def test_a_refused_value_names_its_setting_and_what_it_takes(monkeypatch) 
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     repository, audit = FakeSettings(), FakeAudit()
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -369,7 +382,9 @@ async def test_real_registry_encrypts_secrets_and_exposes_only_configured_status
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = {"max_attempts": 3}
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     install_admin_no_store(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -506,7 +521,9 @@ async def test_renamed_manager_credential_updates_preserve_storage_and_redact_au
     repository.values = settings.encode_changes({"sandbox_manager_token": "previous-" + SECRET})
     previous_ciphertext = repository.values["workspace_broker_token"]["ciphertext"]
     app = FastAPI()
-    app.state.storage = SimpleNamespace(settings=repository, audit=audit)
+    app.state.storage = SimpleNamespace(
+        settings=repository, audit=audit, subscription_logins=NoKeptLogins()
+    )
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(

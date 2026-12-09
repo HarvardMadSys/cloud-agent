@@ -19,16 +19,16 @@ The downgrade deletes any codes of the two purposes, which only this release
 asks for and which expire within minutes, and accepts the earlier purposes
 alone.
 
-Revision ID: 0145_owner_phone_code_purposes
-Revises: 0144_model_account_handles
+Revision ID: 0146_owner_phone_code_purposes
+Revises: 0145_subscription_logins
 """
 
 from __future__ import annotations
 
 from alembic import op
 
-revision = "0145_owner_phone_code_purposes"
-down_revision = "0144_model_account_handles"
+revision = "0146_owner_phone_code_purposes"
+down_revision = "0145_subscription_logins"
 branch_labels = None
 depends_on = None
 

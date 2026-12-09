@@ -8,13 +8,17 @@ import {
 } from '@/test/connectionConfig';
 import {
   chatSubscription,
+  composerMode,
   findSource,
   hasRunnableProvidedModel,
   isProvidedId,
   isSubscriptionId,
+  keepsSignIn,
   leadingProvidedSource,
   modelSetupRequired,
+  modeRuntimes,
   providedSources,
+  sourceMode,
   subscriptionSources,
   usageSourceKey,
 } from './providedModels';
@@ -146,5 +150,75 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(chatSubscription(loaded, 'sub_codex', 'codex')).toBeUndefined();
     expect(chatSubscription(loaded, TEST_PROVIDED, 'claude-code')).toBeUndefined();
     expect(chatSubscription(loaded, 'sub_claude-code', undefined)).toBeUndefined();
+  });
+
+  it('say whose sign-in the deployment keeps for the owner’s other chats', () => {
+    const keeping = config({ kept_sign_in_runtimes: ['codex', 'grok'] });
+    expect(keepsSignIn(keeping, 'codex')).toBe(true);
+    expect(keepsSignIn(keeping, 'claude-code')).toBe(false);
+    expect(keepsSignIn(config(), 'codex')).toBe(false);
+    expect(keepsSignIn(null, 'codex')).toBe(false);
+  });
+});
+
+describe('the new-task composer’s own-subscription mode', () => {
+  const claude = {
+    id: 'sub_claude-code',
+    name: 'Claude',
+    agent: 'Claude Code',
+    models: ['opus'],
+    model_runtimes: { opus: ['claude-code'] },
+    model_efforts: {},
+  };
+  const grok = {
+    id: 'sub_grok',
+    name: 'Grok',
+    agent: 'Grok Build',
+    models: ['grok-4.7'],
+    model_runtimes: { 'grok-4.7': ['grok'] },
+    model_efforts: {},
+  };
+  const both = config({
+    runtimes: ['claude-code', 'codex', 'grok'],
+    sign_in_only_runtimes: ['grok'],
+    subscription_sources: [grok, claude],
+  });
+
+  it('is where a choice’s source belongs', () => {
+    expect(sourceMode('sub_grok')).toBe('subscription');
+    expect(sourceMode(TEST_PROVIDED)).toBe('models');
+    expect(sourceMode('mconn_test')).toBe('models');
+    expect(sourceMode(null)).toBe('models');
+  });
+
+  it('lists only its own agents, in the deployment’s order', () => {
+    // A connection runs none of the sign-in-only agents.
+    expect(modeRuntimes(both, 'models')).toEqual(['claude-code', 'codex']);
+    expect(modeRuntimes(both, 'subscription')).toEqual(['claude-code', 'grok']);
+    // An older server names no sign-in-only agent; nothing is hidden.
+    expect(modeRuntimes(config({ runtimes: ['codex'] }), 'models')).toEqual(['codex']);
+    expect(modeRuntimes(config({ runtimes: ['codex'] }), 'subscription')).toEqual([]);
+    expect(modeRuntimes(null, 'models')).toEqual([]);
+  });
+
+  it('opens where the owner chose, else where their default model runs', () => {
+    expect(composerMode(both, null)).toBe('models');
+    expect(composerMode(both, 'subscription')).toBe('subscription');
+    const onPlan = {
+      ...both,
+      default_model: 'opus',
+      default_model_connection_id: 'sub_claude-code',
+    };
+    expect(composerMode(onPlan, null)).toBe('subscription');
+    expect(composerMode(onPlan, 'models')).toBe('models');
+  });
+
+  it('is never the subscription one once no agent runs on a plan', () => {
+    const none = config({ runtimes: ['claude-code', 'codex'] });
+    expect(composerMode(none, 'subscription')).toBe('models');
+    const off = { ...both, model_connections_enabled: false };
+    expect(composerMode(off, 'subscription')).toBe('models');
+    // Before /config answers, a kept choice stands.
+    expect(composerMode(null, 'subscription')).toBe('subscription');
   });
 });

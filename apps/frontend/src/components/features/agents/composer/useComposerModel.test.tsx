@@ -25,7 +25,7 @@ function loaded(): AgentConfigApi {
 }
 
 function composer(config: AgentConfigApi) {
-  const view = renderHook(() => useComposerModel(null, 'codex'));
+  const view = renderHook(() => useComposerModel(null, 'codex', 'models'));
   act(() => view.result.current.adoptModels(config));
   return view;
 }

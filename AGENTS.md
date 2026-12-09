@@ -47,8 +47,9 @@ later revision builds on it. The baseline replaced the revisions before it
 while the service was unreleased: it creates exactly the schema they left,
 under the id of the last of them, so a database already there upgrades from it
 unchanged. Neither the baseline nor its parts are ever edited: a change to the
-schema is a new revision. The baseline's docstring records the design, and git
-history keeps the revisions it replaced.
+schema is a new revision. The baseline's docstring records the design, git
+history keeps the revisions it replaced, and
+[Database schema](docs/developer/database-schema.md) maps every table.
 
 The code behind §6 and §7 (paths under `apps/backend/`):
 
@@ -285,7 +286,9 @@ design change, not a configuration.
   to the sign-in provider while the deployment holds a secret for that
   provider ([Owner model connections](#owner-model-connections)). On an
   agent's own subscription the member's CLI holds its owner's vendor login
-  instead ([Bring your own subscription](#bring-your-own-subscription)).
+  instead, and where the deployment keeps that agent's sign-ins, the owner's
+  other chats start with the same login
+  ([Bring your own subscription](#bring-your-own-subscription)).
 
 ### GitHub
 
@@ -538,8 +541,9 @@ a deployment may turn it on
 
 - The owner signs in with the agent's own, unmodified CLI and its own login
   command, run as the chat's member in a terminal the platform only relays.
-  Cloud Agent never reads, stores, copies or forwards the login, never takes a
-  token pasted into a form, and never calls a vendor with it. A subscription
+  Unless it keeps an agent's sign-ins (below), Cloud Agent never reads,
+  stores, copies or forwards the login. It never takes a token pasted into a
+  form, and never calls a vendor with it. A subscription
   turn starts the CLI with no key, Base URL, relay, meter or translator, and
   without any variable that would outrank the login.
 - The login is kept on the member's own tmpfs, never on the sandbox's disk, so
@@ -559,9 +563,30 @@ a deployment may turn it on
   has no fork: its chats offer none, and the control plane refuses one.
 - The deployment never pays for subscription use and never shares one owner's
   login with another; a slot keeps only its current chat's login.
+- Kept sign-ins
+  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): per
+  agent, off by default, an administrator may have Cloud Agent keep each
+  owner's sign-in across their chats, for Codex, Grok Build and Muse Code
+  only. Never for Claude Code or Antigravity, whose vendors forbid a platform
+  storing or using their sign-ins: they have no switch. Only the one login
+  file travels, encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its
+  own domain, one row per owner and agent.
+  - At the end of a turn, under the turn's lease, the host reads that file as
+    the member and gives it to the control plane, which keeps it by
+    compare-and-swap.
+  - Before a later chat's CLI starts, the claim carries it back and the host
+    writes it into that chat's tmpfs.
+  - A marker beside the login says where the login comes from. Only a sign-in
+    made in a Terminal while the agent's sign-ins were kept, or a refresh of a
+    kept one, is ever given. A login with no marker is the chat's own: it was
+    signed in under "this service never receives it", and it never is.
+  - Forget (Settings → Models), and turning the switch off, leave a tombstone.
+    A chat holding the copy drops it at its CLI's next start.
 - Accepted: anything that runs as the member during a turn can read the
-  owner's login and send it out, as with an owner's own key; a login is lost
-  when the sandbox stops, and the owner signs in again.
+  owner's login and send it out, as with an owner's own key. With keeping on,
+  it can also change the login that the owner's other chats start with. A
+  login that is not kept is lost when the sandbox stops, and the owner signs
+  in again.
 
 ### Isolation and the Docker socket
 

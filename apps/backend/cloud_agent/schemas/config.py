@@ -128,6 +128,22 @@ class AgentConfigResponse(BaseModel):
         description="Repositories this deployment is entitled to work on. Empty means none.",
     )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
+    sign_in_only_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `runtimes` that run only on their owner's own vendor "
+            "subscription: no model connection can run them, so they are listed only while "
+            "a subscription offers them."
+        ),
+    )
+    kept_sign_in_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `subscription_sources`' agents whose owner sign-in this "
+            "deployment keeps across the owner's chats: the owner signs in once, in any "
+            "chat, and the others start signed in."
+        ),
+    )
     plugin_runtimes: list[str] = Field(
         default_factory=list,
         description="Runtime ids that support plugins installed at sandbox initialization.",
@@ -137,7 +153,8 @@ class AgentConfigResponse(BaseModel):
         description=(
             "True while neither one of this owner's enabled model connections nor a "
             "connection the deployment provides has a model this owner can run: "
-            "nothing can run until one is set up."
+            "nothing can run on a connection until one is set up. An agent on the "
+            "owner's own subscription (`subscription_sources`) does not count."
         ),
     )
     disabled_model_connections: int = Field(

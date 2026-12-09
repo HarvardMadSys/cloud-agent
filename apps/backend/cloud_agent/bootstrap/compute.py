@@ -44,6 +44,7 @@ def build_compute_runtime(
         tunnels=SshTunnelSetup(transport=transport),
         validate_bundle=ComputeCommands._validate_bundle,
     )
+    bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
     commands = ComputeCommands(
         repository=repository,
         registry=registry,
@@ -51,8 +52,8 @@ def build_compute_runtime(
         configuration=configuration,
         automatic_setup=automatic_setup,
         cloudlab_inventory=CloudLabNodeInventory(client=http),
+        bootstrap=bootstrap,
     )
-    bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
     reconciler = ComputeReconciler(commands=commands, host_pool=host_pool, bootstrap=bootstrap)
     autoscaler = CloudLabAutoscaler(repository=repository, host_pool=host_pool)
     return commands, ComputeResourceWorker(reconciler, autoscaler=autoscaler)

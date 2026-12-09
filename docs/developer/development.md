@@ -394,6 +394,8 @@ at `apps/backend/migrations/versions/0141_schema_baseline.py`
 parts under `versions/baseline/` are never edited: a change to the schema is a
 new revision. Service startup never creates or alters the schema, and there
 is no SQLAlchemy model metadata to autogenerate from.
+[Database schema](database-schema.md) maps every table and lists the steps of
+a change.
 
 Update the guide that owns a changed configuration, command or behavior:
 
