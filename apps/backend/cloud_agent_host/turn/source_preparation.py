@@ -180,15 +180,27 @@ _GIT_ENV = {
 }
 
 
-# git refuses to touch a repository owned by another user ("dubious
-# ownership"). The runner normally hands the worktree over with a chown so the
-# ids match, but an unprivileged runner cannot — and there the agent's own
-# `git status` and our patch build would both abort. Set for the sandbox side
+# Git the platform runs inside the sandbox, as the sandbox user or the
+# installer, reads a repository whose configuration members and the setup
+# script can write (``core.sharedRepository=group``), so these command-line
+# settings outrank it. ``safe.directory``: git refuses a repository another
+# user owns ("dubious ownership"). No fsmonitor or hook command runs. And no
+# missing object is fetched on demand, which from a promisor remote the
+# workspace names runs that remote's ``uploadpack`` or ``core.sshCommand``:
+# an empty ``GIT_ALLOW_PROTOCOL`` allows no transport, whatever
+# ``protocol.*.allow`` says, and ``GIT_NO_LAZY_FETCH`` (which the image's git
+# 2.39.5 reads) stops the fetch before it picks one. Set for the sandbox side
 # only; it is not config the runner itself ever runs under.
-SAFE_DIRECTORY_ENV = {
-    "GIT_CONFIG_COUNT": "1",
+SANDBOX_GIT_ENV = {
+    "GIT_CONFIG_COUNT": "3",
     "GIT_CONFIG_KEY_0": "safe.directory",
     "GIT_CONFIG_VALUE_0": "*",
+    "GIT_CONFIG_KEY_1": "core.fsmonitor",
+    "GIT_CONFIG_VALUE_1": "",
+    "GIT_CONFIG_KEY_2": "core.hooksPath",
+    "GIT_CONFIG_VALUE_2": "/dev/null",
+    "GIT_ALLOW_PROTOCOL": "",
+    "GIT_NO_LAZY_FETCH": "1",
 }
 
 
@@ -716,14 +728,20 @@ def _resident_base_ready(workdir: str, job: ClaimedJob, backend: SandboxBackend)
 
 
 def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> bool:
-    """Does the retained workspace resolve ``commit``? Asked inside the sandbox."""
+    """Does the retained workspace resolve ``commit``? Asked inside the sandbox.
+
+    As the sandbox user, before the turn is admitted, in a repository any
+    member can reconfigure and remove packs from: a missing commit is only
+    reported missing, never fetched from a remote it names
+    (:data:`SANDBOX_GIT_ENV`). The caller imports it as a bundle.
+    """
     if not _COMMIT_SHA.fullmatch(commit):
         return False
     process = backend.spawn(
         SandboxSpec(
             argv=["git", "cat-file", "-e", f"{commit}^{{commit}}"],
             workdir=workdir,
-            env=dict(SAFE_DIRECTORY_ENV),
+            env=dict(SANDBOX_GIT_ENV),
         )
     )
     try:
@@ -837,7 +855,7 @@ def _import_retained_base(
                 spec,
                 bundle,
                 commit=resolved,
-                env=dict(SAFE_DIRECTORY_ENV),
+                env=dict(SANDBOX_GIT_ENV),
             )
     return resolved
 
@@ -847,7 +865,7 @@ def _retained_head(backend: RetainedChatBackend) -> str:
         SandboxSpec(
             argv=["git", "rev-parse", "HEAD"],
             workdir=CHAT_WORKDIR,
-            env=dict(SAFE_DIRECTORY_ENV),
+            env=dict(SANDBOX_GIT_ENV),
         )
     )
     return _read_bounded(process, deadline_s=_GIT_TIMEOUT_S, max_bytes=65536).strip()

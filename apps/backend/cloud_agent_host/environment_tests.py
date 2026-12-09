@@ -402,7 +402,7 @@ def _save_snapshot(
     the bucket's credentials.
     """
     from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
-    from cloud_agent_host.turn.source_preparation import SAFE_DIRECTORY_ENV
+    from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 
     if lockfiles is None:
         raise RuntimeError("the checkout's dependency manifests are unknown")
@@ -421,7 +421,7 @@ def _save_snapshot(
             "-c",
             "set -eu; git ls-files -z | xargs -0 -r rm -f --; rm -rf .git",
         ],
-        env=dict(SAFE_DIRECTORY_ENV),
+        env=dict(SANDBOX_GIT_ENV),
         workdir="/workspace",
         timeout_s=300,
         user_uid=manager.backend.uid,
