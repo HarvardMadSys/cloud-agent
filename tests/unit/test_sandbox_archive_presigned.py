@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -48,6 +49,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     is_sandbox_archive_conditional_conflict,
     lifecycle_object_key,
 )
+from cloud_agent_host.logging_utils import configure_process_logging
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 from cloud_agent_shared.sandbox_archive_keys import object_format
 
@@ -408,6 +410,33 @@ def test_s3_out_of_reach_is_reported_without_the_signed_url(chain: Chain) -> Non
     assert "https://" not in str(failed.value)
     assert failed.value.__cause__ is None
     assert not hasattr(failed.value, "response")
+
+
+def test_the_request_log_names_no_signed_url(
+    chain: Chain, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # HTTPX logs each request's URL at INFO, the level a host logs at. Its
+    # logger starts as a fresh process has it, set up as the sandbox manager's
+    # entrypoint sets it up.
+    monkeypatch.setattr(logging.getLogger("httpx"), "filters", [])
+    configure_process_logging()
+    caplog.set_level(logging.INFO, logger="httpx")
+    sent: list[httpx.URL] = []
+
+    def recorded(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url)
+        return chain.s3.handle(request)
+
+    chain.with_transport(recorded).put_object(**_write(CHECKPOINT, "checkpoint", b"bytes"))
+
+    [url] = sent
+    signature = url.params["X-Amz-Signature"]
+    assert signature
+    assert signature not in caplog.text
+    logged = [record.getMessage() for record in caplog.records if record.name == "httpx"]
+    assert any(
+        line.startswith(f"HTTP Request: PUT {url.copy_with(query=None)} ") for line in logged
+    )
 
 
 def test_a_redirect_is_s3s_refusal_and_is_not_followed(chain: Chain) -> None:

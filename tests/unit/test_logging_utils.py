@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import logging
 
+import httpx
+
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 
 
@@ -107,6 +109,29 @@ def test_configure_process_logging_defers_to_existing_configuration() -> None:
 
         assert root.handlers == [sentinel]
         assert root.level == logging.ERROR
+
+
+def test_configure_process_logging_has_httpx_log_urls_without_their_query(monkeypatch) -> None:
+    """A presigned URL's query is its signature, and HTTPX logs URLs at INFO.
+
+    That holds where logging was set up first too, and a second call adds
+    nothing more.
+    """
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "filters", [])
+    with _pristine_root() as root:
+        root.addHandler(logging.NullHandler())
+
+        configure_process_logging()
+        configure_process_logging()
+
+    assert len(httpx_logger.filters) == 1
+    url = httpx.URL("https://bucket.s3.example/key.tar?X-Amz-Signature=abc123")
+    record = httpx_logger.makeRecord(
+        "httpx", logging.INFO, __file__, 0, "HTTP Request: %s %s", ("PUT", url), None
+    )
+    assert httpx_logger.filter(record)
+    assert record.getMessage() == "HTTP Request: PUT https://bucket.s3.example/key.tar"
 
 
 def test_configure_process_logging_honours_the_env_level(monkeypatch) -> None:
