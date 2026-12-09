@@ -273,6 +273,9 @@ design change, not a configuration.
   share one writable workspace, `.git` included, so code a member plants there
   (a Git hook, `core.fsmonitor`, a build or test script) runs with the
   credentials of whichever member executes it next.
+- A member's CLI sends its MCP credential to the sandbox MCP gateway's fixed
+  loopback address only after this launch's admission and gateway start
+  succeeded, and the gateway does not start while another user listens there.
 - Accepted: a member sandbox holds its owner's provider key for the turn it
   runs, and code or instructions it meets may send the key out. It is the
   owner's own key and quota, and grants no MCP or platform-management authority

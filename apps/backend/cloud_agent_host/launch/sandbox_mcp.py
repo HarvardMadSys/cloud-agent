@@ -41,9 +41,17 @@ class SandboxMcpFacet(LaunchFacet):
 
     @override
     def prepare(self, context: PrepareContext) -> None:
-        # Its sandbox MCP servers, or the removal of an earlier launch's. The
-        # gateway starts before the slot's runner (admit_sandbox_mcp).
-        admit_sandbox_mcp(
+        self.admit(context)
+
+    def admit(self, context: PrepareContext) -> bool:
+        """Admit its sandbox MCP servers, or remove an earlier launch's; whether they are served.
+
+        The gateway starts before the slot's runner (``admit_sandbox_mcp``).
+        Only a launch whose servers are served tells its CLI of the ``sandbox``
+        server: one told of it otherwise would send its MCP credential to
+        whatever holds the gateway's address.
+        """
+        return admit_sandbox_mcp(
             context.manager,
             context.spec,
             slot_id=context.slot_id,

@@ -180,8 +180,9 @@ def test_every_runtime_launch_starts_the_service_first(runtime_id):
     )
     factory = ResidentTransportFactory(manager)
 
-    factory._prepare_runtime_helpers(spec, launch)
+    factory._prepare_before_launch(spec, launch)
     context = factory._launch_context(spec, launch, credential="inference-grant")
+    factory._prepare_runtime_helpers(spec, launch)  # at the first spawn
 
     assert events[0] == ("exec", LAUNCHER, BROWSER_SERVICE_UID)
     # The image names the shared browser's paths; a member gets none of its own.

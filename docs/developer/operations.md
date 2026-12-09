@@ -1040,13 +1040,18 @@ Chrome DevTools presets drive that browser.
   masks only longer keys. An edit keeps the stored keys only while the command
   and arguments stay the same apart from the package release; any other change
   must send the keys again.
-- **How it runs.** Before launching a member's CLI, the host writes the slot's
+- **How it runs.** Before configuring a member's CLI, the host writes the slot's
   admission as root, starts the image's MCP gateway, `cloud-agent-mcp`, as
   `agent-mcp` (uid 10003) on `http://127.0.0.1:47801/mcp`, then starts the
-  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). The CLI reaches the
-  servers as the MCP server `sandbox`, with its relay token. A server affects
-  only its own slot, and a failure leaves the chat without those tools but still
-  runs the turn.
+  slot's runner as `agent-mcp-<slot>` (uid 12001 + slot). Only when all three
+  succeed is the CLI told of the MCP server `sandbox`, which it reaches with its
+  relay token. A server affects only its own slot, and a failure leaves the chat
+  without those tools but still runs the turn; the host logs the step that
+  failed.
+- **The gateway's address.** The gateway starts at the first launch that names
+  sandbox servers. Its start fails while another user listens where a
+  connection to its address would arrive, and the host's log names that uid:
+  whoever holds the address would receive each CLI's relay token.
 - **No approval step.** The relay's per-tool policies do not apply: a sandbox
   server can do what the agent's shell can. Changes take effect at the next
   turn.

@@ -31,6 +31,12 @@ host starts the runner and the gateway, which are idempotent, after writing an
 admission. An admission written before the container last started is ignored:
 whoever held its token is gone with that container.
 
+The address is fixed, and a member's process can listen on it before the
+gateway first does, and so receive each member CLI's token. ``service start``
+therefore refuses while another user listens where a connection to the address
+would arrive, and confirms the gateway's own listener after it starts; the host
+tells a member's CLI of ``sandbox`` only after that start succeeded.
+
 Tools are presented as ``<alias>__<tool>``, as the relay names them. Only tools
 are forwarded; the runner offers the servers no client capabilities (roots,
 sampling, elicitation), so they never ask the agent anything. A server starts
@@ -1464,8 +1470,84 @@ def _locked(lock_path: str):
     return fd
 
 
+#: The kernel's tables of this network namespace's TCP sockets, by address
+#: family, and the state a listening socket is in.
+SOCKET_TABLES = ((socketlib.AF_INET, "/proc/net/tcp"), (socketlib.AF_INET6, "/proc/net/tcp6"))
+_LISTEN = "0A"
+#: The bound addresses where a connection to HOST may arrive: HOST itself and
+#: every wildcard, IPv4-mapped forms included. The tables do not say whether an
+#: IPv6 wildcard takes IPv4 as well, so it counts.
+_TAKES_HOST = frozenset({HOST, "0.0.0.0", "::", f"::ffff:{HOST}", "::ffff:0.0.0.0"})
+
+
+def _table_address(family: int, words: str) -> str:
+    """A socket table's address, as text: each 32-bit word is in the kernel's byte order."""
+    packed = b"".join(
+        struct.pack("=I", int(words[start : start + 8], 16)) for start in range(0, len(words), 8)
+    )
+    return socketlib.inet_ntop(family, packed)
+
+
+def port_holders(
+    port: int, tables: tuple[tuple[int, str], ...] = SOCKET_TABLES
+) -> set[tuple[str, int]]:
+    """The address and uid of each socket listening on ``port`` where ``HOST`` is reached.
+
+    Raises when no table can be read, since nobody can then say who holds it.
+    """
+    holders: set[tuple[str, int]] = set()
+    read = False
+    for family, table in tables:
+        try:
+            with open(table, encoding="ascii") as handle:
+                rows = handle.read().splitlines()[1:]
+        except OSError:
+            continue  # tcp6 is absent from a kernel without IPv6
+        read = True
+        for row in rows:
+            fields = row.split()
+            if len(fields) < 8 or fields[3] != _LISTEN:
+                continue
+            words, _, bound_port = fields[1].partition(":")
+            try:
+                address = _table_address(family, words)
+                if int(bound_port, 16) == port and address in _TAKES_HOST:
+                    holders.add((address, int(fields[7])))
+            except (ValueError, struct.error):
+                continue
+    if not read:
+        raise GatewayError(f"cannot read {', '.join(table for _, table in tables)}")
+    return holders
+
+
+def require_gateway_holds_port(*, started: bool) -> None:
+    """Refuse the gateway's address while another user listens on it.
+
+    Whoever holds it receives each member CLI's request, and with it the
+    member's MCP credential. Once the gateway listens on HOST, the kernel lets
+    no other socket take a connection to it, so ``started`` confirms that
+    listener is the gateway's: an IPv6-only wildcard can still be bound
+    beside it, and takes none.
+    """
+    holders = port_holders(PORT)
+    if started:
+        holders = {(address, uid) for address, uid in holders if address == HOST}
+    strangers = sorted({uid for _, uid in holders} - {GATEWAY_UID})
+    if strangers:
+        raise GatewayError(
+            f"{HOST}:{PORT} is held by uid {', '.join(map(str, strangers))}, not the gateway's "
+            f"uid {GATEWAY_UID}: a process in the sandbox took the gateway's address, and no "
+            "member is pointed at it until that process lets go"
+        )
+    if started and not holders:
+        raise GatewayError(f"the gateway does not listen on {HOST}:{PORT}")
+
+
 def service_start(paths: Paths) -> dict[str, Any]:
-    """Start the gateway unless it runs. Idempotent; as agent-mcp."""
+    """Start the gateway unless it runs; confirm it alone holds its address. As agent-mcp.
+
+    Idempotent.
+    """
     if os.getuid() != GATEWAY_UID:
         raise GatewayError(f"the gateway runs as uid {GATEWAY_UID}")
     ensure_private_dir(paths.state)
@@ -1473,10 +1555,13 @@ def service_start(paths: Paths) -> dict[str, Any]:
     try:
         record = _running(paths.record, b"_serve")
         if record is None:
+            # Named here, rather than reported as a failed listen.
+            require_gateway_holds_port(started=False)
             _spawn(["_serve"], paths.log)
             record = _running(paths.record, b"_serve")
         if record is None:
             raise GatewayError("the gateway started but left no record")
+        require_gateway_holds_port(started=True)
         return record
     finally:
         os.close(lock)
