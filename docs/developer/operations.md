@@ -1889,23 +1889,40 @@ written, by `PUT` or by completing its parts, only with `If-None-Match: *`. The
 bucket, encryption and expected bucket owner come from the policy, never from
 the host. Each key is checked against what the host holds at that moment:
 
-- lifecycle archives, under the namespace the host named first after enrolling,
-  for sandboxes it holds;
+- lifecycle archives of a sandbox it holds, at the generation it holds it;
 - checkpoints written for a group it holds, or read by the host restoring a
   group from that exact object and version, under the attempt's live lease;
 - environment snapshots it is building, one a live attempt of its may start
   from, or one whose deletion it was handed.
 
+A lifecycle key also names a namespace: the SHA-256 digest of the host's Compose
+project name, which is not secret and which hosts may share. The host's first
+lifecycle request after enrolling pins its credential to the namespace it names,
+and later requests must name the same. What keeps one host out of another's
+lifecycle archives is the sandbox and generation it must hold, not the
+namespace.
+
 Anything else refuses the whole batch with 403 `archive_request_refused`, logged
 with the host, action, key and reason. A removed or revoked host's credential
-no longer authenticates, which ends its access apart from requests already
-signed, which expire within 5 minutes. The other refusals are 409
-`archives_disabled`, `archive_policy_changed` (the policy names another bucket)
-and `archive_versioning_disabled`, and 503 `archive_policy_unreadable` and
-`archive_storage_unavailable` (logged as `archive_request_signing_failed`). The
-relay logs `archive_relay_not_enrolled`, `archive_relay_unreachable` and
+no longer authenticates, so nothing more is signed for it. The other refusals
+are 409 `archives_disabled`, `archive_policy_changed` (the policy names another
+bucket) and `archive_versioning_disabled`, and 503 `archive_policy_unreadable`
+and `archive_storage_unavailable` (logged as `archive_request_signing_failed`).
+The relay logs `archive_relay_not_enrolled`, `archive_relay_unreachable` and
 `archive_relay_refused`. The Sandbox Manager handles any of these as a failed S3
 request, never as a missing object or a failed condition.
+
+**What a host can still do.** Within these checks, a host can:
+
+- write any number of checkpoint objects under a sandbox it holds, at that
+  generation, since the checkpoint id is its own choice;
+- complete a multipart upload into an object larger than its metadata declares,
+  up to about 51 GiB (at most 820 parts of at most 64 MiB each), since S3 does
+  not compare the declared size with the object it assembles;
+- replace a sandbox's final lifecycle archive, while bucket versioning keeps the
+  older versions;
+- use the URLs it was already given for up to 5 minutes after it is removed or
+  revoked.
 
 #### Restorable checkpoints
 

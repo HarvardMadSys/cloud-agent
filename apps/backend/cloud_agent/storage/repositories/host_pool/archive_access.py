@@ -82,13 +82,14 @@ class ArchiveAccessMixin(HostPoolBase):
     async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
         """Whether ``namespace_sha256`` is ``host``'s lifecycle namespace, recording a first one.
 
-        The namespace is the host deployment's own (its Compose project), so
-        only the host knows it. The first lifecycle request after enrollment
-        records the one it names, and every later request must name the same:
-        a host's credential cannot reach the lifecycle archives kept under
-        another namespace. Of two first requests that race, the second waits
-        on the row lock, writes nothing, and is answered from what the first
-        recorded.
+        The namespace is the SHA-256 digest of the host deployment's Compose
+        project name, which is not secret and which hosts may share. The first
+        lifecycle request after enrollment records the one it names, and every
+        later request must name the same, so the host's credential is held to
+        that one namespace. What keeps a host out of another host's lifecycle
+        archives is :meth:`holds_sandbox`. Of two first requests that race, the
+        second waits on the row lock, writes nothing, and is answered from what
+        the first recorded.
         """
         async with self._pool.acquire() as conn:
             pinned = await conn.fetchval(_NAMESPACE_SQL, host)

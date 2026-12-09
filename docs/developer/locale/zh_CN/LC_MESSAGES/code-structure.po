@@ -184,9 +184,9 @@ msgstr ""
 "`app.py` 挂载四个监听器（所有者和管理员 API、仅 MCP 监听器、GitHub 中继和模型中继），并安装共享的响应和异常策略。在 "
 "API 和 MCP 监听器上，`api/_parameters.py` 会在任何路由运行之前，以 422 拒绝 Postgres "
 "无法存储的内容：路径或查询参数中的 NUL 或超出 `bigint` 的整数，以及由人发送的 JSON 请求体中的 NUL "
-"或孤立代理项（发送者是所有者、管理员，或注册、登录等账号路由上的任何人）。主机和沙箱的上报则改为替换这些字符。"
-"同一检查还会在 FastAPI 校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON 请求体。"
-"`bootstrap/lifespan.py` 构建资源，并启动和停止后台任务；路由模块不负责启动或关闭。"
+"或孤立代理项（发送者是所有者、管理员，或注册、登录等账号路由上的任何人）。主机和沙箱的上报则改为替换这些字符。同一检查还会在 FastAPI "
+"校验之前，拒绝由人发送、合计含有超过 10,000 个键和列表项的 JSON 请求体。`bootstrap/lifespan.py` "
+"构建资源，并启动和停止后台任务；路由模块不负责启动或关闭。"
 
 #: ../developer/code-structure.md
 msgid "Directory or module"
@@ -452,8 +452,8 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Archive settings, the archive requests the control plane signs for "
-"hosts, admin audit, and advertised configuration"
+"Archive settings, the archive requests the control plane signs for hosts,"
+" admin audit, and advertised configuration"
 msgstr "归档设置、控制平面为主机签名的归档请求、管理员审计和对外公布的配置"
 
 #: ../developer/code-structure.md
@@ -570,9 +570,8 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"Sandbox archives, restorable checkpoints, verified deletion of "
-"stopped sandboxes, and the S3 client whose requests the control plane "
-"signs"
+"Sandbox archives, restorable checkpoints, verified deletion of stopped "
+"sandboxes, and the S3 client whose requests the control plane signs"
 msgstr "沙箱归档、可恢复的检查点、经过核实再删除已停止的沙箱，以及由控制平面为其请求签名的 S3 客户端"
 
 #: ../developer/code-structure.md
@@ -608,16 +607,16 @@ msgstr "启动 facet、Agent CLI 适配器，以及 Sandbox Manager 的 HTTP 层
 #: ../developer/code-structure.md:151
 msgid ""
 "The top level keeps the process entry points (`runner.py`, "
-"`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and "
-"the `host_capacity` and `storage_attestation` commands that "
-"deployment runs inside a runner) and the modules several packages "
-"share, such as `claimed_job.py`, `control_plane_client.py`, "
-"`drivers.py`, `resident_transport.py` and `session_lifecycle.py`."
+"`sandbox_manager.py`, `archive_relay.py`, `candidate_check.py`, and the "
+"`host_capacity` and `storage_attestation` commands that deployment runs "
+"inside a runner) and the modules several packages share, such as "
+"`claimed_job.py`, `control_plane_client.py`, `drivers.py`, "
+"`resident_transport.py` and `session_lifecycle.py`."
 msgstr ""
-"顶层保留进程入口（`runner.py`、`sandbox_manager.py`、`archive_relay.py`、`candidate_check.py`，以及部署在 "
-"runner 里运行的 `host_capacity` 和 `storage_attestation` 命令），以及多个包共用的模块，例如 "
-"`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py` "
-"和 `session_lifecycle.py`。"
+"顶层保留进程入口（`runner.py`、`sandbox_manager.py`、`archive_relay.py`、`candidate_check.py`，以及部署在"
+" runner 里运行的 `host_capacity` 和 `storage_attestation` 命令），以及多个包共用的模块，例如 "
+"`claimed_job.py`、`control_plane_client.py`、`drivers.py`、`resident_transport.py`"
+" 和 `session_lifecycle.py`。"
 
 #: ../developer/code-structure.md:158
 msgid ""

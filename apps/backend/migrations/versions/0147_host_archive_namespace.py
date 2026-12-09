@@ -2,10 +2,12 @@
 
 The control plane signs each archive request a host makes, for the one object
 it names, after checking the host is entitled to it. A lifecycle archive's key
-names the namespace of the host deployment that wrote it (its Compose project,
-as a SHA-256 digest), which only the host knows. ``archive_namespace`` keeps
-the one a host's first lifecycle request named after its enrollment, so its
-credential reaches no other host's lifecycle archives. Re-enrollment clears it.
+names a namespace: the SHA-256 digest of the Compose project name of the host
+deployment that wrote it. That name is not secret, and hosts may share it.
+``archive_namespace`` keeps the one a host's first lifecycle request named
+after its enrollment, and the host's credential may use no other. What keeps a
+host out of another host's lifecycle archives is that the key's sandbox must be
+one it holds now, at that generation. Re-enrollment clears the column.
 
 Adding a nullable column changes only the catalog, and the ``CHECK`` reads a
 table of one row per host, but both need the table's ``ACCESS EXCLUSIVE``

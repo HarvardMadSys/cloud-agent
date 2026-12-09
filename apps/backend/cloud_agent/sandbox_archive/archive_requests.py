@@ -9,9 +9,10 @@ is :mod:`cloud_agent.sandbox_archive.archive_signer`.
 (:mod:`cloud_agent_shared.sandbox_archive_keys`):
 
 * *Writes* (``HEAD``, a single ``PUT``, and each step of a multipart upload) go
-  to a lifecycle archive in the host's own namespace or a checkpoint, of a
-  sandbox the host holds at that generation, or to the environment snapshot
-  the host was assigned to build.
+  to a lifecycle archive or a checkpoint of a sandbox the host holds at that
+  generation, or to the environment snapshot the host was assigned to build. A
+  lifecycle key's namespace must also be the one the host's credential is
+  pinned to, but it is a digest of a Compose project name, not a secret.
 * A checkpoint is *read* only by the host that a restore of its group is
   assigned to, under the restoring attempt's live lease, and only at the key
   and version recorded for it.

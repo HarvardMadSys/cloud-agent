@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 03:55+0000\n"
+"POT-Creation-Date: 2026-12-09 10:28+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/upgrade-notes.md:1
 msgid "Upgrade notes"
@@ -72,11 +72,11 @@ msgstr ""
 "或更新版本的数据库会从那里继续升级，不会重新执行任何内容。本版本无法升级处于更早版本的数据库，因为 Alembic "
 "找不到那个版本：请先用本版本之前的发布升级它，再用本版本升级。基线之下是空数据库，所以基线的降级会删除整个数据库结构。"
 
-#: ../developer/upgrade-notes.md:42
+#: ../developer/upgrade-notes.md:31
 msgid "What `0141_schema_baseline` kept is dropped"
 msgstr "删除 `0141_schema_baseline` 保留的内容"
 
-#: ../developer/upgrade-notes.md:44
+#: ../developer/upgrade-notes.md:33
 msgid ""
 "`0142_drop_retired_schema` drops what `0141_schema_baseline` kept for the"
 " control plane it replaced: `agent_runner_hosts.last_worker_id`, the "
@@ -91,7 +91,7 @@ msgstr ""
 "授权列、`agent_environment_bindings.overrides` 和两张身份命名空间表。自引入 `0141` "
 "的版本起，没有任何控制平面读取它们，所以运行该版本或更新版本的控制平面，在替换它的控制平面开始服务之前，可以在这个迁移之上照常服务。"
 
-#: ../developer/upgrade-notes.md:51
+#: ../developer/upgrade-notes.md:40
 msgid ""
 "A deployment that skipped that release runs a control plane that still "
 "reads them: stop its writers before applying this revision, as [applying "
@@ -131,12 +131,12 @@ msgstr "主机不再持有 S3 凭据"
 
 #: ../developer/upgrade-notes.md:61
 msgid ""
-"The control plane now signs each archive request a host makes "
-"([Archive requests](operations.md#archive-requests)). Each host stack "
-"gains the `archive-relay` service, built from the runner image, which "
-"passes its Sandbox Manager's requests on with the host's credential; "
-"`sandbox_host.sh up` starts it, and the local stack runs it too. A "
-"saved access key is no longer sent to hosts."
+"The control plane now signs each archive request a host makes ([Archive "
+"requests](operations.md#archive-requests)). Each host stack gains the "
+"`archive-relay` service, built from the runner image, which passes its "
+"Sandbox Manager's requests on with the host's credential; "
+"`sandbox_host.sh up` starts it, and the local stack runs it too. A saved "
+"access key is no longer sent to hosts."
 msgstr ""
 "现在主机发出的每个归档请求都由控制平面签名（[归档请求](operations.md#archive-requests)）。每个主机服务栈新增 "
 "`archive-relay` 服务，它由 runner 镜像构建，带上主机的凭据转发本机 Sandbox Manager "
@@ -145,27 +145,26 @@ msgstr ""
 #: ../developer/upgrade-notes.md:68
 msgid ""
 "**Permissions.** Before deploying, grant the control plane's AWS "
-"identity, or the saved access key, the permissions listed under "
-"[Sandbox archives](operations.md#sandbox-archives), "
-"`s3:GetBucketVersioning` included. Once every host runs this release, "
-"remove the bucket's permissions from the hosts' own identities."
+"identity, or the saved access key, the permissions listed under [Sandbox "
+"archives](operations.md#sandbox-archives), `s3:GetBucketVersioning` "
+"included. Once every host runs this release, remove the bucket's "
+"permissions from the hosts' own identities."
 msgstr ""
-"**权限**。部署之前，为控制平面的 AWS "
-"身份或已保存的访问密钥授予[沙箱归档](operations.md#sandbox-archives)中列出的权限，包括 "
+"**权限**。部署之前，为控制平面的 AWS 身份或已保存的访问密钥授予[沙箱归档](operations.md#sandbox-"
+"archives)中列出的权限，包括 "
 "`s3:GetBucketVersioning`。等每台主机都运行这个版本之后，撤销主机自身身份对该存储桶的权限。"
 
 #: ../developer/upgrade-notes.md:73
 msgid ""
-"**Rollout.** Deploy hosts and the control plane together, as for "
-"every release. Until the control plane is replaced, a host of this "
-"release has every archive request answered 404 and handles it as a "
-"failed S3 request: deferred initial archives and snapshot deletions "
-"wait for their next retry, a restore returns its group to `cold` for "
-"a later attempt, and a clean stop fails as it would with S3 "
-"unreachable. A host of the previous release that uses a saved access "
-"key gets the policy without the key from the new control plane: its "
-"Sandbox Manager refuses the changed policy, and the host claims "
-"nothing until it is redeployed."
+"**Rollout.** Deploy hosts and the control plane together, as for every "
+"release. Until the control plane is replaced, a host of this release has "
+"every archive request answered 404 and handles it as a failed S3 request:"
+" deferred initial archives and snapshot deletions wait for their next "
+"retry, a restore returns its group to `cold` for a later attempt, and a "
+"clean stop fails as it would with S3 unreachable. A host of the previous "
+"release that uses a saved access key gets the policy without the key from"
+" the new control plane: its Sandbox Manager refuses the changed policy, "
+"and the host claims nothing until it is redeployed."
 msgstr ""
 "**上线**。和每个版本一样，主机和控制平面一起部署。在控制平面被替换之前，这个版本的主机发出的每个归档请求都会得到 "
 "404，主机把它当作一次失败的 S3 请求处理：延后的初始归档和快照删除等待下一次重试，恢复会让组回到 `cold` "
@@ -175,45 +174,49 @@ msgstr ""
 #: ../developer/upgrade-notes.md:82
 msgid ""
 "**Migration.** `0147_host_archive_namespace` adds the nullable "
-"`agent_runner_hosts.archive_namespace` column, where the control "
-"plane keeps the namespace a host's lifecycle archives are under, and "
-"changes no row. It waits at most five seconds for the table's lock, "
-"which heartbeats contend for, and fails without a change when it "
-"cannot get it; apply it again. The control plane being replaced never "
-"reads the column, so it serves on this revision until its replacement "
-"does. The downgrade drops the column; after the next upgrade, each "
-"host records its namespace again with its first lifecycle archive."
+"`agent_runner_hosts.archive_namespace` column, where the control plane "
+"records the one lifecycle archive namespace a host's credential may use, "
+"the first it names after enrolling (the SHA-256 digest of its Compose "
+"project name, which is not secret), and changes no row. It waits at most "
+"five seconds for the table's lock, which heartbeats contend for, and "
+"fails without a change when it cannot get it; apply it again. The control"
+" plane being replaced never reads the column, so it serves on this "
+"revision until its replacement does. The downgrade drops the column; "
+"after the next upgrade, each host records its namespace again with its "
+"first lifecycle archive."
 msgstr ""
 "**迁移**。`0147_host_archive_namespace` 新增可为空的 "
 "`agent_runner_hosts.archive_namespace` "
-"列，控制平面在其中记录主机的生命周期归档所在的命名空间；它不修改任何行。它最多等待五秒来获取该表的锁（心跳会争用这把锁），拿不到时不做任何修改就失败；再执行一次即可。被替换的控制平面从不读取这一列，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务。降级会删除这一列；下次升级之后，每台主机会在它的第一个生命周期归档时重新记录自己的命名空间。"
+"列，控制平面在其中记录主机凭据可以使用的那一个生命周期归档命名空间，即主机注册之后第一次指明的那个（它的 Compose 项目名的 SHA-256"
+" "
+"摘要，这个名称并不保密）；它不修改任何行。它最多等待五秒来获取该表的锁（心跳会争用这把锁），拿不到时不做任何修改就失败；再执行一次即可。被替换的控制平面从不读取这一列，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务。降级会删除这一列；下次升级之后，每台主机会在它的第一个生命周期归档时重新记录自己的命名空间。"
 
-#: ../developer/upgrade-notes.md:555
+#: ../developer/upgrade-notes.md:93
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:557
+#: ../developer/upgrade-notes.md:95
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:559
+#: ../developer/upgrade-notes.md:97
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:562
+#: ../developer/upgrade-notes.md:100
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:563
+#: ../developer/upgrade-notes.md:101
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:566
+#: ../developer/upgrade-notes.md:104
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 

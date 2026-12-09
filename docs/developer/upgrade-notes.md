@@ -80,14 +80,15 @@ hosts.
   plane: its Sandbox Manager refuses the changed policy, and the host claims
   nothing until it is redeployed.
 - **Migration.** `0147_host_archive_namespace` adds the nullable
-  `agent_runner_hosts.archive_namespace` column, where the control plane keeps
-  the namespace a host's lifecycle archives are under, and changes no row. It
-  waits at most five seconds for the table's lock, which heartbeats contend for,
-  and fails without a change when it cannot get it; apply it again. The control
-  plane being replaced never reads the column, so it serves on this revision
-  until its replacement does. The downgrade drops the column; after the next
-  upgrade, each host records its namespace again with its first lifecycle
-  archive.
+  `agent_runner_hosts.archive_namespace` column, where the control plane records
+  the one lifecycle archive namespace a host's credential may use, the first it
+  names after enrolling (the SHA-256 digest of its Compose project name, which
+  is not secret), and changes no row. It waits at most five seconds for the
+  table's lock, which heartbeats contend for, and fails without a change when it
+  cannot get it; apply it again. The control plane being replaced never reads
+  the column, so it serves on this revision until its replacement does. The
+  downgrade drops the column; after the next upgrade, each host records its
+  namespace again with its first lifecycle archive.
 
 ## When a change needs a note here
 
