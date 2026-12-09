@@ -344,35 +344,6 @@ def test_the_relay_forwards_the_paths_an_agent_cli_calls(
     assert (route.inference, route.anthropic) == (inference, anthropic)
 
 
-@pytest.mark.parametrize(
-    ("base_url", "method", "path", "query"),
-    [
-        ("https://p.example/v1", "POST", "/v1/chat/completions", set()),
-        ("https://p.example/v1", "POST", "/v1/responses", set()),
-        ("https://p.example/v1", "POST", "/v1/messages", {"beta"}),
-        ("https://p.example/v1", "POST", "/v1/messages/count_tokens", {"beta"}),
-        (
-            "https://p.example/v1",
-            "GET",
-            "/v1/models",
-            {"beta", "limit", "after_id", "before_id", "client_version"},
-        ),
-        (
-            "https://p.example/anthropic",
-            "GET",
-            "/anthropic/v1/models",
-            {"beta", "limit", "after_id", "before_id", "client_version"},
-        ),
-    ],
-)
-def test_a_route_passes_on_only_the_query_parameters_an_agent_cli_sends(
-    base_url, method, path, query
-) -> None:
-    """Never ``model``: a gateway may serve the model a query names over the body's."""
-    route = relay_route(base_url, method, path)
-    assert route is not None and route.query == query
-
-
 def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
     base = "https://p.example/v1"
     apis = {

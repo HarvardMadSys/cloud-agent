@@ -25,10 +25,7 @@ agent CLI calls under that URL are forwarded, matched whole
 the connection lists. A credential that is not a placeholder is refused, not
 passed on: no sandbox presents a provider key here. Of a request's headers
 only a short list goes on (``_FORWARDED_HEADERS``): a sandbox borrows the
-deployment's key, not what a header can make that key do. Of its query string
-only the parameters an agent CLI sends on that path go on; one that names a
-model or a route is refused, as in the body, because a gateway may serve the
-model a query names over the one its body names (``_forwarded_query``).
+deployment's key, not what a header can make that key do.
 
 **A request's use is recorded here, outside the sandbox.** The answer to an
 inference request names the tokens it used (``domain.model_usage``); when it
@@ -73,13 +70,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
-from urllib.parse import unquote_plus, urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, Request
@@ -263,8 +258,6 @@ class _Admitted:
     caller: dict[str, Any]
     #: The path's route; ``None`` until the caller's connection is known.
     route: RelayRoute | None = None
-    #: The query string the provider is sent (:func:`_forwarded_query`).
-    query: str = ""
     model: str | None = None
     prices: ModelPrices | None = None
     #: The request's text as input tokens: what is recorded as its input
@@ -526,40 +519,6 @@ def _admit_inference(
     admitted.estimated_tokens = estimated_prompt_tokens(document)
 
 
-#: Query parameters a gateway may read a model from, as it reads the body's
-#: fields: LiteLLM's proxy serves the ``model`` in a Chat Completions request's
-#: query over the one its body names (``resolve_inference_model`` in 1.113).
-_MODEL_PARAMETERS = _MODEL_ROUTING_FIELDS | {"model"}
-
-
-def _forwarded_query(query: str, route: RelayRoute) -> str:
-    """The query string the provider is sent: of ``query``, the parameters ``route`` passes on.
-
-    ``query`` is the request's, as written. A parameter that names a model or
-    a route is refused, whatever its escapes or letter case, as a body's is:
-    the relay checks the model its body names, and a gateway may serve the
-    query's. Any other parameter the route does not pass on is dropped, as a
-    header no agent CLI needs is: no CLI is refused for a parameter a new
-    version sends, and none reaches the provider. Fields are split at ``;``
-    as well as ``&``, as some servers split them, and the ones kept are
-    written again, escaped, so that none can carry another.
-    """
-    kept: list[tuple[str, str]] = []
-    for field in re.split("[&;]", query):
-        written, _, value = field.partition("=")
-        name = unquote_plus(written)
-        if name.casefold() in _MODEL_PARAMETERS:
-            raise _Refused(
-                403,
-                "model_not_allowed",
-                "A request names its model in its body only; "
-                "a model or route in its query is not relayed.",
-            )
-        if name in route.query:
-            kept.append((name, unquote_plus(value)))
-    return urlencode(kept)
-
-
 def _upstream_headers(
     request: Request, *, style: str, api_key: str, base_url: str
 ) -> dict[str, str]:
@@ -660,9 +619,6 @@ async def _admit(
     if route is None:
         raise _Refused(404, "not_found", "This relay does not forward that path.")
     admitted.route = route
-    admitted.query = _forwarded_query(
-        request.scope.get("query_string", b"").decode("latin-1"), route
-    )
     if route.inference:
         _admit_inference(admitted, model, document, keys)
     return admitted, presented[0], body
@@ -695,7 +651,8 @@ async def _send(
     except CheckStop:
         raise unreachable from None
     origin = httpx.URL(base_url).copy_with(raw_path=b"/")
-    target = raw_path + (f"?{admitted.query}" if admitted.query else "")
+    query = request.url.query
+    target = raw_path + (f"?{query}" if query else "")
     try:
         upstream = client.build_request(
             request.method,

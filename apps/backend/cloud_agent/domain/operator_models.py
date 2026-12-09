@@ -19,8 +19,7 @@ key is what caps spending.
 
 **The relay's routes.** The model relay forwards exactly the inference and
 listing paths an agent CLI calls under the connection's Base URL, matched
-whole, and nothing else under that prefix; and of a query string, only the
-parameters an agent CLI sends on that path.
+whole, and nothing else under that prefix.
 
 See "Provided models" in ``docs/developer/operations.md``.
 """
@@ -158,17 +157,6 @@ def first_usable_model(models: list[str], runtimes: Mapping[str, list[str]]) -> 
     return next((model for model in models if runtimes.get(model)), None)
 
 
-#: The query parameters an agent CLI sends, and the only ones the relay passes
-#: on. Claude Code marks each Messages call and token count ``?beta=true``, as
-#: its SDK's beta resources do, and lists a gateway's models with
-#: ``?limit=1000`` (both as Claude Code 2.1.340 sends them); an Anthropic
-#: listing pages with ``after_id`` and ``before_id``, and Codex asks a
-#: provider for its own catalog shape with ``client_version`` (as LiteLLM's
-#: proxy documents its listing in 1.113). An OpenAI client sends none.
-_MESSAGES_QUERY = frozenset({"beta"})
-_LISTING_QUERY = frozenset({"beta", "limit", "after_id", "before_id", "client_version"})
-
-
 @dataclass(frozen=True)
 class RelayRoute:
     """One path the model relay forwards."""
@@ -181,8 +169,6 @@ class RelayRoute:
     #: The inference API an answer on this path is read as
     #: (``domain.model_usage``); empty where nothing is recorded.
     api: str = ""
-    #: The query parameters passed on to the provider on this path, by name.
-    query: frozenset[str] = frozenset()
 
 
 def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
@@ -199,20 +185,15 @@ def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
     routes: dict[tuple[str, str], RelayRoute] = {
         ("POST", f"{openai}/chat/completions"): RelayRoute(True, anthropic=False, api=CHAT),
         ("POST", f"{openai}/responses"): RelayRoute(True, anthropic=False, api=RESPONSES),
-        ("GET", f"{openai}/models"): RelayRoute(False, anthropic=False, query=_LISTING_QUERY),
-        ("POST", f"{anthropic}/v1/messages"): RelayRoute(
-            True, anthropic=True, api=MESSAGES, query=_MESSAGES_QUERY
-        ),
+        ("GET", f"{openai}/models"): RelayRoute(inference=False, anthropic=False),
+        ("POST", f"{anthropic}/v1/messages"): RelayRoute(True, anthropic=True, api=MESSAGES),
         ("POST", f"{anthropic}/v1/messages/count_tokens"): RelayRoute(
-            inference=False, anthropic=True, query=_MESSAGES_QUERY
+            inference=False, anthropic=True
         ),
     }
     # Claude Code and an OpenAI client both list ``…/v1/models``; where the two
     # spellings are one path, the OpenAI shape already listed above stands.
-    routes.setdefault(
-        ("GET", f"{anthropic}/v1/models"),
-        RelayRoute(False, anthropic=True, query=_LISTING_QUERY),
-    )
+    routes.setdefault(("GET", f"{anthropic}/v1/models"), RelayRoute(False, anthropic=True))
     return routes.get((method.upper(), raw_path))
 
 
