@@ -388,6 +388,70 @@ async def test_a_reset_of_a_proven_address_keeps_its_phone_and_provider_link(sto
     assert reclaims == 0
 
 
+async def _keep_sign_in(pool, account_id: str, runtime: str, digest: str) -> None:
+    """Store the account's kept vendor sign-in to ``runtime``, as a chat's turn gives one."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_subscription_logins "
+            "(user_id, runtime, login_ciphertext, login_digest) VALUES ($1, $2, 'sealed', $3) "
+            "ON CONFLICT (user_id, runtime) DO UPDATE "
+            "SET login_ciphertext = EXCLUDED.login_ciphertext, login_digest = EXCLUDED.login_digest",
+            account_id,
+            runtime,
+            digest,
+        )
+
+
+async def test_reclaiming_an_address_forgets_the_claimants_kept_sign_ins(
+    storage, pool, monkeypatch
+):
+    """Kept, they would start the holder's chats signed in to the claimant's vendor accounts.
+
+    Each is forgotten as Forget does, leaving the tombstone that stops a chat
+    still holding the copy from keeping it again. Another account's stay, and
+    the holder's own, kept after the address is proven, survive a later reset.
+    """
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
+    recorder = _Flows(storage)
+    outcome = await recorder.flows.sign_up("claimed@lab.edu", PASSWORD)
+    assert outcome.account is not None
+    account_id = outcome.account.id
+    someone = await make_account(storage, "someone@lab.edu")
+    await _keep_sign_in(pool, account_id, "codex", "c" * 64)
+    await _keep_sign_in(pool, account_id, "grok", "d" * 64)
+    await _keep_sign_in(pool, someone, "codex", "e" * 64)
+
+    await _reset(storage, recorder.flows, account_id, "Holder1Pass")
+
+    logins = storage.subscription_logins
+    assert await logins.list_kept_logins(user_id=account_id) == []
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT runtime, login_ciphertext, login_digest, previous_digests "
+            "FROM agent_subscription_logins WHERE user_id = $1 ORDER BY runtime",
+            account_id,
+        )
+        forgotten = await conn.fetchval(
+            "SELECT ARRAY(SELECT jsonb_array_elements_text(details->'kept_sign_ins_forgotten')) "
+            "FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.reclaim'",
+            account_id,
+        )
+    assert [tuple(row) for row in rows] == [
+        ("codex", None, None, ["c" * 64]),
+        ("grok", None, None, ["d" * 64]),
+    ]
+    assert forgotten == ["codex", "grok"]
+    assert [row["runtime"] for row in await logins.list_kept_logins(user_id=someone)] == ["codex"]
+
+    # The address is proven now: the holder's own kept sign-in stays.
+    await _keep_sign_in(pool, account_id, "codex", "f" * 64)
+    await _reset(storage, recorder.flows, account_id, "Holder2Pass")
+    assert [row["runtime"] for row in await logins.list_kept_logins(user_id=account_id)] == [
+        "codex"
+    ]
+
+
 async def test_signing_up_with_an_unproven_address_ends_the_links_that_would_prove_it(storage):
     """Finding 3, with verification on: the first sign-up chose the password its link proves.
 

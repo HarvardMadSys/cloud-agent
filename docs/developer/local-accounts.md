@@ -271,10 +271,16 @@ whoever claimed the address first. Their display name, language, Terms
 acceptance and application text are cleared. The account's phone number and
 sign-in provider link are removed too, in the same transaction, because either
 would still sign the claimant in; the `agent.local_account.reclaim` audit row
-lists the kinds removed (`identities_removed`). A pending application returns
-to not applied, and the reset page and an `account_reclaimed` mail tell the
-holder. Administrators' decisions, the sign-in history and Agent data stay; a
-holder who finds work that is not theirs can delete the account or ask an
+lists the kinds removed (`identities_removed`). The vendor sign-ins kept for
+the account's chats are forgotten in the same transaction, as **Forget** under
+**Settings → Models** does, because the holder's chats would otherwise start
+signed in to the claimant's vendor accounts; the audit row lists those agents
+(`kept_sign_ins_forgotten`). A chat the claimant left running can still keep a
+sign-in made in it when its turn ends, and **Settings → Models** then lists it,
+by the account it signs in to, for the holder to forget. A pending application
+returns to not applied, and the reset page and an `account_reclaimed` mail tell
+the holder. Administrators' decisions, the sign-in history and Agent data stay;
+a holder who finds work that is not theirs can delete the account or ask an
 administrator to erase it. A reset of an address already proven, by a link or
 the operator, is the holder's own and removes nothing.
 

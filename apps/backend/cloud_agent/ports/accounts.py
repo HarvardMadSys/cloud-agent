@@ -116,7 +116,7 @@ class PasswordReset:
     #: The reset proved an address accepted unproven while verification was
     #: off: its holder took the account back from whoever claimed it, with
     #: the phone number and the sign-in provider link the claimant could
-    #: still have signed in with.
+    #: still have signed in with, and the vendor sign-ins kept for its chats.
     reclaimed: bool = False
 
 
@@ -363,7 +363,8 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Consume a reset token, set the password and end every session.
 
         A reset that proves an address accepted unproven also removes the
-        claimant's phone number and sign-in provider link (``reclaimed``).
+        claimant's phone number and sign-in provider link, and forgets the
+        vendor sign-ins kept for the account's chats (``reclaimed``).
         """
         ...
 

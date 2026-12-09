@@ -25,6 +25,7 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     write_audit,
 )
+from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
     from cloud_agent.ports.accounts import EmailTokenPurpose
@@ -55,6 +56,9 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
     number and a link to the sign-in provider. Either would sign the claimant
     in again after the reset, to an account whose address the reset has just
     proven, which the administrator address and signup domain lists trust.
+    The vendor sign-ins kept for the account's chats are forgotten too, as
+    **Forget** does: the holder's chats would otherwise start signed in to
+    the claimant's vendor accounts and do the holder's work there.
     """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
@@ -66,6 +70,7 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         "WHERE account_id = $1 AND kind IN ('phone', 'provider') RETURNING kind",
         account_id,
     )
+    forgotten = await forget_every_login(conn, account_id)
     previous = await conn.fetchval(
         "UPDATE agent_local_admissions a SET purpose = '', "
         "status = CASE WHEN a.status = 'pending' THEN 'not_applied' ELSE a.status END, "
@@ -83,6 +88,7 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         details={
             "admission_before": previous,
             "identities_removed": sorted(row["kind"] for row in removed),
+            "kept_sign_ins_forgotten": forgotten,
         },
     )
 
@@ -254,11 +260,14 @@ class CredentialsMixin:
         claimant wrote goes with the claimant's password and sessions (the
         display name, language, Terms acceptance and application text), as do
         the phone number and the sign-in provider link, which would otherwise
-        still sign the claimant in. A pending application returns to not
+        still sign the claimant in, and the vendor sign-ins kept for the
+        account's chats, which would sign the holder's chats in to the
+        claimant's vendor accounts. A pending application returns to not
         applied for the holder to make, and the reclaim is audited with the
-        kinds of identity it removed. Decisions an administrator already made
-        stay, as does the sign-in history, which records the claimant. A reset
-        of an address already proven takes nothing: its phone and link are
+        kinds of identity it removed and the agents whose kept sign-in it
+        forgot. Decisions an administrator already made stay, as does the
+        sign-in history, which records the claimant. A reset of an address
+        already proven takes nothing: its phone, link and kept sign-ins are
         the holder's own.
         """
         async with self._pool.acquire() as conn, conn.transaction():
