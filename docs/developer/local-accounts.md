@@ -126,11 +126,12 @@ administrator when it signs in. Proven means that a link sent to the address
 was followed (verification, an address change or a password reset), or that
 the operator created the account. An address accepted while verification is
 off is not proven, so listing it does not hand the console to whoever signs
-up with it first; its holder proves it with a password reset. The list stays
-in charge: withdrawing a listed account's administration or access, or
-declining it, is refused with 409 `listed_admin_address` until the address is
-off the list or the account is suspended, because the next sign-in would grant
-it back.
+up with it first; its holder proves it with a password reset, which also
+removes any phone number or provider link the first sign-up added
+([below](#identity-and-admission)). The list stays in charge: withdrawing a
+listed account's administration or access, or declining it, is refused with
+409 `listed_admin_address` until the address is off the list or the account
+is suspended, because the next sign-in would grant it back.
 
 ### Importing accounts from FreeInference
 
@@ -266,11 +267,15 @@ require.
 
 A password reset that proves a `policy` email takes the account back from
 whoever claimed the address first. Their display name, language, Terms
-acceptance and application text are cleared, a pending application returns to
-not applied, and the reset page and an `account_reclaimed` mail tell the
+acceptance and application text are cleared. The account's phone number and
+sign-in provider link are removed too, in the same transaction, because either
+would still sign the claimant in; the `agent.local_account.reclaim` audit row
+lists the kinds removed (`identities_removed`). A pending application returns
+to not applied, and the reset page and an `account_reclaimed` mail tell the
 holder. Administrators' decisions, the sign-in history and Agent data stay; a
 holder who finds work that is not theirs can delete the account or ask an
-administrator to erase it.
+administrator to erase it. A reset of an address already proven, by a link or
+the operator, is the holder's own and removes nothing.
 
 The view `agent_local_account_access` answers whether an account is verified,
 may sign in and may use Agent. Every SQL gate reads it, and an account missing
@@ -354,7 +359,7 @@ repeating a password or token.
 | Route | Notes |
 |---|---|
 | `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
-| `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
+| `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{email, password}`; `email` may be a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. A reset verifies the email and ends every session |

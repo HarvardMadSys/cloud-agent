@@ -42,7 +42,7 @@ from tests.support.local_accounts import (
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.application.accounts import LocalAccountFlows
+from cloud_agent.application.accounts import InvalidToken, LocalAccountFlows
 from cloud_agent.domain.accounts import AccountTransitionRefused, permissions_for
 
 if TYPE_CHECKING:
@@ -310,6 +310,113 @@ async def test_reclaiming_an_address_drops_what_its_claimant_wrote(storage, pool
             )
             == 1
         )
+
+
+async def _add_phone_and_link(storage: Storage, account_id: str) -> None:
+    """Bind a phone number and link a provider account, as an owner signed in can."""
+    accounts = storage.local_accounts
+    assert await accounts.bind_phone(account_id=account_id, phone="+8613800138077")
+    assert await accounts.link_provider(
+        account_id=account_id,
+        subject="claimant-at-provider",
+        identity_key="https://idp.example claimant-at-provider",
+    )
+
+
+async def test_reclaiming_an_address_removes_the_claimants_phone_and_provider_link(
+    storage, pool, monkeypatch
+):
+    """Finding 3: either would have signed the claimant in again, to a now proven address."""
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
+    recorder = _Flows(storage)
+    outcome = await recorder.flows.sign_up("claimed@lab.edu", PASSWORD)
+    assert outcome.account is not None
+    account_id = outcome.account.id
+    await _add_phone_and_link(storage, account_id)
+    assert await _verified_by(pool, account_id) == {
+        "email": "policy",
+        "phone": "code",
+        "provider": "provider",
+    }
+
+    token = tokens.new_email_token()
+    await storage.local_accounts.issue_email_token(
+        account_id=account_id,
+        purpose="reset_password",
+        token_hash=tokens.email_token_hash(token),
+        ttl_s=3600,
+    )
+    assert await recorder.flows.reset_password(token, "Holder1Pass")
+
+    assert await _verified_by(pool, account_id) == {"email": "link"}
+    accounts = storage.local_accounts
+    assert await accounts.find_login("phone", "+8613800138077") is None
+    assert await accounts.find_provider_account("https://idp.example claimant-at-provider") is None
+    record = await accounts.get_account(account_id)
+    assert record is not None
+    assert (record.phone, record.provider_key, record.email_proven) == (None, None, True)
+    async with pool.acquire() as conn:
+        removed = await conn.fetchval(
+            "SELECT ARRAY(SELECT jsonb_array_elements_text(details->'identities_removed')) "
+            "FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.reclaim'",
+            account_id,
+        )
+    assert removed == ["phone", "provider"]
+
+
+async def test_a_reset_of_a_proven_address_keeps_its_phone_and_provider_link(storage, pool):
+    """The holder's own reset: the ways in it added stay, and nothing is reclaimed."""
+    recorder = _Flows(storage)
+    account_id = await make_account(storage, "holder@lab.edu")
+    await _add_phone_and_link(storage, account_id)
+
+    await _reset(storage, recorder.flows, account_id, "Holder1Pass")
+
+    assert await _verified_by(pool, account_id) == {
+        "email": "link",
+        "phone": "code",
+        "provider": "provider",
+    }
+    assert [mail.kind for mail in recorder.mail] == []
+    async with pool.acquire() as conn:
+        reclaims = await conn.fetchval(
+            "SELECT count(*) FROM agent_admin_audit_log "
+            "WHERE target_user_id = $1 AND action = 'agent.local_account.reclaim'",
+            account_id,
+        )
+    assert reclaims == 0
+
+
+async def test_signing_up_with_an_unproven_address_ends_the_links_that_would_prove_it(storage):
+    """Finding 3, with verification on: the first sign-up chose the password its link proves.
+
+    Whoever signs up with the address again is mailed a reset link, which sets
+    their own password; the verification link sent for the first sign-up no
+    longer works, so they cannot follow it for the account's other password.
+    """
+    recorder = _Flows(storage)
+    flows = recorder.flows
+    await flows.sign_up("wanted@lab.edu", PASSWORD)
+    first_link = recorder.mail[-1]
+    assert first_link.kind == "verify_email"
+
+    await flows.sign_up("wanted@lab.edu", "Holder1Pass")
+
+    assert [mail.kind for mail in recorder.mail] == ["verify_email", "account_exists"]
+    with pytest.raises(InvalidToken):
+        await flows.verify_email(_link_token(first_link))
+    login = await storage.local_accounts.password_login("wanted@lab.edu")
+    assert login is not None and not login.account.email_verified
+    # The reset link the second sign-up was sent still opens the account.
+    await flows.reset_password(_link_token(recorder.mail[-1]), "Holder1Pass")
+    signed_in = await flows.sign_in("wanted@lab.edu", "Holder1Pass")
+    assert signed_in.account.email_proven
+
+
+def _link_token(mail) -> str:
+    """The token a mailed link carries in its fragment."""
+    return mail.link.rsplit("#token=", 1)[1]
 
 
 async def test_the_store_refuses_withdrawing_what_the_admin_list_grants_back(storage, monkeypatch):

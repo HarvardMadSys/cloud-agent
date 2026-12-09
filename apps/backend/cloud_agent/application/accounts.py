@@ -317,16 +317,28 @@ class LocalAccountFlows:
         )
         if not created:
             existing = await self._accounts.password_login(normalized)
-            if (
-                existing is not None
-                and existing.account.status != "deleted"
-                and existing.account.email
-            ):
-                await self.mail_token(existing.account.id, existing.account.email, "account_exists")
+            if existing is not None:
+                await self._answer_taken_address(existing.account)
             return SignUpOutcome(account=None, waits_for_approval=False)
         if not verified_now:
             await self.mail_token(account_id, display, "verify_email")
         return await self.after_verified_identity(account_id, applied=use_case is not None)
+
+    async def _answer_taken_address(self, account: AccountRecord) -> None:
+        """Answer a sign-up with an address an account already has: mail the address.
+
+        The address gets a reset link (``account_exists``) rather than a
+        second account. While the address is not yet proven, whoever signed
+        up with it first chose the account's password, and a verification
+        link they had sent to it would prove the address for that password.
+        Someone signing up with the address now is likely its holder, who
+        would take that earlier link for their own: it stops working, so the
+        reset link is the one way in left to them.
+        """
+        if not account.email_proven:
+            await self._accounts.consume_email_tokens(account_id=account.id, purpose="verify_email")
+        if account.status != "deleted" and account.email:
+            await self.mail_token(account.id, account.email, "account_exists")
 
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
         """Apply the approval policy once an identity is (or may be) verified.

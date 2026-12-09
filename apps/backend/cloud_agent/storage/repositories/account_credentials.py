@@ -49,10 +49,21 @@ async def _upsert_password(conn: Any, account_id: str, password_hash: str) -> No
 
 
 async def _clear_claimants_details(conn: Any, account_id: str) -> None:
-    """Drop what whoever claimed an unproven address wrote, as its holder takes it back."""
+    """Drop what whoever claimed an unproven address wrote, as its holder takes it back.
+
+    That includes the ways in the claimant added beside the password: a phone
+    number and a link to the sign-in provider. Either would sign the claimant
+    in again after the reset, to an account whose address the reset has just
+    proven, which the administrator address and signup domain lists trust.
+    """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
         "locale = NULL, locale_chosen_at = NULL WHERE id = $1",
+        account_id,
+    )
+    removed = await conn.fetch(
+        "DELETE FROM agent_local_login_identities "
+        "WHERE account_id = $1 AND kind IN ('phone', 'provider') RETURNING kind",
         account_id,
     )
     previous = await conn.fetchval(
@@ -69,7 +80,10 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         actor_id="password-reset",
         admin_ip="local",
         account_id=account_id,
-        details={"admission_before": previous},
+        details={
+            "admission_before": previous,
+            "identities_removed": sorted(row["kind"] for row in removed),
+        },
     )
 
 
@@ -119,6 +133,13 @@ class CredentialsMixin:
                 "SELECT token_hash FROM agent_local_auth_tokens "
                 "WHERE expires_at < NOW() - INTERVAL '1 day' LIMIT 100)"
             )
+
+    async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
+        """Consume every open token of one purpose: no link already sent for it works any more."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            # The account row first, the order every writer of tokens takes.
+            await lock_account_row(conn, account_id)
+            await conn.execute(_CONSUME_ALL_OF_SQL, account_id, purpose)
 
     async def _consume_token(
         self, conn: Any, token_hash: bytes, purpose: EmailTokenPurpose
@@ -231,10 +252,14 @@ class CredentialsMixin:
         claimed by someone other than its holder. The reset is the holder
         taking the account back (:attr:`PasswordReset.reclaimed`): what the
         claimant wrote goes with the claimant's password and sessions (the
-        display name, language, Terms acceptance and application text), a
-        pending application returns to not applied for the holder to make,
-        and the reclaim is audited. Decisions an administrator already made
-        stay, as does the sign-in history, which records the claimant.
+        display name, language, Terms acceptance and application text), as do
+        the phone number and the sign-in provider link, which would otherwise
+        still sign the claimant in. A pending application returns to not
+        applied for the holder to make, and the reclaim is audited with the
+        kinds of identity it removed. Decisions an administrator already made
+        stay, as does the sign-in history, which records the claimant. A reset
+        of an address already proven takes nothing: its phone and link are
+        the holder's own.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             consumed = await self._consume_token(conn, token_hash, "reset_password")

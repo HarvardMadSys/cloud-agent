@@ -189,7 +189,8 @@ def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str
             f"Your new password is set. This address joined {SITE_NAME} while email "
             "verification was off, so anyone could have signed it up; what was entered at "
             "sign-up (the name, the Terms acceptance, the language and the application text) "
-            "has been cleared, and any session is signed out.",
+            "has been cleared, any phone number or linked sign-in service removed, and any "
+            "session signed out.",
             "If you were waiting for Agent access, apply again from the waiting list. Agent "
             "work already in the account stays; if it is not yours, contact the administrator.",
         ]

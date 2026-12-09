@@ -114,7 +114,9 @@ class PasswordReset:
     account_id: str
     verified_identity: bool
     #: The reset proved an address accepted unproven while verification was
-    #: off: its holder took the account back from whoever claimed it.
+    #: off: its holder took the account back from whoever claimed it, with
+    #: the phone number and the sign-in provider link the claimant could
+    #: still have signed in with.
     reclaimed: bool = False
 
 
@@ -343,6 +345,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Store a new token, consuming every earlier open one of the same purpose."""
         ...
 
+    async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
+        """Consume every open token of one purpose, so no link already sent for it works."""
+        ...
+
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
         ...
@@ -354,7 +360,11 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def reset_password(
         self, *, token_hash: bytes, password_hash: str
     ) -> PasswordReset | None:
-        """Consume a reset token, set the password and end every session."""
+        """Consume a reset token, set the password and end every session.
+
+        A reset that proves an address accepted unproven also removes the
+        claimant's phone number and sign-in provider link (``reclaimed``).
+        """
         ...
 
     async def rehash_password(self, *, account_id: str, old_hash: str, new_hash: str) -> bool:

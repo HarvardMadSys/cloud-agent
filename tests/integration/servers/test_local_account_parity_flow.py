@@ -503,6 +503,75 @@ async def test_a_reset_that_reclaims_an_address_says_so_and_an_ordinary_one_does
     assert [mail.kind for mail in mailer.sent].count("account_reclaimed") == 1
 
 
+async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env, pool, monkeypatch):
+    """Finding 3: the claimant's phone signed in to the reclaimed, now proven, listed address."""
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
+    monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
+    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "boss@example.edu")
+    mailer = env.state.account_mailer
+    texts = env.state.sms_sender
+    phone = "+8613800138333"
+    async with _client(env) as claimant:
+        assert (await _sign_up(claimant, "boss@example.edu")).status_code == 200
+        assert (await _login(claimant, "boss@example.edu")).status_code == 200
+        await claimant.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
+        bound = await claimant.post(
+            "/v1/auth/account/phone", json={"phone": phone, "code": texts.code_for(phone)}
+        )
+        assert bound.status_code == 200, bound.text
+    async with _client(env) as holder:
+        await holder.post("/v1/auth/forgot-password", json={"email": "boss@example.edu"})
+        reset = await holder.post(
+            "/v1/auth/reset-password",
+            json={"token": mailer.token("reset_password"), "password": "Holder1Pass"},
+        )
+        assert reset.json() == {"ok": True, "reclaimed": True}
+    async with pool.acquire() as conn:
+        # Past the wait between two codes to one number.
+        await conn.execute(
+            "UPDATE agent_local_phone_codes SET created_at = NOW() - INTERVAL '2 minutes'"
+        )
+    async with _client(env) as claimant:
+        before = len(texts.sent)
+        asked = await claimant.post(
+            "/v1/auth/phone/code", json={"phone": phone, "purpose": "login"}
+        )
+        assert asked.status_code == 200
+        # The number signs in to no account any more, so no code is sent to it.
+        assert len(texts.sent) == before
+        refused = await claimant.post(
+            "/v1/auth/phone/login", json={"phone": phone, "code": texts.code_for(phone)}
+        )
+        assert refused.json()["detail"]["error"]["type"] == "invalid_code"
+    async with _client(env) as holder:
+        signed_in = await _login(holder, "boss@example.edu", "Holder1Pass")
+        assert signed_in.json()["identity"].get("phone") is None
+        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
+
+
+async def test_signing_up_again_with_an_unverified_address_ends_its_first_link(env):
+    """Finding 3, verification on: the first sign-up's link would prove its password."""
+    mailer = env.state.account_mailer
+    async with _client(env) as http:
+        assert (await _sign_up(http, "wanted@example.edu")).status_code == 200
+        first_link = mailer.token("verify_email")
+        again = await http.post(
+            "/v1/auth/signup",
+            json={"email": "wanted@example.edu", "password": "Holder1Pass", "accepted_tos": True},
+        )
+        assert again.json() == {"ok": True}
+        refused = await http.post("/v1/auth/verify-email", json={"token": first_link})
+        assert refused.json()["detail"]["error"]["type"] == "invalid_token"
+        unverified = await _login(http, "wanted@example.edu")
+        assert unverified.json()["detail"]["error"]["type"] == "email_not_verified"
+        reset = await http.post(
+            "/v1/auth/reset-password",
+            json={"token": mailer.token("account_exists"), "password": "Holder1Pass"},
+        )
+        assert reset.status_code == 200, reset.text
+        assert (await _login(http, "wanted@example.edu", "Holder1Pass")).status_code == 200
+
+
 async def test_a_listed_administrator_address_is_promoted_when_it_signs_in(env, monkeypatch):
     monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "Lead@Example.edu")
     await make_account(env.state.storage, "lead@example.edu")
