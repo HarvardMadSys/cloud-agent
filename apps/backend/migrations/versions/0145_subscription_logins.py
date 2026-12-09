@@ -5,7 +5,8 @@ owner and agent, so that the owner signs in once rather than in every chat
 (``docs/agents/specs/2026-12-09-kept-subscription-sign-in.md``). The file is
 stored encrypted (``login_ciphertext``) beside its SHA-256 (``login_digest``),
 which a host compares with a chat's own copy. A row with neither is a sign-in
-its owner forgot: a chat still holding the forgotten file drops it at its
+forgotten, by its owner or by an administrator who stopped keeping the
+agent's sign-ins: a chat still holding the forgotten file drops it at its
 next start, and nothing a chat refreshes brings it back.
 
 One new table and nothing else. The control plane being replaced never reads

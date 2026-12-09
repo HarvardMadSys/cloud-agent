@@ -33,6 +33,7 @@ from cloud_agent_host.service.host_capabilities import claim_attestation as _cla
 from cloud_agent_host.turn.shared_live_attempt import runtime_version_unavailable
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef, snapshot_object_key
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.ssh_access import SshAccess
@@ -419,6 +420,7 @@ def _full_claim() -> WorkerClaimResponse:
             SandboxMcpServer(alias="browser", command="npx", args=("-y", "@playwright/mcp@0.0.83"))
         ],
         metadata={"source": "test"},
+        kept_login=KeptLogin(runtime="codex", state="none"),
     )
 
 
