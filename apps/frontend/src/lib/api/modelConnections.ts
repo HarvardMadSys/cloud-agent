@@ -255,7 +255,9 @@ export async function createModelConnection(input: ModelConnectionInput): Promis
 
 /**
  * Save changes. A new key or Base URL, or an added model, is verified first;
- * a refusal leaves the connection as it was (`refusedModels`).
+ * a refusal leaves the connection as it was (`refusedModels`). A new Base URL
+ * needs `api_key` too: the server never sends the saved key to another URL
+ * (`model_connection_key_required`).
  */
 export async function updateModelConnection(
   id: string,

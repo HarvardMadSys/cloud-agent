@@ -387,6 +387,10 @@ session authorizes every admin route. The proxy therefore adds a second
 `Content-Security-Policy` that keeps pgAdmin's fetches, forms, frames and
 workers under its own path, plus `frame-ancestors 'self'`, `nosniff`,
 `X-Frame-Options: SAMEORIGIN` and `Cross-Origin-Opener-Policy: same-origin`.
+For the policy to hold, the proxy keeps pgAdmin's redirects under its path, and
+the shipped nginx edges refuse a path with a dot segment hidden by an escape,
+which the browser checks as part of pgAdmin's path but nginx would resolve to
+another route; a proxy that takes their place must refuse it too.
 This narrows what an injected script could do, but it is not an origin boundary:
 pgAdmin shares the origin's browser storage, and only a separate origin would
 remove the shared session, which this release does not provide. Keep the pinned
@@ -1345,10 +1349,14 @@ refuses:
   opening, updating, reviewing, checking and merging a pull request, and of the
   issues around it: rerunning or cancelling a workflow run is on it,
   dispatching a workflow is not;
+- a query string on a write whose JSON body it checks (creating a ref or a pull
+  request), and such a body sent as another type or naming a key twice. GitHub
+  is sent the document the relay checked, written out again;
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts, also when
   whitespace or a `;` parameter sits beside the name;
+- comparing with a branch of another repository (`main...user:branch`);
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
   HTTP protocol at the repository's Git address.
@@ -1359,8 +1367,16 @@ pull request in the conversation's repository as its owner, another person's
 included, which satisfies a required approval wherever the owner's counts
 ([AGENTS.md §7](../../AGENTS.md#github)).
 
-A pull request it sees created is recorded for the conversation. The control
-plane renews the owner's token, so a long turn does not outlive it.
+Two requests about the repository still reach the rest of its fork network as
+the owner: reading a commit by its SHA, since a network's repositories share
+their objects, so a commit that exists only in a fork reads as the
+repository's; and updating a pull request's branch, which writes to the
+repository its head is in, a fork if it came from one and the owner may push
+there.
+
+A pull request it sees created is recorded for the conversation when GitHub
+answers with that pull request's page in the conversation's repository. The
+control plane renews the owner's token, so a long turn does not outlive it.
 
 The relay keeps 1,000 connections to GitHub, and a request holds one until its
 answer has been relayed. Each chat may have 32 requests at GitHub at once, and
@@ -1385,8 +1401,21 @@ To turn it on:
    `10001:10001` and `0400`, or run `sudo chown 10001:10001 <dir>/relay.key` as
    the script prints. Move `ca.key` out of `<dir>` before you mount it.
 3. Enable the `github-relay` Compose profile on the control plane and on each
-   host, and give each host's `github-tunnel` its own SSH key, limited by
-   `permitopen` to the relay's port (`AGENT_GITHUB_TUNNEL_*`).
+   host. Give each host's `github-tunnel` (`AGENT_GITHUB_TUNNEL_*`) its own SSH
+   key and its own account on the control-plane machine; automatic setup does
+   not create this one. The account's `authorized_keys` holds one line, which
+   allows only the forward to the relay's port (8443 unless
+   `AGENT_GITHUB_RELAY_PORT` moves it):
+
+   ```text
+   command="",restrict,port-forwarding,permitopen="127.0.0.1:8443" ssh-ed25519 AAAA... github
+   ```
+
+   Give the account the GitHub relay's `Match User` block from
+   [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example)
+   as well. `permitopen` limits only local TCP forwards: without the block, the
+   key could still reach Unix sockets on that machine and listen on its
+   loopback.
 4. Set **Agent commit co-author** under **Admin → Settings → Source control**
    (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply address.
 
@@ -2538,9 +2567,10 @@ ssh-keyscan -p 22 "<control-plane-host>" > /etc/agent-tunnel/known_hosts
 
 Prefer **Admin → Servers → Server setup → Automatic setup**
 ([compute runbook](operations-compute.md#automatic-setup)). It creates the
-accounts below, writes and reads back their sshd policy, and refuses an existing
-policy that would widen it. Authorize a tunnel by hand only when that is not
-available, and then reproduce exactly what it generates.
+accounts below, writes and reads back their sshd policy, refuses an existing
+policy that would widen it, and keeps the reverse sandbox manager ports on the
+Docker bridge with a firewall table of its own. Authorize a tunnel by hand only
+when that is not available, and then reproduce exactly what it generates.
 
 Give each relay its own account with no shell on the control-plane machine. Each
 account's `authorized_keys` holds one line:
@@ -2559,8 +2589,9 @@ therefore names its single reverse listener: the control-plane machine's Docker
 bridge gateway and this host's `AGENT_SANDBOX_MANAGER_REVERSE_PORT`. Each account
 also gets its `Match User` block from
 [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example).
-The MCP block sets `AllowTcpForwarding local` and `PermitListen none`; the
-control block allows its one `PermitListen` with `GatewayPorts clientspecified`.
+The relay blocks (MCP, model and GitHub) set `AllowTcpForwarding local`,
+`AllowStreamLocalForwarding no` and `PermitListen none`; the control block
+allows its one `PermitListen` with `GatewayPorts clientspecified`.
 Install the blocks before any other `Match` block that could apply to these
 accounts, run `sshd -t`, and confirm each account with
 `sshd -T -C user=<account>,host=localhost,addr=127.0.0.1` before reloading sshd.
@@ -2620,10 +2651,12 @@ the two wrong settings do not. On that machine, confirm with `ss -ltn` that the
 port listens on the bridge address and nowhere else.
 
 The bind address alone does not keep the LAN out, because Linux accepts a packet
-for any local address on any interface. Also limit the reverse ports in that
-machine's firewall to its Docker bridge interface. Find the interface with
-`ip -o -4 addr show to <bind>`, then add a rule for each reverse port (or the
-range you assign), for example:
+for any local address on any interface. Automatic setup keeps the reverse ports
+it assigns on the bridge itself
+([compute runbook](operations-compute.md#automatic-setup)). Limit a reverse port
+you assign by hand in that machine's firewall to its Docker bridge interface.
+Find the interface with `ip -o -4 addr show to <bind>`, then add a rule for each
+reverse port (or the range you assign), for example:
 
 ```bash
 iptables -I INPUT -p tcp --dport 18092 ! -i br-0123456789ab -j DROP
@@ -3042,7 +3075,10 @@ accepted risks.
   submission and at every claim and residency.
 - **Saving.** Creating a connection, or an edit that changes its key or Base URL
   or adds models, verifies before writing anything, with the checks reserved
-  from the owner's hourly budget first, all or none. The save commits only if
+  from the owner's hourly budget first, all or none. An edit that changes the
+  Base URL must send the key as well, the saved one or a new one: a saved key
+  goes only to the Base URL it was saved with, so without one the edit answers
+  `422 model_connection_key_required` before any check. The save commits only if
   every model has an agent that can use it; otherwise it answers
   `422 model_connection_verification_failed` with each model's result and writes
   nothing. An edit that lost a race answers `409 model_connection_changed`.
@@ -3685,9 +3721,11 @@ only that forward, plus `AGENT_SANDBOX_MODEL_RELAY_URL` and
 page warns while there are none.
 
 1. Make sure at least one host advertises the model relay. A host that
-   **Add server** did not set up needs a `model-tunnel` key of its own
-   (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one forward, and
-   `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000`:
+   **Add server** did not set up needs
+   `AGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000` and a `model-tunnel`
+   key of its own (`AGENT_MODEL_TUNNEL_*`) on its own account, allowed that one
+   forward by this line and the model relay's `Match User` block in
+   [`deploy/host/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example):
 
    ```text
    command="",restrict,port-forwarding,permitopen="127.0.0.1:8002" ssh-ed25519 AAAA... models

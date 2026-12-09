@@ -37,8 +37,8 @@ def _secret(monkeypatch):
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "relay-policy-test-secret")
 
 
-def _api(method: str, path: str, repo: str | None = _REPO):
-    return decide(host=API_HOST, method=method, path=path, query="", session_repo=repo)
+def _api(method: str, path: str, repo: str | None = _REPO, query: str = ""):
+    return decide(host=API_HOST, method=method, path=path, query=query, session_repo=repo)
 
 
 def _web(method: str, path: str, query: str = "", repo: str | None = _REPO):
@@ -166,10 +166,36 @@ def test_a_read_that_reaches_administration_by_another_spelling_is_refused(path)
         "/repos/owner/repo/deployments",
         "/repos/owner/repo/actions/runs/5/jobs",
         "/repos/owner/repo/",
+        "/repos/owner/repo/compare/main...feature/x",
+        "/repos/owner/repo/compare/" + _OID + "..." + "b" * 40,
     ],
 )
 def test_a_read_that_only_resembles_a_denied_one_still_speaks_as_the_owner(path):
     assert _api("GET", path).outcome is Outcome.CREDENTIAL
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/compare/main...someone:private-fork:secret",
+        "/repos/owner/repo/compare/main...someone:feature",
+        "/repos/owner/repo/compare/someone:main...feature",
+        "/repos/owner/repo/compare/main...someone:feature/x",
+        "/repos/owner/repo/COMPARE/main...someone:feature",
+        "/repos/owner/repo/compare.json/main...someone:feature",
+        # As a router that trims a segment or drops its ``;`` parameters reads it.
+        "/repos/owner/repo/compare;x/main...someone:feature",
+        "/repos/owner/repo/compare /main...someone:feature",
+    ],
+)
+def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
+    """``user:ref`` names a branch of a fork, which the owner's token may read.
+
+    A ref name cannot hold ``:``, so no comparison within the repository is lost.
+    """
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "comparing with another repository is not relayed"
 
 
 @pytest.mark.parametrize(
@@ -441,6 +467,33 @@ def test_creating_a_pull_request_is_recorded_and_creating_a_ref_is_inspected():
     for ref in ("refs/tags/v1", "refs/heads/", "refs/notes/x", None):
         with pytest.raises(PushRefused):
             check_ref_creation(ref)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/pulls",
+        "/repos/owner/repo/git/refs",
+    ],
+)
+def test_a_body_the_relay_checks_comes_with_no_query_string(path):
+    """GitHub may read a parameter from the query string as from the body."""
+    assert _api("POST", path).outcome is Outcome.CREDENTIAL
+    decision = _api("POST", path, query="ref=refs/tags/v1")
+    assert decision.outcome is Outcome.REFUSE
+    assert (
+        decision.reason
+        == f"a query string is not relayed with POST {path[len('/repos/owner/repo') :]}"
+    )
+
+
+def test_a_query_string_stays_where_no_body_is_checked():
+    for method, path in (
+        ("GET", "/repos/owner/repo/pulls"),
+        ("POST", "/repos/owner/repo/issues/7/comments"),
+        ("PUT", "/repos/owner/repo/pulls/7/merge"),
+    ):
+        assert _api(method, path, query="state=open").outcome is Outcome.CREDENTIAL
 
 
 def _pkt(text: str) -> bytes:

@@ -317,6 +317,30 @@ def test_the_gateway_does_not_start_where_another_user_listens(paths, monkeypatc
     assert spawned == []
 
 
+def test_the_gateway_does_not_share_its_address_with_a_socket_bound_there_first(paths, monkeypatch):
+    """A socket bound first fails the start, even one no socket table shows.
+
+    Bound beside the gateway's listener, a socket of another member's could take
+    a CLI's connection, and with it the CLI's MCP credential, by opening the
+    connection from its own end at the same moment. One that never listens is
+    in no socket table, so only the gateway's own bind can refuse it.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as earlier:
+        earlier.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        earlier.bind((gateway.HOST, 0))
+        monkeypatch.setattr(gateway, "PORT", earlier.getsockname()[1])
+        assert gateway.port_holders(gateway.PORT) == set()
+        ready_r, ready_w = os.pipe()
+        try:
+            started = asyncio.run(asyncio.wait_for(gateway.Gateway(paths).run(ready_w), 10))
+            report = os.read(ready_r, 4096).decode()
+        finally:
+            os.close(ready_r)
+    assert started == 1
+    assert report.startswith(f"error cannot listen on {gateway.HOST}:{gateway.PORT}:")
+    assert not os.path.exists(paths.record)
+
+
 def test_a_running_gateway_is_confirmed_on_its_address(paths, monkeypatch):
     record = {"pid": 4242, "endpoint": gateway.ENDPOINT}
     monkeypatch.setattr(gateway, "_running", lambda path, role: record)

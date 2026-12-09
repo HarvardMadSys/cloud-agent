@@ -685,7 +685,9 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "tooling",
         "Repository scripts, preflight checks, CI and browser tests; "
-        "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh.",
+        "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh. "
+        "GitHub Actions sets the GITHUB_* names, also for the self-hosted "
+        "runners' job-started hook (deploy/ci-runner/job-started.sh).",
         names=(
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
@@ -701,6 +703,8 @@ FAMILIES: tuple[Family, ...] = (
             "TEST_DB_WORKERS",
             "UV_RUN",
             "GITHUB_API_URL",
+            "GITHUB_EVENT_NAME",
+            "GITHUB_EVENT_PATH",
             "GITHUB_REPOSITORY",
             "GITHUB_RUN_ATTEMPT",
             "GITHUB_RUN_ID",

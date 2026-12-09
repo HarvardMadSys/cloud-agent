@@ -37,6 +37,7 @@ import {
   recordedAt,
   recordedCount,
 } from './StepDetailParts';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { formatDuration } from '../conversation/TurnFooter';
 import { usageSourceKey } from '../composer/providedModels';
 import type { AgentJob } from '../types';
@@ -308,7 +309,9 @@ export function RunDetails({
   const finishedAt = job ? (job.finished_at ?? null) : (turnFallback?.finishedAt ?? null);
   const attemptRows = job?.attempt_telemetry ?? [];
   const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
-  const openUrl = job ? job.published_pr_url : (turnFallback?.prUrl ?? null);
+  // The row is the API's own, not the adapter's projection: it is a link only
+  // if it is a web address.
+  const openUrl = recordedResultUrl(job ? job.published_pr_url : turnFallback?.prUrl);
   const contextLost = job
     ? job.native_state === 'lost' || job.context_status === 'lost'
     : Boolean(turnFallback && hasLostContext(turnFallback));

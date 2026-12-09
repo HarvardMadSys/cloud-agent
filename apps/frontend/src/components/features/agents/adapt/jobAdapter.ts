@@ -15,6 +15,7 @@ import type {
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
 import { projectKey } from '@/lib/temporaryWorkspace';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
@@ -273,6 +274,8 @@ function adaptJob(
     projectHistory,
   );
   const publishedPrUrl = thread.publishedPrUrl;
+  // A link on the page, like the published one: a web address or none.
+  const workspacePrUrl = recordedResultUrl(job.workspace_pr_url);
 
   return {
     id: job.id,
@@ -320,7 +323,7 @@ function adaptJob(
     ...(job.workspace_shared ? { workspaceShared: true } : {}),
     ...(job.native_state ? { nativeState: job.native_state } : {}),
     ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
-    ...(job.workspace_pr_url ? { workspacePrUrl: job.workspace_pr_url } : {}),
+    ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),

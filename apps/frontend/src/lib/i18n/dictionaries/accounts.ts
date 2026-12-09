@@ -50,6 +50,8 @@ export const accountsEn = {
   'account.verifyEmail': 'Verify email',
   'account.verifyDescription': 'Confirm this email address to finish creating your account.',
   'account.verifyDone': 'Email verified. Sign in to apply for Cloud Agent access.',
+  'account.verifyNeedsPassword':
+    'Open this link in the browser you signed up or signed in with, or enter the password of the account it is for.',
   'account.resetDone':
     'Password updated. Previous sessions have been signed out. Sign in with your new password.',
   'account.missingToken': 'This link is incomplete. Request a new email and open its link.',

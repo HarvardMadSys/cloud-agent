@@ -1284,8 +1284,15 @@ class Gateway:
         for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             loop.add_signal_handler(signum, self.stopping.set)
         try:
+            # Without SO_REUSEADDR: a socket another user bound to this address
+            # first makes the bind fail, even one that never listens and so
+            # shows in no socket table, which could otherwise take a CLI's
+            # connection by opening it from its own end at the same moment. A
+            # start soon after an earlier gateway closed connections can fail
+            # the same way while they wait out TIME_WAIT; that launch goes
+            # without its sandbox servers, and a later one starts the gateway.
             server = await asyncio.start_server(
-                self._serve_connection, HOST, PORT, limit=MAX_HEAD_BYTES, reuse_address=True
+                self._serve_connection, HOST, PORT, limit=MAX_HEAD_BYTES, reuse_address=False
             )
         except OSError as exc:
             _report(ready_fd, f"error cannot listen on {HOST}:{PORT}: {exc}\n")

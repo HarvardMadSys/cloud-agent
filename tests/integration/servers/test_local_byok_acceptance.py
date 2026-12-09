@@ -309,8 +309,10 @@ async def test_local_accounts_honor_an_explicitly_disabled_model_connection_gate
             "models": [_MODEL],
         },
     )
+    # With the key a new Base URL needs, so that the gate is what refuses the edit.
     verified = await state.client.patch(
-        f"{_CONNECTIONS}/{connection['id']}", json={"base_url": _OTHER_BASE}
+        f"{_CONNECTIONS}/{connection['id']}",
+        json={"base_url": _OTHER_BASE, "api_key": PROVIDER_KEY},
     )
     task = await _create_job(state.client, connection["id"])
     for refused in (created, verified):

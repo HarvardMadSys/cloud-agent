@@ -54,6 +54,48 @@ describe('independent account forms', () => {
       '/resend-verification',
     );
   });
+  it('asks for the password when the link was opened away from the signing-up browser', async () => {
+    vi.mocked(api.verifyAccountEmail)
+      .mockRejectedValueOnce(
+        new APIError('verification_needs_password', 'Enter the password of the account.', 403),
+      )
+      .mockResolvedValueOnce({ ok: true });
+    window.history.replaceState(null, '', '/verify-email#token=mail-secret');
+    render(<MailTokenForm purpose="verify" />);
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Open this link in the browser you signed up or signed in with',
+    );
+    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+    fill('Password', 'Goodpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmail).toHaveBeenLastCalledWith('mail-secret', 'Goodpass123');
+    expect(api.verifyAccountEmail).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the password field and says so when the password is wrong', async () => {
+    vi.mocked(api.verifyAccountEmail)
+      .mockRejectedValueOnce(new APIError('verification_needs_password', 'Enter it.', 403))
+      .mockRejectedValueOnce(
+        new APIError('wrong_password', 'That is not the password of the account.', 400),
+      );
+    window.history.replaceState(null, '', '/verify-email#token=mail-secret');
+    render(<MailTokenForm purpose="verify" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }));
+    await screen.findByLabelText('Password');
+    fill('Password', 'Wrongpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('not the password of the account'),
+    );
+    expect(screen.getByLabelText('Password')).toHaveValue('Wrongpass123');
+    expect(screen.queryByText(/Email verified/)).not.toBeInTheDocument();
+  });
   it('does not accept a token from a query parameter or storage', () => {
     window.history.replaceState(null, '', '/verify-email?token=unsafe-query');
     render(<MailTokenForm purpose="verify" />);

@@ -335,6 +335,21 @@ checked again in that transaction (`actor_not_admin`).
   cookie (`__Host-cloud_agent_device`) and has its own sign-in window, so
   others guessing that account's password from the same address cannot lock it
   out there.
+- A link proves a mailbox, not that whoever follows it chose the account's
+  password, so `POST /v1/auth/verify-email` redeems a link only for the
+  account's own: the browser that signed the account up (a verification link),
+  a browser signed in to the account, or whoever sends the account's
+  `password` with the token. Anyone else is refused with 403
+  `verification_needs_password`, which leaves the link usable, and the page asks
+  for the password. A password sent there counts against the sign-in limits,
+  and a wrong one is recorded as a failed sign-in.
+- A sign-up that mails a verification link gives the browser the sign-up
+  cookie, `__Host-cloud_agent_signup` (plain `cloud_agent_signup` where cookies
+  are not `Secure`), `HttpOnly` and `SameSite=Lax`, for seven days. It keeps up
+  to five entries, each the HMAC of a fixed label and the new account's id
+  under a key derived from `AGENT_LOCAL_SESSION_SECRET`, or random bytes of the
+  same form when the address already had an account, so the answer still tells
+  nothing. An entry grants nothing on its own.
 - Passwords use HybridInference's Argon2id parameters and rules. Hashing runs
   on four threads with at most 64 waiting; beyond that a request gets 503.
 - A session value is `cals1.` plus 256 random bits, and the database keeps
@@ -379,7 +394,7 @@ repeating a password or token.
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{email, password}`; `email` may be a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
-| `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. A reset verifies the email and ends every session |
+| `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
 | `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
@@ -661,6 +676,8 @@ HybridInference's database, sessions, secrets or tokens.
 Where Cloud Agent differs: a pending account can sign in; signing up with a
 registered address changes nothing; a used link is refused; abuse counters
 live in Postgres rather than in each process; tokens travel in URL fragments;
+a verification link is redeemed only in the browser that signed up, one
+signed in to the account, or with the account's password;
 setup waits for an administrator instead of closing sign-up; an erased account
 keeps a tombstone; administrator mail goes only to verified addresses and
 renders Markdown without raw HTML; an address accepted while verification is

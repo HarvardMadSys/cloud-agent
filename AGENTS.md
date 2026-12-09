@@ -301,12 +301,15 @@ refuses GraphQL, and a path GitHub could route differently from how the relay
 reads it: one with a dot segment, a fragment or a control character, or with
 an escaped character in the segments that name a repository. In the
 conversation's repository it also refuses branch deletion and tags; any other
-API write it does not list; reads of the repository's administration, its
-secrets, variables and secret-scanning alerts, and its unpublished
-vulnerability data (security advisories, code scanning, Dependabot and
-vulnerability alerts), also with whitespace or a `;` parameter beside the
-name; an API path with an empty or a dot segment, also with whitespace or a
-`;` parameter beside it, or a backslash; and anything but git's smart HTTP
+API write it does not list; a query string on a write whose JSON body it
+checks, and such a body in any other type or naming a key twice (GitHub is
+sent the checked document, written out again); reads of the repository's
+administration, its secrets, variables and secret-scanning alerts, and its
+unpublished vulnerability data (security advisories, code scanning, Dependabot
+and vulnerability alerts), also with whitespace or a `;` parameter beside the
+name; comparing with a branch of another repository; an API path with an
+empty or a dot segment, also with whitespace or a `;` parameter beside it, or
+a backslash; and anything but git's smart HTTP
 protocol at its Git address. A chat may have 32 requests at GitHub
 at once, and requests without a placeholder 500 together; past either, the
 relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
@@ -413,7 +416,10 @@ call and has a 240-second deadline. It dials only public IPv4 HTTPS, under the
 MCP connection policy and the sandbox's protected ranges, pinned, with no
 redirects, and echoes no upstream body. Listing a provider's models to fill in
 the form writes nothing and spends one hourly check; it uses the key just
-entered, or a saved key only at the exact Base URL it was saved with.
+entered, or a saved key only at the exact Base URL it was saved with. Saving
+follows the same rule: an edit that changes the Base URL must bring the key
+too, the saved one or another, and is refused before any check without it,
+so a saved key is never sent to another endpoint.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,

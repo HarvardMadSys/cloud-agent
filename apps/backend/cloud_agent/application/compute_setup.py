@@ -24,6 +24,7 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import SshConnection
 from cloud_agent.providers.compute.sandbox_image import find_published_sandbox_image
 from cloud_agent.providers.compute.setup_tunnels import (
+    REVERSE_PORTS,
     ControlPlaneEndpoint,
     generate_tunnel_key,
     tunnel_username,
@@ -438,9 +439,12 @@ class AutomaticComputeSetup:
         control_hosts: str,
         sandbox_image: str | None = None,
     ) -> dict[str, Any]:
-        first = int(hashlib.sha256(request.request_id.encode()).hexdigest()[:8], 16) % 30000
-        for offset in range(30000):
-            reverse_port = 20000 + (first + slot + offset) % 30000
+        # Only from the range the control-plane machine's firewall keeps on
+        # its Docker bridge.
+        count = len(REVERSE_PORTS)
+        first = int(hashlib.sha256(request.request_id.encode()).hexdigest()[:8], 16) % count
+        for offset in range(count):
+            reverse_port = REVERSE_PORTS[(first + slot + offset) % count]
             route = f"{endpoint.machine_identity}:{endpoint.gateway_ip}:{reverse_port}"
             profile_id = "auto-" + hashlib.sha256(route.encode()).hexdigest()[:24]
             existing = await self.repository.get_deployment_profile(profile_id)

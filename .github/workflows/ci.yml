@@ -36,7 +36,9 @@ on:
 # use `chameleon` only. PRs keep a read-only token,
 # checkout never persists it, and no PR job receives secrets. A fork can edit
 # this file, so these expressions are not the boundary: the runner-group
-# restrictions in docs/developer/development.md (#464) are.
+# restrictions in docs/developer/development.md (#464) are, and until they are
+# in place the persistent runners' job-started hook
+# (deploy/ci-runner/job-started.sh) refuses a fork's pull-request jobs.
 permissions:
   contents: read
 
@@ -1357,6 +1359,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
@@ -1655,6 +1658,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
@@ -1756,6 +1760,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
 
@@ -2012,8 +2017,10 @@ jobs:
   kata:
     name: Candidate on real Kata
     needs: changes
-    # This is the real sandbox machine. Only reviewed dev commits may execute
-    # here; pull requests remain excluded regardless of their runner routing.
+    # This is the real sandbox machine, and this condition runs the job only for
+    # reviewed dev commits. A pull request can edit the condition: the runners'
+    # job-started hook (deploy/ci-runner/job-started.sh) refuses one from a
+    # fork, and a branch of this repository is trusted by design (#464).
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' &&
       (needs.changes.outputs.backend == 'true' || needs.changes.outputs.docker == 'true')

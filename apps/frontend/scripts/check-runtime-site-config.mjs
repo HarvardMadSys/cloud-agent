@@ -49,10 +49,11 @@
 //  12. stalled settings headers or bodies cannot delay pages for seconds:
 //      cold processes render neutral branding and warmed processes retain the
 //      last valid appearance, with successful edits still visible on recovery.
-//  13. every document carries the security headers, its mount point included,
-//      and every script in it is one its Content-Security-Policy allows: the
-//      policy comes from middleware, so a page its matcher misses is only
-//      visible in a served build. A
+//  13. every document carries the security headers, its mount point and the
+//      pages beside the build's assets included, and every script in it is
+//      one its Content-Security-Policy allows: the policy comes from
+//      middleware, so a page its matcher misses is only visible in a served
+//      build. A
 //      static script is served with the `next.config.js` headers too, and no
 //      response sends `X-Powered-By`.
 //
@@ -697,7 +698,10 @@ function assertStaticSecurityHeaders(where, headers) {
  * nothing may fall back to `'unsafe-inline'`, which would also allow the
  * script the policy is there to refuse. The mount point is checked as well as
  * a page under it, because that is the path a `basePath`-relative matcher can
- * miss while every other one matches.
+ * miss while every other one matches. So are pages beside the build's assets,
+ * which a matcher that skips the assets by prefix misses too: with no icon of
+ * its own, the app renders `/favicon.ico` as a conversation's page and the
+ * other two as its not-found page.
  */
 async function assertSecurityHeaders(variant) {
   const server = await startServer(DEPLOYMENTS[0].env);
@@ -705,12 +709,19 @@ async function assertSecurityHeaders(variant) {
   try {
     const nonces = new Set();
     let asset = null;
-    for (const path of [variant.basePath || '/', `${variant.basePath}/login`]) {
+    const documents = [
+      [variant.basePath || '/', 200],
+      [`${variant.basePath}/login`, 200],
+      [`${variant.basePath}/favicon.ico`, 200],
+      [`${variant.basePath}/_next/static-x`, 404],
+      [`${variant.basePath}/_next/imagex`, 404],
+    ];
+    for (const [path, status] of documents) {
       const where = `${variant.name} / security headers of ${path}`;
       const response = await waitForResponse(`${origin}${path}`, { server });
       const html = await response.text();
-      if (response.status !== 200) {
-        fail(`${where}: answered ${response.status}\n${server.logs.join('')}`);
+      if (response.status !== status) {
+        fail(`${where}: answered ${response.status}, not ${status}\n${server.logs.join('')}`);
       }
       assertStaticSecurityHeaders(where, response.headers);
 
@@ -748,7 +759,9 @@ async function assertSecurityHeaders(variant) {
       }
       asset ??= firstMatch(html, /src="([^"]*\/_next\/static\/[^"]*\.js)"/);
     }
-    if (nonces.size !== 2) fail(`${variant.name}: two documents were given the same nonce`);
+    if (nonces.size !== documents.length) {
+      fail(`${variant.name}: two documents were given the same nonce`);
+    }
 
     if (!asset) fail(`${variant.name}: no script asset to read the static headers from`);
     const response = await fetch(`${origin}${asset}`);

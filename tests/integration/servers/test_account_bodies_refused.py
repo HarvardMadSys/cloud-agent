@@ -259,7 +259,12 @@ _ROUTES = [
         id="login-by-email",
     ),
     pytest.param(
-        ("unverified",), "POST", "/v1/auth/verify-email", {"token": "{verify}"}, 200, id="verify"
+        ("unverified",),
+        "POST",
+        "/v1/auth/verify-email",
+        {"token": "{verify}", "password": PASSWORD},
+        200,
+        id="verify",
     ),
     pytest.param(
         ("unverified",),

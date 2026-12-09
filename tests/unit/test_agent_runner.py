@@ -26,7 +26,7 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
-from cloud_agent_shared import operation_profiling, shared_protocol
+from cloud_agent_shared import operation_profiling, secret_redaction, shared_protocol
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
@@ -339,7 +339,7 @@ def _run_shared_boundary_case(
     )
     monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
     monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
-    control = Mock()
+    control = Mock(redactor=secret_redaction.SecretRedactor({}))
     control.reserve_chat_sandbox.side_effect = lambda seed: {
         **seed,
         "thread_id": _JOB.thread_id,
@@ -1251,7 +1251,7 @@ class _Supervisor:
 
 
 class _Control:
-    lease_lost = False
+    lease_lost, redactor = False, secret_redaction.SecretRedactor({})
 
     def __init__(self):
         self.events = []

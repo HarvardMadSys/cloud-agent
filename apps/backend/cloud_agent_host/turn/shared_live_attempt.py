@@ -1357,7 +1357,10 @@ class _SharedLiveAttempt:
     def _report_failure(self) -> None:
         # Telemetry availability must never gate the authoritative transition.
         # Keep trying finish even when the error-event endpoint is unavailable.
-        detail = (self.failure_detail or "shared live execution failed")[:1000]
+        # Masked before it is cut, so the cut splits no value.
+        detail = self.control.redactor.head(
+            self.failure_detail or "shared live execution failed", 1000
+        )
         try:
             self.control.append_event(NormalizedEvent("error", {"text": detail}))
         except Exception as exc:

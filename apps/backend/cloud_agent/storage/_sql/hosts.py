@@ -207,6 +207,32 @@ async def release_host_slot(conn: Any, host: str | None) -> None:
     )
 
 
+async def cancel_enroll_tokens(conn: Any, hosts: list[str]) -> None:
+    """Delete every enrollment token issued for ``hosts``, spent or not.
+
+    A token stays spendable until it expires, a day at most, and spending it
+    makes the name's row ``enrolling`` again, with a new credential and no
+    removal pending. Tokens are left over: an administrator issues a second
+    one, a retried server setup issues one per deployment, a machine's
+    ``.env`` holds one never spent. Left in place, any of them lets a removed
+    machine enrol itself again under the name that was removed. So removing a
+    host deletes them, whether it is revoked now or its removal is waiting.
+
+    Spent tokens go as well. Registration spends its token, then looks for the
+    spent row again under the compute fence (``register_host``), which Host
+    Remove and a resource release hold exclusively: a token spent just before
+    either committed is gone by then, and the removal stands.
+
+    A token issued after this is a new decision to enrol the machine, as for
+    any rebuild. The caller holds the host rows; the tokens come after them.
+    """
+    await conn.execute(
+        "DELETE FROM agent_host_enroll_tokens "
+        "WHERE host = ANY($1::text[]) OR consumed_host = ANY($1::text[])",
+        hosts,
+    )
+
+
 async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
     """Disable execution identities without deleting hosts or provider machines.
 
@@ -214,6 +240,10 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
     credential transition shared by Host Remove and committed resource release.
     Every caller takes the rows this writes below the host rows first: Host
     Remove itself, a resource release through :func:`lock_hosts_for_revocation`.
+
+    **The machine's enrollment ends with its credential.** The enrollment
+    tokens issued for its name go too (:func:`cancel_enroll_tokens`), so an
+    unspent one cannot enrol the removed machine again.
 
     **The work the machine was holding ends with its credential.** Clearing
     the hash stops the host's own requests, but its attempts run on worker
@@ -233,6 +263,7 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
         "WHERE host=ANY($1::text[])",
         hosts,
     )
+    await cancel_enroll_tokens(conn, hosts)
     await end_host_leases(conn, hosts)
     await release_covered_sandboxes(conn, hosts)
 

@@ -309,6 +309,39 @@ async def test_a_new_email_takes_effect_only_from_its_link_and_the_old_one_is_to
         assert replay.status_code == 400
 
 
+async def test_a_binding_link_proves_the_address_only_for_the_account_that_asked(env):
+    """AUTH-3: the holder of an address another account asked to bind proved it for them.
+
+    An account asked to bind somebody else's address; the holder followed the
+    link that arrived, and the address became the asking account's, proven.
+    The link is now refused but in a browser signed in to that account or
+    with its password, and a refusal leaves it as it was.
+    """
+    await make_account(env.state.storage, "asker@example.edu")
+    mailer = env.state.account_mailer
+    async with _client(env) as asker, _client(env) as holder, _client(env) as elsewhere:
+        assert (await _login(asker, "asker@example.edu")).status_code == 200
+        asked = await asker.post(
+            "/v1/auth/account/email", json={"email": "held@example.edu", "password": PASSWORD}
+        )
+        assert asked.status_code == 200, asked.text
+        token = mailer.token("bind_email")
+        refused = await holder.post("/v1/auth/verify-email", json={"token": token})
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["error"]["type"] == "verification_needs_password"
+        guessed = await holder.post(
+            "/v1/auth/verify-email", json={"token": token, "password": "Holder1Pass"}
+        )
+        assert guessed.json()["detail"]["error"]["type"] == "wrong_password"
+        assert (await asker.get("/v1/auth/account")).json()["email"] == "asker@example.edu"
+        # The account's owner, in a browser not signed in to it, gives its password.
+        bound = await elsewhere.post(
+            "/v1/auth/verify-email", json={"token": token, "password": PASSWORD}
+        )
+        assert bound.status_code == 200, bound.text
+        assert (await asker.get("/v1/auth/account")).json()["email"] == "held@example.edu"
+
+
 async def test_deleting_the_account_stops_everything_and_an_administrator_can_resume_it(env):
     storage = env.state.storage
     account_id = await make_account(storage, "leaving@example.edu", admission="approved")

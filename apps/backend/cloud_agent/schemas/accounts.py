@@ -121,9 +121,15 @@ class EmailRequest(_Request):
 
 
 class TokenRequest(_Request):
-    """Verify an email from its link."""
+    """Follow a verification or address-binding link.
+
+    ``password`` is the account's, asked for when the browser neither signed
+    the account up nor is signed in to it: the link proves the mailbox, the
+    password that its follower is the account's own.
+    """
 
     token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class ResetPasswordRequest(_Request):

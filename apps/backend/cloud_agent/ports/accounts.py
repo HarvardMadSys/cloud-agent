@@ -349,6 +349,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Consume every open token of one purpose, so no link already sent for it works."""
         ...
 
+    async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
+        """The purpose and account of an open token, or ``None``; nothing is consumed."""
+        ...
+
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
         ...

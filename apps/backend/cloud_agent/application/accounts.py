@@ -142,6 +142,14 @@ class SignUpOutcome:
 
 
 @dataclass(frozen=True)
+class EmailLink:
+    """An emailed link not yet followed: what following it does, and for which account."""
+
+    purpose: Literal["verify_email", "bind_email"]
+    account_id: str
+
+
+@dataclass(frozen=True)
 class Redeemed:
     """A redeemed email link: a verification, or a new address bound."""
 
@@ -445,11 +453,40 @@ class LocalAccountFlows:
             raise InvalidCredentials(login.account.id)
         return current
 
+    async def open_email_link(self, token: str) -> EmailLink:
+        """The verification or address-binding link a token is, spending nothing.
+
+        The caller asks who follows it before :meth:`redeem_email_link`: the
+        link proves the mailbox, not that its follower is the account's own.
+
+        Raises:
+            InvalidToken: Unknown, expired, used or superseded, or a reset link.
+        """
+        if not tokens.looks_like_email_token(token):
+            raise InvalidToken
+        found = await self._accounts.open_email_token(token_hash=tokens.email_token_hash(token))
+        if found is None:
+            raise InvalidToken
+        purpose, account_id = found
+        if purpose == "reset_password":
+            raise InvalidToken
+        return EmailLink(purpose=purpose, account_id=account_id)
+
+    async def password_matches(self, account_id: str, password: str) -> bool:
+        """Whether ``password`` is the account's; ``False`` for an account without one.
+
+        Takes as long either way, as a sign-in does.
+        """
+        return await verify_password(
+            password, await self._accounts.stored_password_hash(account_id)
+        )
+
     async def redeem_email_link(self, token: str) -> Redeemed:
         """Redeem a verification or address-binding link. Raises :class:`InvalidToken`.
 
         A binding link makes its address the account's email and tells the
-        address it replaced, as HybridInference's ``verify_email`` does.
+        address it replaced, as HybridInference's ``verify_email`` does. Who
+        may follow it is the caller's to ask first (:meth:`open_email_link`).
         """
         if not tokens.looks_like_email_token(token):
             raise InvalidToken
@@ -542,6 +579,7 @@ __all__ = [
     "AccountDeleted",
     "AccountSuspended",
     "BlockedEmailDomain",
+    "EmailLink",
     "EmailNotVerified",
     "InvalidCredentials",
     "InvalidEmail",

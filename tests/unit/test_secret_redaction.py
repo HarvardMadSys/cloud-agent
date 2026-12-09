@@ -14,6 +14,9 @@ reports nests. The recursive walk it had is kept the same way, and seeded
 random payloads holding secrets at many depths and in every position -- keys,
 values, list items, protocol fields and identifiers, text data, scalars and
 tuples beside them -- must be masked exactly as it masked them, by either walk.
+
+``head()`` and ``tail()`` cut text only once it is masked: a cut made first
+kept the start or the end of a value it split, which no masking finds.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE
 from cloud_agent_shared.secret_redaction import SecretRedactor, secret_patterns
 
 if TYPE_CHECKING:
@@ -305,6 +309,69 @@ def test_identical_secret_sets_share_one_compiled_matcher() -> None:
     assert SecretRedactor(dict(reversed(secrets.items())))._matcher is first._matcher
     assert SecretRedactor({**secrets, "C": "charlie-secret-3"})._matcher is not first._matcher
     assert SecretRedactor({})._matcher is None
+
+
+#: A value no other text in these tests holds any twelve characters of.
+STRADDLED = "key-" + string.ascii_letters + string.digits
+
+
+def held_pieces(text: str, value: str = STRADDLED, size: int = 12) -> list[str]:
+    """Each ``size``-character piece of ``value`` that ``text`` holds."""
+    pieces = (value[at : at + size] for at in range(len(value) - size + 1))
+    return [piece for piece in pieces if piece in text]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        STRADDLED,
+        # A key of several lines, masked whole as any value is.
+        "-----BEGIN KEY-----\n"
+        + string.ascii_letters
+        + "\n"
+        + string.digits * 3
+        + "\n-----END KEY-----",
+    ],
+)
+def test_a_head_or_tail_keeps_no_piece_of_a_value_its_cut_falls_in(value: str) -> None:
+    """A slice through a value keeps a piece of it; ``head`` and ``tail`` keep none.
+
+    Each cut falls inside the value as the text holds it. Past the plain text
+    around it, what either keeps is a piece of the value's marker, which holds
+    its name and none of it.
+    """
+    redactor = SecretRedactor({"API_KEY": value})
+    before, after = "a" * 100, "b" * 100
+    text = before + value + after
+    masked = redactor.text(text)
+    assert masked == before + "[secret:API_KEY]" + after
+    for inside in range(1, len(value)):
+        cut = len(before) + inside
+        head, tail = redactor.head(text, cut), redactor.tail(text, len(text) - cut)
+        assert head == masked[:cut]
+        assert tail == masked[max(len(masked) - (len(text) - cut), 0) :]
+        assert held_pieces(head, value) == held_pieces(tail, value) == []
+        if inside >= 12:
+            assert held_pieces(text[:cut], value)
+        if len(value) - inside >= 12:
+            assert held_pieces(text[cut:], value)
+
+
+@pytest.mark.parametrize("limit", [-1, 0, 1, 40, 1000])
+def test_a_head_or_tail_of_text_holding_no_value_is_a_slice(limit: int) -> None:
+    """Nothing to mask, the cut is the slice it replaced; a limit of zero or less keeps nothing."""
+    text = "plain output, with nothing to mask"
+    for redactor in (SecretRedactor({}), SecretRedactor({"API_KEY": STRADDLED})):
+        assert redactor.head(text, limit) == (text[:limit] if limit > 0 else "")
+        assert redactor.tail(text, limit) == (text[-limit:] if limit > 0 else "")
+
+
+def test_a_head_masks_the_start_of_a_value_an_earlier_cut_left() -> None:
+    """Text bounded before it reached the redactor ends with the notice, as ``text()`` reads it."""
+    redactor = SecretRedactor({"API_KEY": STRADDLED})
+    bounded = "x" * 50 + STRADDLED[:30] + TRUNCATION_NOTICE
+    assert redactor.head(bounded, 80) == "x" * 50 + "[secret:API_KEY]" + TRUNCATION_NOTICE[:14]
+    assert held_pieces(redactor.tail(bounded, 1000)) == []
 
 
 class _RecursiveRedactor(SecretRedactor):

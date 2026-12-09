@@ -28,13 +28,16 @@ from cloud_agent_host.runtimes.events import (
     ERROR,
     MESSAGE,
     RAW,
+    TEXT_LIMITS,
     THINKING,
     TOOL_RESULT,
     TOOL_USE,
+    cut_once_masked,
 )
 from cloud_agent_host.runtimes.live import get_driver
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
 _HOME = "/home/agent-member-1/.grok-members/home"
@@ -517,11 +520,11 @@ def test_reasoning_is_kept_to_what_the_platform_stores(tmp_path) -> None:
     session, _ = _session(process, tmp_path)
 
     turn = session.start_turn(TurnInput(prompt="think", model=_MODEL))
-    (thought,) = [
-        event.payload["text"] for event in turn.iter_events() if event.event_type == THINKING
-    ]
+    (thought,) = [event.payload for event in turn.iter_events() if event.event_type == THINKING]
 
-    assert len(thought) <= 4000 and thought.startswith("a" * 3000)
+    # The runner cuts it once it is masked.
+    assert thought[TEXT_LIMITS] == {"text": 4000}
+    assert cut_once_masked(thought, SecretRedactor({}))["text"] == "a" * 3000 + "b" * 1000
 
 
 def test_grok_build_is_handed_no_credential_of_any_kind(tmp_path) -> None:

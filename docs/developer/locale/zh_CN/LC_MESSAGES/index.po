@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: ../developer/index.md:51
 msgid "Getting started"
@@ -47,7 +47,12 @@ msgid ""
 "provider key or one the deployment provides through its control-plane "
 "model relay, or, where the deployment allows it, on its owner's own "
 "subscription with the agent's vendor."
-msgstr "Cloud Agent 让编码 agent 在保留的沙箱容器里处理用户的仓库。用户在 Web 界面里工作，已注册的主机运行 Claude Code、Codex、pi、OpenCode、Kilo 或 Grok Build。控制平面协调任务和会话，并把 agent 自己的推送和 pull request 中继到 GitHub。账号由它自己管理：用户注册后通过等候名单申请，再由管理员批准。任务运行在模型连接上（所有者用自己的服务商密钥添加的连接，或部署通过控制平面模型中继提供的连接）；在部署允许时，也可以运行在所有者自己在 agent 厂商处的订阅上。"
+msgstr ""
+"Cloud Agent 让编码 agent 在保留的沙箱容器里处理用户的仓库。用户在 Web 界面里工作，已注册的主机运行 Claude "
+"Code、Codex、pi、OpenCode、Kilo 或 Grok Build。控制平面协调任务和会话，并把 agent 自己的推送和 pull"
+" request 中继到 "
+"GitHub。账号由它自己管理：用户注册后通过等候名单申请，再由管理员批准。任务运行在模型连接上（所有者用自己的服务商密钥添加的连接，或部署通过控制平面模型中继提供的连接）；在部署允许时，也可以运行在所有者自己在"
+" agent 厂商处的订阅上。"
 
 #: ../developer/index.md:13
 msgid ""

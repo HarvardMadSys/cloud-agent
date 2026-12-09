@@ -24,12 +24,19 @@ The policy refuses GraphQL, which can name any repository, and in the
 conversation's repository what a session may not do there: deleting a branch
 or a tag, pushing or creating any ref but a branch, an API write it does not
 list, reading the repository's administration and secrets or its security
-alerts and advisories, an API path with an empty or a dot segment, also as a
-lenient router would read it, or a backslash, and
-anything but git's smart HTTP protocol at its Git address. Before any
-credential is looked at, a path with a dot segment, a request with a fragment,
-or a path with an escape in the segments that name a repository, is refused
-here (:func:`_unsafe_path`).
+alerts and advisories, comparing with another repository, an API path with an
+empty or a dot segment, also as a lenient router would read it, or a
+backslash, and anything but git's smart HTTP protocol at its Git address.
+Before any credential is looked at, a path with a dot segment, a request with
+a fragment, or a path with an escape in the segments that name a repository,
+is refused here (:func:`_unsafe_path`).
+
+**GitHub is sent the body that was checked.** A write whose JSON body the
+relay checks (creating a ref or a pull request) goes to GitHub as the document
+the checks read, written out again, never as the bytes it came as
+(:func:`_bounded_json`). Such a write is refused with a query string, as
+another type than JSON, or naming a key twice: GitHub could read any of them
+as saying what the checked document does not.
 
 **Each caller has a share of the connections to GitHub.** A request holds one
 until its answer has been relayed, so a residency may have
@@ -54,6 +61,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 import time
 import zlib
 from http.cookiejar import CookieJar, DefaultCookiePolicy
@@ -131,6 +139,11 @@ _HOP_HEADERS = frozenset(
 _METHOD_OVERRIDE_HEADERS = frozenset(
     {"x-http-method-override", "x-http-method", "x-method-override"}
 )
+#: What a request says of its body. A body the relay wrote out again goes with
+#: none of the request's: the relay names its type, and httpx counts its length.
+_BODY_HEADERS = frozenset(
+    {"content-type", "content-encoding", "content-length", "transfer-encoding"}
+)
 
 #: A push of a large repository can take minutes either way; a stalled
 #: connection still ends.
@@ -154,6 +167,10 @@ _UPSTREAM_LIMITS = httpx.Limits(
 )
 #: The body of ``POST /pulls`` and ``POST /git/refs`` is a small JSON document.
 _MAX_JSON_BODY = 1 << 20
+#: A pull request's page on GitHub, as the API's ``html_url`` names it.
+_PULL_REQUEST_URL = re.compile(
+    r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
+)
 #: The most of a push, as it arrives, held before its ref updates are whole.
 #: Inflated, they may take :data:`MAX_PUSH_COMMAND_BYTES`. Their gzip encoding
 #: is barely longer: deflate adds a few hundred bytes to a megabyte, and a gzip
@@ -307,16 +324,28 @@ def _busy(host: str, busy: RelayBusy) -> Response:
     return response
 
 
-def _upstream_headers(request: Request, *, authorization: str | None) -> dict[str, str]:
+def _upstream_headers(
+    request: Request, *, authorization: str | None, content_type: str | None = None
+) -> dict[str, str]:
+    """The request's headers as GitHub is sent them.
+
+    Never this hop's, a method override or the caller's credential. With
+    ``content_type``, the body is the relay's own, and so is all it says of it.
+    """
+    dropped = _METHOD_OVERRIDE_HEADERS | (
+        _BODY_HEADERS if content_type is not None else frozenset()
+    )
     headers = {
         name: value
         for name, value in request.headers.items()
         if name.lower() not in _HOP_HEADERS
-        and name.lower().replace("_", "-") not in _METHOD_OVERRIDE_HEADERS
+        and name.lower().replace("_", "-") not in dropped
         and name.lower() != "authorization"
     }
     if authorization is not None:
         headers["authorization"] = authorization
+    if content_type is not None:
+        headers["content-type"] = content_type
     return headers
 
 
@@ -419,13 +448,39 @@ async def _push_head(stream: AsyncIterator[bytes], *, gzip: bool) -> list[bytes]
     return received
 
 
-async def _bounded_json(request: Request) -> tuple[Any, bytes]:
-    """The request's JSON document and the bytes it came as, read up to the bound.
+def _names_json(content_type: str) -> bool:
+    """Whether a ``Content-Type`` is JSON: ``application/json`` or an ``application/*+json``."""
+    media = content_type.split(";", 1)[0].strip().lower()
+    return media == "application/json" or (
+        media.startswith("application/") and media.endswith("+json")
+    )
 
-    The bound is applied while reading: a body is never held whole only to be
-    found too large. A document nested deeper than the parser follows is
-    refused as not JSON, as one it cannot read at all is.
+
+def _named_once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object, refused if it names a key twice in any letter case.
+
+    Readers differ on which of two such values they keep, so a check could read
+    one where GitHub would read the other.
     """
+    if len({key.casefold() for key, _ in pairs}) != len(pairs):
+        raise PushRefused("the request body names a key twice")
+    return dict(pairs)
+
+
+async def _bounded_json(request: Request) -> tuple[Any, bytes]:
+    """The request's JSON document, read up to the bound, and the bytes GitHub is sent.
+
+    GitHub is sent the document written out again, never the bytes it came as,
+    so whatever reads it there reads what the relay's checks read. The bound is
+    applied while reading: a body is never held whole only to be found too
+    large. A body sent as another type than JSON, or naming a key twice, is
+    refused, and so is one nested deeper than the parser follows, or holding a
+    number JSON cannot write (``NaN``, ``Infinity``, ``1e999``), as one it
+    cannot read at all is.
+    """
+    content_type = request.headers.get("content-type")
+    if content_type is not None and not _names_json(content_type):
+        raise PushRefused("the request body must be sent as JSON (Content-Type: application/json)")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_JSON_BODY:
         raise PushRefused("the request body is too large")
@@ -435,7 +490,8 @@ async def _bounded_json(request: Request) -> tuple[Any, bytes]:
         if len(body) > _MAX_JSON_BODY:
             raise PushRefused("the request body is too large")
     try:
-        return json.loads(bytes(body) or b"{}"), bytes(body)
+        document = json.loads(bytes(body) or b"{}", object_pairs_hook=_named_once)
+        return document, json.dumps(document, allow_nan=False).encode()
     except (ValueError, RecursionError) as exc:
         raise PushRefused("the request body is not JSON") from exc
 
@@ -538,16 +594,7 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
         session_repo=caller.get("repo"),
     )
     if decision.outcome is Outcome.REFUSE:
-        logger.info(
-            "agent_github_relay_refused",
-            extra={
-                "event": "agent_github_relay_refused",
-                "thread_id": caller["thread_id"],
-                "job_id": caller["job_id"],
-                "method": request.method,
-                "host": host,
-            },
-        )
+        _log_refusal(caller, request.method, host)
         if decision.inspect_push:
             return _push_refusal(decision.reason)
         return _refusal(host, 403, decision.reason)
@@ -571,6 +618,20 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
         )
     return await _forward_as_owner(
         request, http, store, caller, decision, host, token, limits=limits, key=key
+    )
+
+
+def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
+    """Record, for the operator, that the policy or a body check refused a request."""
+    logger.info(
+        "agent_github_relay_refused",
+        extra={
+            "event": "agent_github_relay_refused",
+            "thread_id": caller["thread_id"],
+            "job_id": caller["job_id"],
+            "method": method,
+            "host": host,
+        },
     )
 
 
@@ -604,12 +665,14 @@ async def _forward_as_owner(
                 },
             )
             return _push_refusal(refusal)
-    elif decision.inspect_ref_creation or decision.records_pull_request:
+    elif decision.inspect_json:
         try:
+            # ``content`` is the checked document, written out again.
             document, content = await _bounded_json(request)
             if decision.inspect_ref_creation:
                 check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
         except PushRefused as exc:
+            _log_refusal(caller, request.method, host)
             return _refusal(host, 403 if decision.inspect_ref_creation else 400, str(exc))
 
     response = await _forward(
@@ -620,6 +683,7 @@ async def _forward_as_owner(
         host=host,
         authorization=_authorization_for(host, token.value),
         content=content,
+        content_type="application/json" if decision.inspect_json else None,
         buffer=decision.records_pull_request,
     )
     if response.status_code == 401 and await _token_refused(http, token.value):
@@ -630,13 +694,24 @@ async def _forward_as_owner(
     return response
 
 
+def _pull_request_page(url: object, repo: str, number: int) -> str:
+    """``url``, if it is GitHub's page for pull request ``number`` of ``repo``.
+
+    The conversation shows it as a link, so nothing else is recorded.
+    """
+    page = _PULL_REQUEST_URL.fullmatch(url) if isinstance(url, str) else None
+    if page is None or page[1].casefold() != repo.casefold() or page[2] != str(number):
+        raise ValueError("not the page of this pull request in the conversation's repository")
+    return page[0]
+
+
 async def _record_pull_request(
     store: _RelayStorage, caller: dict[str, Any], response: Response
 ) -> None:
     try:
         created = json.loads(bytes(response.body))
         number = int(created["number"])
-        url = str(created["html_url"])
+        url = _pull_request_page(created["html_url"], str(caller["repo"]), number)
         head_ref = str((created.get("head") or {}).get("ref") or "")
         base_ref = str((created.get("base") or {}).get("ref") or "")
     except (ValueError, KeyError, TypeError):
@@ -676,6 +751,7 @@ async def _forward(
     host: str,
     authorization: str | None,
     content: AsyncIterator[bytes] | bytes | None = None,
+    content_type: str | None = None,
     buffer: bool = False,
 ) -> Response:
     """Send the request to GitHub and stream GitHub's answer back unchanged.
@@ -683,6 +759,7 @@ async def _forward(
     ``caller`` is the residency the request's placeholder named, or ``None``.
     The request holds one of the caller's places at GitHub
     (``api._github_relay_limits``) until its answer has been relayed to its end.
+    ``content`` replaces the body, and ``content_type`` all the request said of it.
     """
     try:
         # The path exactly as the client encoded it, so GitHub reads what was sent.
@@ -701,7 +778,9 @@ async def _forward(
         upstream = client.build_request(
             request.method,
             url,
-            headers=_upstream_headers(request, authorization=authorization),
+            headers=_upstream_headers(
+                request, authorization=authorization, content_type=content_type
+            ),
             content=content,
             timeout=_UPSTREAM_TIMEOUT,
         )

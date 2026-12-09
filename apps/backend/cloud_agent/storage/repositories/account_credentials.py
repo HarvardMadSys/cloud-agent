@@ -173,6 +173,20 @@ class CredentialsMixin:
             purpose,
         )
 
+    async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
+        """The purpose and account of an open token, or ``None``; nothing is consumed.
+
+        Read before a link is redeemed, to ask who redeems it first; the
+        redemption still decides single use.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT purpose, account_id FROM agent_local_auth_tokens WHERE token_hash = $1 "
+                "AND consumed_at IS NULL AND expires_at > NOW()",
+                token_hash,
+            )
+        return None if row is None else (row["purpose"], str(row["account_id"]))
+
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
         async with self._pool.acquire() as conn, conn.transaction():

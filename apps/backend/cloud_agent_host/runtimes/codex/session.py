@@ -30,6 +30,8 @@ from cloud_agent_host.runtimes import (
     USAGE,
     CodexRuntime,
     SubscriptionBaseUrl,
+    cut_by_runner,
+    raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     CodexTurnUsage,
@@ -61,12 +63,7 @@ def _codex_raw_row(
     """
     return HarnessEvent(
         RAW,
-        {
-            "text": line[:4000],
-            "protocol": "codex-app-server",
-            "notification": value,
-            **(owner or {}),
-        },
+        raw_payload(line, protocol="codex-app-server", notification=value, **(owner or {})),
         raw_line=line,
     )
 
@@ -279,7 +276,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             error = value["error"]
             message = error.get("message") if isinstance(error, dict) else None
             return HarnessEvent(
-                ERROR, {"text": str(message or error)[:2000], "error": error}, raw_line=line
+                ERROR,
+                cut_by_runner({"text": str(message or error), "error": error}, text=2000),
+                raw_line=line,
             )
         method = str(value.get("method") or "")
         params = value.get("params")
@@ -313,7 +312,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             if message:
                 return HarnessEvent(
                     ERROR,
-                    {"text": codex_error_text(str(message)), "error": error},
+                    cut_by_runner(
+                        {"text": codex_error_text(str(message)), "error": error}, text=2000
+                    ),
                     raw_line=line,
                 )
         if method == "item/tool/requestUserInput":
@@ -380,7 +381,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
         if method == "item/completed" and item_type == "reasoning":
             text = "\n".join(str(value) for value in item.get("summary") or [])
-            return HarnessEvent(THINKING, {"text": text[:4000], **identity, **owner}, raw_line=line)
+            return HarnessEvent(
+                THINKING,
+                cut_by_runner({"text": text, **identity, **owner}, text=4000),
+                raw_line=line,
+            )
         if method in {"item/started", "item/updated"} and item_type in {
             "commandExecution",
             "mcpToolCall",
@@ -411,19 +416,24 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             exit_code = item.get("exitCode")
             return HarnessEvent(
                 TOOL_RESULT,
-                {
-                    "tool_use_id": item.get("id"),
-                    "is_error": (isinstance(exit_code, int) and exit_code != 0)
-                    or bool(item.get("error")),
-                    "content": codex_tool_output(item)[:4000],
-                    "exit_code": exit_code,
-                    **owner,
-                },
+                cut_by_runner(
+                    {
+                        "tool_use_id": item.get("id"),
+                        "is_error": (isinstance(exit_code, int) and exit_code != 0)
+                        or bool(item.get("error")),
+                        "content": codex_tool_output(item),
+                        "exit_code": exit_code,
+                        **owner,
+                    },
+                    content=4000,
+                ),
                 raw_line=line,
             )
         if method in {"turn/diff/updated", "turn/diffUpdated"}:
             return HarnessEvent(
-                DIFF, {"text": str(params.get("diff") or "")[:4000], **owner}, raw_line=line
+                DIFF,
+                cut_by_runner({"text": str(params.get("diff") or ""), **owner}, text=4000),
+                raw_line=line,
             )
         if method == "turn/completed":
             # A subagent's turn ending is not this turn's result, so it stays a

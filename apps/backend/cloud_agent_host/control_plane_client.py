@@ -193,6 +193,17 @@ class ControlPlane:
         """
         return self._cancel_requested
 
+    @property
+    def redactor(self) -> SecretRedactor:
+        """What masks this attempt's posts, for text cut before it is posted.
+
+        A cut keeps no part of a value only once the text is masked, so text
+        that is cut takes its limit from :meth:`SecretRedactor.head` or
+        :meth:`SecretRedactor.tail` rather than a slice. Read it at each use:
+        :meth:`add_secrets` replaces it.
+        """
+        return self._redactor
+
     def add_secrets(self, values: Mapping[str, str]) -> None:
         """Mask ``values`` too, from the next write on.
 
@@ -680,7 +691,7 @@ class ControlPlane:
         """Release a failed activation without claiming context continuity.
 
         The reason is kept to what the control plane accepts, since it refuses
-        the whole release for a longer one.
+        the whole release for a longer one, and is masked before it is cut.
         """
         return self._post(
             f"/v1/agent/worker/jobs/{self.job_id}/sandbox/abandon",
@@ -688,7 +699,11 @@ class ControlPlane:
                 "sandbox_generation": sandbox_generation,
                 "activation_generation": activation_generation,
                 "lost": lost,
-                "detail": None if detail is None else detail[:ABANDON_DETAIL_MAX_CHARS],
+                "detail": (
+                    None
+                    if detail is None
+                    else self._redactor.head(detail, ABANDON_DETAIL_MAX_CHARS)
+                ),
                 "idle_timeout_seconds": idle_timeout_seconds,
             },
         )

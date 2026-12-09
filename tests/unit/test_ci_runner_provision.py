@@ -7,15 +7,24 @@ until it restarts), and that its report names everything a machine still lacks.
 Each case runs the real script against a temporary root, with the commands that
 would change the host (apt, dpkg, docker, systemd, usermod, modprobe) and the
 Kata installer faked on PATH and logging what they were asked to do. The
-accounts are faked too (id, getent, and stat for who owns a runner directory),
-so a case means the same whoever runs it, root included.
+accounts are faked too (id, getent, chown, and stat for who owns a runner
+directory or the hook), so a case means the same whoever runs it, root included.
+
+The script also installs the runners' job-started hook, which keeps a fork's
+pull request from running code on these machines. Its cases run the real hook
+as the runner does, `bash -e <hook>`, against event payloads trimmed to what it
+reads, and under a stand-in for the runner's worker process where it matters.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import signal
+import stat
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,6 +32,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "deploy/ci-runner/provision.sh"
+HOOK = REPO_ROOT / "deploy/ci-runner/job-started.sh"
+#: Where the install puts the hook, and the line that names it in a runner's .env.
+HOOK_PATH = "/usr/local/libexec/ci-runner/job-started.sh"
+HOOK_LINE = f"ACTIONS_RUNNER_HOOK_JOB_STARTED={HOOK_PATH}"
 
 #: What the report looks for on PATH, and what the fakes stand in for. None of
 #: them may leak in from the machine running the tests.
@@ -54,6 +67,7 @@ FAKED = (
     "id",
     "getent",
     "stat",
+    "chown",
 )
 #: Ubuntu 24.04's t64 renames among Chromium's libraries.
 T64 = (
@@ -145,9 +159,10 @@ case "$1 ${2:-}" in
 esac
 """
 FAKE_SYSTEMCTL = """#!/bin/sh
-case "$1" in
-  list-units) cat "$FAKE_UNITS" ;;
-  show) echo "${FAKE_UNIT_USER:-}" ;;
+case "$1 ${3:-}" in
+  list-units*) cat "$FAKE_UNITS" ;;
+  "show User") echo "${FAKE_UNIT_USER:-}" ;;
+  "show WorkingDirectory") echo "${FAKE_UNIT_DIR:-}" ;;
   *) echo "systemctl $*" >> "$CALL_LOG" ;;
 esac
 """
@@ -161,10 +176,10 @@ esac
 """
 FAKE_GETENT = """#!/bin/sh
 [ "$1" = passwd ] && grep -q "^$2:" "$FAKE_GROUPS" || exit 2
-printf '%s:x:1001:1001::/home/%s:/bin/bash\\n' "$2" "$2"
+printf '%s:x:1001:1001::%s/%s:/bin/bash\\n' "$2" "${FAKE_HOME_BASE:-/home}" "$2"
 """
 # Who owns a path, from the test's map; the script asks only about runner
-# directories.
+# directories and the hook's.
 FAKE_STAT = """#!/bin/sh
 [ "$#" -eq 3 ] && [ "$1" = -c ] && [ "$2" = %U ] || exit 2
 STAT_PATH="$3" awk -F '\\t' '
@@ -179,6 +194,10 @@ sed -i "s/^$user:\\(.*\\)$/$user:\\1 docker/" "$FAKE_GROUPS"
 """
 FAKE_MODPROBE = """#!/bin/sh
 echo "modprobe $*" >> "$CALL_LOG"
+"""
+# Giving a file to root, or to a runner account, needs root.
+FAKE_CHOWN = """#!/bin/sh
+echo "chown $*" >> "$CALL_LOG"
 """
 FAKE_UNAME = """#!/bin/sh
 case "$1" in
@@ -228,6 +247,12 @@ class Host:
     kata_check: int = 0
     machine: str = "x86_64"
     uid: int = 0
+    #: The job-started hook installed and named in the runner's .env.
+    hook: bool = False
+    #: The working directory of the runner service in ``units``, if any.
+    unit_dir: str = ""
+    #: Where the accounts' homes are.
+    home_base: str = "/home"
 
     def __post_init__(self) -> None:
         tmp = self.tmp_path
@@ -240,18 +265,29 @@ class Host:
         if self.vsock:
             (self.root / "dev/vhost-vsock").write_text("")
         (self.root / "var/lib/docker").mkdir(parents=True)
-        runner = self.root / "home" / RUNNER / "actions-runner"
-        runner.mkdir(parents=True)
-        (runner / ".runner").write_text("{}")
+        self.runner = self.root / "home" / RUNNER / "actions-runner"
+        self.runner.mkdir(parents=True)
+        (self.runner / ".runner").write_text("{}")
+        self.hook_file = self.root / HOOK_PATH.lstrip("/")
         self.owners = tmp / "owners"
-        self.owners.write_text(f"{runner}\t{RUNNER}\n")
+        self.owners.write_text(
+            f"{self.runner}\t{RUNNER}\n{self.hook_file.parent}\troot\n{self.hook_file}\troot\n"
+        )
+        if self.hook:
+            self.hook_file.parent.mkdir(parents=True)
+            self.hook_file.parent.chmod(0o755)
+            shutil.copyfile(HOOK, self.hook_file)
+            self.hook_file.chmod(0o755)
+            (self.runner / ".env").write_text(f"LANG=C.UTF-8\n{HOOK_LINE}\n")
 
-        # A copy of the script, beside a stand-in for the Kata installer it calls.
+        # A copy of the script and its hook, beside a stand-in for the Kata
+        # installer it calls.
         repo = tmp / "repo"
         (repo / "deploy/ci-runner").mkdir(parents=True)
         (repo / "deploy/host").mkdir(parents=True)
         self.script = repo / "deploy/ci-runner/provision.sh"
         shutil.copy2(SCRIPT, self.script)
+        shutil.copy2(HOOK, repo / "deploy/ci-runner/job-started.sh")
         _write_executable(repo / "deploy/host/setup_kata_runtime.sh", FAKE_KATA_SETUP)
 
         self.bin = tmp / "bin"
@@ -267,6 +303,7 @@ class Host:
             ("usermod", FAKE_USERMOD),
             ("modprobe", FAKE_MODPROBE),
             ("uname", FAKE_UNAME),
+            ("chown", FAKE_CHOWN),
         ):
             _write_executable(self.bin / name, body)
         for name in JOB_COMMANDS:
@@ -305,6 +342,8 @@ class Host:
             "FAKE_GROUPS": str(self.groups),
             "FAKE_OWNERS": str(self.owners),
             "FAKE_UNITS": str(self.units),
+            "FAKE_UNIT_DIR": self.unit_dir,
+            "FAKE_HOME_BASE": self.home_base,
             "FAKE_UID": str(self.uid),
             "FAKE_MACHINE": self.machine,
             "FAKE_KATA_CHECK": str(self.kata_check),
@@ -357,6 +396,7 @@ def _provisioned(
         missing_commands=missing_commands,
         runner_groups=runner_groups,
         kata_check=kata_check,
+        hook=True,
     )
 
 
@@ -366,6 +406,8 @@ def test_a_provisioned_machine_reports_ready(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ready: this machine can take every job of the chameleon fleet" in result.stdout
     assert f"runner account {RUNNER} is in the docker group" in result.stdout
+    assert f"job-started hook {HOOK_PATH}: as in this checkout, root's alone" in result.stdout
+    assert f"runner {host.runner} names the job-started hook in its .env" in result.stdout
     assert "kata --check" in host.calls
 
 
@@ -456,6 +498,18 @@ def test_install_provisions_a_bare_machine_from_ubuntus_archive(tmp_path: Path) 
     assert not [call for call in calls if "restart" in call or "stop" in call]
     assert f"usermod -aG docker {RUNNER}" in calls
     assert "restart their runners" in result.stderr
+    # The hook, root's alone, and a .env for the runner that names it, which
+    # stays the runner account's.
+    assert host.hook_file.read_bytes() == HOOK.read_bytes()
+    assert stat.S_IMODE(host.hook_file.stat().st_mode) == 0o755
+    assert stat.S_IMODE(host.hook_file.parent.stat().st_mode) == 0o755
+    assert f"chown root:root {host.hook_file.parent}" in calls
+    assert f"chown root:root {host.hook_file}" in calls
+    env = host.runner / ".env"
+    assert env.read_text() == f"{HOOK_LINE}\n"
+    assert stat.S_IMODE(env.stat().st_mode) == 0o644
+    assert [call for call in calls if call.startswith(f"chown --reference={host.runner} ")]
+    assert "a runner reads its .env only when it starts" in result.stderr
     assert calls.index("modprobe vhost_vsock") < calls.index("kata install")
     assert "modprobe vhost_net" in calls
     modules = host.root / "etc/modules-load.d/ci-runner-kata.conf"
@@ -528,3 +582,339 @@ def test_help_prints_the_header_and_nothing_of_the_code() -> None:
     assert result.stdout.startswith("#\n# Provision a machine of the shared self-hosted CI fleet")
     assert "CI_RUNNER_ROOT" in result.stdout
     assert "set -Eeuo pipefail" not in result.stdout
+
+
+# ── The job-started hook, as provisioned ────────────────────────────────────
+
+
+def test_install_names_the_job_started_hook_once_and_keeps_the_rest_of_the_env(
+    tmp_path: Path,
+) -> None:
+    host = Host(tmp_path)
+    env = host.runner / ".env"
+    env.write_text("LANG=C.UTF-8\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/cleanup.sh\nTZ=UTC\n")
+    env.chmod(0o640)
+    result = host.run("--min-free-gib", "0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    # One line for the hook, last, where the runner reads the value that wins.
+    assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
+    assert stat.S_IMODE(env.stat().st_mode) == 0o640
+    assert f"chown --reference={env} " in "\n".join(host.calls)
+    assert "named another job-started hook, /opt/cleanup.sh" in result.stderr
+    assert "restart them (./svc.sh stop && ./svc.sh start) once idle" in result.stderr
+
+    # Again: the same file, and nothing for anyone to restart.
+    before = env.stat()
+    again = host.run("--min-free-gib", "0")
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert env.read_text() == f"LANG=C.UTF-8\nTZ=UTC\n{HOOK_LINE}\n"
+    assert env.stat().st_ino == before.st_ino
+    assert "job-started hook" not in again.stderr
+    assert "installed the job-started hook" not in again.stdout
+
+
+def test_install_names_the_hook_for_a_service_and_a_named_accounts_runners(
+    tmp_path: Path,
+) -> None:
+    """Runners outside /home: a service's working directory, a named account's home."""
+    host = Host(tmp_path, unit_dir="/opt/actions-runner", home_base="/srv")
+    service = host.root / "opt/actions-runner"
+    named = host.root / "srv/ci-runner/runners/actions-runner-2"
+    for runner in (service, named):
+        runner.mkdir(parents=True)
+        (runner / ".runner").write_text("{}")
+    host.units.write_text("actions.runner.org.vm-1.service loaded active running Runner\n")
+    with host.groups.open("a") as groups:
+        groups.write("ci-runner:ci-runner docker\n")
+    result = host.run("--runner-user", "ci-runner", "--min-free-gib", "0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    for runner in (host.runner, service, named):
+        assert (runner / ".env").read_text() == f"{HOOK_LINE}\n", runner
+        assert f"runner {runner} names the job-started hook in its .env" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        (None, "has no job-started hook: its .env does not set ACTIONS_RUNNER_HOOK_JOB_STARTED"),
+        ("LANG=C.UTF-8\n", "has no job-started hook"),
+        # The runner sets the lines in order, and an empty value unsets the hook.
+        (f"{HOOK_LINE}\nACTIONS_RUNNER_HOOK_JOB_STARTED=\n", "has no job-started hook"),
+        (
+            f"{HOOK_LINE}\nACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/cleanup.sh\n",
+            f"names the job-started hook /opt/cleanup.sh, not {HOOK_PATH}",
+        ),
+    ],
+)
+def test_the_report_flags_a_runner_whose_env_does_not_name_the_hook(
+    tmp_path: Path, env: str | None, message: str
+) -> None:
+    host = _provisioned(tmp_path)
+    if env is None:
+        (host.runner / ".env").unlink()
+    else:
+        (host.runner / ".env").write_text(env)
+    result = host.run("--check", "--min-free-gib", "0")
+    assert result.returncode == 1
+    assert f"PROBLEM: runner {host.runner} {message}" in result.stdout
+    assert "NOT READY: 1 problem(s) above." in result.stderr
+    assert host.calls == ["kata --check"]
+
+
+@pytest.mark.parametrize(
+    ("damage", "message"),
+    [
+        ("missing", "is not installed"),
+        ("stale", "differs from deploy/ci-runner/job-started.sh in this checkout"),
+        ("writable", "or its directory is not root's alone"),
+        ("not root's", "or its directory is not root's alone"),
+    ],
+)
+def test_the_report_flags_a_hook_that_is_missing_stale_or_not_roots_alone(
+    tmp_path: Path, damage: str, message: str
+) -> None:
+    host = _provisioned(tmp_path)
+    if damage == "missing":
+        host.hook_file.unlink()
+    elif damage == "stale":
+        host.hook_file.write_text(HOOK.read_text().replace("refuse", "allow"))
+    elif damage == "writable":
+        host.hook_file.parent.chmod(0o777)
+    else:
+        host.owners.write_text(
+            host.owners.read_text().replace(
+                f"{host.hook_file}\troot", f"{host.hook_file}\t{RUNNER}"
+            )
+        )
+    result = host.run("--check", "--min-free-gib", "0")
+    assert result.returncode == 1
+    assert f"PROBLEM: the job-started hook {HOOK_PATH} {message}" in result.stdout
+    assert "NOT READY: 1 problem(s) above." in result.stderr
+
+
+# ── The job-started hook, as the runner runs it ─────────────────────────────
+
+#: The repository a job belongs to, and a fork of it.
+REPOSITORY = "example-org/cloud-agent"
+UPSTREAM = {"id": 1, "full_name": REPOSITORY, "fork": False}
+FORK = {"id": 2, "full_name": "contributor/cloud-agent", "fork": True}
+REFUSED = "::error title=Job refused by this self-hosted runner::"
+#: Found here, so that a case may give the hook a PATH without it.
+BASH = shutil.which("bash") or "/bin/bash"
+
+# Stands in for the runner's Runner.Worker, which starts the hook as its
+# child: the hook looks for its parent under that name. Run directly, so that
+# the kernel names the process after this file.
+FAKE_WORKER = """#!/bin/sh
+bash -e "$HOOK" &
+wait "$!"
+echo "$?" > "$HOOK_STATUS"
+"""
+
+
+def _pull_request(head: dict | None, base: dict | None = None) -> dict:
+    """A pull_request* event's payload, trimmed to what the hook reads."""
+    base = base or UPSTREAM
+    return {
+        "pull_request": {
+            "head": {"ref": "topic", "repo": head},
+            "base": {"ref": "dev", "repo": base},
+        },
+        "repository": base,
+    }
+
+
+def _workflow_run(head: dict | None) -> dict:
+    """A workflow_run event's payload: a run of CI for a pull request from ``head``."""
+    run = {"event": "pull_request", "head_branch": "dev", "head_repository": head}
+    return {"workflow_run": {**run, "repository": UPSTREAM}, "repository": UPSTREAM}
+
+
+def _job(tmp_path: Path, event: str | None, payload: object, **variables: str) -> dict[str, str]:
+    """The variables the runner gives the hook, with the payload written where they say."""
+    path = tmp_path / "event.json"
+    if payload is not None:
+        path.write_text(payload if isinstance(payload, str) else json.dumps(payload))
+    env = {
+        # The interpreter running the tests, for the hook's python3.
+        "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_EVENT_PATH": str(path),
+        "GITHUB_REPOSITORY": REPOSITORY,
+    }
+    if event is not None:
+        env["GITHUB_EVENT_NAME"] = event
+    return {**env, **variables}
+
+
+def _job_started(
+    tmp_path: Path, event: str | None, payload: object = None, **variables: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [BASH, "-e", str(HOOK)],
+        env=_job(tmp_path, event, payload, **variables),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "event",
+    ["pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"],
+)
+def test_the_hook_refuses_a_pull_request_from_a_fork(tmp_path: Path, event: str) -> None:
+    result = _job_started(tmp_path, event, _pull_request(FORK))
+    assert result.returncode == 1
+    assert result.stdout.startswith(
+        f"{REFUSED}The pull request comes from contributor/cloud-agent, not {REPOSITORY}. "
+        "This runner takes no job for a pull request from another repository"
+    )
+    # Run by hand, as here, it has no worker to stop, and says so.
+    assert "found no Runner.Worker parent to stop" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("event", "payload", "reason"),
+    [
+        (
+            "pull_request",
+            _pull_request(None),
+            "The head repository of the pull request no longer exists",
+        ),
+        (
+            "pull_request",
+            _pull_request({**UPSTREAM, "id": 3}),
+            "The head repository of the pull request is not its base repository",
+        ),
+        (
+            "pull_request_target",
+            _pull_request({**UPSTREAM, "fork": True}),
+            "The head repository of the pull request is a fork",
+        ),
+        (
+            "workflow_run",
+            _workflow_run(FORK),
+            f"The run that triggered this workflow comes from contributor/cloud-agent, not {REPOSITORY}",
+        ),
+        (
+            "workflow_run",
+            _workflow_run(None),
+            "The head repository of the run that triggered this workflow no longer exists",
+        ),
+        # Only the characters GitHub allows in a name reach the log.
+        (
+            "pull_request",
+            _pull_request({**FORK, "full_name": "evil/x\n::warning::y%0A"}),
+            f"The pull request comes from evil/x???warning??y?0A, not {REPOSITORY}",
+        ),
+    ],
+)
+def test_the_hook_refuses_what_another_repository_started(
+    tmp_path: Path, event: str, payload: dict, reason: str
+) -> None:
+    result = _job_started(tmp_path, event, payload)
+    assert result.returncode == 1
+    assert result.stdout.startswith(f"{REFUSED}{reason}. ")
+    assert result.stdout.count("\n") == 2
+
+
+@pytest.mark.parametrize(
+    ("event", "payload", "variables", "reason"),
+    [
+        ("pull_request", None, {}, "Cannot read the event payload (FileNotFoundError)"),
+        ("pull_request", "{not json", {}, "Cannot read the event payload (JSONDecodeError)"),
+        ("pull_request_review", "[]", {}, "The event payload is not a JSON object"),
+        ("pull_request", {"action": "opened"}, {}, "The event payload names no pull request"),
+        ("workflow_run", {"action": "completed"}, {}, "The event payload names no workflow run"),
+        (
+            "pull_request",
+            _pull_request(UPSTREAM),
+            {"GITHUB_REPOSITORY": ""},
+            "The runner names no repository for this job",
+        ),
+        (None, {"ref": "refs/heads/dev"}, {}, "The runner names no event for this job"),
+    ],
+)
+def test_the_hook_refuses_a_job_it_cannot_judge(
+    tmp_path: Path, event: str | None, payload: object, variables: dict[str, str], reason: str
+) -> None:
+    result = _job_started(tmp_path, event, payload, **variables)
+    assert result.returncode == 1
+    assert result.stdout.startswith(f"{REFUSED}{reason}. ")
+
+
+@pytest.mark.parametrize(
+    "python3",
+    [
+        None,
+        "#!/bin/sh\nexit 1\n",
+        "#!/bin/sh\necho allowed\n",
+        "#!/bin/sh\necho allow\nexit 1\n",
+    ],
+    ids=["missing", "failing", "saying something else", "allowing, then failing"],
+)
+def test_the_hook_refuses_a_pull_request_without_a_verdict(
+    tmp_path: Path, python3: str | None
+) -> None:
+    """Only an ``allow`` from a judge that ran to its end lets a pull request's job run."""
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    if python3 is not None:
+        _write_executable(tools / "python3", python3)
+    result = _job_started(tmp_path, "pull_request", _pull_request(UPSTREAM), PATH=str(tools))
+    assert result.returncode == 1
+    assert result.stdout.startswith(f"{REFUSED}This runner could not judge the event payload. ")
+
+
+@pytest.mark.parametrize(
+    ("event", "payload"),
+    [
+        ("push", {"ref": "refs/heads/dev", "repository": UPSTREAM}),
+        ("workflow_dispatch", {"ref": "refs/heads/dev", "repository": UPSTREAM}),
+        ("schedule", {"schedule": "17 3 * * *", "repository": UPSTREAM}),
+        ("merge_group", {"merge_group": {"head_ref": "refs/heads/gh-readonly-queue/dev/pr-7"}}),
+        # Events whose payload the hook does not need to read.
+        ("push", None),
+        ("issue_comment", "{not json"),
+        # A branch of the repository itself, under each pull request event.
+        ("pull_request", _pull_request(UPSTREAM)),
+        ("pull_request_target", _pull_request(UPSTREAM)),
+        ("pull_request_review", _pull_request(UPSTREAM)),
+        ("pull_request_review_comment", _pull_request(UPSTREAM)),
+        ("workflow_run", _workflow_run(UPSTREAM)),
+        # GitHub's names ignore case.
+        ("pull_request", _pull_request({**UPSTREAM, "full_name": "Example-Org/Cloud-Agent"})),
+        # A repository that is itself a fork runs its own branches' pull requests.
+        ("pull_request", _pull_request({**UPSTREAM, "fork": True}, {**UPSTREAM, "fork": True})),
+    ],
+)
+def test_the_hook_lets_every_other_job_run(tmp_path: Path, event: str, payload: object) -> None:
+    result = _job_started(tmp_path, event, payload)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout == result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("refused", "payload"), [(True, _pull_request(FORK)), (False, _pull_request(UPSTREAM))]
+)
+def test_a_refusal_kills_the_runner_worker_before_any_later_step(
+    tmp_path: Path, refused: bool, payload: dict
+) -> None:
+    """A failed hook fails its job, but the worker would still run `if: always()` steps."""
+    worker = tmp_path / "bin/Runner.Worker"
+    worker.parent.mkdir()
+    _write_executable(worker, FAKE_WORKER)
+    status = tmp_path / "hook-status"
+    env = _job(tmp_path, "pull_request", payload, HOOK=str(HOOK), HOOK_STATUS=str(status))
+    result = subprocess.run(
+        [str(worker)], env=env, capture_output=True, text=True, timeout=30, check=False
+    )
+    if refused:
+        assert result.returncode == -signal.SIGKILL
+        assert result.stdout.startswith(REFUSED)
+        assert "found no Runner.Worker" not in result.stdout
+        assert not status.exists()
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert status.read_text() == "0\n"

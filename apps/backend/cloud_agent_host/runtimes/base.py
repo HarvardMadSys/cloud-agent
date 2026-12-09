@@ -23,7 +23,7 @@ from cloud_agent_shared.protocol_compat import (
 )
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_MCP_URL
 
-from .events import RAW, NormalizedEvent
+from .events import RAW, NormalizedEvent, raw_payload
 
 # Where the job token is handed to the agent CLI for its MCP calls. The
 # generated MCP config references this name rather than carrying the value,
@@ -614,5 +614,9 @@ class AgentRuntime:
 
     @staticmethod
     def _raw(line: str, reason: str) -> NormalizedEvent:
-        """Wrap an unrecognized line so nothing is silently lost."""
-        return NormalizedEvent(RAW, {"text": line[:4000], "reason": reason})
+        """Wrap an unrecognized line so nothing is silently lost.
+
+        The runner cuts the line to ``RAW_TEXT_CHARS`` once it is masked
+        (:func:`~cloud_agent_host.runtimes.events.raw_payload`).
+        """
+        return NormalizedEvent(RAW, raw_payload(line, reason=reason))

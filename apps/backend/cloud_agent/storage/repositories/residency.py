@@ -49,13 +49,21 @@ class PostgresResidencyRepository:
 
         Residency is something the exact worker attempt earns by *currently*
         running the thread's turn on this host, while that host is still
-        enrolled. Attempt id, lease generation, current-job ownership,
-        membership ownership, status, lease expiry and the host's enrollment
-        are checked in the same transaction as rotation, so a delayed request
-        from a superseded attempt cannot take over its successor's residency,
-        and a removed machine's saved worker token cannot open a new one. The
+        enrolled and nobody has stopped the turn. Attempt id, lease
+        generation, current-job ownership, membership ownership, status, lease
+        expiry, the job's state and Stop, and the host's enrollment are
+        checked in the same transaction as rotation, so a delayed request from
+        a superseded attempt cannot take over its successor's residency, and a
+        removed machine's saved worker token cannot open a new one. The
         membership generation only ever increments, so every credential handed
         out for an earlier generation stops being accepted.
+
+        Stop is read from the job, as every relay reads it
+        (:data:`~cloud_agent.storage._sql.fences.LIVE_ATTEMPT`). The lease
+        says nothing about it: a stopped turn's heartbeat still renews the
+        lease, under which its host releases the activation and finishes the
+        turn. Without the job's flag, that host could open a residency after
+        the Stop, and be handed the owner's current key with it.
 
         ``runtime_id`` and ``runtime_version`` are accepted for the worker
         contract and not stored: the sandbox the membership belongs to is the
@@ -119,7 +127,11 @@ class PostgresResidencyRepository:
             # tombstone, or it waits for this commit and its release then
             # takes the generation minted here as well. A local account whose
             # access ended earns nothing either, by the same argument: its
-            # termination updates the running job before releasing.
+            # termination updates the running job before releasing. Nor does
+            # a stopped turn: Stop writes the job row share-locked above, so
+            # either it committed first and this statement sees it, or it
+            # waits for this commit, and every relay then refuses the stopped
+            # turn whatever generation this minted.
             row = await conn.fetchrow(
                 ESTABLISH_RESIDENCY_MEMBERS_SQL,
                 thread_id,

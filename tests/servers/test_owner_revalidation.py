@@ -229,7 +229,10 @@ PUBLIC_ROUTES = {
     ("GET", "/v1/auth/config"): "says which sign-in this deployment offers, before sign-in",
     ("POST", "/v1/auth/signup"): "creates an unverified account, so there is no session yet",
     ("POST", "/v1/auth/login"): "creates the session",
-    ("POST", "/v1/auth/verify-email"): "redeems a single-use emailed token",
+    ("POST", "/v1/auth/verify-email"): (
+        "redeems a single-use emailed token, for the browser that signed the account up, "
+        "a session of the account or the account's password"
+    ),
     ("POST", "/v1/auth/resend-verification"): "mails a link; answers the same for any address",
     ("POST", "/v1/auth/forgot-password"): "mails a link; answers the same for any address",
     ("POST", "/v1/auth/reset-password"): "redeems a single-use emailed token",

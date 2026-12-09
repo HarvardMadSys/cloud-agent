@@ -443,6 +443,20 @@ class SecretRedactor:
             return self._matcher.mask_cut(text[:cut]) + self._matcher.mask(text[cut:])
         return self._matcher.mask(text)
 
+    def head(self, text: str, limit: int) -> str:
+        """The first ``limit`` characters of ``text`` once it is masked.
+
+        Text cut before it is masked can keep the start or the end of a value
+        the cut split, which no masking finds afterwards. Cut after, it can
+        split only a marker, which holds a name and none of a value. A
+        ``limit`` of zero or less keeps nothing.
+        """
+        return self.text(text)[: max(limit, 0)]
+
+    def tail(self, text: str, limit: int) -> str:
+        """The last ``limit`` characters of ``text`` once it is masked, as :meth:`head` cuts."""
+        return self.text(text)[-limit:] if limit > 0 else ""
+
     def feed(self, chunk: str, *, final: bool = False) -> str:
         """Retain any possible trailing secret prefix until more output arrives."""
         if self._matcher is None:

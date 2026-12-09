@@ -16,9 +16,10 @@ def codex_error_text(message: str) -> str:
 
     0.145.0 appends ``, url: <address>`` and then cf-ray, request id and auth
     details to an HTTP error's message. The address is the model provider's,
-    which the owner already knows; the full error stays in the event.
+    which the owner already knows; the full error stays in the event. The
+    rest is whole: the runner cuts it once masked (``cut_by_runner``).
     """
-    return message.split(", url: ", 1)[0][:2000]
+    return message.split(", url: ", 1)[0]
 
 
 def codex_tool_output(item: dict[str, Any]) -> str:

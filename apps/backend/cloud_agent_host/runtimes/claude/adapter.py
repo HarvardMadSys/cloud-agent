@@ -41,6 +41,7 @@ from ..events import (
     NormalizedEvent,
     _harness_inventory,
     _payload_text,
+    cut_by_runner,
     reported_compaction,
     reported_context_windows,
 )
@@ -666,15 +667,18 @@ class ClaudeCodeRuntime(AgentRuntime):
             flags = [name for name in ("isSynthetic", "isMeta") if event.get(name)]
             return NormalizedEvent(
                 LIFECYCLE,
-                {
-                    "phase": "context_injection",
-                    "source": "claude_user_line",
-                    "label": ",".join(flags) or "user_line",
-                    "text": injected[:SUMMARY_TEXT_CHARS],
-                    "chars": len(injected),
-                    **({"truncated": True} if len(injected) > SUMMARY_TEXT_CHARS else {}),
-                    **parent_fields,
-                },
+                cut_by_runner(
+                    {
+                        "phase": "context_injection",
+                        "source": "claude_user_line",
+                        "label": ",".join(flags) or "user_line",
+                        "text": injected,
+                        "chars": len(injected),
+                        **({"truncated": True} if len(injected) > SUMMARY_TEXT_CHARS else {}),
+                        **parent_fields,
+                    },
+                    text=SUMMARY_TEXT_CHARS,
+                ),
             )
         return NormalizedEvent(RAW, {"text": "user turn without a tool result"})
 
@@ -692,12 +696,15 @@ class ClaudeCodeRuntime(AgentRuntime):
         text = _record_content_text((event.get("message") or {}).get("content"))
         return NormalizedEvent(
             LIFECYCLE,
-            {
-                "phase": "compaction_summary",
-                "text": text[:SUMMARY_TEXT_CHARS],
-                "chars": len(text),
-                **({"truncated": True} if len(text) > SUMMARY_TEXT_CHARS else {}),
-            },
+            cut_by_runner(
+                {
+                    "phase": "compaction_summary",
+                    "text": text,
+                    "chars": len(text),
+                    **({"truncated": True} if len(text) > SUMMARY_TEXT_CHARS else {}),
+                },
+                text=SUMMARY_TEXT_CHARS,
+            ),
         )
 
     def _from_result(self, event: dict[str, Any]) -> NormalizedEvent:
@@ -718,14 +725,17 @@ class ClaudeCodeRuntime(AgentRuntime):
             )
             return NormalizedEvent(
                 ERROR,
-                {
-                    "subtype": event.get("subtype"),
-                    "terminal_reason": event.get("terminal_reason"),
-                    "api_error_status": event.get("api_error_status"),
-                    "text": text[:2000],
-                    **usage_fields,
-                    **_context_window_fields(event),
-                },
+                cut_by_runner(
+                    {
+                        "subtype": event.get("subtype"),
+                        "terminal_reason": event.get("terminal_reason"),
+                        "api_error_status": event.get("api_error_status"),
+                        "text": text,
+                        **usage_fields,
+                        **_context_window_fields(event),
+                    },
+                    text=2000,
+                ),
             )
         return NormalizedEvent(
             LIFECYCLE,

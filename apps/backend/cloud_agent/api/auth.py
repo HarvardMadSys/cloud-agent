@@ -4,7 +4,8 @@ Each unsafe route here is checked by the cross-site write guard even without a
 session cookie (sign-in CSRF would otherwise put the attacker's account in the
 victim's browser), and accepts only a JSON body. Verification and reset are
 explicit POSTs from the web page that read the token from the link's fragment;
-following a link changes nothing by itself.
+following a link changes nothing by itself. A verification or address-binding
+link is redeemed only by the account's own (:func:`verify_email`).
 
 Abuse limits are counted in Postgres, per address and per identifier, so every
 worker and replica shares them. The windows follow HybridInference's defaults.
@@ -27,6 +28,7 @@ from cloud_agent.accounts.device_cookie import recognized_device
 from cloud_agent.accounts.passwords import hash_password
 from cloud_agent.accounts.policy import require_email_verification, terms_url
 from cloud_agent.accounts.setup import new_setup_code, normalize_setup_code
+from cloud_agent.accounts.signup_cookie import remember_signup, signed_up_here
 from cloud_agent.accounts.sms import sms_enabled
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
@@ -45,6 +47,7 @@ from cloud_agent.api._local_auth import (
 from cloud_agent.api._local_browser import (
     MAX_ACCOUNTS_PER_BROWSER,
     complete_sign_in,
+    current_browser,
     device_identifiers,
     joinable_browser,
     prepare_sign_in,
@@ -84,6 +87,7 @@ from cloud_agent.settings import boolean_setting, integer_setting, text_setting
 
 if TYPE_CHECKING:
     from cloud_agent.api._local_auth import RateRule
+    from cloud_agent.application.accounts import EmailLink, LocalAccountFlows
 
 logger = get_logger(__name__)
 
@@ -309,18 +313,23 @@ def signup_rules(request: Request) -> list[RateRule]:
 
 
 @router.post("/signup", response_model=OkResponse, dependencies=_LOCAL_WRITE)
-async def sign_up(body: SignupRequest, request: Request, background: BackgroundTasks) -> OkResponse:
+async def sign_up(
+    body: SignupRequest, request: Request, response: Response, background: BackgroundTasks
+) -> OkResponse:
     """Create an account and mail its verification link; the same answer for a taken address.
 
     The answer is identical whether or not the address had an account, so it
     tells nothing about who exists; the page explains what happens next from
-    the deployment's options instead.
+    the deployment's options instead. Where a link is mailed, the browser is
+    given the sign-up cookie (:mod:`cloud_agent.accounts.signup_cookie`), the
+    same way for a taken address, so following the link here asks nothing more.
     """
     if not signup_enabled(request):
         raise typed_error(403, "signup_disabled", "Sign-up is not open on this deployment.")
     await enforce_rate_limits(request, [*signup_rules(request), *mail_rules(request, body.email)])
     await require_signup_consent(request, body.accepted_tos, body.turnstile_token)
-    flows = local_flows(request, background, mails=require_email_verification())
+    mails = require_email_verification()
+    flows = local_flows(request, background, mails=mails)
     outcome = await flows.sign_up(
         body.email,
         body.password,
@@ -328,6 +337,9 @@ async def sign_up(body: SignupRequest, request: Request, background: BackgroundT
         use_case=body.use_case,
         tos_accepted=True,
     )
+    if mails:
+        created = outcome.account.id if outcome.account is not None else None
+        remember_signup(response, created, request.cookies)
     if outcome.account is not None:
         await local_accounts(request).record_account_audit(
             action="agent.local_account.signup",
@@ -393,13 +405,66 @@ async def sign_in(
     return await signed_in_response(request, response, owners, signed_in)
 
 
+async def _confirm_link_follower(
+    request: Request, flows: LocalAccountFlows, link: EmailLink, password: str | None
+) -> None:
+    """Refuse a link followed by anyone but the account's own; nothing is spent by a refusal.
+
+    The link proves the mailbox. That its follower is who chose the account's
+    password is proven by the browser that signed the account up (a
+    verification link only), a browser signed in to the account, or the
+    account's password, counted against the sign-in limits and a wrong one
+    recorded as a failed sign-in. Otherwise the holder of an address somebody
+    else signed up with, or asked to bind, would prove it for them.
+    """
+    if link.purpose == "verify_email" and signed_up_here(request.cookies, link.account_id):
+        return
+    browser = await current_browser(request)
+    member = browser.member(link.account_id) if browser is not None else None
+    if member is not None and member.session_live:
+        return
+    if password is None:
+        raise typed_error(
+            403,
+            "verification_needs_password",
+            "Enter the password of the account this link is for, or open the link in the "
+            "browser you signed up or signed in with.",
+        )
+    # Counted in the windows of a sign-in to the account, by what it signs in with.
+    account = await flows.accounts.get_account(link.account_id)
+    identifier = link.account_id
+    if account is not None:
+        identifier = account.email or account.login_name or account.id
+    await enforce_login_limits(request, identifier)
+    if not await flows.password_matches(link.account_id, password):
+        await record_sign_in(
+            request,
+            method="password",
+            identifier=identifier_key(identifier),
+            account_id=link.account_id,
+            failure="invalid_password",
+        )
+        raise typed_error(
+            400, "wrong_password", "That is not the password of the account this link is for."
+        )
+
+
 @router.post("/verify-email", response_model=OkResponse, dependencies=_LOCAL_WRITE)
 async def verify_email(
     body: TokenRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
-    """Redeem a verification or address-binding link. Does not sign in."""
+    """Redeem a verification or address-binding link. Does not sign in.
+
+    Only the account's own may: the browser that signed it up (a verification
+    link), a browser signed in to it, or whoever gives its ``password``.
+    Anyone else is refused with ``verification_needs_password`` (403), and the
+    link stays usable.
+    """
     await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
-    await local_flows(request, background).redeem_email_link(body.token)
+    flows = local_flows(request, background)
+    link = await flows.open_email_link(body.token)
+    await _confirm_link_follower(request, flows, link, body.password)
+    await flows.redeem_email_link(body.token)
     return OkResponse()
 
 
