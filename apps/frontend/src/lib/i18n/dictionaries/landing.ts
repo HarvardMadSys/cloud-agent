@@ -66,7 +66,7 @@ export const landingEn = {
     'Agents keep the rules you give them, short requests arrive complete, and your homepage shows how you work.',
   'landing.learnMemory': 'Memory it manages itself',
   'landing.learnMemoryDetail':
-    'Claude Code, Codex, pi, OpenCode and Kilo save lasting rules as you work, and every later task follows them. You can edit, delete or restore any of them.',
+    'Claude Code, Codex, pi, OpenCode and Kilo Code save lasting rules as you work, and every later task follows them. You can edit, delete or restore any of them.',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnMemoryRule2': 'Reply in Chinese',
   'landing.learnMemoryRule3': 'Use pnpm, not npm',
@@ -93,10 +93,10 @@ export const landingEn = {
     'Choose the agent, and run it on your own key or plan. Set up the repo once. Connect the tools you already use.',
   'landing.stackAgent': 'Pick your agent',
   'landing.stackAgentDetail':
-    'Claude Code, Codex, pi, OpenCode or Kilo Code, with their own tools and sessions. Where offered, Grok Build, Muse Code and Antigravity too, on your own plan.',
+    'Claude Code, Codex, pi, OpenCode or Kilo Code, with their own tools and sessions. Where offered, Grok Build, Muse Code and Antigravity too, on your own plan (without memory, MCP tools or Fork yet).',
   'landing.stackModel': 'Bring your key or your plan',
   'landing.stackModelDetail':
-    'Add a provider’s Base URL and your own API key; each model is checked before a task runs on it. Where the admin allows it, sign in to your own Claude, ChatGPT, Grok, Meta or Google plan instead.',
+    'Add a provider’s Base URL and your own API key; each model is checked before a task runs on it. Where the admin allows it, sign in to your own Claude, ChatGPT, Grok, Meta or Google plan instead (without Rewrite prompt or Fork yet).',
   'landing.stackModelVerified': 'my key · verified',
   'landing.stackModelPlan': 'Your Claude plan',
   'landing.stackModelSignedIn': 'signed in',

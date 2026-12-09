@@ -65,7 +65,7 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.learnLede': 'Agent 会记住你定下的规则，简短的请求也会被补全，主页还会呈现你的工作方式。',
   'landing.learnMemory': '自己管理的记忆',
   'landing.learnMemoryDetail':
-    'Claude Code、Codex、pi、OpenCode 和 Kilo 会在工作中记下长期规则，之后的每个任务都会遵守。任何一条都可以修改、删除或恢复。',
+    'Claude Code、Codex、pi、OpenCode 和 Kilo Code 会在工作中记下长期规则，之后的每个任务都会遵守。任何一条都可以修改、删除或恢复。',
   'landing.learnMemoryRule1': '每次提交前先跑 make check',
   'landing.learnMemoryRule2': '用中文回复',
   'landing.learnMemoryRule3': '用 pnpm，不用 npm',
@@ -91,10 +91,10 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
     '选好 Agent，用你自己的 Key 或订阅来跑。仓库环境配置一次，再接上你已经在用的工具。',
   'landing.stackAgent': '选择 Agent',
   'landing.stackAgentDetail':
-    'Claude Code、Codex、pi、OpenCode 或 Kilo Code，保留各自的工具与会话。部署提供的话，还能用你自己的订阅运行 Grok Build、Muse Code 和 Antigravity。',
+    'Claude Code、Codex、pi、OpenCode 或 Kilo Code，保留各自的工具与会话。部署提供的话，还能用你自己的订阅运行 Grok Build、Muse Code 和 Antigravity（暂不支持记忆、MCP 工具和 Fork）。',
   'landing.stackModel': '用你自己的 Key 或订阅',
   'landing.stackModelDetail':
-    '填写供应商的 Base URL 和你自己的 API Key，每个模型在运行任务前都会先验证。管理员开启后，也可以直接登录你自己的 Claude、ChatGPT、Grok、Meta 或 Google 订阅。',
+    '填写供应商的 Base URL 和你自己的 API Key，每个模型在运行任务前都会先验证。管理员开启后，也可以直接登录你自己的 Claude、ChatGPT、Grok、Meta 或 Google 订阅（暂不支持「改写提示词」和 Fork）。',
   'landing.stackModelVerified': '我的 Key · 已验证',
   'landing.stackModelPlan': '你的 Claude 订阅',
   'landing.stackModelSignedIn': '已登录',
