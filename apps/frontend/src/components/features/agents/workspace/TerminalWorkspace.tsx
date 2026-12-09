@@ -353,13 +353,16 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     setBusy(true);
     setError(null);
+    // A login closed before it finished is no sign-in, whatever it reports as
+    // it ends, including while the close is still on its way.
+    const signingIn = signInIdsRef.current.delete(terminalId);
     try {
       await deleteAgentTerminal(requestJobId, terminalId);
-      // A login closed before it finished is no sign-in, whatever it reports later.
-      signInIdsRef.current.delete(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
+      // Not closed after all: it is still the login it was.
+      if (signingIn) signInIdsRef.current.add(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
         const refreshed = (await listAgentTerminals(requestJobId)).terminals;

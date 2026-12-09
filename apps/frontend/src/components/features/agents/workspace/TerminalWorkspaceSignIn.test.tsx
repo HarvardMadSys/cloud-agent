@@ -298,6 +298,63 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     );
   });
 
+  it('never counts a login closed by hand, even one that reports 0 as it closes', async () => {
+    const signedIn = vi.fn();
+    const streams = new Map<string, StreamOptions>();
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
+      streams.set(terminalId, opts);
+      opts.onAttached({ seq: 0 });
+    });
+    let closed: () => void = () => {};
+    vi.mocked(deleteAgentTerminal).mockReturnValue(
+      new Promise<void>((resolve) => {
+        closed = resolve;
+      }),
+    );
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={CODEX}
+        signInRequest={1}
+        onSignedIn={signedIn}
+      />,
+    );
+    await waitFor(() => expect(streams.has('term-1')).toBe(true));
+    fireEvent.click(await screen.findByRole('button', { name: /^Kill / }));
+    act(() => streams.get('term-1')?.onExit({ seq: 1, exit_code: 0 }));
+    await act(async () => closed());
+    expect(signedIn).not.toHaveBeenCalled();
+  });
+
+  it('still counts a login it could not close', async () => {
+    const signedIn = vi.fn();
+    const streams = new Map<string, StreamOptions>();
+    vi.mocked(streamAgentTerminal).mockImplementation(async (_job, terminalId, opts) => {
+      streams.set(terminalId, opts);
+      opts.onAttached({ seq: 0 });
+    });
+    vi.mocked(deleteAgentTerminal).mockRejectedValueOnce(new Error('not closed'));
+    vi.mocked(listAgentTerminals)
+      .mockResolvedValueOnce(terminalListing([]))
+      .mockResolvedValue(terminalListing([terminal('term-1')]));
+    render(
+      <TerminalWorkspace
+        jobId="job-1"
+        active
+        signIn={CODEX}
+        signInRequest={1}
+        onSignedIn={signedIn}
+      />,
+    );
+    await waitFor(() => expect(streams.has('term-1')).toBe(true));
+    fireEvent.click(await screen.findByRole('button', { name: /^Kill / }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('not closed');
+
+    act(() => streams.get('term-1')?.onExit({ seq: 1, exit_code: 0 }));
+    expect(signedIn).toHaveBeenCalledOnce();
+  });
+
   it('leaves a requested sign-in that could not open to the tab’s own button', async () => {
     const signedIn = vi.fn();
     vi.mocked(createAgentTerminal)
