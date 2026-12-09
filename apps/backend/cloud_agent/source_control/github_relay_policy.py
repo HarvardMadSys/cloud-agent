@@ -16,9 +16,11 @@ deleting a branch or a tag, or pushing or creating any ref but a branch
 (:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
 allowlist does not hold (``_WRITE_ALLOWLIST``); a read of the repository's
 administration and secrets, or of its security alerts and advisories
-(``_DENIED_READS``); an API path with an empty segment or a backslash, and any
-path with a control character, which GitHub could route differently from these
-rules; and anything but git's smart HTTP protocol at its Git address.
+(``_DENIED_READS``); an API path with an empty or a dot segment, also as a
+router that trims a segment or drops its ``;`` parameters would read it, or a
+backslash, and any path with a control character, which GitHub could route
+differently from these rules; and anything but git's smart HTTP protocol at
+its Git address.
 
 The repository check is the whole reason the user's token may be used here.
 GitHub cannot narrow a user token to one repository, so this module does.
@@ -175,9 +177,12 @@ def _as_lenient_router_reads(rest: str) -> str:
     """``rest`` as a router would read it that trims a segment and drops its ``;`` parameters.
 
     GitHub's router most likely answers ``hooks%20`` or ``hooks;x`` with a 404,
-    but these rules must not depend on that, so a path is also read this way.
-    Whitespace and ``;`` themselves are not refused: a label (``good first
-    issue``), a file in the contents API and a branch (``a;b``) may hold them.
+    but these rules must not depend on that, so a path is also read this way:
+    for its empty and dot segments, and for the reads denied. Whitespace and
+    ``;`` themselves are not refused: a label (``good first issue``), a file in
+    the contents API and a branch (``a;b``) may hold them. A write the
+    allowlist holds is matched as sent; where a segment may hold them, a
+    lenient router reads another label or branch in the same place.
     """
     return "/".join(segment.split(";", 1)[0].strip() for segment in rest.split("/"))
 
@@ -249,6 +254,11 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         # GitHub's router collapses an empty segment, so ``//hooks`` would reach
         # ``/hooks`` there while matching nothing denied here.
         return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
+    if any(segment in {".", ".."} for segment in lenient.split("/")):
+        # The relay refuses a dot segment before any of this (``api.github_relay``),
+        # but read leniently, ``..;x`` and ``.. `` are one: a branch's
+        # ``git/refs/heads/..;x/tags/v1`` would update a tag.
+        return Decision(Outcome.REFUSE, "a dot segment is not relayed")
     if "\\" in rest:
         # Every rule here splits on ``/`` alone. A server that also splits on
         # ``\`` and resolves dot segments reads ``x\..\hooks`` as ``hooks``, and

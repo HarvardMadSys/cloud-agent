@@ -305,6 +305,94 @@ def test_whitespace_and_parameters_elsewhere_still_speak_as_the_owner(method, pa
     assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
+#: One write of each shape the allowlist holds, after ``/repos/owner/repo``.
+_ALLOWED_WRITES = (
+    ("POST", "/pulls"),
+    ("PATCH", "/pulls/1"),
+    ("PUT", "/pulls/1/merge"),
+    ("PUT", "/pulls/1/update-branch"),
+    ("POST", "/pulls/1/requested_reviewers"),
+    ("POST", "/pulls/1/reviews"),
+    ("PUT", "/pulls/1/reviews/2"),
+    ("POST", "/pulls/1/reviews/2/events"),
+    ("PUT", "/pulls/1/reviews/2/dismissals"),
+    ("POST", "/pulls/1/comments/2/replies"),
+    ("PATCH", "/pulls/comments/1"),
+    ("POST", "/issues"),
+    ("PATCH", "/issues/1"),
+    ("POST", "/issues/1/comments"),
+    ("DELETE", "/issues/comments/1"),
+    ("POST", "/issues/1/labels"),
+    ("DELETE", "/issues/1/labels/bug"),
+    ("POST", "/issues/1/assignees"),
+    ("POST", "/pulls/comments/1/reactions"),
+    ("POST", "/statuses/" + "a" * 40),
+    ("POST", "/check-runs"),
+    ("PATCH", "/check-runs/1"),
+    ("POST", "/check-suites/1/rerequest"),
+    ("POST", "/actions/runs/1/rerun-failed-jobs"),
+    ("POST", "/actions/jobs/1/rerun"),
+    ("POST", "/git/refs"),
+    ("PATCH", "/git/refs/heads/main"),
+    ("POST", "/merges"),
+)
+#: Where a segment may hold whitespace or a ``;``: a label's name, a branch's.
+_FREE_SEGMENTS = {("DELETE", "/issues/1/labels/bug"), ("PATCH", "/git/refs/heads/main")}
+
+
+def _lenient_variants(rest: str) -> list[tuple[str, str]]:
+    """``rest`` with whitespace or a ``;`` parameter beside each segment, and what is left.
+
+    What is left is the segment a router that trims a segment and drops its
+    ``;`` parameters would read.
+    """
+    variants = []
+    segments = rest.split("/")
+    for index in range(1, len(segments)):
+        for form in ("{};x", "{};", "{} ", " {}", "{}\u00a0"):
+            changed = list(segments)
+            changed[index] = form.format(segments[index])
+            variants.append(("/".join(changed), segments[index]))
+    return variants
+
+
+@pytest.mark.parametrize(("method", "rest"), _ALLOWED_WRITES)
+def test_a_write_with_whitespace_or_parameters_beside_a_segment_is_refused_or_harmless(
+    method, rest
+):
+    """Allowlisted writes are matched as sent, so a variant matches only where a name may vary.
+
+    A router that trims a segment and drops its ``;`` parameters reads such a
+    variant as another label or branch in the same place: the same write.
+    """
+    assert _api(method, "/repos/owner/repo" + rest).outcome is Outcome.CREDENTIAL
+    for variant, segment in _lenient_variants(rest):
+        decision = _api(method, "/repos/owner/repo" + variant)
+        if (method, rest) in _FREE_SEGMENTS and segment == rest.rsplit("/", 1)[-1]:
+            assert decision.outcome is Outcome.CREDENTIAL, variant
+        else:
+            assert decision.outcome is Outcome.REFUSE, variant
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        # Read leniently, a tag update, an issue, another label's path, a
+        # denied read and another repository.
+        ("PATCH", "/repos/owner/repo/git/refs/heads/..;x/tags/v1"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/main/.. /.. /tags/v1"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/.;/main"),
+        ("DELETE", "/repos/owner/repo/issues/1/labels/..;x"),
+        ("GET", "/repos/owner/repo/pulls/..;/hooks"),
+        ("GET", "/repos/owner/repo/..;/..;/other/repo/pulls"),
+    ],
+)
+def test_a_segment_only_a_lenient_router_would_read_as_a_dot_segment_is_one(method, path):
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a dot segment is not relayed"
+
+
 def test_graphql_is_refused_with_the_rest_alternative():
     decision = _api("POST", "/graphql")
     assert decision.outcome is Outcome.REFUSE

@@ -24,7 +24,8 @@ The policy refuses GraphQL, which can name any repository, and in the
 conversation's repository what a session may not do there: deleting a branch
 or a tag, pushing or creating any ref but a branch, an API write it does not
 list, reading the repository's administration and secrets or its security
-alerts and advisories, an API path with an empty segment or a backslash, and
+alerts and advisories, an API path with an empty or a dot segment, also as a
+lenient router would read it, or a backslash, and
 anything but git's smart HTTP protocol at its Git address. Before any
 credential is looked at, a path with a dot segment, a request with a fragment,
 or a path with an escape in the segments that name a repository, is refused

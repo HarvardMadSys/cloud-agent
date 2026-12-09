@@ -1349,8 +1349,9 @@ refuses:
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts, also when
   whitespace or a `;` parameter sits beside the name;
-- an API path with an empty segment or a backslash, and anything but git's
-  smart HTTP protocol at the repository's Git address.
+- an API path with an empty or a dot segment, also when whitespace or a `;`
+  parameter sits beside it, or with a backslash, and anything but git's smart
+  HTTP protocol at the repository's Git address.
 
 Reviewing a pull request is on the allowlist, approving and dismissing reviews
 included. Accepted: an agent can therefore approve, or dismiss a review of, any
