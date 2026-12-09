@@ -233,6 +233,32 @@ def test_the_member_pass_skips_a_directory_a_sibling_keeps_to_itself(monkeypatch
 
 
 @pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
+@pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
+def test_the_member_pass_still_fails_on_shared_history_it_cannot_search(monkeypatch, tmp_path):
+    """In Claude's shared ``projects/``, a sibling's directory is conversation history.
+
+    Skipped, it would be missing from the next member's resume without a
+    word, so the pass fails there, naming the root, as before.
+    """
+    workspace = tmp_path / "workspace"
+    projects = tmp_path / "agent-state" / "claude" / "projects"
+    _make(workspace, 0o2775, directory=True)
+    _make(projects, 0o2775, directory=True)
+    history = _make(projects / "project" / "theirs", 0o700, directory=True)
+    _make(history / "parent.jsonl", 0o600)
+    os.chmod(history, 0o000)
+    script = _relocated(_member_script(monkeypatch), tmp_path)
+
+    try:
+        result = _walk(script, str(os.getuid() + 1))
+    finally:
+        os.chmod(history, 0o700)
+
+    assert result.returncode == 1
+    assert result.stderr == f"files under {projects} could not be opened to the group\n"
+
+
+@pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
 def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     workspace = tmp_path / "workspace"
     state = tmp_path / "agent-state"
