@@ -224,7 +224,9 @@ describe('TerminalWorkspace sign-in the page asks for', () => {
     );
     expect(await screen.findByRole('button', { name: 'Sign in to ChatGPT' })).toBeDisabled();
     expect(createAgentTerminal).not.toHaveBeenCalled();
-    view.rerender(<TerminalWorkspace jobId="job-1" active ready signIn={CODEX} signInRequest={1} />);
+    view.rerender(
+      <TerminalWorkspace jobId="job-1" active ready signIn={CODEX} signInRequest={1} />,
+    );
     await waitFor(() =>
       expect(createAgentTerminal).toHaveBeenCalledWith('job-1', expect.anything(), {
         signIn: true,

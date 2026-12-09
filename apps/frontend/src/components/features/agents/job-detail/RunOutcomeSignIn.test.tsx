@@ -19,7 +19,13 @@ const DETAIL =
   "lasts while this chat's sandbox runs. (subscription_sign_in_required)";
 
 const FAILED = toDisplayJob(
-  { ...RUNNING_JOB, runtime: 'codex', state: 'failed', conversation_state: 'failed', detail: DETAIL },
+  {
+    ...RUNNING_JOB,
+    runtime: 'codex',
+    state: 'failed',
+    conversation_state: 'failed',
+    detail: DETAIL,
+  },
   {},
 );
 
