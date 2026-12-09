@@ -93,8 +93,12 @@ async def env(pool, monkeypatch):
 
 
 def _client(app) -> AsyncClient:
+    # A browser on the internet: a loopback peer is a proxy's, and keys no
+    # per-address window.
     return AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+        transport=ASGITransport(app=app, client=("203.0.113.9", 40001)),
+        base_url="https://test",
+        follow_redirects=False,
     )
 
 

@@ -649,7 +649,7 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         env="AGENT_TRUST_PROXY_HEADERS",
-        description="Enable only when a reverse proxy you control sits directly in front of the control plane and sets or appends X-Forwarded-For. Only its rightmost entry is recorded.",
+        description="The shipped edge is believed without this. Enable only when a reverse proxy of your own is the only way to the control plane and sets or appends X-Forwarded-For: the header is then believed from every peer. Only its rightmost entry is recorded.",
     ),
     Setting(
         "mcp_allow_private_targets",

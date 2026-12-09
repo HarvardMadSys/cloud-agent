@@ -148,3 +148,38 @@ async def test_a_deployment_may_refuse_sign_ups_without_an_address(counters, mon
         auth.signup_rules(_unresolved_request(counters))
     assert refused.value.status_code == 503
     assert counters.calls == []
+
+
+# ── Behind a proxy the control plane does not believe (finding 7) ─────────
+
+
+async def test_junk_sign_ins_behind_a_proxy_lock_nobody_out(counters):
+    """Every client there arrives from the proxy's address: a window on it would be everyone's."""
+    statuses = [await _attempt(counters, f"junk{n}@example.org", "172.18.0.5") for n in range(30)]
+
+    assert statuses == [200] * 30
+    assert await _attempt(counters, _OWNER, "172.18.0.5") == 200
+    assert {"login_ip", "login_email_ip"}.isdisjoint(counters.calls)
+
+
+async def test_behind_a_proxy_the_accounts_own_window_still_counts(counters, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "3")
+
+    statuses = [await _attempt(counters, _OWNER, "10.0.0.7") for _ in range(4)]
+
+    assert statuses == [200, 200, 200, 429]
+    assert counters.count("login_email", _OWNER) == 4
+
+
+async def test_behind_a_proxy_mail_and_sign_up_keep_only_their_other_windows(counters):
+    request = _request(counters, "192.168.1.20")
+
+    assert [rule[0] for rule in auth.mail_rules(request, _OWNER)] == [
+        "mail_email",
+        "mail_email_day",
+    ]
+    # Sign-up treats such a client as one whose address it cannot tell.
+    assert [rule[0] for rule in auth.signup_rules(request)] == [
+        "signup_unresolved",
+        "signup_unresolved_day",
+    ]

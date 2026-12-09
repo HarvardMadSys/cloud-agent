@@ -237,7 +237,11 @@ services:
       # --- Behaviour switches ----------------------------------------------
       # Both default to the safe answer, so an operator who sets neither gets a
       # Secure cookie and an audit trail that records the peer rather than a
-      # header the caller chose.
+      # header the caller chose. The `edge` below needs no switch: the control
+      # plane believes its X-Forwarded-For, and only its, knowing it by this
+      # file's service name. Turn trust on only for a proxy of your own that is
+      # the only way to this listener: it believes the header from every peer,
+      # a host's tunnel and the web app's server included.
       AGENT_SESSION_COOKIE_SECURE: ${AGENT_SESSION_COOKIE_SECURE:-true}
       AGENT_TRUST_PROXY_HEADERS: ${AGENT_TRUST_PROXY_HEADERS:-false}
       # Serves the API schema and its docs pages on the main listener; for
@@ -577,6 +581,11 @@ services:
   # is what lets the session cookie travel; two hostnames would not.
   #
   # Enable with `COMPOSE_PROFILES=edge` (or `--profile edge`). Loopback by default, like every other published port here: the tunnel is on this host.
+  #
+  # It records each client's own address: the tunnel connects from a private
+  # address, whose X-Forwarded-For it believes (edge.nginx.conf), and the
+  # control plane believes the edge's, finding it by this service's name.
+  # Keep the name `edge`: under another one the control plane believes nobody.
   edge:
     profiles: [edge]
     # Each third-party image here (this one, pgAdmin's, Postgres's) is named by

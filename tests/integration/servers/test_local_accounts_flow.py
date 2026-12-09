@@ -65,8 +65,12 @@ async def env(pool, monkeypatch):
     app.state.storage = storage
     app.state.owners = LocalOwnerDirectory(storage.local_accounts)
     app.state.account_mailer = _Mailer()
+    # A browser on the internet: a loopback peer is a proxy's, and keys no
+    # per-address window.
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+        transport=ASGITransport(app=app, client=("203.0.113.9", 40001)),
+        base_url="https://test",
+        follow_redirects=False,
     ) as http:
         yield http, app
 

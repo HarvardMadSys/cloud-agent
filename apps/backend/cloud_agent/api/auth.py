@@ -30,6 +30,7 @@ from cloud_agent.accounts.setup import new_setup_code, normalize_setup_code
 from cloud_agent.accounts.sms import sms_enabled
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
+    address_windows,
     client_bucket,
     enforce_rate_limits,
     local_accounts,
@@ -115,7 +116,10 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
     windows count every attempt, refused or not, and only an attempt they both
     let through counts in the account's own window: one address adds at most
     its own allowance to the account's, so whoever guesses from it is refused
-    there without locking the owner out everywhere else.
+    there without locking the owner out everywhere else. A request whose
+    address is a proxy's (``client_bucket`` answers ``None``) has no
+    per-address windows: one shared by everyone behind the proxy would let
+    anyone lock everyone out, so only the account's window counts it.
 
     Each window's count is one atomic statement, but the two stages are not
     one transaction (see ``docs/developer/local-accounts.md``).
@@ -127,13 +131,14 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
         await enforce_rate_limits(request, [("login_device", device, FIFTEEN_MIN, per_address)])
         return
     address = client_bucket(request)
-    await enforce_rate_limits(
-        request,
-        [
-            ("login_email_ip", f"{key}\x00{address}", FIFTEEN_MIN, per_address),
-            ("login_ip", address, HOUR, integer_setting("accounts.login_ip_per_hour")),
-        ],
-    )
+    if address is not None:
+        await enforce_rate_limits(
+            request,
+            [
+                ("login_email_ip", f"{key}\x00{address}", FIFTEEN_MIN, per_address),
+                ("login_ip", address, HOUR, integer_setting("accounts.login_ip_per_hour")),
+            ],
+        )
     await enforce_rate_limits(
         request,
         [("login_email", key, FIFTEEN_MIN, integer_setting("accounts.login_account_per_15min"))],
@@ -144,7 +149,7 @@ def mail_rules(request: Request, email: str) -> list[RateRule]:
     """The windows a request that mails an address counts in."""
     key = identifier_key(email)
     return [
-        ("mail_ip", client_bucket(request), HOUR, 10),
+        *address_windows(request, ("mail_ip", HOUR, 10)),
         ("mail_email", key, HOUR, 3),
         ("mail_email_day", key, DAY, 10),
     ]
@@ -267,13 +272,13 @@ def signup_rules(request: Request) -> list[RateRule]:
     """The sign-up windows: per address, or one shared budget when there is no address.
 
     As HybridInference's ``check_and_record_signup``: a request whose client
-    address cannot be told (``unknown``, behind a proxy this deployment does
-    not trust) shares one coarse budget with every other such request, rather
-    than pretending the proxy is one client; ``accounts.signup_require_resolved_ip``
-    refuses it outright instead (503).
+    address cannot be told (``unknown``, or a proxy's address, behind a proxy
+    this deployment does not believe) shares one coarse budget with every
+    other such request, rather than pretending the proxy is one client;
+    ``accounts.signup_require_resolved_ip`` refuses it outright instead (503).
     """
     address = client_bucket(request)
-    if address == "unknown":
+    if address is None or address == "unknown":
         if boolean_setting("accounts.signup_require_resolved_ip"):
             raise typed_error(
                 503,
@@ -386,7 +391,7 @@ async def verify_email(
     body: TokenRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
     """Redeem a verification or address-binding link. Does not sign in."""
-    await enforce_rate_limits(request, [("token_ip", client_bucket(request), FIFTEEN_MIN, 30)])
+    await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     await local_flows(request, background).redeem_email_link(body.token)
     return OkResponse()
 
@@ -426,7 +431,7 @@ async def reset_password(
     verification was off that what was entered at sign-up was cleared (a
     mail says the same).
     """
-    await enforce_rate_limits(request, [("token_ip", client_bucket(request), FIFTEEN_MIN, 30)])
+    await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     reclaimed = await local_flows(request, background).reset_password(body.token, body.password)
     return ResetPasswordResponse(reclaimed=True if reclaimed else None)
 
@@ -463,7 +468,7 @@ async def create_setup_admin(
     presented = normalize_setup_code(body.setup_code)
     if not secrets.compare_digest(presented.encode(), pending.encode()):
         await enforce_rate_limits(
-            request, [("setup_code_ip", client_bucket(request), FIFTEEN_MIN, 10)]
+            request, address_windows(request, ("setup_code_ip", FIFTEEN_MIN, 10))
         )
         raise typed_error(403, "invalid_setup_code", "That setup code is not valid.")
     # A full browser refuses before the administrator exists, not after.

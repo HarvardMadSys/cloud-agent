@@ -197,6 +197,26 @@ There are two request logs:
   client's `X-Forwarded-For` as the front reported it, the status nginx
   answered, the bytes sent and the user agent.
 
+Each request is recorded, and counted in the per-address abuse limits, under
+its client's own address:
+
+- **The edge** takes the address from `X-Forwarded-For` only when a hop on
+  loopback or a private network sent it, as a tunnel on this host does: the
+  nearest address in it, read from the right, that is not such a hop. From any
+  other peer it takes the peer itself. A load balancer with a public address in front of it has to
+  be named in its configuration (`set_real_ip_from`).
+- **The control plane** believes `X-Forwarded-For` only from the edge, which it
+  knows by its service name, `edge`. A host's tunnel, the web app's server and
+  anything else that reaches port 8000 is recorded as the peer it is.
+  `AGENT_TRUST_PROXY_HEADERS` makes it believe every peer instead, for a proxy
+  of your own that is the only way to it.
+- **An address on loopback, a private network or a link-local one** is a
+  proxy's, not one client's, and keys no per-address window: all clients
+  behind a proxy would share it, and a few junk requests would lock them all
+  out. The per-account and per-number windows, device cookies and the captcha
+  still apply, and the control plane logs `agent_client_addresses_collapsed`
+  once when it sees such an address.
+
 Docker keeps each service's log in json-file files of at most 100 MB, five per
 service, and deletes the oldest. `docker compose logs` shows only what is still
 kept, so ship the logs elsewhere to keep them longer. A service's own `logging`

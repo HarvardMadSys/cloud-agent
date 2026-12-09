@@ -37,6 +37,7 @@ from cloud_agent.accounts.sms import configured_sender
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
 from cloud_agent.api._sensitive_routes import SensitiveRoute, validation_answer
+from cloud_agent.api.client_address import is_local
 from cloud_agent.api.deps import app_storage, get_client_ip, require_store
 from cloud_agent.api.errors import (
     AgentConfigurationError,
@@ -356,19 +357,68 @@ def local_flows(
     )
 
 
-def client_bucket(request: Request) -> str:
-    """The client address as abuse limits key it: IPv6 by its /64."""
+#: Whether this process has said that the addresses it sees are a proxy's.
+_collapse_reported = False
+
+
+def _report_collapsed(address: str) -> None:
+    """Say once that client addresses collapse into a proxy's, and what that turns off."""
+    global _collapse_reported
+    if _collapse_reported:
+        return
+    _collapse_reported = True
+    logger.warning(
+        "agent_client_addresses_collapsed",
+        extra={
+            "event": "agent_client_addresses_collapsed",
+            "client_ip": address,
+            "detail": (
+                "Requests arrive from a loopback, private or link-local address, which is a "
+                "proxy's or a local network's: per-address abuse limits are skipped for them, "
+                "leaving the per-account and per-number windows, device cookies and the "
+                "captcha. Put the shipped edge in front, or set AGENT_TRUST_PROXY_HEADERS "
+                "when your own proxy is the only way to the API."
+            ),
+        },
+    )
+
+
+def client_bucket(request: Request) -> str | None:
+    """The client address as abuse limits key it: IPv6 by its /64.
+
+    ``None`` when the address is no one client's own: a loopback, private or
+    link-local one, which is a proxy's, or a whole local network's. Every
+    client behind that proxy would share its windows, and anyone could fill
+    them, so callers keep no per-address window then (:func:`address_windows`).
+    A request with no address at all answers ``unknown``.
+    """
     address = get_client_ip(request)
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return address
+    if is_local(address):
+        _report_collapsed(address)
+        return None
     if parsed.version == 6:
         mapped = parsed.ipv4_mapped
         if mapped is not None:
             return str(mapped)
         return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
     return str(parsed)
+
+
+def address_windows(request: Request, *windows: tuple[str, int, int]) -> list[RateRule]:
+    """Each ``(bucket, window_s, limit)`` keyed by this request's client; none without one.
+
+    A request whose address is no one client's own (:func:`client_bucket`)
+    counts in none of them: its other windows, per account or per number, and
+    the captcha still apply.
+    """
+    address = client_bucket(request)
+    if address is None:
+        return []
+    return [(bucket, address, window_s, limit) for bucket, window_s, limit in windows]
 
 
 async def enforce_rate_limits(request: Request, rules: Iterable[RateRule]) -> None:
@@ -480,6 +530,7 @@ __all__ = [
     "account_entry",
     "account_identity",
     "account_mailer",
+    "address_windows",
     "client_bucket",
     "enforce_rate_limits",
     "local_accounts",
