@@ -167,7 +167,8 @@ class RelayRoute:
     #: Whether the request is an inference call: its body names the model, and
     #: what it used is recorded for its owner.
     inference: bool
-    #: Whether a refusal is shaped as Anthropic's error rather than OpenAI's.
+    #: Whether the path is Anthropic's API, which takes the key as
+    #: ``x-api-key``; any other takes it as a bearer token.
     anthropic: bool
     #: The inference API an answer on this path is read as
     #: (``domain.model_usage``); empty where nothing is recorded.
@@ -179,6 +180,12 @@ class RelayRoute:
     #: Its body names the model as an inference call's does, and nothing is
     #: recorded for it.
     counts_tokens: bool = False
+    #: Whether the path is both APIs' listing: under a Base URL ending ``/v1``,
+    #: OpenAI's ``…/models`` and Anthropic's ``…/v1/models`` are one path. The
+    #: key goes there the way the client carried its placeholder, as each CLI
+    #: lists: ``x-api-key`` from Claude Code, a bearer token from an OpenAI
+    #: client. A connection check asks that listing both ways.
+    either_api: bool = False
 
     @property
     def names_model(self) -> bool:
@@ -242,10 +249,10 @@ def relay_route(base_url: str, method: str, raw_path: str) -> RelayRoute | None:
         ),
     }
     # Claude Code and an OpenAI client both list ``…/v1/models``; where the two
-    # spellings are one path, the OpenAI shape already listed above stands.
-    routes.setdefault(
-        ("GET", f"{anthropic}/v1/models"), RelayRoute(False, anthropic=True, query=_LISTING)
-    )
+    # spellings are one path, it is either API's listing.
+    listing = ("GET", f"{anthropic}/v1/models")
+    shared = listing in routes
+    routes[listing] = RelayRoute(False, anthropic=not shared, query=_LISTING, either_api=shared)
     return routes.get((method.upper(), raw_path))
 
 

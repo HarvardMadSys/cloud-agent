@@ -27,7 +27,8 @@ one the connection lists and an agent can use there
 (``domain.model_connections.model_paths``). A credential that is not a
 placeholder is refused, not passed on: no sandbox presents a provider key
 here. The key goes on the way the connection's check sent it for that API,
-whichever way the client carried its placeholder. Of a request's headers only
+whichever way the client carried its placeholder, but on the one listing both
+APIs share, where it goes as the client carried it. Of a request's headers only
 a short list goes on (``_FORWARDED_HEADERS``), and of its query only the
 parameters an agent CLI sends on that path, rewritten from what was checked
 (:func:`cloud_agent.domain.operator_models.relay_query`); any other parameter
@@ -484,8 +485,8 @@ def _refusal(raw_path: str, refused: _Refused) -> Response:
 def _presented(request: Request) -> str | None:
     """The credential a request carries, as ``x-api-key`` or a bearer token.
 
-    How it was carried decides nothing: the key goes on the way the path's API
-    takes it (``_upstream_headers``).
+    How it was carried decides how the key goes on only on the listing both
+    APIs share (``_upstream_headers``).
     """
     key = (request.headers.get("x-api-key") or "").strip()
     if key:
@@ -589,10 +590,14 @@ def _upstream_headers(
     """The headers the provider is sent: the client's few that matter, and the key.
 
     The key goes as the path's API takes it, as the connection's check sent
-    it: ``x-api-key`` on an Anthropic path, a bearer token on any other. The
-    client's own way of carrying its placeholder decides nothing, so no
-    sandbox can have the key sent a way the provider refuses, and that refusal
-    read as the key's.
+    it: ``x-api-key`` on an Anthropic path, a bearer token on any other,
+    whichever way the client carried its placeholder. On the one listing both
+    APIs share (``RelayRoute.either_api``) it goes as the client carried it,
+    since Claude Code lists with ``x-api-key`` and an OpenAI client with a
+    bearer token there, and a provider may take only its own API's. A 401 a
+    sandbox earns by how it carried its placeholder marks nothing: the key is
+    marked refused only when the provider refuses it on a listing nothing from
+    the sandbox is part of (``_model_relay_key``).
 
     And the deployment's secret, when ``base_url`` is on the sign-in
     provider's origin (``secret_headers``). It is written after the client's
@@ -605,7 +610,8 @@ def _upstream_headers(
     # The answer is streamed back as the provider sent it and read for its
     # usage record on the way, so the provider is asked not to encode it.
     headers["accept-encoding"] = "identity"
-    if route.anthropic:
+    carried_as_api_key = bool((request.headers.get("x-api-key") or "").strip())
+    if route.anthropic or (route.either_api and carried_as_api_key):
         headers["x-api-key"] = api_key
     else:
         headers["authorization"] = f"Bearer {api_key}"

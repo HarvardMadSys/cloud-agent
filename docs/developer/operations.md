@@ -3543,9 +3543,13 @@ only what the CLIs send there (`beta=true`, and a listing's `limit`,
 `after_id` and `before_id`), written out again from the values it checked, and
 answers any other parameter with `400 query_not_allowed`: a gateway may read a
 `model` there over the body's. The key goes as the connection's check sent it,
-`x-api-key` to Anthropic Messages and a bearer token to everything else,
-whichever header the CLI used. Of the provider's answer the relay passes back
-only the headers the CLIs read (content type, length and encoding, request
+`x-api-key` to Anthropic's API and a bearer token to everything else,
+whichever header the CLI used. The one exception is the model listing when the
+Base URL ends in `/v1`, where both APIs list at the same path: there the key
+goes in the header the CLI used, `x-api-key` from Claude Code and a bearer
+token from an OpenAI client, as the connection's check asks that listing both
+ways. Of the provider's answer the relay passes back only the headers the CLIs
+read (content type, length and encoding, request
 ids, `retry-after`, `retry-after-ms`, `x-should-retry`, `anthropic-ratelimit-*`,
 `x-ratelimit-*`, and Codex's `openai-model`, `x-reasoning-included` and
 `x-models-etag`), so no cookie, organization or project id, or gateway detail

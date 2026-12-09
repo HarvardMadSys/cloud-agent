@@ -347,6 +347,36 @@ def test_the_relay_forwards_the_paths_an_agent_cli_calls(
     assert (route.inference, route.anthropic) == (inference, anthropic)
 
 
+@pytest.mark.parametrize(
+    ("base_url", "path", "either_api", "anthropic"),
+    [
+        # A Base URL ending /v1 makes OpenAI's listing and Anthropic's one path.
+        ("https://p.example/v1", "/v1/models", True, False),
+        ("https://p.example/api/v1", "/api/v1/models", True, False),
+        ("https://p.example/anthropic", "/anthropic/models", False, False),
+        ("https://p.example/anthropic", "/anthropic/v1/models", False, True),
+        ("https://p.example", "/models", False, False),
+        ("https://p.example", "/v1/models", False, True),
+    ],
+)
+def test_the_listing_both_apis_share_is_either_apis(base_url, path, either_api, anthropic) -> None:
+    route = relay_route(base_url, "GET", path)
+    assert route is not None
+    assert (route.either_api, route.anthropic) == (either_api, anthropic)
+    assert {name for name, _ in route.query} == {"beta", "limit", "after_id", "before_id"}
+
+
+def test_only_a_listing_is_either_apis() -> None:
+    for method, path in (
+        ("POST", "/v1/chat/completions"),
+        ("POST", "/v1/responses"),
+        ("POST", "/v1/messages"),
+        ("POST", "/v1/messages/count_tokens"),
+    ):
+        route = relay_route("https://p.example/v1", method, path)
+        assert route is not None and route.either_api is False
+
+
 def test_an_inference_route_names_the_api_its_answer_is_read_as() -> None:
     base = "https://p.example/v1"
     apis = {

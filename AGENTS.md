@@ -505,13 +505,14 @@ sixteen) to every admitted owner alike, with no setup on their part
   other. The relay refuses any credential but its own placeholder, so no
   sandbox presents a provider key here, and sends the key the way the
   connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
-  bearer token otherwise), however the CLI carried its placeholder. Of the
-  provider's answer only the headers the CLIs read go back: its type, request
-  ids, retry and rate-limit headers, never a cookie or the key's organization
-  or project. A provider's `401` marks the key refused only when the provider
-  also refuses it on its model listing, which nothing from the sandbox is part
-  of and which one key's `401`s ask at most once a minute. Nothing falls back
-  between a provided connection and an owner's own.
+  bearer token otherwise), however the CLI carried its placeholder; on the one
+  listing path both APIs share (a Base URL ending `/v1`), the way the CLI
+  carried it. Of the provider's answer only the headers the CLIs read go back:
+  its type, request ids, retry and rate-limit headers, never a cookie or the
+  key's organization or project. A provider's `401` marks the key refused only
+  when the provider also refuses it on its model listing, which nothing from
+  the sandbox is part of and which one key's `401`s ask at most once a minute.
+  Nothing falls back between a provided connection and an owner's own.
   The one owner connection it serves is a relayed one, with that owner's own
   key ([Owner model connections](#owner-model-connections)).
 - Nothing is limited per owner: the provider's own budget and limits on that

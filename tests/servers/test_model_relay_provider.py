@@ -77,28 +77,34 @@ async def test_the_key_goes_as_the_paths_api_takes_it_whatever_the_client_used(
         assert "x-api-key" not in sent.headers
 
 
+_BEARER = ("authorization", f"Bearer {_KEY}")
+_API_KEY = ("x-api-key", _KEY)
+
+
 @pytest.mark.parametrize(
-    ("base_url", "path", "header", "value"),
+    ("base_url", "path", "carried", "sent"),
     [
-        # Where both APIs list at one path, the OpenAI listing's authentication
-        # stands, as a connection check asks it first.
-        ("https://provider.example/v1", "/v1/models", "authorization", f"Bearer {_KEY}"),
-        (
-            "https://provider.example/anthropic",
-            "/anthropic/models",
-            "authorization",
-            f"Bearer {_KEY}",
-        ),
-        ("https://provider.example/anthropic", "/anthropic/v1/models", "x-api-key", _KEY),
+        # Where both APIs list at one path, the key goes as the client carried
+        # its placeholder: Claude Code lists with x-api-key, an OpenAI client
+        # with a bearer token, and a provider may take only its own API's.
+        ("https://provider.example/v1", "/v1/models", "x-api-key", _API_KEY),
+        ("https://provider.example/v1", "/v1/models", "authorization", _BEARER),
+        ("https://provider.example/api/v1", "/api/v1/models", "x-api-key", _API_KEY),
+        # Anywhere else, as the path's API takes it, however it was carried.
+        ("https://provider.example/anthropic", "/anthropic/models", "x-api-key", _BEARER),
+        ("https://provider.example/anthropic", "/anthropic/models", "authorization", _BEARER),
+        ("https://provider.example/anthropic", "/anthropic/v1/models", "x-api-key", _API_KEY),
+        ("https://provider.example/anthropic", "/anthropic/v1/models", "authorization", _API_KEY),
     ],
 )
-async def test_a_listing_carries_the_key_as_its_api_takes_it(base_url, path, header, value) -> None:
+async def test_a_listing_carries_the_key_as_its_api_takes_it(base_url, path, carried, sent) -> None:
+    header, value = sent
     store, provider = _Store(), _Provider()
     assert store.connection is not None
     store.connection["base_url"] = base_url
-    response = await _send(
-        store, provider, "GET", path, bearer=None, headers={"x-api-key": _placeholder()}
-    )
+    placeholder = _placeholder()
+    credential = f"Bearer {placeholder}" if carried == "authorization" else placeholder
+    response = await _send(store, provider, "GET", path, bearer=None, headers={carried: credential})
     assert response.status_code == 200
     [sent] = provider.requests
     assert sent.headers[header] == value
