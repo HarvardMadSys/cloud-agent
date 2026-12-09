@@ -41,6 +41,7 @@ request is forwarded as sent, exactly as it would have gone directly.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -136,6 +137,19 @@ _UPSTREAM_LIMITS = httpx.Limits(
 )
 #: The body of ``POST /pulls`` and ``POST /git/refs`` is a small JSON document.
 _MAX_JSON_BODY = 1 << 20
+#: The most of a push, as it arrives, held before its ref updates are whole.
+#: Inflated, they may take :data:`MAX_PUSH_COMMAND_BYTES`. Their gzip encoding
+#: is barely longer: deflate adds a few hundred bytes to a megabyte, and a gzip
+#: header is ten bytes unless it carries a name, a comment or extra fields,
+#: which a push has no use for. Twice the inflated bound leaves room to spare,
+#: and still stops gzip that inflates to nothing (a header comment that never
+#: ends, one empty block after another) from growing what is held without end.
+_MAX_PUSH_HEAD_BYTES = 2 * MAX_PUSH_COMMAND_BYTES
+#: How long a push's ref updates may take to arrive. git writes them first,
+#: before the pack, and they are at most a megabyte: a minute is time to send
+#: them at 17 KB/s. Nothing else ends a body that stops arriving while what
+#: came of it is held.
+_PUSH_HEAD_DEADLINE_S = 60.0
 #: How long GitHub's acceptance of a token is taken as still standing, so a
 #: sandbox that keeps asking an endpoint that answers 401 does not spend the
 #: owner's rate limit a second time on every such request.
@@ -272,12 +286,41 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
 
     The body is forwarded byte for byte; only a decompressed copy of its head
     is read, so a gzip-encoded push is checked without being re-encoded.
-    Returns the body to forward, or the reason the push is refused.
+    What arrives is held until the ref updates are whole, so they must be
+    whole within :data:`_MAX_PUSH_HEAD_BYTES` as received and
+    :data:`_PUSH_HEAD_DEADLINE_S`. Returns the body to forward, or the reason
+    the push is refused.
     """
     stream = request.stream()
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
+    try:
+        async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
+            received = await _push_head(stream, gzip=gzip)
+    except TimeoutError:
+        return None, "the push's ref updates took too long to arrive"
+    except PushRefused as exc:
+        return None, str(exc)
+
+    async def body() -> AsyncIterator[bytes]:
+        for chunk in received:
+            yield chunk
+        async for chunk in stream:
+            yield chunk
+
+    return body(), None
+
+
+async def _push_head(stream: AsyncIterator[bytes], *, gzip: bool) -> list[bytes]:
+    """The chunks of a push as received, through the end of its ref updates.
+
+    Raises :class:`PushRefused` when the ref updates are refused or are not
+    whole within :data:`MAX_PUSH_COMMAND_BYTES` inflated or
+    :data:`_MAX_PUSH_HEAD_BYTES` as received, and when the body is not what it
+    says it is.
+    """
     inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
     received: list[bytes] = []
+    size = 0
     plain = bytearray()
     # The size at which the head is next worth reading again. It doubles, so a
     # body that arrives in many small pieces is read a few times, not once per
@@ -296,38 +339,29 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
         check_push_commands(split[0])
         return True
 
-    try:
-        async for chunk in stream:
-            received.append(chunk)
-            try:
-                if inflater is not None:
-                    # No more than could still be ref updates: a small body
-                    # must not inflate to whatever it claims to hold.
-                    plain += inflater.decompress(chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain))
-                else:
-                    plain += chunk
-            except zlib.error:
-                return None, "the push body is not valid gzip"
-            over = len(plain) > MAX_PUSH_COMMAND_BYTES
-            if len(plain) < read_at and not over:
-                continue
-            if ref_updates_checked():
-                break
-            if over:
-                return None, "the push names more ref updates than this session may send"
-        else:
-            if read_size == len(plain) or not ref_updates_checked():
-                return None, "the push ended before its ref updates did"
-    except PushRefused as exc:
-        return None, str(exc)
-
-    async def body() -> AsyncIterator[bytes]:
-        for chunk in received:
-            yield chunk
-        async for chunk in stream:
-            yield chunk
-
-    return body(), None
+    async for chunk in stream:
+        received.append(chunk)
+        size += len(chunk)
+        try:
+            if inflater is not None:
+                # No more than could still be ref updates: a small body
+                # must not inflate to whatever it claims to hold.
+                plain += inflater.decompress(chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain))
+            else:
+                plain += chunk
+        except zlib.error as exc:
+            raise PushRefused("the push body is not valid gzip") from exc
+        # Past either bound the ref updates are whole now, or they never will be.
+        over = len(plain) > MAX_PUSH_COMMAND_BYTES or size > _MAX_PUSH_HEAD_BYTES
+        if len(plain) < read_at and not over:
+            continue
+        if ref_updates_checked():
+            return received
+        if over:
+            raise PushRefused("the push names more ref updates than this session may send")
+    if read_size == len(plain) or not ref_updates_checked():
+        raise PushRefused("the push ended before its ref updates did")
+    return received
 
 
 async def _bounded_json(request: Request) -> tuple[Any, bytes]:

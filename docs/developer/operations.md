@@ -1278,6 +1278,8 @@ In the conversation's repository it also refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
   branch;
+- a push whose ref updates are not whole within a minute, or within 1 MiB
+  inflated and 2 MiB as sent: the relay holds what arrives until they are;
 - any other API write that is not on its allowlist, which holds the work of
   opening, updating, reviewing, checking and merging a pull request, and of the
   issues around it: rerunning or cancelling a workflow run is on it,

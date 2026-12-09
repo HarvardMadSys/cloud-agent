@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -593,6 +595,121 @@ async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(
     assert response.status_code == 200 and b"ERR " in response.content
     assert github.requests == []
     assert max(reads) <= github_relay.MAX_PUSH_COMMAND_BYTES + 1
+
+
+_PIECE = 1 << 16
+
+
+def _gzip_header(flags: int = 0) -> bytes:
+    """A gzip member's first ten bytes: magic, deflate, ``flags``, no time, Unix."""
+    return b"\x1f\x8b\x08" + bytes([flags]) + b"\x00\x00\x00\x00\x00\x03"
+
+
+async def _counted(head: bytes, repeated: bytes, total: int, sent: list[int]):
+    """``head``, then ``repeated`` in pieces until ``total`` bytes, counting each as it is read."""
+    piece = repeated * (_PIECE // len(repeated))
+    sent.append(len(head))
+    yield head
+    while sum(sent) < total:
+        sent.append(len(piece))
+        yield piece
+
+
+@pytest.mark.parametrize(
+    ("head", "repeated"),
+    [
+        # A header that says a comment follows, and a comment that never ends.
+        (_gzip_header(0x10), b"a"),
+        # One empty, not final, stored block after another.
+        (_gzip_header(), b"\x00\x00\x00\xff\xff"),
+    ],
+    ids=["endless-comment", "empty-blocks"],
+)
+async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head, repeated):
+    """What arrives is held until the ref updates are whole, so it is bounded as received too.
+
+    Both bodies inflate to nothing, so the bound on inflated ref updates never
+    stops them: the relay held every byte sent, on the one process every
+    chat's git shares.
+    """
+    github = _GitHub()
+    sent: list[int] = []
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_counted(head, repeated, 4 * github_relay._MAX_PUSH_HEAD_BYTES, sent),
+        headers={
+            "Content-Type": "application/x-git-receive-pack-request",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200
+    assert response.content == _pkt(
+        "ERR the push names more ref updates than this session may send"
+    )
+    assert github.requests == []
+    # Refused at the bound, not at the end of the body.
+    assert sum(sent) <= len(head) + github_relay._MAX_PUSH_HEAD_BYTES + _PIECE
+
+
+async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole():
+    """The bound on what arrives refuses no push a client sends.
+
+    Ref updates close to their inflated limit, of random object names so they
+    barely compress, then an incompressible pack larger than that bound, all
+    in small pieces.
+    """
+    github = _GitHub()
+    line = len(_pkt(f"{_ZERO} {_OID} refs/heads/b000000\n"))
+    updates = b"".join(
+        _pkt(f"{_ZERO} {os.urandom(20).hex()} refs/heads/b{n:06d}\n")
+        for n in range(github_relay.MAX_PUSH_COMMAND_BYTES // line - 1)
+    )
+    body = gzip.compress(updates + b"0000" + os.urandom(github_relay._MAX_PUSH_HEAD_BYTES))
+    assert len(body) > github_relay._MAX_PUSH_HEAD_BYTES
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_pieces(body, _PIECE),
+        headers={
+            "Content-Type": "application/x-git-receive-pack-request",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200
+    assert github.bodies == [body]
+
+
+async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline(monkeypatch):
+    """Until the ref updates are whole, what came is held; a body that stops is ended."""
+    monkeypatch.setattr(github_relay, "_PUSH_HEAD_DEADLINE_S", 0.05)
+    github = _GitHub()
+    never = asyncio.Event()
+
+    async def stalled():
+        yield _pkt(f"{_ZERO} {_OID} refs/heads/fix\0report-status\n")[:20]
+        await never.wait()
+        yield b"0000"
+
+    async with asyncio.timeout(10):
+        response = await _send(
+            _Store(),
+            github,
+            "POST",
+            "https://github.com/owner/repo.git/git-receive-pack",
+            auth=_basic(_placeholder()),
+            content=stalled(),
+            headers={"Content-Type": "application/x-git-receive-pack-request"},
+        )
+    assert response.status_code == 200
+    assert response.content == _pkt("ERR the push's ref updates took too long to arrive")
+    assert github.requests == []
 
 
 async def test_a_json_body_past_its_bound_is_refused_while_it_arrives():
