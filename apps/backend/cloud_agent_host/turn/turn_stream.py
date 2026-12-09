@@ -239,11 +239,11 @@ def _stream_shared_agent_turn(  # noqa: C901, PLR0912, PLR0915 complexity baseli
                 continue
             if kind == "error":
                 result_frame = frame
-                # The sandbox manager sends the whole reason: it is cut once masked.
-                detail = control.redactor.head(
-                    str(frame.get("detail") or "shared turn failed"), 1000
-                )
-                tail.append(detail)
+                # The sandbox manager sends the whole reason. The output tail
+                # keeps its end, where a failure's last message is, and the
+                # failure quotes its start; each is cut once masked.
+                detail = str(frame.get("detail") or "shared turn failed")
+                tail.append(control.redactor.tail(detail, 2000))
                 sandbox_error = detail
                 return outcome(forced_exit_code or 1)
             if kind == "client_error":

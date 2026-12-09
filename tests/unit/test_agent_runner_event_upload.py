@@ -351,11 +351,11 @@ _CUTS = {
         lambda _posted, outcome: outcome[1],
         2000,
     ),
-    # The sandbox manager's reason, which the output tail keeps the start of.
+    # The sandbox manager's reason, which the output tail keeps the end of.
     "sandbox error": (
-        lambda inside: [{"kind": "error", "detail": _straddling(1000, inside)}],
+        lambda inside: [{"kind": "error", "detail": _straddling(2000, inside, head=False)}],
         lambda _posted, outcome: outcome[1],
-        1000,
+        2000,
     ),
     # The same reason, as the turn's failure quotes it.
     "quoted sandbox error": (
