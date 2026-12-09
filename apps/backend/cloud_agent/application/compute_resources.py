@@ -671,11 +671,12 @@ class ComputeCommands:
         )
         return await self.operation_view(operation)
 
-    async def check_server(self, request: CheckServerRequest) -> dict[str, Any]:
+    async def check_server(self, request: CheckServerRequest, *, actor: str) -> dict[str, Any]:
         """Run server setup's read-only preflight on a machine before it is added.
 
         It records nothing and changes nothing on the machine. The server it
-        would add is checked again before anything is installed there.
+        would add is checked again before anything is installed there. A log
+        line, not an audit row, says who checked which address.
         """
         if self.bootstrap is None:
             raise ComputeRefusal(
@@ -702,25 +703,42 @@ class ComputeCommands:
             result = await self.bootstrap.preflight(node, profile)
         except ProviderError as exc:
             message = _CHECK_FAILURES.get(exc.code, str(exc))
-            return {
+            check: dict[str, Any] = {
                 "ready": False,
                 "reachable": False,
                 "operating_system": None,
                 "architecture": None,
                 "blocked_reasons": [{"code": exc.code, "message": message}],
             }
-        blocked = bootstrap_reasons(result.blocked_reasons)
-        if not result.ready and not blocked:
-            blocked = [
-                {"code": "bootstrap_not_ready", "message": "The server did not pass the checks."}
-            ]
-        return {
-            "ready": result.ready,
-            "reachable": True,
-            "operating_system": result.operating_system or None,
-            "architecture": result.architecture or None,
-            "blocked_reasons": blocked,
-        }
+        else:
+            blocked = bootstrap_reasons(result.blocked_reasons)
+            if not result.ready and not blocked:
+                blocked = [
+                    {
+                        "code": "bootstrap_not_ready",
+                        "message": "The server did not pass the checks.",
+                    }
+                ]
+            check = {
+                "ready": result.ready,
+                "reachable": True,
+                "operating_system": result.operating_system or None,
+                "architecture": result.architecture or None,
+                "blocked_reasons": blocked,
+            }
+        logger.info(
+            "compute_server_checked",
+            extra={
+                "actor": actor,
+                "connection_id": request.connection_id,
+                "address": config.get("address"),
+                "port": config.get("port"),
+                "ready": check["ready"],
+                "reachable": check["reachable"],
+                "blocked": [reason["code"] for reason in check["blocked_reasons"]],
+            },
+        )
+        return check
 
     async def import_resource(self, request: ImportComputeRequest, *, actor: str) -> dict[str, Any]:
         """Import observation only, with no SSH deployment or management authority."""

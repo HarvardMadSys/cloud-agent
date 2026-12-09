@@ -284,15 +284,15 @@ async def add_server(
 @router.post("/servers/check")
 async def check_server(
     payload: CheckServerRequest,
-    _actor: str = Depends(verify_admin_access),
+    actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
     """Check a machine against server setup before it is added, recording nothing.
 
     The check only reads the machine, so, like a connection check, it is not
-    audited.
+    audited; a log line names the administrator and the address.
     """
-    return {"check": await commands.check_server(payload)}
+    return {"check": await commands.check_server(payload, actor=actor)}
 
 
 @router.delete("/servers/{allocation_id}")

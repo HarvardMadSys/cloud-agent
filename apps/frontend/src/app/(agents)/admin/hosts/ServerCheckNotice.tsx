@@ -6,9 +6,12 @@ import type { ServerCheck } from '@/lib/api/compute';
 // neither can carry shell syntax.
 function commandsFor(code: string, user: string, path: string): string | null {
   if (code === 'privileged_deploy') {
+    // A malformed file in /etc/sudoers.d stops sudo for every user, so the
+    // rule is validated first and only then installed, already read-only.
     return [
-      `echo '${user} ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-cloud-agent`,
-      'sudo chmod 0440 /etc/sudoers.d/90-cloud-agent',
+      'rule=$(mktemp)',
+      `echo '${user} ALL=(ALL) NOPASSWD:ALL' > "$rule"`,
+      'sudo visudo -cf "$rule" && sudo install -m 0440 -o root -g root "$rule" /etc/sudoers.d/90-cloud-agent',
     ].join('\n');
   }
   if (code === 'data_mount_unavailable' && path) {

@@ -870,7 +870,11 @@ class SshHostBootstrap:
         checks = result.get("checks", {})
         required = {"supported_os", "architecture", "privileged_deploy", "kvm"}
         if not profile.install_prerequisites:
-            required |= {"docker", "compose"}
+            required.add("docker")
+            # Compose is asked for through sudo: without sudo the answer says
+            # nothing about Compose, and privileged_deploy already blocks.
+            if checks.get("privileged_deploy") is True:
+                required.add("compose")
         blocked = [name for name in sorted(required) if checks.get(name) is not True]
         if data_mount:
             if checks.get("data_mount_available") is not True:

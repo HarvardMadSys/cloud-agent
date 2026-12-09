@@ -34469,7 +34469,7 @@
     },
     "/admin/agent/servers/check": {
       "post": {
-        "description": "Check a machine against server setup before it is added, recording nothing.\n\nThe check only reads the machine, so, like a connection check, it is not\naudited.",
+        "description": "Check a machine against server setup before it is added, recording nothing.\n\nThe check only reads the machine, so, like a connection check, it is not\naudited; a log line names the administrator and the address.",
         "operationId": "check_server_admin_agent_servers_check_post",
         "parameters": [
           {

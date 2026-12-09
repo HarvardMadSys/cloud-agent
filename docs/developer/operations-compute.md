@@ -61,8 +61,9 @@ storage path in place of `/mydata`:
 - passwordless `sudo` for the SSH user:
 
   ```bash
-  echo 'agent ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/90-cloud-agent
-  sudo chmod 0440 /etc/sudoers.d/90-cloud-agent
+  rule=$(mktemp)
+  echo 'agent ALL=(ALL) NOPASSWD:ALL' > "$rule"
+  sudo visudo -cf "$rule" && sudo install -m 0440 -o root -g root "$rule" /etc/sudoers.d/90-cloud-agent
   ```
 
 - a mount point for the [sandbox storage path](#sandbox-storage-path). On a

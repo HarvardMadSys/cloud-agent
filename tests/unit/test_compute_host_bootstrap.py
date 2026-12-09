@@ -303,6 +303,33 @@ async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("privileged", "compose", "blocked"),
+    [
+        (False, False, ("privileged_deploy",)),
+        (True, False, ("compose",)),
+        (True, True, ()),
+    ],
+)
+async def test_compose_is_judged_only_where_sudo_could_ask_for_it(
+    tmp_path, privileged, compose, blocked
+):
+    """Compose is asked for through sudo: without sudo, only sudo's reason is reported."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"install_prerequisites": False})
+    checks = {
+        **PREFLIGHT["checks"],
+        "docker": True,
+        "privileged_deploy": privileged,
+        "compose": compose,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert result.ready is (not blocked)
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
 async def test_remote_blocked_reasons_are_limited_to_our_vocabulary(tmp_path):
     """A node reports why it is not ready only in codes this control plane defines."""
     bootstrap, profile, transport, _ = setup(tmp_path)

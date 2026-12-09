@@ -208,6 +208,10 @@ export default function AddComputeServer({
   const [observeOnly, setObserveOnly] = useState(false);
   // Retained after an ambiguous network result; repeated submits use the same intent.
   const requestIds = useRef<Partial<Record<'deploy' | 'import', string>>>({});
+  // The request ID last sent to create a server. Sending it again recovers that
+  // server without checking the machine again: the first send may already hold
+  // the setup a new check would need.
+  const sentRequest = useRef<string | null>(null);
   const fields = (provider?.fields ?? []).filter(
     (field) =>
       (!field.modes || field.modes.includes(mode)) && !(observeOnly && field.deployment_only),
@@ -301,7 +305,7 @@ export default function AddComputeServer({
         configuration,
         ...(storagePath ? { sandbox_storage_path: storagePath } : {}),
       };
-      if (!cloud && !observeOnly) {
+      if (!cloud && !observeOnly && sentRequest.current !== requestId) {
         stage = 'check';
         setChecking(true);
         const failed = await checkBeforeAdding(body);
@@ -313,6 +317,7 @@ export default function AddComputeServer({
       }
       stage = 'server';
       submitted = true;
+      sentRequest.current = requestId;
       const { operation } = await (observeOnly ? importComputeResource : createComputeServer)(body);
       onOperation(operation, true);
     } catch (error) {

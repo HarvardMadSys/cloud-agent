@@ -183,7 +183,12 @@ describe('adding an existing SSH server', () => {
     ).toBeVisible();
     expect(screen.getByText(sudo.message)).toBeVisible();
     expect(screen.getByText(storage.message)).toBeVisible();
-    expect(screen.getByText(/echo 'agent ALL=\(ALL\) NOPASSWD:ALL' \| sudo tee/)).toBeVisible();
+    // The sudoers rule is validated before it is installed, already read-only.
+    expect(
+      screen.getByText(
+        /echo 'agent ALL=\(ALL\) NOPASSWD:ALL' > "\$rule" sudo visudo -cf "\$rule" && sudo install -m 0440 -o root -g root "\$rule" \/etc\/sudoers\.d\/90-cloud-agent/,
+      ),
+    ).toBeVisible();
     expect(
       screen.getByText(/'\/home\/agent\/cloud-agent \/home\/agent\/cloud-agent none bind 0 0'/),
     ).toBeVisible();
@@ -219,8 +224,28 @@ describe('adding an existing SSH server', () => {
       await screen.findByText('Cloud Agent could not check host.example. Nothing was added.'),
     ).toBeVisible();
     expect(screen.getByText(reason.message)).toBeVisible();
-    expect(screen.queryByText(/sudo tee/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/NOPASSWD/)).not.toBeInTheDocument();
     expect(api.createComputeServer).not.toHaveBeenCalled();
+  });
+
+  it('re-sends a create whose response was lost without checking the machine again', async () => {
+    // The first create may have been recorded and hold the only free setup, so
+    // a second check would be refused before the create could be recovered.
+    vi.mocked(api.checkComputeServer)
+      .mockResolvedValueOnce({ check: passingCheck() })
+      .mockRejectedValue(new Error('All configured server setups are in use.'));
+    vi.mocked(api.createComputeServer)
+      .mockRejectedValueOnce(new Error('Connection interrupted'))
+      .mockResolvedValueOnce({ operation: operation() });
+    const receive = renderAdd();
+    fillSshForm();
+    add();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted');
+    add();
+    await waitFor(() => expect(receive).toHaveBeenCalledWith(operation(), true));
+    expect(api.checkComputeServer).toHaveBeenCalledTimes(1);
+    const [first, second] = vi.mocked(api.createComputeServer).mock.calls;
+    expect(second[0].request_id).toBe(first[0].request_id);
   });
 
   it('drops a failed check as soon as the values it checked change', async () => {

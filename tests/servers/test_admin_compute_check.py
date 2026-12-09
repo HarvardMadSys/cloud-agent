@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import shlex
 from types import SimpleNamespace
 from typing import Any
@@ -20,7 +21,7 @@ from cloud_agent.domain.compute import BOOTSTRAP_REASONS
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
-from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
+from cloud_agent.providers.compute.compute_secrets import ComputeSecretError, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import _PREFLIGHT, SshHostBootstrap
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef"
@@ -41,7 +42,7 @@ class Machine:
 
     def __init__(self) -> None:
         self.checks = dict(READY)
-        self.error: ProviderError | None = None
+        self.error: Exception | None = None
         self.calls: list[tuple[Any, str]] = []
 
     async def run(self, connection, script, *, stdin=None, timeout=30):
@@ -230,3 +231,41 @@ async def test_a_check_needs_a_free_server_setup_as_adding_would(check_api):
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "profile_unavailable"
     assert not machine.calls
+
+
+@pytest.mark.asyncio
+async def test_each_check_logs_who_checked_which_address_and_nothing_secret(check_api, caplog):
+    """The check is not audited, but every outbound SSH attempt stays traceable."""
+    client, repo, machine = check_api
+    machine.checks.update(privileged_deploy=False)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.application.compute_resources"):
+        response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    assert response.status_code == 200, response.text
+    (record,) = [item for item in caplog.records if item.getMessage() == "compute_server_checked"]
+    logged = {
+        key: getattr(record, key)
+        for key in ("actor", "connection_id", "address", "port", "ready", "reachable", "blocked")
+    }
+    assert logged == {
+        "actor": "admin-token",
+        "connection_id": "machine-key",
+        "address": "machine.example",
+        "port": 2222,
+        "ready": False,
+        "reachable": True,
+        "blocked": ["privileged_deploy"],
+    }
+    assert "machine-private-canary" not in caplog.text
+    assert_nothing_recorded(repo)
+
+
+@pytest.mark.asyncio
+async def test_a_key_the_control_plane_cannot_read_is_a_clean_refusal(check_api):
+    """Besides ProviderError, the SSH transport raises only this, for its stored key."""
+    client, repo, machine = check_api
+    machine.error = ComputeSecretError("The SSH key could not be decrypted.")
+    response = await client.post("/admin/agent/servers/check", headers=ADMIN, json=check_body())
+    assert response.status_code == 503, response.text
+    assert response.json()["detail"]["code"] == "credential_unavailable"
+    assert "decrypted" not in response.text
+    assert_nothing_recorded(repo)
