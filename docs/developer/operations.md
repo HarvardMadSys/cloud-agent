@@ -3332,11 +3332,11 @@ the host does not read it for keeping, and a kept copy never replaces it.
 the account it signs in to, with **Forget**, which deletes the copy. Each chat
 that still holds the copy drops it when its agent next starts, and the owner
 signs in there again. Turning an agent's switch off deletes every owner's copy
-too: a chat that holds one keeps it until its sandbox stops, or until its agent
-next starts with the switch back on. No route returns a copy. A new encryption
-key leaves the stored copies unreadable, so an owner's new chats ask for a
-sign-in until a chat that still holds its copy gives it again at the end of a
-turn.
+too, and each chat that holds one drops it when its agent next starts. Pausing
+the agent's subscription, or saving its models empty, deletes nothing. No route
+returns a copy. A new encryption key leaves the stored copies unreadable, so an
+owner's new chats ask for a sign-in until a chat that still holds its copy
+gives it again at the end of a turn.
 
 With keeping on, an owner also accepts that anything that runs as the member of
 any one of their chats on the agent can change the sign-in that all their other

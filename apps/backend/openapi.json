@@ -17099,7 +17099,7 @@
       },
       "KeptLogin": {
         "additionalProperties": false,
-        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.\n\nPresent only while the deployment keeps that agent's sign-in. ``content``\nis the login file in base64 and ``digest`` its SHA-256, both only when a\nsign-in is kept. The file is the owner's credential: masked in every\ndurable output of the turn and written only into the member's tmpfs.",
+        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.\n\nCarried by a turn on the subscription of an agent whose sign-in a\ndeployment may keep: ``off`` while this one does not keep it. ``content``\nis the login file in base64 and ``digest`` its SHA-256, both only when a\nsign-in is kept. The file is the owner's credential: masked in every\ndurable output of the turn and written only into the member's tmpfs.",
         "properties": {
           "content": {
             "default": "",
@@ -17122,7 +17122,8 @@
             "enum": [
               "kept",
               "none",
-              "forgotten"
+              "forgotten",
+              "off"
             ],
             "title": "State",
             "type": "string"
@@ -27372,7 +27373,7 @@
         "type": "object"
       },
       "WorkerKeepLoginResponse": {
-        "description": "Whether the copy is now the owner's kept sign-in.",
+        "description": "Whether the host marks the chat's login with the copy's digest.\n\n``true`` when the copy is now the owner's kept sign-in, or was before and\nhas since been replaced or forgotten: the chat's next start then restores\nthe kept one, or drops it. ``false`` when another chat's copy came first.",
         "properties": {
           "kept": {
             "title": "Kept",

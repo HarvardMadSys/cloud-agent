@@ -2,8 +2,9 @@
 
 One row per owner and agent in ``agent_subscription_logins``: the login file
 encrypted by the caller, its SHA-256, or neither for a sign-in its owner
-forgot. A host's copy is heard only from the attempt holding its job's live
-lease, and replaces the kept one only from the base it names
+forgot, and the SHA-256s of the copies it held before. A host's copy is
+heard only from the attempt holding its job's live lease, and replaces the
+kept one only from the base it names
 (:meth:`PostgresSubscriptionLoginRepository.keep_login`).
 """
 
@@ -21,6 +22,74 @@ if TYPE_CHECKING:
     import asyncpg
 
     from cloud_agent.ports.subscription_logins import KeepOutcome
+
+#: How many copies a row remembers having held, newest first. A chat gives one
+#: again at the end of its next turn, far fewer changes later than this.
+REMEMBERED_COPIES = 32
+
+_LOCKED_ROW = (
+    "SELECT login_digest, previous_digests FROM agent_subscription_logins "
+    "WHERE user_id = $1 AND runtime = $2 FOR UPDATE"
+)
+
+
+async def _keep_copy(
+    conn: Any,
+    *,
+    user_id: str,
+    runtime: str,
+    ciphertext: str,
+    digest: str,
+    base_digest: str | None,
+) -> KeepOutcome:
+    """Decide a chat's copy against the owner's row, locked, as ``keep_login`` says."""
+    row = await conn.fetchrow(_LOCKED_ROW, user_id, runtime)
+    if row is None:
+        inserted = await conn.fetchval(
+            "INSERT INTO agent_subscription_logins "
+            "(user_id, runtime, login_ciphertext, login_digest) VALUES ($1, $2, $3, $4) "
+            "ON CONFLICT (user_id, runtime) DO NOTHING RETURNING TRUE",
+            user_id,
+            runtime,
+            ciphertext,
+            digest,
+        )
+        if inserted:
+            return "kept"
+        # Another chat's first copy was stored meanwhile: decided against it.
+        row = await conn.fetchrow(_LOCKED_ROW, user_id, runtime)
+        if row is None:
+            return "conflict"
+    current = row["login_digest"]
+    if digest != current:
+        if digest in row["previous_digests"]:
+            # Held before, and since replaced or forgotten: a chat whose
+            # marker was not written gives it again. It changes nothing; the
+            # chat marks it, and its next start restores or drops it.
+            return "kept"
+        if base_digest is not None and base_digest != current:
+            return "conflict"
+    # A new sign-in, a refresh of the kept one, or the kept one again, which
+    # is stored again (under the current key, where it changed).
+    await conn.execute(
+        """
+        UPDATE agent_subscription_logins
+        SET login_ciphertext = $3,
+            login_digest = $4,
+            previous_digests = CASE
+                WHEN login_digest IS NULL OR login_digest = $4 THEN previous_digests
+                ELSE (ARRAY[login_digest] || previous_digests)[1:$5::int]
+            END,
+            updated_at = NOW()
+        WHERE user_id = $1 AND runtime = $2
+        """,
+        user_id,
+        runtime,
+        ciphertext,
+        digest,
+        REMEMBERED_COPIES,
+    )
+    return "kept"
 
 
 class PostgresSubscriptionLoginRepository:
@@ -77,25 +146,14 @@ class PostgresSubscriptionLoginRepository:
             # A chat with no base holds no kept sign-in, so what it sends is
             # its own new one; any other replaces only the one it is based on.
             # A forgotten row's digest is NULL, which no base equals.
-            kept = await conn.fetchval(
-                """
-                INSERT INTO agent_subscription_logins AS kept
-                    (user_id, runtime, login_ciphertext, login_digest)
-                VALUES ($1, $2, $3, $4)
-                ON CONFLICT (user_id, runtime) DO UPDATE
-                    SET login_ciphertext = EXCLUDED.login_ciphertext,
-                        login_digest = EXCLUDED.login_digest,
-                        updated_at = NOW()
-                    WHERE $5::text IS NULL OR kept.login_digest = $5::text
-                RETURNING TRUE
-                """,
-                job["user_id"],
-                runtime,
-                ciphertext,
-                digest,
-                base_digest,
+            return await _keep_copy(
+                conn,
+                user_id=job["user_id"],
+                runtime=runtime,
+                ciphertext=ciphertext,
+                digest=digest,
+                base_digest=base_digest,
             )
-        return "kept" if kept else "conflict"
 
     async def list_kept_logins(self, *, user_id: str) -> list[dict[str, Any]]:
         """Each agent the owner has a kept sign-in to, by ``runtime``, with ``updated_at``."""
@@ -110,13 +168,17 @@ class PostgresSubscriptionLoginRepository:
     async def forget_login(self, *, user_id: str, runtime: str) -> bool:
         """Forget the owner's kept sign-in, leaving its tombstone; ``False`` when none was kept."""
         async with self._pool.acquire() as conn:
+            # The copy goes; its SHA-256 is remembered, so the same file
+            # given again by a chat changes nothing.
             forgotten = await conn.fetchval(
                 "UPDATE agent_subscription_logins "
-                "SET login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
+                "SET previous_digests = (ARRAY[login_digest] || previous_digests)[1:$3::int], "
+                "login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
                 "WHERE user_id = $1 AND runtime = $2 AND login_ciphertext IS NOT NULL "
                 "RETURNING TRUE",
                 user_id,
                 runtime,
+                REMEMBERED_COPIES,
             )
         return bool(forgotten)
 
@@ -132,9 +194,11 @@ class PostgresSubscriptionLoginRepository:
         async with self._pool.acquire() as conn:
             status = await conn.execute(
                 "UPDATE agent_subscription_logins "
-                "SET login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
+                "SET previous_digests = (ARRAY[login_digest] || previous_digests)[1:$2::int], "
+                "login_ciphertext = NULL, login_digest = NULL, updated_at = NOW() "
                 "WHERE runtime = ANY($1::text[]) AND login_ciphertext IS NOT NULL",
                 list(runtimes),
+                REMEMBERED_COPIES,
             )
         return int(status.rsplit(" ", 1)[-1])
 

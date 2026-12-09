@@ -29,6 +29,7 @@ from cloud_agent.settings import get_setting, setting_env
 from cloud_agent_shared.kept_logins import (
     KeptLogin,
     decode_login,
+    is_login_document,
     keepable_vendor,
     login_digest,
 )
@@ -76,14 +77,19 @@ def kept_sign_in_runtimes() -> list[str]:
 async def claim_kept_login(store: _Storage, *, user_id: str, runtime: str) -> KeptLogin | None:
     """What a claim of a turn on ``runtime``'s subscription hands its host.
 
-    ``None`` while the deployment does not keep that sign-in, or cannot
-    encrypt one: the turn runs on its chat's own sign-in. Otherwise what is
-    kept for the owner. A kept file that no longer decrypts (the key
-    changed) is handed out as nothing kept, so the chat's own sign-in
-    replaces it at the end of the turn.
+    ``None`` for an agent whose sign-in is never kept, or while the control
+    plane cannot encrypt one: the turn runs on its chat's own sign-in.
+    ``off`` while the deployment does not keep the agent's sign-ins: a chat
+    drops a copy it holds, as if forgotten, and gives nothing. Otherwise
+    what is kept for the owner. A kept file that no longer decrypts (the
+    key changed) is handed out as nothing kept: a chat still holding it
+    stores it again at the end of a turn, under the new key, or a new
+    sign-in replaces it.
     """
-    if not keeps_sign_in(runtime):
+    if keepable_vendor(runtime) is None:
         return None
+    if not keeps_sign_in(runtime):
+        return KeptLogin(runtime=runtime, state="off")
     try:
         cipher = kept_login_cipher()
     except CredentialCipherError:
@@ -114,9 +120,12 @@ async def keep_chat_login(
 ) -> KeepOutcome | None:
     """Store a host's copy of a chat's login for the owner; ``None`` when nothing is kept.
 
-    Raises :class:`ValueError` for a copy that is not one small file.
+    Raises :class:`ValueError` for a copy that is not one small, whole login
+    file.
     """
     data = decode_login(content)
+    if not is_login_document(data):
+        raise ValueError("a kept sign-in is a whole login file: one JSON object")
     if not keeps_sign_in(runtime):
         return None
     try:
@@ -153,16 +162,18 @@ async def owner_kept_logins(store: _Storage, *, user_id: str) -> list[dict[str, 
 
 
 async def purge_unkept_logins(store: _Storage) -> int:
-    """Forget every owner's sign-in to each agent this deployment no longer keeps sign-ins of.
+    """Forget every owner's sign-in to each agent whose keep switch is off.
 
     As each owner's own Forget does, it deletes the copy and leaves the row's
     tombstone, so no chat's copy of it is kept again, even once keeping is back
-    on: a chat holding one drops it when its agent next starts.
+    on: a chat holding one drops it when its agent next starts. Only that
+    switch forgets them. Pausing the agent's subscription, or saving its
+    models empty, leaves them, there again once the agent is back.
     """
     runtimes = [
         runtime
         for runtime in sorted(SUBSCRIPTION_VENDORS)
-        if keepable_vendor(runtime) is not None and not keeps_sign_in(runtime)
+        if keepable_vendor(runtime) is not None and get_setting(keep_key(runtime)) is not True
     ]
     return await store.subscription_logins.purge_logins(runtimes=runtimes)
 

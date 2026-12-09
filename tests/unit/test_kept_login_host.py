@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 import cloud_agent_host.kept_logins as host_kept
 import cloud_agent_host.supervisor.member_sessions as member_sessions
@@ -168,6 +169,18 @@ def test_a_forgotten_sign_in_goes_with_its_marker_and_a_later_one_stays(login) -
         assert (login / "auth.json").read_bytes() == _OWN_FILE
 
 
+def test_with_keeping_off_a_chat_drops_a_kept_copy_and_keeps_the_rest(login) -> None:
+    off = KeptLogin(runtime="codex", state="off")
+    _hold(login, _KEPT_FILE, login_digest(_KEPT_FILE))
+    assert _sync(_Sandbox(), off) == "forget"
+    assert list(login.iterdir()) == []
+    # A sign-in made here, to keep or as the chat's own, stays.
+    for marker in (KEPT_LOGIN_NEW, None):
+        _hold(login, _OWN_FILE, marker)
+        assert _sync(_Sandbox(), off) is None
+        assert (login / "auth.json").read_bytes() == _OWN_FILE
+
+
 def test_with_nothing_kept_a_login_that_was_kept_is_kept_again(login) -> None:
     nothing = KeptLogin(runtime="codex", state="none")
     _hold(login, _OWN_FILE, login_digest(_OWN_FILE))
@@ -243,6 +256,17 @@ def test_the_end_of_a_turn_copies_out_only_a_new_sign_in_or_a_refresh(login) -> 
     for marker in ("garbage\n" + "a" * 64, "a" * 63, "NEW", "news", ""):
         (login / KEPT_LOGIN_MARKER).write_text(marker)
         assert _read(_Sandbox()) is None, marker
+
+
+def test_a_file_its_cli_is_rewriting_is_not_copied_out(login) -> None:
+    # Cut short, or emptied, as the CLI rewrites it in place: the next turn's end reads it again.
+    for torn in (_OWN_FILE[: len(_OWN_FILE) // 2], b" ", b"{}"):
+        _hold(login, torn, KEPT_LOGIN_NEW)
+        assert _read(_Sandbox()) is None, torn
+    _hold(login, _OWN_FILE, KEPT_LOGIN_NEW)
+    assert _read(_Sandbox()) == KeptLoginCopy(
+        data=_OWN_FILE, digest=login_digest(_OWN_FILE), base=None
+    )
 
 
 def test_a_file_larger_than_a_login_is_never_copied_out(login) -> None:
@@ -484,6 +508,42 @@ def test_a_deployment_that_keeps_nothing_never_reads_the_chats_login() -> None:
     supervisor, control = _Supervisor(_CHANGED), _Control(True)
     _SharedLiveAttempt._give_kept_login(_turn(control), supervisor, "lease")  # type: ignore[arg-type]
     assert supervisor.calls == [] and control.given == []
+    # Keeping off: the claim says so, and nothing is read or given either.
+    off = KeptLogin(runtime="codex", state="off")
+    _SharedLiveAttempt._give_kept_login(_turn(control, off), supervisor, "lease")  # type: ignore[arg-type]
+    assert supervisor.calls == [] and control.given == []
+
+
+def test_a_kept_sign_in_this_host_cannot_read_leaves_the_turn_on_its_chats_own(caplog) -> None:
+    body = {
+        **CLAIM_DEFAULTS,
+        "job_id": "ajob_1",
+        "thread_id": _THREAD,
+        "attempt_id": 7,
+        "attempt_no": 1,
+        "repo": "o/n",
+        "base_sha": "a" * 40,
+        "task_prompt": "do it",
+        "runtime": "codex",
+        "model": "gpt-6.2-sol",
+        "worker_token": "ajt.a.b",
+    }
+    kept = _kept()
+    claimed = ClaimedJob.from_response({**body, "kept_login": kept.model_dump(mode="json")})
+    assert claimed.kept_login == kept
+    caplog.set_level(logging.WARNING)
+    # A newer control plane's: an agent this host keeps nothing of, a state it
+    # does not know, or a file that is not what it says.
+    for unread in (
+        {"runtime": "future-agent", "state": "none"},
+        {"runtime": "codex", "state": "paused"},
+        {**kept.model_dump(mode="json"), "digest": "0" * 64},
+    ):
+        assert ClaimedJob.from_response({**body, "kept_login": unread}).kept_login is None
+    events = [getattr(record, "event", None) for record in caplog.records]
+    assert events.count("kept_login_not_understood") == 3
+    # Never the owner's credential in the log.
+    assert kept.content not in caplog.text and "kept-refresh-token" not in caplog.text
 
 
 def test_only_a_lost_lease_ends_a_turn_whose_login_was_not_given(caplog) -> None:

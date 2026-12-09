@@ -18,6 +18,7 @@ from cloud_agent_shared.kept_logins import (
     KeptLogin,
     decode_login,
     encode_login,
+    is_login_document,
     keepable_vendor,
     kept_login_action,
     login_digest,
@@ -65,8 +66,9 @@ def test_a_kept_sign_in_is_its_file_and_that_files_digest():
         KeptLogin(runtime="codex", state="kept", content=encode_login(_FILE), digest=_OWN)
     with pytest.raises(ValidationError):
         KeptLogin(runtime="codex", state="kept", content="not base64!", digest=_KEPT_DIGEST)
-    for state in ("none", "forgotten"):
-        # Nothing kept, or forgotten, carries no file.
+    assert kept.keeping
+    for state in ("none", "forgotten", "off"):
+        # Nothing kept, forgotten, or keeping off, carries no file.
         with pytest.raises(ValidationError):
             KeptLogin(
                 runtime="codex", state=state, content=encode_login(_FILE), digest=_KEPT_DIGEST
@@ -74,6 +76,8 @@ def test_a_kept_sign_in_is_its_file_and_that_files_digest():
         bare = KeptLogin(runtime="codex", state=state)
         assert bare.model_dump(mode="json") == {"runtime": "codex", "state": state}
         assert bare.secrets() == {}
+        # Only while keeping is on does a turn's end give a new or changed login.
+        assert bare.keeping is (state != "off")
     # What crosses a wire parses back to the same claim.
     assert KeptLogin.model_validate(kept.model_dump(mode="json")) == kept
 
@@ -84,6 +88,14 @@ def test_a_login_is_one_small_file():
     for content in ("", encode_login(largest + b"x"), "a$b=", "YQ"):
         with pytest.raises(ValueError):
             decode_login(content)
+
+
+def test_only_a_whole_login_file_is_ever_sent():
+    assert is_login_document(_FILE)
+    deep = b'{"a":' * 30_000 + b"1" + b"}" * 30_000
+    # Cut short while its CLI rewrites it, emptied, or no login at all.
+    for data in (_FILE[: len(_FILE) // 2], b"", b" ", b"{}", b"[]", b'"token"', b"\xff\xfe", deep):
+        assert not is_login_document(data), data[:20]
 
 
 def test_the_file_never_shows_in_a_repr_and_is_masked_whole_or_token_by_token():
@@ -148,11 +160,12 @@ def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current
         (None, _OLDER, "forget"),
     ],
 )
-def test_a_forgotten_sign_in_leaves_every_chat_whose_login_descends_from_it(
-    current, marker, action
+@pytest.mark.parametrize("state", ["forgotten", "off"])
+def test_a_forgotten_sign_in_or_keeping_off_leaves_each_chat_whose_login_descends_from_it(
+    state, current, marker, action
 ):
-    forgotten = KeptLogin(runtime="codex", state="forgotten")
-    assert kept_login_action(forgotten, current, marker) == action
+    # Off: the deployment stopped keeping the agent's sign-ins, as if each were forgotten.
+    assert kept_login_action(KeptLogin(runtime="codex", state=state), current, marker) == action
 
 
 @pytest.mark.parametrize(

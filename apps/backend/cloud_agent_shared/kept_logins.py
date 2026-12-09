@@ -25,8 +25,9 @@ A sign-in in the chat's Terminal sets the marker once the CLI's login
 command succeeds: :data:`KEPT_LOGIN_NEW` where the deployment keeps the
 agent's sign-ins, none where it does not.
 
-- **Out**, at the end of a turn. The host reads the file as the member. A new
-  sign-in is sent with no base, so the latest sign-in wins. A login that
+- **Out**, at the end of a turn. The host reads the file as the member, and
+  sends it only whole: a JSON object, never one its CLI is rewriting as it
+  is read. A new sign-in is sent with no base, so the latest sign-in wins. A login that
   descends from a kept file is sent once it differs from it (the CLI
   refreshed it), with that file as its base, and the control plane stores it
   encrypted, one per owner and agent, unless another chat changed the stored
@@ -40,6 +41,14 @@ agent's sign-ins, none where it does not.
   who stops keeping the agent's sign-ins, leaves a tombstone, and each chat
   whose login descends from a kept file drops it at its CLI's next start,
   refreshed or not. A new sign-in is still sent with no base, and kept.
+- **Off.** While the deployment does not keep the agent's sign-ins, a claim
+  says so: a chat drops a login that descends from a kept file, as if it
+  were forgotten, and gives nothing.
+
+A copy the control plane held before, and has since replaced or forgotten,
+changes nothing when a chat gives it again (its marker was not written once
+the control plane took it). The chat is told to mark it, and the rules above
+then restore the kept one, or drop it, at the chat's next start.
 
 Only the file is ever kept, never the rest of the CLI's state. The file is
 never written anywhere but the member's tmpfs and the control plane's
@@ -74,8 +83,9 @@ KEPT_LOGIN_NEW = "new"
 DIGEST_PATTERN = r"^[0-9a-f]{64}$"
 
 #: What the control plane holds for an owner and an agent: a sign-in, nothing
-#: yet, or a sign-in its owner forgot.
-KeptLoginState = Literal["kept", "none", "forgotten"]
+#: yet, or a sign-in its owner forgot; ``off`` while the deployment does not
+#: keep the agent's sign-ins.
+KeptLoginState = Literal["kept", "none", "forgotten", "off"]
 #: What the host does to a chat's login before its CLI starts.
 KeptLoginAction = Literal["restore", "mark", "forget", "renew"]
 
@@ -101,6 +111,20 @@ def encode_login(data: bytes) -> str:
     return base64.b64encode(data).decode("ascii")
 
 
+def is_login_document(data: bytes) -> bool:
+    """Whether ``data`` is a whole login file: a JSON object, as every CLI keeps its login in.
+
+    The host reads the file while its CLI may be rewriting it in place. A
+    file cut short, kept, would be written into every chat of its owner and
+    sign each of them out, so it is never sent: the next turn reads it again.
+    """
+    try:
+        document = json.loads(data)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(document, dict) and bool(document)
+
+
 def keepable_vendor(runtime: str) -> SubscriptionVendor | None:
     """``runtime``'s vendor, when a deployment may keep its sign-in; ``None`` otherwise."""
     vendor = SUBSCRIPTION_VENDORS.get(runtime)
@@ -110,7 +134,8 @@ def keepable_vendor(runtime: str) -> SubscriptionVendor | None:
 class KeptLogin(BaseModel):
     """What the control plane holds of one owner's sign-in to one agent, as a claim carries it.
 
-    Present only while the deployment keeps that agent's sign-in. ``content``
+    Carried by a turn on the subscription of an agent whose sign-in a
+    deployment may keep: ``off`` while this one does not keep it. ``content``
     is the login file in base64 and ``digest`` its SHA-256, both only when a
     sign-in is kept. The file is the owner's credential: masked in every
     durable output of the turn and written only into the member's tmpfs.
@@ -143,6 +168,11 @@ class KeptLogin(BaseModel):
     def data(self) -> bytes:
         """The login file's bytes; empty when nothing is kept."""
         return decode_login(self.content) if self.content else b""
+
+    @property
+    def keeping(self) -> bool:
+        """Whether the deployment keeps the sign-in: a turn's end gives a new or changed one."""
+        return self.state != "off"
 
     def secrets(self) -> dict[str, str]:
         """The file, as base64, as text and token by token, for the output redactor.
@@ -215,9 +245,10 @@ def kept_login_action(
       refresh or sign-in has since replaced. A chat that holds the kept file
       is only marked (``mark``). A login stays as it is when it is a refresh
       of the kept file not given yet, a new sign-in, or the chat's own.
-    - **Forgotten.** A login that descends from a kept file, refreshed or
-      not, is removed with its marker (``forget``). A new sign-in stays, and
-      is kept at the end of the turn; so does the chat's own, which is not.
+    - **Forgotten**, or keeping **off**. A login that descends from a kept
+      file, refreshed or not, is removed with its marker (``forget``). A new
+      sign-in stays, and is kept at the end of a turn while keeping is on; so
+      does the chat's own, which never is.
     - **Nothing kept** (never, or the stored copy no longer decrypts). A login
       that descends from a kept file is kept again, as a new sign-in
       (``renew``); a marker with no login left goes.
@@ -232,7 +263,7 @@ def kept_login_action(
         return "restore"
     if marker is None or marker == KEPT_LOGIN_NEW:
         return None
-    if kept.state == "forgotten" or current is None:
+    if kept.state in ("forgotten", "off") or current is None:
         return "forget"
     return "renew"
 
@@ -248,6 +279,7 @@ __all__ = [
     "KeptLoginState",
     "decode_login",
     "encode_login",
+    "is_login_document",
     "keepable_vendor",
     "kept_login_action",
     "login_digest",

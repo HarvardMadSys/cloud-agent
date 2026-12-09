@@ -37,6 +37,7 @@ from cloud_agent_shared.kept_logins import (
     KEPT_LOGIN_NEW,
     KeptLogin,
     KeptLoginAction,
+    is_login_document,
     keepable_vendor,
     kept_login_action,
     login_digest,
@@ -213,7 +214,9 @@ def read_kept_login(
     """At the end of a turn: the chat's login, when it is a new sign-in or a refresh.
 
     ``None`` when the chat holds no login, the kept file it last took or gave,
-    or its own login, made where nothing was kept, which is never read.
+    or its own login, made where nothing was kept, which is never read; and
+    for a file that is not a whole login, cut short as its CLI rewrites it,
+    which the next turn's end reads again.
     """
     result = _step(
         manager,
@@ -235,6 +238,8 @@ def read_kept_login(
     marker, newline, data = result.stdout.partition(b"\n")
     mark = _marker(marker)
     if mark is None or not newline or not data or len(data) > KEPT_LOGIN_MAX_BYTES:
+        return None
+    if not is_login_document(data):
         return None
     base = None if mark == KEPT_LOGIN_NEW else mark
     digest = login_digest(data)

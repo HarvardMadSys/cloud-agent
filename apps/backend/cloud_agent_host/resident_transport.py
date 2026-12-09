@@ -782,7 +782,7 @@ class ResidentTransportFactory:
                     thread_id=launch.thread_id,
                     user_uid=uid,
                     user_gid=self._manager.backend.gid,
-                    kept=launch.kept_login is not None,
+                    kept=launch.kept_login is not None and launch.kept_login.keeping,
                 )
             pidfile = f"{MEMBER_TMPFS_ROOT}/{launch.slot_id}/resident-{secrets.token_hex(16)}.pid"
             argv, env = steps.with_platform_instructions(argv, env, instructions)

@@ -3,7 +3,8 @@
 A chat's copy replaces the owner's kept sign-in only from the base it names:
 none (its own new sign-in), or the one stored now. Only the attempt holding a
 subscription job's live lease is heard; a forgotten sign-in leaves a
-tombstone no base but none replaces; turning keeping off deletes every row.
+tombstone no base but none replaces; turning keeping off forgets every row's
+copy; and a copy a row held before, given again, changes nothing.
 """
 
 from __future__ import annotations
@@ -130,6 +131,47 @@ async def test_each_owner_and_agent_has_its_own_and_turning_keeping_off_forgets_
     assert (await logins.kept_login(user_id=OWNER_ID, runtime="grok"))["login_digest"] == _THIRD
 
 
+async def test_a_copy_held_before_changes_nothing_when_a_chat_gives_it_again(job_store):
+    claim = await _running_turn(job_store)
+    logins = job_store.subscription_logins
+    assert await _keep(job_store, claim, digest=_FIRST, base=None) == "kept"
+    # The kept one again, from a chat whose marker was not written, or after a
+    # key change: stored again, under the current key.
+    again = await _keep(job_store, claim, digest=_FIRST, base=None, ciphertext="re-encrypted")
+    assert again == "kept"
+    row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+    assert (row["login_ciphertext"], row["login_digest"]) == ("re-encrypted", _FIRST)
+    # Refreshed since: the older copy, given again with no base, is answered
+    # kept, so that its chat marks it, and replaces nothing.
+    assert await _keep(job_store, claim, digest=_SECOND, base=_FIRST) == "kept"
+    assert await _keep(job_store, claim, digest=_FIRST, base=None) == "kept"
+    assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _SECOND
+    # Forgotten: neither copy given again brings it back.
+    assert await logins.forget_login(user_id=OWNER_ID, runtime="codex") is True
+    for digest in (_FIRST, _SECOND):
+        assert await _keep(job_store, claim, digest=digest, base=None) == "kept"
+        row = await logins.kept_login(user_id=OWNER_ID, runtime="codex")
+        assert (row["login_ciphertext"], row["login_digest"]) == (None, None)
+    # A sign-in made since is kept.
+    assert await _keep(job_store, claim, digest=_THIRD, base=None) == "kept"
+    assert (await logins.kept_login(user_id=OWNER_ID, runtime="codex"))["login_digest"] == _THIRD
+
+
+async def test_a_row_remembers_only_its_latest_copies(job_store, job_pool):
+    claim = await _running_turn(job_store)
+    digests = [f"{index:064x}" for index in range(40)]
+    for digest in digests:
+        assert await _keep(job_store, claim, digest=digest, base=None) == "kept"
+    async with job_pool.acquire() as conn:
+        remembered = await conn.fetchval(
+            "SELECT previous_digests FROM agent_subscription_logins "
+            "WHERE user_id = $1 AND runtime = 'codex'",
+            OWNER_ID,
+        )
+    # Newest first, at most 32, never the one kept now.
+    assert remembered == digests[-2::-1][:32]
+
+
 async def test_the_table_refuses_a_half_forgotten_row(job_pool):
     async with job_pool.acquire() as conn:
         with pytest.raises(asyncpg.CheckViolationError):
@@ -143,4 +185,11 @@ async def test_the_table_refuses_a_half_forgotten_row(job_pool):
                 "INSERT INTO agent_subscription_logins (user_id, runtime, login_ciphertext, "
                 "login_digest) VALUES ($1, 'codex', 'ciphertext', 'not-a-digest')",
                 OWNER_ID,
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "INSERT INTO agent_subscription_logins (user_id, runtime, previous_digests) "
+                "VALUES ($1, 'codex', $2)",
+                OWNER_ID,
+                ["a" * 64] * 33,
             )

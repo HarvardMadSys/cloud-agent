@@ -7,10 +7,11 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-#: How a host's copy of a chat's login fared: stored; refused because another
-#: chat changed the kept one since the copy's base; or not heard, because the
-#: attempt no longer holds its job's lease or its job does not run on that
-#: agent's subscription.
+#: How a host's copy of a chat's login fared: stored, or one the row held
+#: before (``kept`` either way: the chat marks its login with it); refused
+#: because another chat changed the kept one since the copy's base; or not
+#: heard, because the attempt no longer holds its job's lease or its job does
+#: not run on that agent's subscription.
 KeepOutcome = Literal["kept", "conflict", "lease_lost", "not_subscription"]
 
 
@@ -48,7 +49,11 @@ class SubscriptionLoginRepository(Protocol):
         is ``None`` (a chat holding no kept one: its own new sign-in), or when
         ``base_digest`` is the kept one's. Otherwise another chat changed the
         kept one since this chat took it, or its owner forgot it, and that
-        stands.
+        stands. A copy the row held before and has since replaced or
+        forgotten changes nothing, and is answered ``kept``: given again by a
+        chat whose marker was not written, it must not undo a Forget or a
+        newer refresh. The kept one itself, given again, is stored again,
+        under the current key.
         """
         ...
 

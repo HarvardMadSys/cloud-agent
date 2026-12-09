@@ -7,8 +7,11 @@ process, or heartbeat orchestration.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, fields
 from typing import Any, Protocol, runtime_checkable
+
+from pydantic import ValidationError
 
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
@@ -39,6 +42,38 @@ def _snapshot_ref(raw: Any) -> EnvironmentSnapshotRef | None:
     try:
         return EnvironmentSnapshotRef.model_validate(raw)
     except ValueError:
+        return None
+
+
+logger = logging.getLogger("cloud_agent_host.claimed_job")
+
+
+def _kept_login(raw: object) -> KeptLogin | None:
+    """The claim's kept sign-in; ``None``, with a warning, where this host cannot read it.
+
+    A control plane newer than this host may keep another agent's sign-in, or
+    say something of one this host does not know. The turn then runs on its
+    chat's own sign-in, as with nothing kept, instead of failing its claim.
+    Only where the claim was not understood is logged: its file is the
+    owner's credential.
+    """
+    if not raw:
+        return None
+    try:
+        return KeptLogin.model_validate(raw)
+    except ValidationError as exc:
+        logger.warning(
+            "the claim's kept sign-in was not understood; the turn runs on its chat's own",
+            extra={
+                "event": "kept_login_not_understood",
+                "fields": sorted(
+                    {
+                        ".".join(str(part) for part in error["loc"]) or "kept_login"
+                        for error in exc.errors(include_url=False, include_input=False)
+                    }
+                ),
+            },
+        )
         return None
 
 
@@ -151,9 +186,7 @@ class ClaimedJob:
             model_connection=ModelConnectionAccess.model_validate(body["model_connection"])
             if body.get("model_connection")
             else None,
-            kept_login=KeptLogin.model_validate(body["kept_login"])
-            if body.get("kept_login")
-            else None,
+            kept_login=_kept_login(body.get("kept_login")),
             plugins=plugins,
             runtime=body["runtime"],
             model=body["model"],

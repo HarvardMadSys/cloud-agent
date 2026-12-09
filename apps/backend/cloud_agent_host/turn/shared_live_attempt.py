@@ -924,7 +924,7 @@ class _SharedLiveAttempt:
         end gives it again; only the error's type is logged.
         """
         job = self.job
-        if job.kept_login is None:
+        if job.kept_login is None or not job.kept_login.keeping:
             return
         try:
             copy = supervisor.capture_kept_login(job.thread_id, token=token)

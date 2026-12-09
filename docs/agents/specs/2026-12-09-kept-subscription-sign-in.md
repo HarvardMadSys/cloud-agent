@@ -32,14 +32,16 @@ Beside the login, in the member's login directory on its tmpfs, the chat's *mark
 
 A Terminal sign-in sets the marker once the CLI's login command succeeds. The marker is `new` where the control plane says the deployment keeps the agent's sign-ins (`keep` on the terminal's sign-in), and there is none where it does not. A login command that fails leaves the marker as it was. Where the deployment keeps nothing for the agent, a claim carries no `kept_login`, and the host neither reads nor writes a login.
 
-**Out, at the end of a turn.** While the turn still holds its lease and its member, the host reads the login as the member. It reads only the one file, as a regular file of at most 64 KiB.
+**Out, at the end of a turn.** While the turn still holds its lease and its member, the host reads the login as the member. It reads only the one file, as a regular file of at most 64 KiB, and sends it only whole: a JSON object, as every CLI's login file is. A file cut short because its CLI was rewriting it as it was read is left for the next turn's end.
 
 - A new sign-in is sent with no base.
 - A login that descends from a kept file is sent once it differs from that file (the CLI refreshed it), with that file's SHA-256 as its base.
 
 The control plane stores the copy encrypted, under the user credential key in a domain of its own (`cloud-agent/subscription-login/v1`), one row per owner and agent. It decides by compare-and-swap. It takes a copy with no base, or one whose base is the stored copy's SHA-256, and answers `kept: true`; the host then marks the chat with the copy's SHA-256. It refuses any other copy (`kept: false`), because another chat's refresh or sign-in came first, and the marker stays as it was.
 
-**In, before the CLI starts.** This happens once per process, after the slot's reap and before the CLI's status check. The claim carries what the control plane holds (`kept_login`: `kept` with the file, `forgotten`, or `none`), and the host applies `kept_login_action`:
+The row remembers the SHA-256s of the last 32 copies it held. One of them given again changes nothing and is answered `kept: true`. That happens when a chat's marker was not written after the control plane took its copy, or the answer was lost. The chat marks the copy, and its next start restores the kept one or drops it. Sent again with no base and stored, the stale copy would undo a Forget or a newer refresh. The kept copy itself, given again, is stored again, which re-encrypts it after a key change.
+
+**In, before the CLI starts.** This happens once per process, after the slot's reap and before the CLI's status check. The claim carries what the control plane holds (`kept_login`: `kept` with the file, `forgotten`, `none`, or `off`), and the host applies `kept_login_action`:
 
 | Held | The chat's login | What the host does |
 |---|---|---|
@@ -49,15 +51,17 @@ The control plane stores the copy encrypted, under the user credential key in a 
 | forgotten | one that descends from a kept file, refreshed or not | removes it and its marker (`forget`) |
 | forgotten | a new sign-in, or the chat's own | nothing: a new sign-in is kept at the end of the turn |
 | none | one that descends from a kept file | marks it `new` (`renew`), so it is kept again; a marker with no login left goes (`forget`) |
+| off | one that descends from a kept file, refreshed or not | removes it and its marker (`forget`) |
+| off | a new sign-in, or the chat's own | nothing; and the end of the turn gives nothing |
 
-`none` means the owner has no row, or the row no longer decrypts (after a key change).
+`none` means the owner has no row, or the row no longer decrypts (after a key change). `off` means that the deployment does not keep the agent's sign-ins now: its switch is off, or the agent's subscription is paused.
 
-**Forget.** Settings → Models lists each agent whose sign-in is kept for the owner, with **Forget**. Forget clears the row's copy and leaves the row as a tombstone. Turning an agent's switch off does the same to every owner's row for that agent. A chat that holds a copy keeps it until its CLI next starts with keeping on, and then drops it. A refresh it sends before then names a base that the tombstone refuses.
+**Forget.** Settings → Models lists each agent whose sign-in is kept for the owner, with **Forget**. Forget clears the row's copy and leaves the row as a tombstone. Turning an agent's switch off does the same to every owner's row for that agent; pausing the agent's subscription forgets nothing. While keeping is off, claims say so (`off`): a chat that holds a copy drops it at its CLI's next start, and no turn's end gives anything. A refresh that a chat sends after a Forget names a base that the tombstone refuses.
 
 ## What Cloud Agent does
 
-- **Settings.** `subscription.<agent>.keep_sign_in` for Codex, Grok Build and Muse Code, beside the agent's other subscription settings, off by default. Saving settings forgets every owner's sign-in to an agent whose sign-ins are no longer kept.
-- **Storage.** `agent_subscription_logins` (migration 0145) holds the owner, the agent, the encrypted file and its SHA-256 (both, or neither for a tombstone), and when the row changed. An upload is fenced by the attempt's live lease, as every host write is, and taken only for a job on that agent's subscription.
+- **Settings.** `subscription.<agent>.keep_sign_in` for Codex, Grok Build and Muse Code, beside the agent's other subscription settings, off by default. Saving settings forgets every owner's sign-in to an agent whose switch is off.
+- **Storage.** `agent_subscription_logins` (migration 0145) holds the owner, the agent, the encrypted file and its SHA-256 (both, or neither for a tombstone), the SHA-256s of the last 32 copies it held, and when the row changed. An upload is fenced by the attempt's live lease, as every host write is, and taken only for a job on that agent's subscription.
 - **Claim.** A claim of a turn on a kept agent's subscription carries `kept_login`, which no repr shows. The host's redactor masks the file whole, line by line, and each of its long string values.
 - **Routes.**
   - For the host: `POST /v1/agent/worker/jobs/{id}/subscription-login`.
@@ -67,6 +71,7 @@ The control plane stores the copy encrypted, under the user credential key in a 
   - The sandbox manager's `POST /shared-sandboxes/{thread}/kept-login` reads or marks a member's login, under the turn's lease and never while a turn runs.
   - Every step runs as the member, from `/`, with the file on stdin or stdout, never in an argument or the environment.
   - A link where the file or its directory should be is replaced, never followed.
+  - A claim's `kept_login` that the host cannot read (a newer control plane's) is dropped with a warning that names no value. The turn runs on its chat's own sign-in.
 - **Web app.** The chat's Terminal tab says that the sign-in is kept for the owner's other chats, and where to forget it. Settings → Models lists the kept sign-ins, with Forget.
 
 ## Risks accepted

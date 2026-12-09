@@ -78,7 +78,12 @@ class WorkerKeepLoginRequest(BaseModel):
 
 
 class WorkerKeepLoginResponse(BaseModel):
-    """Whether the copy is now the owner's kept sign-in."""
+    """Whether the host marks the chat's login with the copy's digest.
+
+    ``true`` when the copy is now the owner's kept sign-in, or was before and
+    has since been replaced or forgotten: the chat's next start then restores
+    the kept one, or drops it. ``false`` when another chat's copy came first.
+    """
 
     kept: bool
 

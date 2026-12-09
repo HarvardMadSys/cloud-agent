@@ -127,8 +127,10 @@ def test_a_sign_in_is_kept_only_where_the_administrator_turned_it_on(deployment)
 async def test_a_claim_hands_over_what_is_kept_for_its_owner(deployment) -> None:
     cipher = kept_login_cipher(_KEY)
     claim = {"user_id": "owner", "runtime": "codex"}
-    # Not kept: the turn runs on its chat's own sign-in, and nothing is read.
-    assert await claim_kept_login(_Store(_Logins(row={"never": "read"})), **claim) is None
+    # Not kept: the claim says so, so a chat drops a copy it holds; nothing is read.
+    off = KeptLogin(runtime="codex", state="off")
+    assert await claim_kept_login(_Store(_Logins(row={"never": "read"})), **claim) == off
+    # Kept, but nothing can be encrypted: the turn runs on its chat's own sign-in.
     deployment(_offered(key=False))
     assert await claim_kept_login(_Store(_Logins(row={"never": "read"})), **claim) is None
     deployment(_offered())
@@ -146,6 +148,13 @@ async def test_a_claim_hands_over_what_is_kept_for_its_owner(deployment) -> None
     stale = {"login_ciphertext": kept_login_cipher("x" * 46).encrypt(_CONTENT), **row}
     stale["login_ciphertext"] = kept_login_cipher("x" * 46).encrypt(_CONTENT)
     assert (await claim_kept_login(_Store(_Logins(stale)), **claim)).state == "none"
+    # Never for an agent whose vendor forbids keeping its sign-in.
+    for runtime in ("claude-code", "antigravity"):
+        never = _Store(_Logins(row={"never": "read"}))
+        assert await claim_kept_login(never, user_id="owner", runtime=runtime) is None
+    # The agent's subscription paused, its keep switch still on: nothing is kept meanwhile.
+    deployment({**_offered(), enabled_key("codex"): False})
+    assert await claim_kept_login(_Store(_Logins(row)), **claim) == off
 
 
 @pytest.mark.asyncio
@@ -170,6 +179,10 @@ async def test_a_chats_copy_is_stored_encrypted_in_a_domain_of_its_own(deploymen
         model_connection_cipher(_KEY).decrypt(stored["ciphertext"])
     with pytest.raises(ValueError):
         await keep_chat_login(_Store(logins), content="not base64!", base_digest=None, **fence)
+    # A file cut short as its CLI rewrote it is no login: never stored.
+    torn = encode_login(_FILE[:20])
+    with pytest.raises(ValueError):
+        await keep_chat_login(_Store(logins), content=torn, base_digest=None, **fence)
 
 
 @pytest.mark.asyncio
@@ -186,12 +199,16 @@ async def test_an_owner_sees_only_the_agents_whose_sign_in_is_still_kept(deploym
 
 
 @pytest.mark.asyncio
-async def test_turning_keeping_off_deletes_that_agents_kept_sign_ins(deployment) -> None:
+async def test_only_turning_keeping_off_forgets_that_agents_kept_sign_ins(deployment) -> None:
     logins = _Logins()
     await purge_unkept_logins(_Store(logins))
     deployment(_offered())
     await purge_unkept_logins(_Store(logins))
-    assert logins.purged == [["codex", "grok", "muse"], ["grok", "muse"]]
+    # Pausing the agent's subscription forgets nothing: the sign-ins are there
+    # again once it is back.
+    deployment({**_offered(), enabled_key("codex"): False})
+    await purge_unkept_logins(_Store(logins))
+    assert logins.purged == [["codex", "grok", "muse"], ["grok", "muse"], ["grok", "muse"]]
 
 
 def _client(store: _Store) -> TestClient:
