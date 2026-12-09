@@ -22,7 +22,6 @@ import contextlib
 import ipaddress
 import json
 import os
-import re
 import socket
 import tempfile
 from pathlib import Path
@@ -42,6 +41,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     HOST_KEY_ALGORITHMS,
     HOST_KEY_TYPES,
@@ -126,18 +126,6 @@ def install_command(public_key: str) -> str:
     )
 
 
-def extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
-    """The deployment's own additions to the sandbox's protected space, if configured here."""
-    raw = os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS") or ""
-    networks = []
-    for item in re.split(r"[\s,]+", raw):
-        if not item:
-            continue
-        with contextlib.suppress(ValueError):
-            networks.append(ipaddress.IPv4Network(item, strict=False))
-    return tuple(networks)
-
-
 async def resolve_public_ipv4(address: str) -> str:
     """The one public IPv4 address a server is pinned to.
 
@@ -147,7 +135,11 @@ async def resolve_public_ipv4(address: str) -> str:
     A name is resolved only if a save would accept it now, so one saved before
     a name ending in a number was refused (``8.8``) is not.
     """
-    extra = extra_protected()
+    try:
+        extra = protected_cidrs()
+    except SandboxNetworkError:
+        # A protected list nobody could read cannot say an address is public.
+        raise CheckFailed("failed") from None
     try:
         literal = ipaddress.ip_address(address)
     except ValueError:

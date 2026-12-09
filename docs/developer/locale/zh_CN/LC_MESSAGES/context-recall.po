@@ -257,7 +257,10 @@ msgid ""
 " retires the process; the next turn resumes the same session in the same "
 "container once the history is flushed. If the exit cannot be confirmed, "
 "the turn still settles and the next launch reaps the member's slot first."
-msgstr "Claude Code 2.1.220（2.1.337 之前固定使用的 CLI 版本）有一个已复现的缺陷：之后再恢复会话时，延迟到达的 `system/api_error` 可能绕过一条重试成功的助手回复。所以驱动一看到 `system/api_retry`，就结束当前轮次、保存定位信息并平稳退出进程；等历史写入完成后，下一轮在同一个容器里恢复同一个会话。如果无法确认进程已退出，轮次照样结束，下一次启动会先回收该成员的槽位。"
+msgstr ""
+"Claude Code 2.1.220（2.1.337 之前固定使用的 CLI 版本）有一个已复现的缺陷：之后再恢复会话时，延迟到达的 "
+"`system/api_error` 可能绕过一条重试成功的助手回复。所以驱动一看到 "
+"`system/api_retry`，就结束当前轮次、保存定位信息并平稳退出进程；等历史写入完成后，下一轮在同一个容器里恢复同一个会话。如果无法确认进程已退出，轮次照样结束，下一次启动会先回收该成员的槽位。"
 
 #: ../developer/context-recall.md:99
 msgid ""

@@ -32,6 +32,7 @@ from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.memory import memory_tool
 from cloud_agent.source_control.entitlement import RepoAccessUnavailable, RepoNotAllowed
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 _FENCE = {"job_id": "ajob_1", "attempt_id": 7, "lease_generation": 3}
@@ -275,3 +276,30 @@ async def test_a_refusal_comes_back_with_what_was_done_and_stops_the_steps(
     assert isinstance(outcome.error, Unavailable if action == "release" else Refused)
     lookup.assert_not_awaited()
     store.ssh_servers.ssh_group_state.assert_not_awaited()
+
+
+@pytest.mark.parametrize("subscription", [True, False])
+async def test_only_a_subscription_turn_is_handed_its_owners_kept_sign_in(
+    monkeypatch, subscription
+) -> None:
+    kept = KeptLogin(runtime="codex", state="none")
+    monkeypatch.setattr(turn_claim, "mint_worker_token", lambda **_fence: "ajt.a.b")
+    monkeypatch.setattr(
+        turn_claim,
+        "claim_model_connection",
+        AsyncMock(return_value=SimpleNamespace(subscription=subscription)),
+    )
+    looked_up = AsyncMock(return_value=kept)
+    monkeypatch.setattr(turn_claim, "claim_kept_login", looked_up)
+    monkeypatch.setattr(turn_claim, "mint_clone_token", AsyncMock(return_value=None))
+    store = _store()
+
+    credentials = await turn_claim._mint_credentials(
+        store, _claim(runtime="codex"), _FENCE, [], app_credentials=None
+    )
+
+    assert credentials.kept_login == (kept if subscription else None)
+    if subscription:
+        looked_up.assert_awaited_once_with(store, user_id="owner", runtime="codex")
+    else:
+        looked_up.assert_not_awaited()

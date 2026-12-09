@@ -61,9 +61,16 @@ export function isRepositoryTooLarge(detail: string | null | undefined): boolean
  */
 const SITE_MISCONFIGURED = /^Site misconfigured:\s*/;
 
+/** The runner found the chat's agent not signed in to its owner's own
+ * subscription. Its message names the agent, the account and how to sign in,
+ * and ends with this reason, so the page can offer the sign-in beside it.
+ */
+const SIGN_IN_REQUIRED = /\(subscription_sign_in_required\)/;
+
 export function failureCauseOf(detail: string | null | undefined): AgentJob['failureCause'] {
   if (isRepositoryTooLarge(detail)) return 'repository_too_large';
   if (detail && SITE_MISCONFIGURED.test(detail)) return 'site_misconfigured';
+  if (detail && SIGN_IN_REQUIRED.test(detail)) return 'subscription_sign_in_required';
   return undefined;
 }
 

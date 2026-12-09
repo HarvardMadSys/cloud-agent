@@ -56,8 +56,10 @@ from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
     _workspace_not_materialized,
 )
+from cloud_agent.application.kept_logins import keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
+from cloud_agent.environments.environments import EnvironmentAccessRevoked
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import (
@@ -181,6 +183,11 @@ async def _require_workspace_entitlement(
         raise typed_error(403, "repo_not_allowed", str(exc)) from exc
 
 
+def _team_environment_revoked(refusal: EnvironmentAccessRevoked) -> HTTPException:
+    """The 409 opening a terminal answers, for an operation on one already open."""
+    return HTTPException(status_code=409, detail=str(refusal))
+
+
 async def _terminal_owner_workspace(
     *,
     job_id: str,
@@ -189,6 +196,7 @@ async def _terminal_owner_workspace(
     app_credentials: Any | None,
     require_ready: bool = False,
     recheck_entitlement: bool = True,
+    recheck_team_access: bool = True,
 ) -> tuple[dict[str, Any], Any]:
     """Authorize one terminal operation and return its private sandbox manager.
 
@@ -198,9 +206,22 @@ async def _terminal_owner_workspace(
     GitHub installations for every keystroke; they still recheck ownership and
     the sandbox-manager-side workspace/session binding. Delete skips entitlement as well
     so a revoked owner can always clean up a live process.
+
+    A terminal of a chat on a team's environment runs a shell that holds the
+    team's values, so every operation but the kill also rechecks that its
+    owner is still the member who bound them (``recheck_team_access``): one
+    who left the team, or the team itself gone, is answered 409, and may only
+    close the terminal.
     """
     job_store = _require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
+    if recheck_team_access and job.get("environment_binding_id"):
+        try:
+            await job_store.environments.require_binding_access(
+                str(user["user_id"]), str(job["environment_binding_id"])
+            )
+        except EnvironmentAccessRevoked as exc:
+            raise _team_environment_revoked(exc) from exc
     if require_ready:
         ready = job.get(
             "thread_sandbox"
@@ -245,6 +266,8 @@ def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
     deployment offers that subscription, and only once the chat's agent has a
     place in its sandbox (its first turn gives it one). The terminal is the
     owner's: ``_terminal_owner_workspace`` has already read the job as theirs.
+    Where the deployment keeps the agent's sign-ins, the sign-in is to be kept
+    (``keep``): the chat's Terminal tab says so before the owner signs in.
     """
     runtime = str(job.get("runtime") or "")
     if (
@@ -269,6 +292,8 @@ def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
         "runtime_version": sandbox.get("runtime_version") or None,
         "slot_id": int(slot),
         "thread_id": str(job["thread_id"]),
+        # Only where it is so: a host that predates kept sign-ins refuses the field.
+        **({"keep": True} if keeps_sign_in(runtime) else {}),
     }
 
 
@@ -280,6 +305,7 @@ async def _terminal_control(
     app_credentials: Any | None,
     require_ready: bool,
     call: Callable[[SandboxManagerClient, str], Awaitable[dict[str, Any]]],
+    recheck_team_access: bool = True,
 ) -> dict[str, Any]:
     """Send an attached terminal its input, a resize or its kill.
 
@@ -299,6 +325,12 @@ async def _terminal_control(
     route = await job_store.sandbox.terminal_control_route(job_id=job_id, user_id=user["user_id"])
     if route is None:
         raise _no_such_job(job_id)
+    if recheck_team_access and route.team_access_revoked:
+        raise _team_environment_revoked(
+            EnvironmentAccessRevoked(
+                "This chat uses an environment of a team you are no longer a member of"
+            )
+        )
     if require_ready and not route.workspace_ready:
         raise _workspace_not_ready()
     sandbox_manager = _terminal_control_manager(route)
@@ -315,6 +347,7 @@ async def _terminal_control(
         app_credentials=app_credentials,
         require_ready=require_ready,
         recheck_entitlement=False,
+        recheck_team_access=recheck_team_access,
     )
     try:
         return await call(sandbox_manager, _workspace_id(job))
@@ -958,7 +991,11 @@ async def delete_agent_job_terminal(
     store: _WorkspaceStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
 ) -> AgentTerminalSessionResponse:
-    """Idempotently kill an interactive terminal, even while a new job runs."""
+    """Idempotently kill an interactive terminal, even while a new job runs.
+
+    Even for an owner who left the team whose environment the chat runs:
+    closing the shell that holds its values is what they may still do.
+    """
     return AgentTerminalSessionResponse(
         **await _terminal_control(
             job_id=job_id,
@@ -969,6 +1006,7 @@ async def delete_agent_job_terminal(
             call=lambda sandbox_manager, workspace_id: sandbox_manager.delete_terminal(
                 workspace_id, terminal_id
             ),
+            recheck_team_access=False,
         )
     )
 

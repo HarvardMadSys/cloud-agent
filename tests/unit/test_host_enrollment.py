@@ -1052,6 +1052,43 @@ def test_an_answer_without_the_downloader_fields_is_refused() -> None:
         assert identity.runtime_registry_url is None
 
 
+def test_a_host_keeps_the_archive_policy_and_drops_an_access_key_sent_with_it(
+    monkeypatch,
+) -> None:
+    """A control plane that predates signing sends its key; the host keeps none of it."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    key_id, secret = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    sent = {
+        "enabled": True,
+        "s3_uri": "s3://archive-bucket/cloud-agent/sandbox",
+        "region": "us-east-1",
+        "aws_access_key_id": key_id,
+        "aws_secret_access_key": secret,
+        "revision": 6,
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    monkeypatch.setattr(
+        enrollment,
+        "_post",
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "sandbox_archive_settings": sent,
+        },
+    )
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+
+    kept = identity.sandbox_archive_settings
+    assert kept is not None
+    assert key_id not in json.dumps(kept)
+    assert secret not in json.dumps(kept)
+    assert kept["access_key_auth"] is True
+    assert kept["s3_uri"] == sent["s3_uri"]
+    assert kept["revision"] == 6
+    assert kept["updated_at"] == sent["updated_at"]
+
+
 def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:
     """The control plane always sends the archive policy; none is not "no policy"."""
     identity = enrollment.HostIdentity(host="h1", credential="c")

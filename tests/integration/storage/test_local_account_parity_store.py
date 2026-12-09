@@ -146,6 +146,76 @@ async def test_two_accounts_racing_for_one_number_bind_it_once(storage):
     assert not await storage.local_accounts.bind_phone(account_id=owner, phone="+8613800138009")
 
 
+async def test_one_account_racing_to_bind_two_numbers_keeps_one(storage):
+    """The binding locks the account and reads it afresh, and an account holds one number."""
+    account_id = await make_account(storage, "racer@example.edu")
+    numbers = ("+8613800138010", "+8613800138011")
+    results = await asyncio.gather(
+        *(
+            storage.local_accounts.bind_phone(account_id=account_id, phone=number)
+            for number in numbers
+        )
+    )
+    assert sorted(results) == [False, True]
+    owners = [await storage.local_accounts.identifier_owner("phone", number) for number in numbers]
+    assert sorted(owners, key=lambda owner: owner is None) == [account_id, None]
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None and record.phone == numbers[results.index(True)]
+
+
+async def test_removing_a_number_frees_it_and_ends_every_other_session(storage, pool):
+    accounts = storage.local_accounts
+    account_id = await make_account(storage, "numbered@example.edu")
+    assert await accounts.bind_phone(account_id=account_id, phone="+8613800138000")
+    kept_token, kept_id, _ = await _session(
+        storage, account_id, password_hash=await _hash(storage, account_id)
+    )
+    coded_token, _coded_id, _ = await _session(storage, account_id, phone="+8613800138000")
+    before = await accounts.get_account(account_id)
+    assert before is not None
+
+    assert await accounts.remove_phone(account_id=account_id, keep_session_id=kept_id) == "removed"
+
+    after = await accounts.get_account(account_id)
+    assert after is not None and after.phone is None and after.version == before.version + 1
+    assert await live_session_account(pool, tokens.session_hash(kept_token)) == account_id
+    assert await live_session_account(pool, tokens.session_hash(coded_token)) is None
+    assert await accounts.remove_phone(account_id=account_id, keep_session_id=None) == "not_bound"
+    other = await make_account(storage, "next@example.edu")
+    assert await accounts.bind_phone(account_id=other, phone="+8613800138000")
+
+
+async def test_the_last_way_into_an_account_is_never_removed(storage):
+    accounts = storage.local_accounts
+    assert await accounts.create_phone_account(
+        account_id=_ULID_A, phone="+8613800138000", user_name=None, tos_accepted=True, purpose=""
+    )
+    assert await accounts.remove_phone(account_id=_ULID_A, keep_session_id=None) == "last_method"
+    # Linked to the provider as well, either way in may go, but not both.
+    assert await accounts.link_provider(
+        account_id=_ULID_A, subject="gateway-a", identity_key="https://gateway.example gateway-a"
+    )
+    assert await accounts.remove_phone(account_id=_ULID_A, keep_session_id=None) == "removed"
+    assert await accounts.unlink_provider(account_id=_ULID_A, keep_session_id=None) == (
+        "last_method"
+    )
+    suspended = await make_account(storage, "paused@example.edu")
+    assert await accounts.bind_phone(account_id=suspended, phone="+8613800138001")
+    await act(storage, suspended, "suspend")
+    assert await accounts.remove_phone(account_id=suspended, keep_session_id=None) == (
+        "unavailable"
+    )
+
+
+@pytest.mark.parametrize("purpose", ["unlink_provider", "remove_phone"])
+async def test_a_code_confirming_the_removal_of_a_way_in_is_kept(storage, purpose):
+    account_id = await make_account(storage, "removing@example.edu")
+    challenge, retry = await _reserve(storage, purpose=purpose, account=account_id)
+    assert retry == 0
+    assert await storage.local_accounts.activate_phone_code(challenge)
+    assert await _consume(storage, "123456", purpose=purpose, account=account_id)
+
+
 async def _bind_token(storage: Storage, account_id: str, email: str) -> bytes:
     token_hash = tokens.email_token_hash(tokens.new_email_token())
     await storage.local_accounts.issue_email_token(

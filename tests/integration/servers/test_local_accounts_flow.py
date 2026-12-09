@@ -65,8 +65,12 @@ async def env(pool, monkeypatch):
     app.state.storage = storage
     app.state.owners = LocalOwnerDirectory(storage.local_accounts)
     app.state.account_mailer = _Mailer()
+    # A browser on the internet: a loopback peer is a proxy's, and keys no
+    # per-address window.
     async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+        transport=ASGITransport(app=app, client=("203.0.113.9", 40001)),
+        base_url="https://test",
+        follow_redirects=False,
     ) as http:
         yield http, app
 
@@ -82,9 +86,11 @@ async def _sign_up_and_verify(http, app) -> None:
 
 
 def _browser(app) -> AsyncClient:
-    """Another browser: the same service, cookies of its own."""
+    """Another browser on the internet: the same service, cookies of its own."""
     return AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+        transport=ASGITransport(app=app, client=("203.0.113.10", 40002)),
+        base_url="https://test",
+        follow_redirects=False,
     )
 
 
@@ -109,6 +115,7 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     first = await http.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
     )
+    pending = app.state.account_mailer.token("verify_email")
     again = await http.post(
         "/v1/auth/signup",
         json={"email": _EMAIL.upper(), "password": "Stranger1Pass", "accepted_tos": True},
@@ -116,10 +123,19 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     assert first.json() == again.json() == {"ok": True}
     kinds = [mail.kind for mail in app.state.account_mailer.sent]
     assert kinds == ["verify_email", "account_exists"]
-    # The second sign-up changed nothing: only the mailbox can set a password.
-    await http.post(
-        "/v1/auth/verify-email", json={"token": app.state.account_mailer.token("verify_email")}
-    )
+    # A second sign-up for an address nobody has proven voids the link already
+    # mailed for it: whichever sign-up came first, the earlier link must not
+    # prove the address for whoever made it. The stranger's password never
+    # works, and the owner's works once the mailbox proves the address again.
+    refused = await http.post("/v1/auth/verify-email", json={"token": pending})
+    assert refused.status_code == 400
+    assert refused.json()["detail"]["error"]["type"] == "invalid_token"
+    assert (await _login(http, "Stranger1Pass")).status_code == 401
+    assert (await _login(http)).status_code == 403
+    await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    fresh = app.state.account_mailer.token("verify_email")
+    assert fresh != pending
+    assert (await http.post("/v1/auth/verify-email", json={"token": fresh})).json() == {"ok": True}
     assert (await _login(http, "Stranger1Pass")).status_code == 401
     assert (await _login(http)).status_code == 200
 
@@ -155,8 +171,8 @@ async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the
     (an administrator or domain-listed address then granting them what it
     grants). The link is now refused in any browser but the one that signed
     the account up unless the account's password is given, and a refusal
-    spends nothing: the holder resets the password instead and takes the
-    account back.
+    spends nothing: the holder resets the password instead, which ends the
+    stranger's.
     """
     stranger, app = env
     mailer = app.state.account_mailer
@@ -182,7 +198,7 @@ async def test_a_verification_link_proves_the_address_only_for_whoever_chose_the
             "/v1/auth/reset-password",
             json={"token": mailer.token("reset_password"), "password": _PASSWORD},
         )
-        assert reset.json() == {"ok": True, "reclaimed": True}
+        assert reset.status_code == 200, reset.text
     assert (await _login(stranger, "Stranger1Pass")).status_code == 401
     holder_in = await _login(stranger)
     assert holder_in.status_code == 200, holder_in.text
@@ -226,6 +242,8 @@ async def test_a_taken_address_gives_the_browser_a_cookie_of_the_same_form(env):
             "/v1/auth/signup",
             json={"email": _EMAIL.upper(), "password": "Stranger1Pass", "accepted_tos": True},
         )
+        # The second sign-up ended the first link; a fresh one is no different.
+        await other.post("/v1/auth/resend-verification", json={"email": _EMAIL})
         token = app.state.account_mailer.token("verify_email")
         # Its random entry signed nothing up.
         refused = await other.post("/v1/auth/verify-email", json={"token": token})

@@ -27,6 +27,7 @@ from tests.support.sigstore_signing import (
 )
 
 from cloud_agent.ports.external.compute_provider import (
+    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
     NodeObservation,
     ProviderError,
     SshConnection,
@@ -225,6 +226,75 @@ async def test_retry_without_enrollment_uses_persisted_host_credential(tmp_path)
     assert params["reenroll"] is False
 
 
+#: A CloudLab node saved while the form still offered SSH without host-key checking.
+UNCHECKED_NODE = NODE.model_copy(
+    update={
+        "connection": SshConnection(
+            address="node.example.org",
+            username="agent",
+            credential_ref="ssh-1",
+            known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
+        )
+    }
+)
+#: A node that registered its host key at first boot; it may still carry the marker.
+REGISTERED_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k="
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("step", ["deploy", "reenroll", "update", "stage"])
+async def test_no_host_credential_goes_to_a_node_whose_host_key_is_not_checked(tmp_path, step):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    resolver = bootstrap._resolver
+
+    with pytest.raises(ProviderError) as refused:
+        if step == "stage":
+            await bootstrap.stage(UNCHECKED_NODE, profile, INTENT)
+        else:
+            await bootstrap.deploy(
+                UNCHECKED_NODE,
+                profile,
+                INTENT,
+                None if step == "update" else SecretStr("one-time-enrollment"),
+                reenroll=step == "reenroll",
+            )
+
+    assert refused.value.code == "host_key_unverified"
+    assert refused.value.retryable is False
+    assert "Release the server and add it again" in str(refused.value)
+    assert "Registered by the node at first boot" in str(refused.value)
+    # Refused before the first SSH command, and before any secret was read.
+    transport.run.assert_not_awaited()
+    resolver.resolve.assert_not_awaited()
+    resolver.bundle.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trust", [None, UNCHECKED_CLOUDLAB_HOST_KEY_REF])
+async def test_a_node_that_registered_its_host_key_is_set_up(tmp_path, trust):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    connection = SshConnection(
+        address="node.example.org",
+        username="agent",
+        credential_ref="ssh-1",
+        known_hosts_ref=trust,
+        host_key=REGISTERED_HOST_KEY,
+    )
+    node = NODE.model_copy(update={"connection": connection})
+
+    result = await bootstrap.deploy(node, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert result.ready
+    assert [call.args[0] for call in transport.run.await_args_list] == [connection, connection]
+    with tarfile.open(
+        fileobj=io.BytesIO(transport.run.call_args.kwargs["stdin"]), mode="r:gz"
+    ) as archive:
+        env = dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+    assert env["AGENT_ENROLL_TOKEN"] == "one-time-enrollment"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("check", ["supported_os", "architecture", "privileged_deploy", "kvm"])
 async def test_preflight_blocks_install_when_prerequisite_cannot_be_installed(tmp_path, check):
@@ -264,7 +334,7 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     transport.run.side_effect = [
         json.dumps({**PREFLIGHT, "checks": {**PREFLIGHT["checks"], **storage_checks}})
     ]
-    result = await bootstrap._preflight(NODE, profile)
+    result = await bootstrap.preflight(NODE, profile)
     command = shlex.split(transport.run.call_args.args[1])
     assert command[:2] == ["python3", "-c"]
     assert command[2] == _PREFLIGHT
@@ -274,6 +344,112 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
     }
     assert result.ready is (blocked is None)
     assert result.blocked_reasons == (() if blocked is None else (blocked,))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mounted", "blocked"),
+    [
+        (True, ("privileged_deploy",)),
+        (False, ("privileged_deploy", "data_mount_unavailable")),
+    ],
+)
+async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
+    tmp_path, mounted, blocked
+):
+    """The unread daemon stores are sudo's reason, never a claimed storage conflict."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"sandbox_storage_path": "/selected-disk"})
+    checks = {
+        **PREFLIGHT["checks"],
+        "privileged_deploy": False,
+        "data_mount_available": mounted,
+        "data_mount_conflict_free": False,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failed", "install", "tools", "blocked"),
+    [
+        (["daemon_storage_default"], True, {}, ("daemon_storage_customized",)),
+        (["daemon_mounts_compatible"], True, {}, ("daemon_mount_conflict",)),
+        (["daemon_data_releasable"], True, {}, ("daemon_data_present",)),
+        (
+            ["daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable"],
+            True,
+            {},
+            ("daemon_storage_customized", "daemon_mount_conflict", "daemon_data_present"),
+        ),
+        # Docker that is not installed has no services either: "docker" says so once.
+        (["daemon_services_installed"], False, {}, ("compose", "docker")),
+        # Settings a Docker installed later would pick up are named in the same check.
+        (
+            ["daemon_storage_default", "daemon_services_installed", "daemon_data_releasable"],
+            False,
+            {},
+            ("compose", "docker", "daemon_storage_customized", "daemon_data_present"),
+        ),
+        # Docker on the PATH without its services, as from a snap, is not what setup runs.
+        (["daemon_services_installed"], False, {"docker": True, "compose": True}, ("docker",)),
+    ],
+)
+async def test_a_storage_conflict_names_each_part_that_failed(
+    tmp_path, failed, install, tools, blocked
+):
+    """Each part of the storage check has its own reason, so one check lists every fix."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(
+        update={"sandbox_storage_path": "/selected-disk", "install_prerequisites": install}
+    )
+    parts = (
+        "daemon_storage_default",
+        "daemon_services_installed",
+        "daemon_mounts_compatible",
+        "daemon_data_releasable",
+    )
+    checks = {
+        **PREFLIGHT["checks"],
+        **tools,
+        "data_mount_available": True,
+        "data_mount_conflict_free": False,
+        **{part: part not in failed for part in parts},
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("privileged", "compose", "blocked"),
+    [
+        (False, False, ("privileged_deploy",)),
+        (True, False, ("compose",)),
+        (True, True, ()),
+    ],
+)
+async def test_compose_is_judged_only_where_sudo_could_ask_for_it(
+    tmp_path, privileged, compose, blocked
+):
+    """Compose is asked for through sudo: without sudo, only sudo's reason is reported."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"install_prerequisites": False})
+    checks = {
+        **PREFLIGHT["checks"],
+        "docker": True,
+        "privileged_deploy": privileged,
+        "compose": compose,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert result.ready is (not blocked)
+    assert result.blocked_reasons == blocked
 
 
 @pytest.mark.asyncio

@@ -224,11 +224,7 @@ def _uploader(client: _S3) -> SandboxArchiveS3Uploader:
         aws_secret_access_key="s" * 40,
         revision=1,
     )
-    config = SandboxArchiveS3Config.from_policy(
-        policy,
-        aws_access_key_id=policy.aws_access_key_id,
-        aws_secret_access_key=policy.aws_secret_access_key,
-    )
+    config = SandboxArchiveS3Config.from_policy(policy)
     return SandboxArchiveS3Uploader(config, client=client)  # type: ignore[arg-type]
 
 

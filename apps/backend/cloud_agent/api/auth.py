@@ -32,6 +32,7 @@ from cloud_agent.accounts.signup_cookie import remember_signup, signed_up_here
 from cloud_agent.accounts.sms import sms_enabled
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
+    address_windows,
     client_bucket,
     enforce_rate_limits,
     local_accounts,
@@ -41,6 +42,7 @@ from cloud_agent.api._local_auth import (
     require_json,
     signup_enabled,
     sms_sender,
+    unresolved_windows,
 )
 from cloud_agent.api._local_browser import (
     MAX_ACCOUNTS_PER_BROWSER,
@@ -119,7 +121,13 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
     windows count every attempt, refused or not, and only an attempt they both
     let through counts in the account's own window: one address adds at most
     its own allowance to the account's, so whoever guesses from it is refused
-    there without locking the owner out everywhere else.
+    there without locking the owner out everywhere else. A request whose
+    address is a proxy's (``client_bucket`` answers ``None``) has no
+    per-address windows: one keyed on the proxy would let anyone behind it
+    lock everyone else out at the per-address limit. It counts instead in the
+    one window every such request shares, at ten times that limit
+    (``unresolved_windows``), which still caps guessing across many accounts,
+    and an attempt that window lets through counts in the account's own.
 
     Each window's count is one atomic statement, but the two stages are not
     one transaction (see ``docs/developer/local-accounts.md``).
@@ -131,13 +139,17 @@ async def enforce_login_limits(request: Request, identifier: str) -> None:
         await enforce_rate_limits(request, [("login_device", device, FIFTEEN_MIN, per_address)])
         return
     address = client_bucket(request)
-    await enforce_rate_limits(
-        request,
-        [
-            ("login_email_ip", f"{key}\x00{address}", FIFTEEN_MIN, per_address),
-            ("login_ip", address, HOUR, integer_setting("accounts.login_ip_per_hour")),
-        ],
-    )
+    per_address_hour = integer_setting("accounts.login_ip_per_hour")
+    if address is not None:
+        await enforce_rate_limits(
+            request,
+            [
+                ("login_email_ip", f"{key}\x00{address}", FIFTEEN_MIN, per_address),
+                ("login_ip", address, HOUR, per_address_hour),
+            ],
+        )
+    else:
+        await enforce_rate_limits(request, unresolved_windows(("login_ip", HOUR, per_address_hour)))
     await enforce_rate_limits(
         request,
         [("login_email", key, FIFTEEN_MIN, integer_setting("accounts.login_account_per_15min"))],
@@ -148,7 +160,7 @@ def mail_rules(request: Request, email: str) -> list[RateRule]:
     """The windows a request that mails an address counts in."""
     key = identifier_key(email)
     return [
-        ("mail_ip", client_bucket(request), HOUR, 10),
+        *address_windows(request, ("mail_ip", HOUR, 10), shared=True),
         ("mail_email", key, HOUR, 3),
         ("mail_email_day", key, DAY, 10),
     ]
@@ -271,13 +283,13 @@ def signup_rules(request: Request) -> list[RateRule]:
     """The sign-up windows: per address, or one shared budget when there is no address.
 
     As HybridInference's ``check_and_record_signup``: a request whose client
-    address cannot be told (``unknown``, behind a proxy this deployment does
-    not trust) shares one coarse budget with every other such request, rather
-    than pretending the proxy is one client; ``accounts.signup_require_resolved_ip``
-    refuses it outright instead (503).
+    address cannot be told (``unknown``, or a proxy's address, behind a proxy
+    this deployment does not believe) shares one coarse budget with every
+    other such request, rather than pretending the proxy is one client;
+    ``accounts.signup_require_resolved_ip`` refuses it outright instead (503).
     """
     address = client_bucket(request)
-    if address == "unknown":
+    if address is None or address == "unknown":
         if boolean_setting("accounts.signup_require_resolved_ip"):
             raise typed_error(
                 503,
@@ -448,7 +460,7 @@ async def verify_email(
     Anyone else is refused with ``verification_needs_password`` (403), and the
     link stays usable.
     """
-    await enforce_rate_limits(request, [("token_ip", client_bucket(request), FIFTEEN_MIN, 30)])
+    await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     flows = local_flows(request, background)
     link = await flows.open_email_link(body.token)
     await _confirm_link_follower(request, flows, link, body.password)
@@ -487,12 +499,11 @@ async def reset_password(
 ) -> ResetPasswordResponse:
     """Set a new password from a reset link; every session of the account ends.
 
-    ``reclaimed`` tells the holder of an address no link had proven before
-    (accepted unproven while verification was off, or never verified) that
-    what was entered at sign-up was cleared and every other way to sign in
-    to the account removed (a mail says the same).
+    ``reclaimed`` tells the holder of an address accepted unproven while
+    verification was off that what was entered at sign-up was cleared (a
+    mail says the same).
     """
-    await enforce_rate_limits(request, [("token_ip", client_bucket(request), FIFTEEN_MIN, 30)])
+    await enforce_rate_limits(request, address_windows(request, ("token_ip", FIFTEEN_MIN, 30)))
     reclaimed = await local_flows(request, background).reset_password(body.token, body.password)
     return ResetPasswordResponse(reclaimed=True if reclaimed else None)
 
@@ -517,8 +528,9 @@ async def create_setup_admin(
     The administrator signs in with a login name, needs no email and no SMTP,
     and is verified, approved and an administrator at once. Only a wrong code
     counts against its own per-address limit (ten in 15 minutes), so junk sent
-    from an address the operator shares cannot lock the operator out; the
-    code's 60 random bits are what make guessing it hopeless.
+    from an address the operator shares cannot lock the operator out. A
+    request without a client address of its own counts in no window at all:
+    the code's 60 random bits are what make guessing it hopeless.
     """
     accounts = local_accounts(request)
     login_name = normalize_login_name(body.login_name)
@@ -529,7 +541,7 @@ async def create_setup_admin(
     presented = normalize_setup_code(body.setup_code)
     if not secrets.compare_digest(presented.encode(), pending.encode()):
         await enforce_rate_limits(
-            request, [("setup_code_ip", client_bucket(request), FIFTEEN_MIN, 10)]
+            request, address_windows(request, ("setup_code_ip", FIFTEEN_MIN, 10))
         )
         raise typed_error(403, "invalid_setup_code", "That setup code is not valid.")
     # A full browser refuses before the administrator exists, not after.

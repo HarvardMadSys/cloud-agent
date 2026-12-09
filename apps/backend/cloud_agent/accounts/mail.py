@@ -186,11 +186,11 @@ def _notice_lines(kind: str, link: str, details: Mapping[str, str]) -> tuple[str
         ]
     if kind == "account_reclaimed":
         return f"Your {SITE_NAME} account is yours again", [
-            "Your new password is set. Nothing had proven this address before, so anyone "
-            f"could have signed up to {SITE_NAME} with it; what was entered at sign-up (the "
-            "name, the Terms acceptance, the language and the application text) has been "
-            "cleared, every other way to sign in (a phone number, a linked sign-in) has been "
-            "removed, and any session is signed out.",
+            f"Your new password is set. This address joined {SITE_NAME} while email "
+            "verification was off, so anyone could have signed it up; what was entered at "
+            "sign-up (the name, the Terms acceptance, the language and the application text) "
+            "has been cleared, any phone number or linked sign-in service removed, any agent "
+            "sign-in kept for the account's chats forgotten, and any session signed out.",
             "If you were waiting for Agent access, apply again from the waiting list. Agent "
             "work already in the account stays; if it is not yours, contact the administrator.",
         ]

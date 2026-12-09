@@ -278,6 +278,20 @@ export function useJobDetailPanels({
     [openWorkspace],
   );
 
+  // A sign-in the page asked for: the Terminal tab of the workspace it names
+  // starts the agent's own login once, then says the request is done. Done, it
+  // is gone, so a Terminal tab mounted again later does not start another.
+  const signInRequests = useRef(0);
+  const [signInRequest, setSignInRequest] = useState<{ scope: string; token: number } | null>(null);
+  const requestSignIn = useCallback(() => {
+    signInRequests.current += 1;
+    setSignInRequest({ scope: latest.current.workspaceScope, token: signInRequests.current });
+    openWorkspace('terminal');
+  }, [openWorkspace]);
+  const signInRequestHandled = useCallback((token: number) => {
+    setSignInRequest((current) => (current?.token === token ? null : current));
+  }, []);
+
   const openRecordedFile = useCallback(
     (selection: RecordedFileSelection) => {
       openWorkspace('git');
@@ -515,6 +529,9 @@ export function useJobDetailPanels({
     getTrajectorySteps,
     trajectorySteps,
     requestedFile,
+    signInRequest,
+    requestSignIn,
+    signInRequestHandled,
     recordedFile,
     setRecordedFile,
     workspacePane,

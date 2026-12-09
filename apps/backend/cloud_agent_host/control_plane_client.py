@@ -656,6 +656,29 @@ class ControlPlane:
             timeout=10.0,
         )
 
+    def keep_subscription_login(
+        self, *, runtime: str, content: str, base_digest: str | None
+    ) -> bool:
+        """Give the control plane a chat's changed login for its owner; whether it is kept.
+
+        ``content`` is the login file in base64: the owner's credential, sent
+        as it is rather than through the redactor that masks the claim's
+        secrets in everything else this client sends, since the kept sign-in
+        a claim carried is one of them. Another chat's newer change, or a
+        deployment that stopped keeping the sign-in, is ``False``; a 409 is a
+        lost lease, as on every worker call.
+        """
+        response = self._client.post(
+            f"{self._base}/v1/agent/worker/jobs/{self.job_id}/subscription-login",
+            json={"runtime": runtime, "content": content, "base_digest": base_digest},
+            timeout=10.0,
+        )
+        if response.status_code == 409:
+            raise LeaseLost(response.text[:200])
+        response.raise_for_status()
+        body = response.json() if response.content else {}
+        return isinstance(body, dict) and body.get("kept") is True
+
     def abandon_chat_sandbox(
         self,
         *,

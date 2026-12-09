@@ -67,22 +67,29 @@ async def _read_owner_connection(
     """An owner's own connection as the model relay reads it, tombstones included.
 
     Scoped to ``user_id``, the owner of the turn asking: a connection of
-    anybody else's reads as missing.
+    anybody else's reads as missing. With each model's verification, which
+    decides the models the relay forwards a request for.
     """
     row = await conn.fetchrow(
         """
         SELECT id, user_id, name, base_url, models, enabled, api_key_ciphertext,
-               credential_revision, deleted_at
+               model_checks, config_revision, credential_revision, deleted_at
         FROM agent_model_connections WHERE id = $1 AND user_id = $2
         """,
         connection_id,
         user_id,
     )
-    if row is None:
-        return None
-    result = dict(row)
-    result["models"] = list(result.get("models") or [])
-    return result
+    return None if row is None else _connection(row)
+
+
+async def _listed_prices(conn: Any, connection_id: str) -> dict[str, ModelPrices]:
+    """Each of a provided connection's models that has prices, mapped to them."""
+    rows = await conn.fetch(
+        f"SELECT model, {_PRICES} FROM agent_operator_model_limits "
+        "WHERE operator_connection_id = $1",
+        connection_id,
+    )
+    return {str(row["model"]): prices for row in rows if (prices := model_prices(row)) is not None}
 
 
 async def bind_operator_residency(
@@ -453,7 +460,7 @@ class PostgresOperatorModelRepository:
     # -- the model relay -------------------------------------------------------
 
     async def resolve_model_relay_caller(
-        self, *, thread_id: str, residency_generation: int, model: str | None
+        self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
         """Name the running turn a model relay placeholder speaks for.
 
@@ -461,9 +468,12 @@ class PostgresOperatorModelRepository:
         (:func:`~cloud_agent.storage._sql.fences.live_residency_caller_sql`).
         Otherwise the turn's job, owner and connection, with the revision this
         residency's process was bound to (``bound_revision``, ``None`` when it
-        was bound to none) and, for ``model``, its prices (``prices``, ``None``
-        when its listing gave none). ``connection`` is ``None`` when the turn
+        was bound to none) and ``prices``: each of the connection's models that
+        has prices, mapped to them. ``connection`` is ``None`` when the turn
         names no connection, or one that is gone.
+
+        The relay asks before it reads a request's body, which names the
+        model, so every price is read here rather than the one model's after.
 
         The connection is the one the turn runs on: a provided connection, or
         the owner's own, read scoped to the turn's owner (``owned`` is then
@@ -494,7 +504,7 @@ class PostgresOperatorModelRepository:
             caller = dict(row)
             connection_id = caller.get("model_connection_id")
             caller["owned"] = bool(connection_id) and not is_operator_connection_id(connection_id)
-            caller["prices"] = None
+            caller["prices"] = {}
             if not connection_id:
                 caller["connection"] = None
             elif caller["owned"]:
@@ -503,15 +513,8 @@ class PostgresOperatorModelRepository:
                 )
             else:
                 caller["connection"] = await read_operator_connection(conn, str(connection_id))
-            if caller["connection"] is not None and model is not None and not caller["owned"]:
-                caller["prices"] = model_prices(
-                    await conn.fetchrow(
-                        f"SELECT {_PRICES} FROM agent_operator_model_limits "
-                        "WHERE operator_connection_id = $1 AND model = $2",
-                        str(connection_id),
-                        model,
-                    )
-                )
+            if caller["connection"] is not None and not caller["owned"]:
+                caller["prices"] = await _listed_prices(conn, str(connection_id))
         return caller
 
     async def record_operator_request(

@@ -47,7 +47,7 @@ from cloud_agent.mcp.models import (
     McpConnection,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     TransportError,
@@ -64,6 +64,11 @@ MAX_CONTENT_BLOCKS = 64
 SESSION_CLOSE_TIMEOUT_S = 2.0
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
+#: The longest one discovery may take, connecting included, whatever the
+#: per-request timeout allows. A catalogue is many requests across four
+#: surfaces, each bounded by the connection's own timeout, and a server that
+#: answered each just in time could otherwise hold a test open for hours.
+DISCOVERY_TIMEOUT_S = 240.0
 _CLEANUP_CONCURRENCY = 8
 
 #: Content types the platform can carry through unchanged.
@@ -375,7 +380,7 @@ class McpHost:
         closed. The record is not the session: the socket cannot be handed back
         by a table, and no attempt is made to pretend otherwise.
         """
-        self._policy = policy or EgressPolicy()
+        self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
         self._store = store
         self._sessions: dict[str, Session] = {}
@@ -680,16 +685,33 @@ class McpHost:
         key: SessionKey,
         capability_revision: int,
     ) -> tuple[Session, CapabilitySnapshot]:
-        """Open a session if needed and read everything the server offers."""
-        session = await self.open(connection, secret=secret, key=key)
-        async with session.using():
-            snapshot = await protocol.discover(
-                session.transport,
-                session.handshake,
-                connection_id=connection.connection_id,
-                config_revision=connection.config_revision,
-                capability_revision=capability_revision,
-            )
+        """Open a session if needed and read everything the server offers.
+
+        Connecting and reading share one deadline, :data:`DISCOVERY_TIMEOUT_S`.
+        A session cut off by it is closed rather than kept: a request was
+        abandoned mid-flight, and nothing says what state that left it in.
+        """
+        deadline = asyncio.timeout(DISCOVERY_TIMEOUT_S)
+        try:
+            async with deadline:
+                session = await self.open(connection, secret=secret, key=key)
+                async with session.using():
+                    snapshot = await protocol.discover(
+                        session.transport,
+                        session.handshake,
+                        connection_id=connection.connection_id,
+                        config_revision=connection.config_revision,
+                        capability_revision=capability_revision,
+                    )
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            await self.close(key)
+            raise HostError(
+                f"the server did not finish listing what it offers within "
+                f"{DISCOVERY_TIMEOUT_S:g} seconds",
+                kind="unreachable",
+            ) from exc
         session.snapshot = snapshot
         return session, snapshot
 

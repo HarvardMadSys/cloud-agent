@@ -1,8 +1,10 @@
 """The signed-in owner's own account: ``/v1/auth/account/*``.
 
-Changing or setting the password, binding or changing the email, binding a
-phone number and deleting the account, each as HybridInference allows (see
-:mod:`cloud_agent.application.account_security`). Identity only: an account
+Changing or setting the password, binding or changing the email, binding or
+removing a phone number, unlinking the identity provider and deleting the
+account, each as HybridInference allows where it has them (see
+:mod:`cloud_agent.application.account_security`). Each of these is confirmed
+by the owner again, not by the session alone. Identity only: an account
 without Agent use manages itself too. Under ``/v1/auth`` so the cross-site
 write guard checks every request and the device cookie is sent with it.
 
@@ -16,7 +18,7 @@ background and again from the enforcement pass until acknowledged.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 
@@ -41,20 +43,24 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.application import account_security
 from cloud_agent.application.owner_termination import terminate_owner_access
 from cloud_agent.application.phone_accounts import normalize_phone
+from cloud_agent.domain.accounts import keeps_a_way_in
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.schemas.accounts import (
     AccountIdentity,
     BindEmailRequest,
     BindEmailResponse,
+    BindPhoneRequest,
     ChangePasswordRequest,
     DeleteAccountRequest,
     LocaleRequest,
     LocaleResponse,
     OkResponse,
-    PhoneBindRequest,
+    RemovePhoneRequest,
+    UnlinkProviderRequest,
 )
 
 if TYPE_CHECKING:
+    from cloud_agent.application.phone_accounts import PhoneFlows
     from cloud_agent.ports.accounts import SessionOwner
 
 logger = get_logger(__name__)
@@ -81,6 +87,76 @@ async def count_owner_proof(request: Request, owner: SessionOwner) -> None:
         await enforce_login_limits(request, account.email or account.login_name or account.id)
     elif account.phone:
         await enforce_code_checks(request, account.phone)
+
+
+async def _confirm_owner(
+    request: Request,
+    flows: PhoneFlows,
+    owner: SessionOwner,
+    *,
+    password: str | None,
+    phone_code: str | None,
+    purpose: str,
+) -> None:
+    """Count the owner's proof against the sign-in limits, then check it."""
+    await count_owner_proof(request, owner)
+    await account_security.confirm_owner(
+        flows.account_flows,
+        flows,
+        owner.account,
+        password=password,
+        phone_code=phone_code,
+        purpose=purpose,
+        session_started_at=owner.session_started_at,
+    )
+
+
+def _last_method(kept: str) -> HTTPException:
+    return typed_error(
+        409,
+        "last_sign_in_method",
+        f"Add {kept} first: without them this account could not sign in.",
+    )
+
+
+def _no_provider() -> HTTPException:
+    return typed_error(404, "provider_not_linked", "This account is not linked to another service.")
+
+
+def _no_phone() -> HTTPException:
+    return typed_error(404, "phone_not_bound", "This account has no phone number.")
+
+
+#: What to add before the last way in can go, for each way.
+_ADD_FIRST = {
+    "provider": "a phone number, or an email address and a password,",
+    "phone": "an email address and a password, or link another service,",
+}
+
+
+async def _removed(
+    request: Request, owner: SessionOwner, result: str, way: Literal["phone", "provider"]
+) -> AccountIdentity:
+    """Answer the store's word for a removal: the account as it is now, or why not."""
+    if result in ("not_linked", "not_bound"):
+        raise _no_phone() if way == "phone" else _no_provider()
+    if result == "last_method":
+        raise _last_method(_ADD_FIRST[way])
+    if result not in ("removed", "unlinked"):
+        raise typed_error(403, "account_inactive", "This account is not active.")
+    accounts = local_accounts(request)
+    await accounts.record_account_audit(
+        action="agent.local_account.remove_phone"
+        if way == "phone"
+        else "agent.local_account.unlink_provider",
+        actor_id=f"self:{owner.account.id}",
+        admin_ip=get_client_ip(request),
+        account_id=owner.account.id,
+        details={},
+    )
+    updated = await accounts.get_account(owner.account.id)
+    assert updated is not None
+    return account_identity(updated)
 
 
 @router.get("", response_model=AccountIdentity)
@@ -176,27 +252,29 @@ async def bind_email(
 
 
 @router.post("/phone", response_model=AccountIdentity, dependencies=[Depends(require_json)])
-async def bind_phone(body: PhoneBindRequest, request: Request) -> AccountIdentity:
+async def bind_phone(
+    body: BindPhoneRequest, request: Request, background: BackgroundTasks
+) -> AccountIdentity:
     """Bind a phone number to an account that has none, with a ``bind`` code.
 
-    The number becomes a way to sign in, so the owner confirms it as for
-    every other change to how the account signs in: a session alone would
-    let whoever holds one keep a way in after the password changes. The
-    proof is checked before the code, so a wrong password spends no code.
+    A number is another way into the account, so binding one is confirmed as
+    linking the identity provider is: with the password, or for an account
+    that signs in only with the provider a recent sign-in with it. A session
+    alone does not get to add one. The owner is confirmed before the code is
+    spent, and an account that has a number removes it first.
     """
     owner = await require_owner(request)
-    flows = phone_flows(request)
+    flows = phone_flows(request, background)
     flows.require_enabled()
+    if owner.account.phone is not None:
+        raise typed_error(
+            409,
+            "phone_already_bound",
+            "This account already has a phone number. Remove it first to add another.",
+        )
     phone = normalize_phone(body.phone)
-    await count_owner_proof(request, owner)
-    await account_security.confirm_owner(
-        flows.account_flows,
-        flows,
-        owner.account,
-        password=body.password,
-        phone_code=None,
-        purpose="bind",
-        session_started_at=owner.session_started_at,
+    await _confirm_owner(
+        request, flows, owner, password=body.password, phone_code=None, purpose="bind"
     )
     await enforce_code_checks(request, phone)
     await flows.bind(owner.account.id, phone, body.code)
@@ -212,42 +290,68 @@ async def bind_phone(body: PhoneBindRequest, request: Request) -> AccountIdentit
     return account_identity(updated)
 
 
-@router.delete("/provider", response_model=AccountIdentity)
-async def unlink_provider(request: Request) -> AccountIdentity:
-    """Unlink the identity provider while another way to sign in remains.
+@router.delete("/phone", response_model=AccountIdentity, dependencies=[Depends(require_json)])
+async def remove_phone(
+    body: RemovePhoneRequest, request: Request, background: BackgroundTasks
+) -> AccountIdentity:
+    """Remove the phone number while another way to sign in remains.
 
-    Every other session of the account ends, as when the password changes:
-    a session the provider opened cannot be told from the others, and an
-    owner unlinks when that provider account may no longer be theirs alone.
+    Confirmed as any change of how the account signs in: with the password,
+    or for an account without one a ``remove_phone`` code sent to the number
+    itself. Every other session of the account ends, as when the provider is
+    unlinked: a session the number's codes opened cannot be told from the
+    others. An account with a password removes its number even while phone
+    sign-in is off.
     """
     owner = await require_owner(request)
-    accounts = local_accounts(request)
-    result = await accounts.unlink_provider(
+    if owner.account.phone is None:
+        raise _no_phone()
+    if not keeps_a_way_in(owner.account, without="phone"):
+        raise _last_method(_ADD_FIRST["phone"])
+    await _confirm_owner(
+        request,
+        phone_flows(request, background),
+        owner,
+        password=body.password,
+        phone_code=body.phone_code,
+        purpose="remove_phone",
+    )
+    result = await local_accounts(request).remove_phone(
         account_id=owner.account.id, keep_session_id=owner.session_id
     )
-    if result == "not_linked":
-        raise typed_error(
-            404, "provider_not_linked", "This account is not linked to another service."
-        )
-    if result == "last_method":
-        raise typed_error(
-            409,
-            "last_sign_in_method",
-            "Add a phone number, or an email address and a password, first: without them "
-            "this account could not sign in.",
-        )
-    if result != "unlinked":
-        raise typed_error(403, "account_inactive", "This account is not active.")
-    await accounts.record_account_audit(
-        action="agent.local_account.unlink_provider",
-        actor_id=f"self:{owner.account.id}",
-        admin_ip=get_client_ip(request),
-        account_id=owner.account.id,
-        details={},
+    return await _removed(request, owner, result, "phone")
+
+
+@router.delete("/provider", response_model=AccountIdentity, dependencies=[Depends(require_json)])
+async def unlink_provider(
+    body: UnlinkProviderRequest, request: Request, background: BackgroundTasks
+) -> AccountIdentity:
+    """Unlink the identity provider while another way to sign in remains.
+
+    Confirmed as linking it is: with the password, or for an account without
+    one an ``unlink_provider`` code sent to its number. A session alone does
+    not get to take a way in away from the owner. Every other session of the
+    account ends, as when the password changes: a session the provider opened
+    cannot be told from the others, and an owner unlinks when that provider
+    account may no longer be theirs alone.
+    """
+    owner = await require_owner(request)
+    if owner.account.provider_key is None:
+        raise _no_provider()
+    if not keeps_a_way_in(owner.account, without="provider"):
+        raise _last_method(_ADD_FIRST["provider"])
+    await _confirm_owner(
+        request,
+        phone_flows(request, background),
+        owner,
+        password=body.password,
+        phone_code=body.phone_code,
+        purpose="unlink_provider",
     )
-    updated = await accounts.get_account(owner.account.id)
-    assert updated is not None
-    return account_identity(updated)
+    result = await local_accounts(request).unlink_provider(
+        account_id=owner.account.id, keep_session_id=owner.session_id
+    )
+    return await _removed(request, owner, result, "provider")
 
 
 @router.post("/delete", response_model=OkResponse, dependencies=[Depends(require_json)])

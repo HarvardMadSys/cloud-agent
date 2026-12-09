@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 03:57+0000\n"
+"POT-Creation-Date: 2026-12-09 22:37+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: ../developer/deployment-reliability.md:1
 msgid "Deployment failure checks and queue monitoring"
@@ -281,12 +281,11 @@ msgid ""
 "local Docker test is not evidence that the Kata-host check passed: use "
 "the named CI job's result."
 msgstr ""
-"对于经过审查的 `dev` commit，CI 会在 `CI Gate` 放行发布之前，在真实的 Kata 主机上运行候选检查；"
-"它使用带唯一标签的镜像，从不触碰已部署的服务。"
-"工作流不会把拉取请求派到那台机器上，但拉取请求可以修改工作流；"
-"在 runner 组受到限制之前，挡住来自 fork 的拉取请求的，就是那台机器的 job-started hook（见 [runner 与 fork](development.md#runners-and-forks)）。"
-"本地 Docker 测试不能证明 Kata 主机上的检查已通过："
-"请以那个 CI 任务的结果为准。"
+"对于经过审查的 `dev` commit，CI 会在 `CI Gate` 放行发布之前，在真实的 Kata "
+"主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务。工作流不会把拉取请求派到那台机器上，但拉取请求可以修改工作流；在 runner "
+"组受到限制之前，挡住来自 fork 的拉取请求的，就是那台机器的 job-started hook（见 [runner 与 "
+"fork](development.md#runners-and-forks)）。本地 Docker 测试不能证明 Kata "
+"主机上的检查已通过：请以那个 CI 任务的结果为准。"
 
 #: ../developer/deployment-reliability.md:142
 msgid "Detection after deployment"
@@ -365,23 +364,30 @@ msgid ""
 " receiver you own; the alert timings are under Advanced there. Queue "
 "alerts send JSON with `text`, `event`, `deployment_sha` and aggregate "
 "`queue` counts, never prompts, repository names, job IDs, credentials or "
-"logs; chat providers may need an adapter. Redirects are refused, and a "
-"failed delivery is logged without the URL and does not affect requests. "
-"Notifications follow state changes, repeat at most every 30 minutes while"
-" unchanged, and retry a failed delivery the next minute. Deployment-"
-"workflow alerts belong to the downstream distribution."
+"logs; chat providers may need an adapter. The receiver must be on a "
+"public address: a URL whose host resolves to loopback, a private or link-"
+"local network, the cloud metadata service or a block in "
+"`AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before "
+"every delivery, and each delivery connects only to the addresses just "
+"checked. Redirects are refused, and a failed delivery is logged without "
+"the URL and does not affect requests. Notifications follow state changes,"
+" repeat at most every 30 minutes while unchanged, and retry a failed "
+"delivery the next minute. Deployment-workflow alerts belong to the "
+"downstream distribution."
 msgstr ""
 "事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Alert webhook "
 "URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced "
 "下。队列告警发送的 JSON 包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` "
-"计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。重定向会被拒绝；投递失败时记录日志但不包含 "
+"计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL "
+"的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 `AGENT_EGRESS_PROTECTED_CIDRS` "
+"中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
 "URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
 
-#: ../developer/deployment-reliability.md:170
+#: ../developer/deployment-reliability.md:174
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:172
+#: ../developer/deployment-reliability.md:176
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -391,7 +397,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:176
+#: ../developer/deployment-reliability.md:180
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -410,11 +416,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:187
+#: ../developer/deployment-reliability.md:191
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:189
+#: ../developer/deployment-reliability.md:193
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "

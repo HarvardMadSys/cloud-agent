@@ -280,16 +280,19 @@
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 48]
+        "complexity": ["error", 46]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/environment/EnvironmentDialog.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "rules": {
+        "complexity": ["error", 47]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/environment/EnvironmentDialog.tsx"],
       "rules": {
         "complexity": ["error", 49]
       }
@@ -436,7 +439,7 @@
         "max-lines": [
           "error",
           {
-            "max": 867
+            "max": 853
           }
         ]
       }

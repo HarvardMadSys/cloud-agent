@@ -359,7 +359,7 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
     control = local_compose["services"]["control-plane"]
     assert control["environment"]["AGENT_GITHUB_APP_PRIVATE_KEY_PATH"] == ""
     assert control["volumes"] == ["local-empty-github-key:/etc/cloud-agent/github-app.pem:ro"]
-    for service_name in ("runner", "sandbox-manager"):
+    for service_name in ("runner", "sandbox-manager", "archive-relay"):
         for mount in local_compose["services"][service_name]["volumes"]:
             source = _split_mount(mount)[0]
             if "docker.sock" in source:
@@ -1888,6 +1888,8 @@ def test_remote_compose_starts_only_the_host_stack(remote_compose: dict):
         "github-tunnel",
         "model-tunnel",
         "sandbox-manager",
+        # The sandbox manager's archive requests, signed for the host's credential.
+        "archive-relay",
         "runner",
     }
     for name, service in remote_compose["services"].items():

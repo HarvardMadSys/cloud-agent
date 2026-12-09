@@ -51,6 +51,72 @@ control-plane-to-sandbox-manager health check pass. Automatic deployment handles
 one node per allocation and refuses multi-node CloudLab experiments, which can
 still be observed. A failed installation leaves the resource visible and intact.
 
+### Preparing an existing SSH server
+
+An existing machine must meet these requirements before it is added. A new
+machine often lacks two of them. Run these on the server as an account that can
+already use `sudo`, with your SSH user in place of `agent` and your sandbox
+storage path in place of `/mydata`:
+
+- passwordless `sudo` for the SSH user:
+
+  ```bash
+  rule=$(mktemp)
+  echo 'agent ALL=(ALL) NOPASSWD:ALL' > "$rule"
+  sudo visudo -cf "$rule" && sudo install -m 0440 -o root -g root "$rule" /etc/sudoers.d/90-cloud-agent
+  ```
+
+- a mount point for the [sandbox storage path](#sandbox-storage-path). On a
+  machine with one disk, bind an empty folder onto itself:
+
+  ```bash
+  sudo mkdir -p /mydata
+  echo '/mydata /mydata none bind 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload
+  sudo mount /mydata
+  ```
+
+- no Docker or containerd data of its own. Setup binds `/var/lib/docker` and
+  `/var/lib/containerd` onto the `docker` and `containerd` folders of the
+  sandbox storage and never moves or deletes what is already in any of them,
+  so a machine that has run Docker, even once, is refused until that data is
+  moved aside. Stop both daemons, unmount a store an earlier setup left
+  mounted, and keep the old data in dated `.old-` folders, which you can
+  remove once nothing in them is needed. A store that is not there is
+  skipped, so the commands can run again:
+
+  ```bash
+  sudo systemctl stop docker.socket docker containerd
+  for store in /var/lib/docker /var/lib/containerd; do
+    if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
+  done
+  for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
+    if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
+  done
+  ```
+
+  Both daemons must also keep their default storage: no `data-root` in
+  `/etc/docker/daemon.json`, no `root` in `/etc/containerd/config.toml`, and
+  the distribution's service commands.
+
+**Add server** checks an existing machine before it records anything. It signs
+in with the selected key and runs setup's read-only checks of the operating
+system, architecture, `sudo`, KVM and the sandbox storage path. If the machine
+fails, the form lists what to fix, with these commands for the user and path
+you entered, and adds nothing; press **Add server** again once the machine is
+fixed. Without `sudo` the check cannot read the root-owned Docker and containerd
+stores, so a storage conflict shows only once `sudo` works. A storage conflict
+names each part that failed: a daemon off its default storage, another mount or
+link at the daemon stores, or data already in them. Setup checks again before
+it installs anything. A CloudLab node does not exist until its server is added,
+so setup checks it once it boots. The API for the check is
+`POST /admin/agent/servers/check`, with the provider, credential, configuration
+and storage path of the server it would add; it records nothing.
+
+If setup stops after a server is added, the server's **Overview** shows why,
+with the same commands, and **Retry setup**. The setup operation under
+**Activity** has the same retry.
+
 ### Preferred CloudLab node types
 
 New CloudLab allocations try these types in order. The first six are
@@ -129,8 +195,10 @@ checks wait for a machine that does not exist yet.
 
 ### Sandbox storage path
 
-When you add or create a server, enter **Sandbox storage path**: an existing,
-writable data disk mounted on the server, for example `/mydata`. New CloudLab
+When you add or create a server, enter **Sandbox storage path**: a writable
+mount point on the server, usually a mounted data disk, for example `/mydata`. A
+machine with one disk can bind a folder onto itself
+([Preparing an existing SSH server](#preparing-an-existing-ssh-server)). New CloudLab
 servers start with `/mydata`, where the `small-lan` and Cloud Agent profiles
 mount their data disk; change it if your template mounts the disk elsewhere.
 Observation-only imports need no path.
@@ -398,17 +466,26 @@ to `known_hosts`; `ssh-keyscan` finds a candidate key but does not authenticate
 it. These transports use strict host-key checking, isolated keys, no ambient SSH
 configuration or agent, and no trust on first use.
 
-CloudLab VMs use the manifest's SSH port, and by default the control plane
-connects without verifying the VM's host key. That allows automatic setup but
-leaves the connection open to impersonation of the node. Select **SSH host-key
-checking → Registered by the node at first boot** when the Cloud Agent profile
-is available and the host identity must be pinned.
+CloudLab VMs use the manifest's SSH port, and their host keys are checked like
+any other server's: setup sends the Host's enrollment token, Sandbox Manager
+token and tunnel keys over that connection, so the check cannot be turned off.
+A new experiment registers its key at first boot, as described below. An
+attached experiment, or a new one with **SSH host-key checking → Verified keys
+saved on the SSH key**, is checked against the verified host keys saved on its
+SSH key.
+
+A CloudLab server added by an earlier release without host-key checking is
+still observed and can be released, but installing or updating its Host is
+refused with `host_key_unverified` before anything is sent to it. Its Host is
+therefore left on its commit and takes no new chat once the control plane runs
+a newer one: release the server and add it again.
 
 ### CloudLab nodes that register their own host keys
 
-Automatic replacement needs **SSH host-key checking → Registered by the node at
-first boot**, in the CloudLab server's advanced options. It works only for
-experiments this control plane creates from the Cloud Agent profile:
+New CloudLab servers use **SSH host-key checking → Registered by the node at
+first boot**, the default in the server's advanced options, and automatic
+replacement and autoscaling need it. It works only for experiments this control
+plane creates from the Cloud Agent profile:
 
 1. Publish [`deploy/cloudlab/cloud-agent-node.py`](../../deploy/cloudlab/cloud-agent-node.py)
    as a **project-private** CloudLab profile and set its project and name as
@@ -468,16 +545,22 @@ the key blank to use the keys already on the CloudLab account.
 1. In **Admin → Servers**, choose **Add server**, then existing SSH or
    CloudLab.
 2. Create or select credentials. Existing SSH needs a private key and verified
-   host keys. CloudLab needs an API token and a management SSH private key; its
-   advanced options can replace the unchecked host key with first-boot
-   registration.
+   host keys. CloudLab needs an API token and a management SSH private key. A
+   new experiment registers its host key at first boot, which needs the Cloud
+   Agent profile as its template and a public HTTPS control-plane address
+   ([registration](#cloudlab-nodes-that-register-their-own-host-keys)). To
+   connect an existing experiment, or to choose **Verified keys saved on the
+   SSH key** in the advanced options, save the node's verified host keys on
+   the SSH key.
 3. Enter the details: for existing SSH, an address, port and user; for
    CloudLab, an experiment UUID to attach, or a profile and project to
    provision, plus its SSH user. A public key set for that user is added to a
    new experiment.
-4. Submit and follow the operation until it is ready. HTTP 202 only means the
-   operation was recorded; allocation, installation, enrollment and readiness
-   follow.
+4. Submit and follow the operation until it is ready. An existing SSH server is
+   checked first and added only once it passes
+   ([Preparing an existing SSH server](#preparing-an-existing-ssh-server)).
+   HTTP 202 only means the operation was recorded; allocation, installation,
+   enrollment and readiness follow.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -503,6 +586,7 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
+| `host_key_unverified` | The server was added by an earlier release without SSH host-key checking, so no Host credential is sent to it. Release it and add it again; a new experiment registers its host key at first boot. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |

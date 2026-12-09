@@ -126,11 +126,12 @@ administrator when it signs in. Proven means that a link sent to the address
 was followed (verification, an address change or a password reset), or that
 the operator created the account. An address accepted while verification is
 off is not proven, so listing it does not hand the console to whoever signs
-up with it first; its holder proves it with a password reset. The list stays
-in charge: withdrawing a listed account's administration or access, or
-declining it, is refused with 409 `listed_admin_address` until the address is
-off the list or the account is suspended, because the next sign-in would grant
-it back.
+up with it first; its holder proves it with a password reset, which also
+removes any phone number or provider link the first sign-up added
+([below](#identity-and-admission)). The list stays in charge: withdrawing a
+listed account's administration or access, or declining it, is refused with
+409 `listed_admin_address` until the address is off the list or the account
+is suspended, because the next sign-in would grant it back.
 
 ### Importing accounts from FreeInference
 
@@ -167,10 +168,9 @@ by line number only.
 - An account any of whose identifiers already exists here is skipped whole,
   so a second run imports nothing twice.
 - An email FreeInference verified counts as proven; an unverified one is
-  imported unverified, and a password reset to it takes the account back with
-  every other way in ([a reclaim](#identity-and-admission)). A phone is
-  imported only if verified, and a login name only with a password. A hash in
-  another format is dropped, and its holder resets the password by email.
+  imported unverified. A phone is imported only if verified, and a login name
+  only with a password. A hash in another format is dropped, and its holder
+  resets the password by email.
 - Each account is created and approved in one transaction, audited as
   `agent.local_account.import` by `operator:account-import`. No mail is sent,
   no model connection is created, and the Terms are not recorded as accepted.
@@ -207,13 +207,14 @@ flow with PKCE ([design](../agents/specs/2026-12-06-provider-sign-in.md)).
   someone with an account who presses Continue instead gets a second account,
   so the sign-in page says to link from Account settings.
 - **Unlinking** is allowed while the account keeps another way in: a phone, or
-  a password with a login name or verified email. It ends the account's other
-  sessions. A deleted account keeps its link, as it keeps its other
+  a password with a login name or verified email. Its owner confirms it as for
+  linking, with the password or, for an account without one, a code sent to
+  its phone. It ends the account's other sessions. A deleted account keeps its link, as it keeps its other
   identifiers, so Continue answers `account_deleted` until an administrator
   erases the account; erasing frees the provider account to make a new one.
 - **An account that signs in only with the provider** confirms its own changes
-  (a first password, an email, deletion) by having signed in within the last
-  ten minutes. Otherwise its owner signs out, continues with the provider
+  (a first password, an email, a phone number, deletion) by having signed in
+  within the last ten minutes. Otherwise its owner signs out, continues with the provider
   again, and retries. Until it has an email or phone, the account is known by
   its id, in Admin and where deleting it asks for its identifier.
 
@@ -265,18 +266,23 @@ verification is off. Only `link` and `operator` prove
 a mailbox, which the administrator address list and the signup domain list
 require.
 
-A password reset that proves an email no link had proven before (a `policy`
-email, or one never verified) takes the account back from whoever claimed the
-address first. Their display name, language, Terms acceptance and application
-text are cleared, a pending application returns to not applied, and every other
-way to sign in goes with them: each sign-in identity but the email (a phone, a
-provider link, a login name), the account's open phone codes and its open
-provider links. The reset page and an `account_reclaimed` mail tell the holder,
-and the `agent.local_account.reclaim` audit row names the kinds of identity
-removed, never their values. Administrators' decisions, the sign-in history and
-Agent data stay; a holder who finds work that is not theirs can delete the
-account or ask an administrator to erase it. A reset of a proven email reclaims
-nothing.
+A password reset that proves a `policy` email takes the account back from
+whoever claimed the address first. Their display name, language, Terms
+acceptance and application text are cleared. The account's phone number and
+sign-in provider link are removed too, in the same transaction, because either
+would still sign the claimant in; the `agent.local_account.reclaim` audit row
+lists the kinds removed (`identities_removed`). The vendor sign-ins kept for
+the account's chats are forgotten in the same transaction, as **Forget** under
+**Settings → Models** does, because the holder's chats would otherwise start
+signed in to the claimant's vendor accounts; the audit row lists those agents
+(`kept_sign_ins_forgotten`). A chat the claimant left running can still keep a
+sign-in made in it when its turn ends, and **Settings → Models** then lists it,
+by the account it signs in to, for the holder to forget. A pending application
+returns to not applied, and the reset page and an `account_reclaimed` mail tell
+the holder. Administrators' decisions, the sign-in history and Agent data stay;
+a holder who finds work that is not theirs can delete the account or ask an
+administrator to erase it. A reset of an address already proven, by a link or
+the operator, is the holder's own and removes nothing.
 
 The view `agent_local_account_access` answers whether an account is verified,
 may sign in and may use Agent. Every SQL gate reads it, and an account missing
@@ -366,6 +372,16 @@ replica and keyed by hashes of the normalized identifier:
 | Sign-in provider | 20 started and 20 returned per address in 15 minutes; 5 links started per account in an hour. A new account also counts against the sign-up limits |
 | Phone codes (settings) | One per 60 seconds per number; 5 an hour and 10 a day per number; 20 an hour and 100 a day per address; 5 checks per code |
 
+A request from a loopback, private or link-local address is a proxy's or a
+local network's, not one client's, and has no per-address windows of its own
+(see [The edge and request logs](operations.md#the-edge-and-request-logs)).
+Sign-in attempts, mail and phone-code sends from all such addresses share one
+window per limit instead, at ten times that limit, which caps what is spread
+across many accounts, mailboxes or numbers. Token redemption, the setup code,
+phone-code checks and the sign-in provider count them in none: their tokens
+and codes cannot be guessed, or are limited per number, and a shared window
+would only let one caller lock everyone out.
+
 ## The HTTP surface
 
 Errors use the usual envelope, `{"detail": {"error": {"type", "message"}}}`.
@@ -375,12 +391,12 @@ repeating a password or token.
 | Route | Notes |
 |---|---|
 | `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
-| `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
+| `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
 | `POST /v1/auth/login` | `{email, password}`; `email` may be a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
-| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes) |
+| `GET /v1/auth/account`, `POST /v1/auth/account/password`, `/email`, `/phone`, `/delete`, `DELETE /v1/auth/account/phone`, `/provider`, `PUT /v1/auth/account/locale` | [The owner's own changes](#the-owners-own-changes). Each change but the language carries the proof, `{password?, phone_code?}`, in its JSON body, the two `DELETE`s included |
 | `POST /v1/auth/provider/start`, `/provider/link`, `/provider/finish` | [Signing in with another service](#signing-in-with-another-service). `start` (`{accepted_tos}`) and `link` (`{password?, phone_code?}`) answer `{authorization_url}`; `finish` (`{code, state}`) answers `{outcome, session?}`, the outcome being `signed_in`, `created` or `linked`. A sign-in finishes only in the browser that started it, which an `HttpOnly` cookie binds |
 | `POST /v1/auth/setup/admin` | First-run setup |
 | `GET /v1/session/me`, `POST /v1/session/logout` | The account (`id`, `agent_access`, `email`, `waitlist`, `identity`, `is_local_admin`); sign the browser's active account out |
@@ -405,14 +421,18 @@ Each change is proven again the way the account signs in: with its current
 password, counted against the sign-in limits, or for an account without one, a
 code sent to its verified phone. An account that signs in only with the
 sign-in provider proves it by a sign-in with the provider in the last ten
-minutes.
+minutes. A session alone proves nothing: one lifted from a shared computer
+would otherwise add its holder's own way in, which a later password change or
+reset would not take away. Each code is bound to the change it confirms
+(`set_password`, `bind_email`, `delete_account`, `link_provider`,
+`unlink_provider`, `remove_phone`).
 
 | Change | Rules |
 |---|---|
 | Password | Change it, or set a phone or provider account's first one. Other sessions end, open reset and email-change links stop working, and a verified email is told |
 | Email | A link goes to the new address, which replaces the old one only when followed. The old address is told and its reset links stop working. Whether an address is taken is answered only after the proof |
-| Phone | Bind a code-proven number to an account that has none, with the proof (`password`), which is checked before the code, so a wrong password spends none. A bound number is not removed or replaced |
-| Sign-in provider | Link with the proof and a sign-in at the provider; unlink while another way in remains, which ends the other sessions |
+| Phone | Bind a number to an account that has none, with the code sent to it and the proof (the number has no code for that yet). Remove it with the proof while another way in remains, which ends the other sessions; a number is never replaced, so another is bound after removing it |
+| Sign-in provider | Link with the proof and a sign-in at the provider; unlink with the proof while another way in remains, which ends the other sessions |
 | Delete | Type the account's identifier and give the proof. An administrator cannot delete their own account. The account is soft-deleted (below) |
 | Language | Kept with the account; the latest choice wins, including one made in this browser while signed out. One account's choice never moves to another account in the same browser |
 

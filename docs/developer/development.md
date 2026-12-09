@@ -278,14 +278,35 @@ Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches, publication and synchronization prefer the self-hosted pools: the
-first job of each workflow asks the API whether a `chameleon` or
-`image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or
-`ubuntu-24.04-arm` when none is. Listing runners needs the
-`RUNNER_POOLS_TOKEN` secret (Administration: read); without it every such job
-runs hosted. The x64 image cells and Real-Kata qualification use
-`chameleon` only. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
-layers a release reuses are its own registry cache, a
+dispatches and synchronization prefer the self-hosted pools: the first job of
+each workflow asks the API whether a `chameleon` or `image-verify-arm64`
+runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
+when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
+(Administration: read); without it every such job runs hosted. CI's x64 image
+cells and Real-Kata qualification use `chameleon` only. CI holds no
+publishing credential: its token is read-only, and its one secret on those
+runners is the Docker Hub login it pulls with.
+
+Publication never uses the self-hosted pools. Every job of the
+[publish workflow](../../.github/workflows/publish.yml) runs on a
+GitHub-hosted VM, `ubuntu-24.04` or, for the ARM64 images and the acceptance
+that starts them, `ubuntu-24.04-arm`, however many self-hosted runners are
+online. Each job holds a publishing credential (the registry token, the OIDC
+token that signs the sandbox's provenance, the token that writes the release)
+or decides what a later job publishes. A `chameleon` machine runs other
+repositories' jobs, outlives each job and keeps a tool cache, and its runner
+accounts are in the `docker` group, which amounts to root on it: whatever one
+job leaves there runs in a later one, with that job's credentials. The
+sandbox's provenance attestation names the workflow that signed it, not the
+state of the machine it ran on. A hosted VM is made for one job and deleted
+after it. For the same reason, the publish jobs install the uv version CI pins
+and restore nothing from the Actions cache, which CI's jobs on the self-hosted
+pools can write. The artifact catalog keeps publication's runners apart from
+CI's (`publish_runner_labels` beside `runner_labels`) and refuses any but a
+hosted Ubuntu VM of the cell's architecture.
+
+Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The
+only layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.
 
@@ -314,8 +335,9 @@ remaining administrator work:
 1. Move the persistent pools from the repository into an organization runner
    group.
 2. Allow that group only the trusted workflow references on `refs/heads/dev`
-   and `refs/heads/main`, including publication and manual synchronization.
-   Deny pull-request merge and head refs and every other workflow file.
+   and `refs/heads/main` for CI and manual synchronization. Publication needs
+   no self-hosted runner, so leave it out. Deny pull-request merge and head
+   refs and every other workflow file.
 3. Until then, require approval for fork workflows from every external
    contributor, not only first-time ones.
 4. Verify with an untrusted fork that edits a workflow to request a persistent
@@ -323,10 +345,10 @@ remaining administrator work:
 
 If the organization cannot restrict runner groups by workflow reference,
 remove the persistent runners from the repository's eligible groups and run
-trusted CI and publication in a separate restricted repository, or replace them
-with credential-free single-job disposable runners. Fork approval alone is not
-enough: approving a test run must never grant access to publication's hosts or
-credentials.
+trusted CI in a separate restricted repository, or replace them with
+credential-free single-job disposable runners. Fork approval alone is not
+enough: approving a test run must never grant access to trusted CI's hosts or
+to a credential.
 
 Until the runner groups are restricted, the runners refuse a fork's code
 themselves. Every runner that `provision.sh` set up runs

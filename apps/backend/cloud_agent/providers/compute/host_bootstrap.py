@@ -145,26 +145,34 @@ def deployment_storage_owned(deployment):
         return root.is_dir() and root.resolve() == root and not root.is_symlink() and marker.is_file() and not marker.is_symlink() and marker.resolve() == marker and deployment_identity_matches(json.loads(marker.read_text()), deployment['identity'])
     except (KeyError, TypeError, OSError, ValueError):
         return False
-def storage_state_compatible(base, owned):
+def store_mounted(target):
+    return target.is_dir() and subprocess.run(['mountpoint', '-q', str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+def storage_layout_compatible(base):
+    # Nothing else claims the daemon stores: no other fstab entry or mount
+    # unit, no link or file in their place, no mount of another disk.
     try:
         if storage_fstab_entries(base) is None or not storage_mount_units_compatible():
             return False
-        nonempty = False
-        bound = True
         for name in ('docker', 'containerd'):
             source, target = base / name, Path('/var/lib') / name
             if any(path.is_symlink() or path.resolve() != path or path.exists() and not path.is_dir() for path in (source, target)):
                 return False
-            mounted = target.is_dir() and subprocess.run(['mountpoint', '-q', str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-            if mounted and (not source.is_dir() or not os.path.samefile(source, target)):
+            if store_mounted(target) and (not source.is_dir() or not os.path.samefile(source, target)):
                 return False
-            nonempty = nonempty or any(path.is_dir() and any(path.iterdir()) for path in (source, target))
-            bound = bound and mounted
-        # A marker alone cannot authorize a newly substituted disk. Both daemon
-        # stores must already be bound to this exact managed deployment.
-        return not nonempty or owned and bound
+        return True
     except OSError:
         return False
+def storage_data_releasable(base, owned):
+    # A link in a store's place is the layout's conflict, never read as data.
+    try:
+        nonempty = any(path.is_dir() and not path.is_symlink() and any(path.iterdir()) for name in ('docker', 'containerd') for path in (base / name, Path('/var/lib') / name))
+        # A marker alone cannot authorize a newly substituted disk. Both daemon
+        # stores must already be bound to this exact managed deployment.
+        return not nonempty or owned and all(store_mounted(Path('/var/lib') / name) for name in ('docker', 'containerd'))
+    except OSError:
+        return False
+def storage_state_compatible(base, owned):
+    return storage_layout_compatible(base) and storage_data_releasable(base, owned)
 def _default_path(value, expected):
     return isinstance(value, str) and value.rstrip('/') == expected
 def _toml_key_path(value):
@@ -333,29 +341,50 @@ checks = {
     'docker': bool(shutil.which('docker')),
     'compose': bool(shutil.which('docker')) and works(['sudo', '-n', 'docker', 'compose', 'version']),
 }
+STORAGE_CHECKS = ('data_mount_available', 'data_mount_conflict_free', 'daemon_storage_default', 'daemon_services_installed', 'daemon_mounts_compatible', 'daemon_data_releasable')
 if params.get('data_mount'):
     # Root-owned daemon stores need privileged inspection. This helper only
     # reads paths and mount state; preflight never mounts or changes state.
-    storage_script = r'''
+    storage_script = 'STORAGE_CHECKS = ' + repr(STORAGE_CHECKS) + r'''
 import json, os, subprocess, sys
 from pathlib import Path
-def inspect_storage(data_mount, allow_missing=True, deployment=None):
-    result = {'data_mount_available': False, 'data_mount_conflict_free': False}
+def storage_mounted(base):
+    # A writable mount point, never a link, with no read-only daemon store.
+    # An unprivileged user sees this exactly as root does.
     quiet = {'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL}
+    if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        return False
+    for name in ('docker', 'containerd'):
+        for path in (base / name, Path('/var/lib') / name):
+            if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
+                return False
+    return True
+def daemon_services_installed():
+    for service in ('docker', 'containerd'):
+        try:
+            shown = subprocess.run(['systemctl', 'show', service, '--property=LoadState'], capture_output=True, text=True)
+        except OSError:
+            return False
+        if shown.returncode or 'LoadState=not-found' in shown.stdout.splitlines():
+            return False
+    return True
+def inspect_storage(data_mount, allow_missing=True, deployment=None):
+    result = dict.fromkeys(STORAGE_CHECKS, False)
     try:
         base = Path(data_mount)
-        if base.is_symlink() or base.resolve() != base or not base.is_dir() or subprocess.run(['mountpoint', '-q', str(base)], **quiet).returncode or os.statvfs(base).f_flag & os.ST_RDONLY:
+        if not storage_mounted(base):
             return result
-        for name in ('docker', 'containerd'):
-            for path in (base / name, Path('/var/lib') / name):
-                if path.is_dir() and os.statvfs(path).f_flag & os.ST_RDONLY:
-                    return result
         result['data_mount_available'] = True
-        if not daemon_storage_default(allow_missing):
-            return result
-        if not storage_state_compatible(base, deployment_storage_owned(deployment)):
-            return result
-        result['data_mount_conflict_free'] = True
+        # Each part is read on its own, so one check names every conflict to fix.
+        # Storage settings are read whether or not a daemon is installed; with
+        # installation off, setup runs the services already there, so both
+        # must exist. Together the two are the deploy script's
+        # daemon_storage_default(allow_missing).
+        result['daemon_storage_default'] = daemon_storage_default(True)
+        result['daemon_services_installed'] = allow_missing or daemon_services_installed()
+        result['daemon_mounts_compatible'] = storage_layout_compatible(base)
+        result['daemon_data_releasable'] = storage_data_releasable(base, deployment_storage_owned(deployment))
+        result['data_mount_conflict_free'] = all(result[key] for key in STORAGE_CHECKS[2:])
     except OSError:
         pass
     return result
@@ -373,9 +402,18 @@ def inspect_storage(data_mount, allow_missing=True, deployment=None):
             storage = json.loads(inspected.stdout) if inspected.returncode == 0 else {}
         except ValueError:
             storage = {}
-        checks.update({key: storage.get(key) is True for key in ('data_mount_available', 'data_mount_conflict_free')})
+        checks.update({key: storage.get(key) is True for key in STORAGE_CHECKS})
     else:
-        checks.update({'data_mount_available': False, 'data_mount_conflict_free': False})
+        # Without sudo the root-owned daemon stores stay unread, so there is no
+        # conflict verdict. Whether the path is a mount needs no privilege: it
+        # is reported now, so both things to fix are known from one check.
+        storage = {}
+        exec(storage_script, storage)
+        try:
+            mounted = storage['storage_mounted'](Path(params['data_mount']))
+        except OSError:
+            mounted = False
+        checks.update({**dict.fromkeys(STORAGE_CHECKS, False), 'data_mount_available': mounted})
 machine = Path('/etc/machine-id').read_text().strip().lower()
 print(json.dumps({'machine_identity': hashlib.sha256(machine.encode()).hexdigest(),
     'operating_system': osinfo.get('ID', '') + ':' + osinfo.get('VERSION_ID', ''),
@@ -718,6 +756,18 @@ def _repack(source: bytes, assets: dict[str, bytes]) -> bytes:
     return output.getvalue()
 
 
+#: The part of a storage conflict each preflight check reads, and its reason.
+#: The deploy script keeps the generic data_mount_conflict: after a passing
+#: preflight it can only mean the machine changed while setup ran.
+_STORAGE_CONFLICTS = (
+    ("daemon_storage_default", "daemon_storage_customized"),
+    # With installation off, a missing service is Docker not installed as
+    # setup runs it: the "docker" reason, given once.
+    ("daemon_services_installed", "docker"),
+    ("daemon_mounts_compatible", "daemon_mount_conflict"),
+    ("daemon_data_releasable", "daemon_data_present"),
+)
+
 #: Every failure code the remote scripts in this module print. A node runs
 #: them, as root, and can print anything in their place; and a code travels on
 #: verbatim — as a ProviderError code or a blocked reason, into the operation
@@ -829,7 +879,7 @@ class SshHostBootstrap:
             raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         return value
 
-    async def _preflight(
+    async def preflight(
         self,
         node: NodeObservation,
         profile: DeploymentProfile,
@@ -853,15 +903,31 @@ class SshHostBootstrap:
         )
         result = self._json(text)
         checks = result.get("checks", {})
+        if not isinstance(checks, dict):
+            # The machine is the party being checked: its answer is read, never trusted.
+            raise ProviderError("invalid_response", "Remote deployment returned an invalid result")
         required = {"supported_os", "architecture", "privileged_deploy", "kvm"}
         if not profile.install_prerequisites:
-            required |= {"docker", "compose"}
+            required.add("docker")
+            # Compose is asked for through sudo: without sudo the answer says
+            # nothing about Compose, and privileged_deploy already blocks.
+            if checks.get("privileged_deploy") is True:
+                required.add("compose")
         blocked = [name for name in sorted(required) if checks.get(name) is not True]
         if data_mount:
             if checks.get("data_mount_available") is not True:
                 blocked.append("data_mount_unavailable")
-            elif checks.get("data_mount_conflict_free") is not True:
-                blocked.append("data_mount_conflict")
+            elif (
+                checks.get("privileged_deploy") is True
+                and checks.get("data_mount_conflict_free") is not True
+            ):
+                # Without sudo the daemon stores were never read: that is
+                # privileged_deploy's reason, which already blocks, not a conflict.
+                # An answer without its parts keeps the generic reason.
+                conflicts = [
+                    reason for check, reason in _STORAGE_CONFLICTS if checks.get(check) is False
+                ] or ["data_mount_conflict"]
+                blocked.extend(reason for reason in conflicts if reason not in blocked)
         if node.machine_identity and result.get("machine_identity") != node.machine_identity:
             blocked.append("machine_identity_changed")
         return PreflightResult(
@@ -1078,7 +1144,20 @@ class SshHostBootstrap:
         *,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
-        preflight = await self._preflight(
+        if not self._connection(node).verify_host_key:
+            # The archive carries the enrollment token, the Sandbox Manager
+            # token and the tunnel keys. A CloudLab server saved while the form
+            # offered unchecked SSH keeps that marker in its stored
+            # configuration, so the refusal sits here, on every install and
+            # update, before any connection to the node.
+            raise ProviderError(
+                "host_key_unverified",
+                "This server's SSH host key is not checked, so its Host credentials are not "
+                "sent to it. Release the server and add it again with SSH host-key checking "
+                "set to Registered by the node at first boot, or to verified keys saved on "
+                "the SSH key.",
+            )
+        preflight = await self.preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
         )
         if not preflight.ready:

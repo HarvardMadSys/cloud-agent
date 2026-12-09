@@ -408,18 +408,21 @@ def test_a_changed_server_list_restarts_the_member():
     assert "mcp" in held.incompatible_fields(_launch(sandbox_mcp_servers=(pinned_again,)))
 
 
+@pytest.mark.parametrize("served", [False, True])
 @pytest.mark.parametrize("servers", [(), (PLAYWRIGHT,)])
-def test_the_cli_is_told_of_the_gateway_only_with_servers(servers):
+def test_the_cli_is_told_of_the_gateway_only_with_servers_it_serves(servers, served):
+    """Only a launch whose servers this host admitted, behind a started gateway, is told."""
     manager = SimpleNamespace(backend=SimpleNamespace(gid=10001, base_env=dict))
     spec = SimpleNamespace(container_name="c", runtime_id="claude-code")
     context = ResidentTransportFactory(manager)._launch_context(
-        spec, _launch(sandbox_mcp_servers=servers), credential="grant"
+        spec, _launch(sandbox_mcp_servers=servers), credential="grant", sandbox_served=served
     )
 
-    assert context.mcp_config.sandbox is bool(servers)
+    told = bool(servers) and served
+    assert context.mcp_config.sandbox is told
     endpoints = AgentRuntime.relay_urls(context.mcp_config)
-    assert ("sandbox" in endpoints) is bool(servers)
-    if servers:
+    assert ("sandbox" in endpoints) is told
+    if told:
         assert endpoints["sandbox"] == SANDBOX_MCP_URL
 
 

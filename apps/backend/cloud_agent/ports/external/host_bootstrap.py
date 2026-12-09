@@ -226,6 +226,21 @@ class SshTransport(Protocol):
 class HostBootstrap(Protocol):
     """Shared host deployment and verification independent of the cloud vendor."""
 
+    async def preflight(
+        self,
+        node: NodeObservation,
+        profile: DeploymentProfile,
+        *,
+        deployment: dict[str, Any] | None = None,
+    ) -> PreflightResult:
+        """Check the node against the profile's requirements without changing it.
+
+        Deployment runs it first. A server is checked with it before it is
+        added, with no ``deployment``: only an existing allocation may attest
+        ownership of retained storage.
+        """
+        ...
+
     async def deploy(
         self,
         node: NodeObservation,

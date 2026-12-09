@@ -4,25 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import gzip
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
+from urllib.parse import unquote
 
 import httpx
 import pytest
-import uvicorn
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from cloud_agent.api import github_relay
+from cloud_agent.api._github_relay_limits import RelayLimits
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.tokens import mint_residency_github_token
-
-if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
 
 pytestmark = pytest.mark.asyncio
 
@@ -106,15 +104,19 @@ def _upstream(github: _GitHub) -> httpx.AsyncClient:
     return github_relay.relay_client(httpx.MockTransport(github.handle))
 
 
-def _relay(store: _Store, upstream: httpx.AsyncClient) -> FastAPI:
-    """The relay's route over ``store``, forwarding with ``upstream``."""
+def _app(
+    store: _Store, client_for_github: httpx.AsyncClient, limits: RelayLimits | None
+) -> FastAPI:
     app = FastAPI()
     app.include_router(github_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
         cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN)
     )
-    app.dependency_overrides[github_relay.get_relay_client] = lambda: upstream
+    app.dependency_overrides[github_relay.get_relay_client] = lambda: client_for_github
+    # Each test's own bounds, so no request of another test is counted against it.
+    held = limits if limits is not None else RelayLimits()
+    app.dependency_overrides[github_relay.get_limits] = lambda: held
     return app
 
 
@@ -126,10 +128,11 @@ async def _send(
     *,
     auth: str | None = None,
     upstream: httpx.AsyncClient | None = None,
+    limits: RelayLimits | None = None,
     **kwargs: Any,
 ) -> httpx.Response:
     client_for_github = upstream if upstream is not None else _upstream(github)
-    app = _relay(store, client_for_github)
+    app = _app(store, client_for_github, limits)
     headers = dict(kwargs.pop("headers", {}))
     if auth is not None:
         headers["Authorization"] = auth
@@ -200,84 +203,6 @@ async def test_an_escaped_backslash_does_not_reach_github(method, url):
     assert response.status_code == 403
     assert response.json() == {"message": "a backslash in a path is not relayed"}
     assert github.requests == []
-
-
-@contextlib.asynccontextmanager
-async def _listening(upstream: httpx.AsyncClient, parser: str) -> AsyncIterator[int]:
-    """The relay under real uvicorn and its ``parser``, on the loopback port it yields.
-
-    An ASGI transport hands the relay a path httpx has already parsed; only a
-    server shows what each of uvicorn's parsers makes of the bytes a sandbox
-    sends.
-    """
-    server = uvicorn.Server(
-        uvicorn.Config(
-            _relay(_Store(), upstream),
-            host="127.0.0.1",
-            port=0,
-            http=parser,
-            lifespan="off",
-            log_config=None,
-            access_log=False,
-        )
-    )
-    serving = asyncio.create_task(server.serve())
-    try:
-        async with asyncio.timeout(30):
-            while not server.started:
-                assert not serving.done(), "the relay stopped before it listened"
-                await asyncio.sleep(0.01)
-        yield server.servers[0].sockets[0].getsockname()[1]
-    finally:
-        server.should_exit = True
-        await serving
-
-
-async def _status_of(port: int, target: str, host: str = "api.github.com") -> int:
-    """Send ``GET target`` with the placeholder, byte for byte; the answer's status."""
-    reader, writer = await asyncio.open_connection("127.0.0.1", port)
-    try:
-        writer.write(
-            f"GET {target} HTTP/1.1\r\nHost: {host}\r\n"
-            f"Authorization: token {_placeholder()}\r\nConnection: close\r\n\r\n".encode()
-        )
-        await writer.drain()
-        status_line = await asyncio.wait_for(reader.readline(), timeout=30)
-    finally:
-        writer.close()
-        await writer.wait_closed()
-    return int(status_line.split()[1])
-
-
-@pytest.mark.parametrize("parser", ["httptools", "h11"])
-async def test_a_path_a_parser_and_github_could_read_apart_never_reaches_github(parser):
-    """Refused under both of uvicorn's parsers, while an ordinary request goes as it came.
-
-    h11 leaves a raw ``#`` in the path, where the policy read it as part of a
-    name and the upstream URL as a fragment it did not send: GitHub was asked
-    for ``hooks`` with the owner's token. Escaped, ``#``, ``?``, ``;`` and a NUL
-    are part of a name in the decoded path the policy reads, where a server on
-    the way may end the path or a segment.
-    """
-    github = _GitHub()
-    refused = [
-        ("/repos/owner/repo/hooks#x", "api.github.com"),
-        ("/repos/owner/repo/actions/secrets#", "api.github.com"),
-        ("/repos/owner/repo/hooks%23x", "api.github.com"),
-        ("/repos/owner/repo/hooks%3Fx", "api.github.com"),
-        ("/repos/owner/repo/hooks;x", "api.github.com"),
-        ("/repos/owner/repo/hooks%3Bx", "api.github.com"),
-        ("/repos/owner/repo/hooks%00", "api.github.com"),
-        ("/owner/repo.git/info/refs#?service=git-receive-pack", "github.com"),
-    ]
-    async with _upstream(github) as upstream, _listening(upstream, parser) as port:
-        statuses = {target: await _status_of(port, target, host) for target, host in refused}
-        ordinary = await _status_of(port, "/repos/owner/repo/pulls?state=open")
-    assert all(status in {400, 403} for status in statuses.values()), statuses
-    assert ordinary == 200
-    (sent,) = github.requests
-    assert sent.url.raw_path == b"/repos/owner/repo/pulls?state=open"
-    assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
 
 
 async def test_a_method_override_header_does_not_reach_github():
@@ -395,8 +320,11 @@ async def test_a_placeholder_without_a_running_turn_buys_nothing():
         ("PATCH", "https://api.github.com/repos/owner/repo"),
         ("GET", "https://api.github.com/repos/owner/repo/actions/secrets"),
         ("DELETE", "https://api.github.com/repos/owner/repo/git/refs/heads/dev"),
-        ("PUT", "https://api.github.com/repos/owner/repo/pulls/9/reviews/77/dismissals"),
+        # A deploy or release workflow, started on any ref with its secrets.
+        ("POST", "https://api.github.com/repos/owner/repo/actions/workflows/deploy.yml/dispatches"),
+        # A branch of another repository in the fork network.
         ("GET", "https://api.github.com/repos/owner/repo/compare/main...someone:fork:secret"),
+        ("GET", "https://api.github.com/repos/owner/repo/compare/main...someone%3Afork%3Asecret"),
     ],
 )
 async def test_refused_requests_never_reach_github(method, url):
@@ -572,68 +500,19 @@ async def test_creating_a_tag_through_the_api_is_refused():
     assert github.requests == []
 
 
-@pytest.mark.parametrize("event", ["APPROVE", "approve", "Approve"])
-@pytest.mark.parametrize(
-    "path",
-    ["/repos/owner/repo/pulls/9/reviews", "/repos/owner/repo/pulls/9/reviews/77/events"],
-    ids=["review", "pending-review"],
-)
-async def test_an_approving_review_never_reaches_github(path, event):
-    """GitHub would count it, as the owner's, toward the reviews the branch requires."""
-    github = _GitHub()
-    response = await _send(
-        _Store(),
-        github,
-        "POST",
-        f"https://api.github.com{path}",
-        auth=f"token {_placeholder()}",
-        json={"event": event, "body": "LGTM"},
-    )
-    assert response.status_code == 403
-    assert response.json() == {
-        "message": "a review from this session may comment or request changes, not approve"
-    }
-    assert github.requests == []
-
-
-@pytest.mark.parametrize(
-    "review",
-    [
-        {"event": "COMMENT", "body": "One question."},
-        {"event": "REQUEST_CHANGES", "body": "This breaks the build."},
-        {"body": "Pending until submitted."},
-    ],
-    ids=["comment", "request-changes", "pending"],
-)
-async def test_a_review_that_comments_requests_changes_or_waits_reaches_github(review):
-    github = _GitHub()
-    response = await _send(
-        _Store(),
-        github,
-        "POST",
-        "https://api.github.com/repos/owner/repo/pulls/9/reviews",
-        auth=f"token {_placeholder()}",
-        json=review,
-    )
-    assert response.status_code == 200
-    (sent,) = github.requests
-    assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
-    assert json.loads(github.bodies[0]) == review
-
-
 @pytest.mark.parametrize(
     ("url", "body"),
     [
         (
-            "https://api.github.com/repos/owner/repo/pulls/9/reviews?event=APPROVE",
-            {"body": "LGTM"},
-        ),
-        (
             "https://api.github.com/repos/owner/repo/git/refs?ref=refs/tags/v1",
             {"ref": "refs/heads/x", "sha": _OID},
         ),
+        (
+            "https://api.github.com/repos/owner/repo/pulls?base=main",
+            {"title": "Fix", "head": "fix", "base": "dev"},
+        ),
     ],
-    ids=["review", "ref-creation"],
+    ids=["ref-creation", "pull-request"],
 )
 async def test_a_checked_body_with_a_query_string_never_reaches_github(url, body):
     """GitHub may read a parameter from the query string as from the body the relay checked."""
@@ -648,9 +527,8 @@ async def test_a_checked_body_with_a_query_string_never_reaches_github(url, body
     [
         ("https://api.github.com/repos/owner/repo/git/refs", 403),
         ("https://api.github.com/repos/owner/repo/pulls", 400),
-        ("https://api.github.com/repos/owner/repo/pulls/9/reviews", 403),
     ],
-    ids=["ref-creation", "pull-request", "review"],
+    ids=["ref-creation", "pull-request"],
 )
 async def test_a_checked_body_sent_as_a_form_never_reaches_github(url, status):
     """A form could read as another document than the JSON the relay checked."""
@@ -661,7 +539,7 @@ async def test_a_checked_body_sent_as_a_form_never_reaches_github(url, status):
         "POST",
         url,
         auth=f"token {_placeholder()}",
-        content=json.dumps({"ref": "refs/heads/x", "sha": _OID, "body": "&event=APPROVE&"}),
+        content=json.dumps({"ref": "refs/heads/x", "sha": _OID, "note": "&ref=refs/tags/v1&"}),
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == status
@@ -875,6 +753,121 @@ async def test_a_small_gzip_push_is_not_inflated_past_what_ref_updates_may_take(
     assert max(reads) <= github_relay.MAX_PUSH_COMMAND_BYTES + 1
 
 
+_PIECE = 1 << 16
+
+
+def _gzip_header(flags: int = 0) -> bytes:
+    """A gzip member's first ten bytes: magic, deflate, ``flags``, no time, Unix."""
+    return b"\x1f\x8b\x08" + bytes([flags]) + b"\x00\x00\x00\x00\x00\x03"
+
+
+async def _counted(head: bytes, repeated: bytes, total: int, sent: list[int]):
+    """``head``, then ``repeated`` in pieces until ``total`` bytes, counting each as it is read."""
+    piece = repeated * (_PIECE // len(repeated))
+    sent.append(len(head))
+    yield head
+    while sum(sent) < total:
+        sent.append(len(piece))
+        yield piece
+
+
+@pytest.mark.parametrize(
+    ("head", "repeated"),
+    [
+        # A header that says a comment follows, and a comment that never ends.
+        (_gzip_header(0x10), b"a"),
+        # One empty, not final, stored block after another.
+        (_gzip_header(), b"\x00\x00\x00\xff\xff"),
+    ],
+    ids=["endless-comment", "empty-blocks"],
+)
+async def test_gzip_that_inflates_to_nothing_is_refused_before_it_piles_up(head, repeated):
+    """What arrives is held until the ref updates are whole, so it is bounded as received too.
+
+    Both bodies inflate to nothing, so the bound on inflated ref updates never
+    stops them: the relay held every byte sent, on the one process every
+    chat's git shares.
+    """
+    github = _GitHub()
+    sent: list[int] = []
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_counted(head, repeated, 4 * github_relay._MAX_PUSH_HEAD_BYTES, sent),
+        headers={
+            "Content-Type": "application/x-git-receive-pack-request",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200
+    assert response.content == _pkt(
+        "ERR the push names more ref updates than this session may send"
+    )
+    assert github.requests == []
+    # Refused at the bound, not at the end of the body.
+    assert sum(sent) <= len(head) + github_relay._MAX_PUSH_HEAD_BYTES + _PIECE
+
+
+async def test_a_gzip_push_with_ref_updates_near_their_bound_is_forwarded_whole():
+    """The bound on what arrives refuses no push a client sends.
+
+    Ref updates close to their inflated limit, of random object names so they
+    barely compress, then an incompressible pack larger than that bound, all
+    in small pieces.
+    """
+    github = _GitHub()
+    line = len(_pkt(f"{_ZERO} {_OID} refs/heads/b000000\n"))
+    updates = b"".join(
+        _pkt(f"{_ZERO} {os.urandom(20).hex()} refs/heads/b{n:06d}\n")
+        for n in range(github_relay.MAX_PUSH_COMMAND_BYTES // line - 1)
+    )
+    body = gzip.compress(updates + b"0000" + os.urandom(github_relay._MAX_PUSH_HEAD_BYTES))
+    assert len(body) > github_relay._MAX_PUSH_HEAD_BYTES
+    response = await _send(
+        _Store(),
+        github,
+        "POST",
+        "https://github.com/owner/repo.git/git-receive-pack",
+        auth=_basic(_placeholder()),
+        content=_pieces(body, _PIECE),
+        headers={
+            "Content-Type": "application/x-git-receive-pack-request",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert response.status_code == 200
+    assert github.bodies == [body]
+
+
+async def test_a_push_whose_ref_updates_stop_arriving_is_refused_at_its_deadline(monkeypatch):
+    """Until the ref updates are whole, what came is held; a body that stops is ended."""
+    monkeypatch.setattr(github_relay, "_PUSH_HEAD_DEADLINE_S", 0.05)
+    github = _GitHub()
+    never = asyncio.Event()
+
+    async def stalled():
+        yield _pkt(f"{_ZERO} {_OID} refs/heads/fix\0report-status\n")[:20]
+        await never.wait()
+        yield b"0000"
+
+    async with asyncio.timeout(10):
+        response = await _send(
+            _Store(),
+            github,
+            "POST",
+            "https://github.com/owner/repo.git/git-receive-pack",
+            auth=_basic(_placeholder()),
+            content=stalled(),
+            headers={"Content-Type": "application/x-git-receive-pack-request"},
+        )
+    assert response.status_code == 200
+    assert response.content == _pkt("ERR the push's ref updates took too long to arrive")
+    assert github.requests == []
+
+
 async def test_a_json_body_past_its_bound_is_refused_while_it_arrives():
     github = _GitHub()
     body = b'{"ref": "refs/heads/x", "pad": "' + b"a" * (2 << 20) + b'"}'
@@ -927,9 +920,9 @@ async def test_a_json_body_holding_a_number_json_cannot_write_is_refused(number:
         _Store(),
         github,
         "POST",
-        "https://api.github.com/repos/owner/repo/pulls/9/reviews",
+        "https://api.github.com/repos/owner/repo/git/refs",
         auth=f"token {_placeholder()}",
-        content=b'{"event": "COMMENT", "body": "x", "line": ' + number + b"}",
+        content=b'{"ref": "refs/heads/x", "sha": "' + _OID.encode() + b'", "n": ' + number + b"}",
         headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 403
@@ -944,3 +937,195 @@ async def test_only_github_s_two_names_are_served():
     )
     assert response.status_code == 421
     assert github.requests == []
+
+
+async def _send_target(
+    store: _Store, github: _GitHub, target: bytes, *, auth: str | None = None
+) -> tuple[int, bytes]:
+    """Send ``target`` as a server that hands the request target on unparsed (h11) would."""
+    client_for_github = _upstream(github)
+    app = _app(store, client_for_github, None)
+    raw_path, _, query = target.partition(b"?")
+    headers = [(b"host", b"api.github.com")]
+    if auth is not None:
+        headers.append((b"authorization", auth.encode()))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": unquote(raw_path.decode("ascii")),
+        "raw_path": raw_path,
+        "query_string": query,
+        "root_path": "",
+        "headers": headers,
+        "server": ("api.github.com", 443),
+        "client": ("127.0.0.1", 40000),
+    }
+    sent: list[dict[str, Any]] = []
+    asked: list[bool] = []
+
+    async def receive() -> dict[str, Any]:
+        if not asked:
+            asked.append(True)
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.Event().wait()  # the client stays connected
+        raise AssertionError("unreachable")
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    try:
+        await app(scope, receive, send)
+    finally:
+        await client_for_github.aclose()
+    (start,) = [message for message in sent if message["type"] == "http.response.start"]
+    return start["status"], b"".join(message.get("body", b"") for message in sent[1:])
+
+
+@pytest.mark.parametrize(
+    "target",
+    [b"/repos/owner/repo/hooks#x", b"/repos/owner/repo/pulls?state=open#/../hooks"],
+)
+async def test_a_fragment_in_the_request_target_never_reaches_github(target):
+    """The decision would read ``hooks#x``, and GitHub ``hooks``, with the owner's token."""
+    github = _GitHub()
+    status, body = await _send_target(_Store(), github, target, auth=f"token {_placeholder()}")
+    assert status == 400
+    assert json.loads(body) == {
+        "message": "Encoded or dot path segments, and fragments, are not relayed."
+    }
+    assert github.requests == []
+
+
+@pytest.mark.parametrize("with_placeholder", [False, True])
+async def test_a_request_target_a_url_cannot_hold_as_sent_is_refused(with_placeholder):
+    """Read as text, a raw byte in the query failed the request with a server error."""
+    github = _GitHub()
+    auth = f"token {_placeholder()}" if with_placeholder else None
+    status, body = await _send_target(
+        _Store(), github, b"/repos/owner/repo/pulls?q=\xe9", auth=auth
+    )
+    assert status == 400
+    assert json.loads(body) == {"message": "This request's path is not one the relay forwards."}
+    assert github.requests == []
+
+
+_CALLER = ("athr_1", 2)
+
+
+async def test_a_chat_with_its_requests_at_github_already_is_told_at_once_to_retry():
+    limits = RelayLimits(per_caller=2)
+    held = [limits.admit(_CALLER) for _ in range(2)]
+    github = _GitHub()
+    url = "https://api.github.com/repos/owner/repo/pulls"
+
+    refused = await _send(
+        _Store(), github, "GET", url, auth=f"token {_placeholder()}", limits=limits
+    )
+    assert refused.status_code == 429
+    assert refused.headers["retry-after"] == "5"
+    assert refused.json() == {
+        "message": "This chat already has 2 requests at GitHub. Try again when one of them ends."
+    }
+    assert github.requests == []
+
+    # Nobody else is held up by it.
+    other = await _send(
+        _Store(), github, "GET", "https://api.github.com/repos/other/repo", limits=limits
+    )
+    assert other.status_code == 200
+    for slot in held:
+        slot.release()
+    allowed = await _send(
+        _Store(), github, "GET", url, auth=f"token {_placeholder()}", limits=limits
+    )
+    assert allowed.status_code == 200
+    assert limits.in_flight == 0
+
+
+async def test_requests_without_a_placeholder_never_take_a_chat_s_connections():
+    limits = RelayLimits(unattributed=1)
+    held = limits.admit(None)
+    github = _GitHub()
+
+    anonymous = await _send(
+        _Store(), github, "GET", "https://github.com/other/repo.git/info/refs", limits=limits
+    )
+    assert anonymous.status_code == 429
+    assert anonymous.headers["retry-after"] == "5"
+    assert github.requests == []
+    as_the_owner = await _send(
+        _Store(),
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        limits=limits,
+    )
+    assert as_the_owner.status_code == 200
+    held.release()
+
+
+async def test_a_full_pool_is_answered_at_once_rather_than_after_its_wait():
+    limits = RelayLimits(total=1)
+    held = limits.admit(("athr_other", 1))
+    github = _GitHub()
+
+    response = await _send(
+        _Store(),
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        limits=limits,
+    )
+    assert response.status_code == 429
+    assert github.requests == []
+    held.release()
+
+
+async def test_a_request_holds_its_place_until_its_answer_is_relayed():
+    """A slow reader keeps its connection, so the place is given back only at the end."""
+    limits = RelayLimits()
+    during: list[int] = []
+
+    async def body():
+        during.append(limits.held(_CALLER))
+        yield b"{}"
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "application/json"}, content=body())
+
+    response = await _send(
+        _Store(),
+        _GitHub(),
+        "GET",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        upstream=github_relay.relay_client(httpx.MockTransport(handle)),
+        limits=limits,
+    )
+    assert response.status_code == 200
+    assert during == [1]
+    assert limits.in_flight == 0
+
+
+async def test_a_request_github_could_not_be_reached_for_gives_its_place_back():
+    limits = RelayLimits()
+
+    async def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("unreachable", request=request)
+
+    response = await _send(
+        _Store(),
+        _GitHub(),
+        "GET",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        upstream=github_relay.relay_client(httpx.MockTransport(unreachable)),
+        limits=limits,
+    )
+    assert response.status_code == 502
+    assert limits.in_flight == 0

@@ -71,6 +71,14 @@ interface TerminalWorkspaceProps {
    * that runs the agent's own login, as the chat's agent, in a terminal here.
    */
   signIn?: SubscriptionSignInTarget;
+  /**
+   * A sign-in the page asked for, such as the one on a turn that failed for
+   * want of it: started here once a terminal can open, then reported handled.
+   */
+  signInRequest?: number;
+  onSignInRequestHandled?: (request: number) => void;
+  /** A sign-in opened here succeeded: the login it runs exited 0. */
+  onSignedIn?: () => void;
 }
 
 export function TerminalWorkspace({
@@ -79,6 +87,9 @@ export function TerminalWorkspace({
   active,
   ready = true,
   signIn,
+  signInRequest,
+  onSignInRequestHandled,
+  onSignedIn,
 }: TerminalWorkspaceProps) {
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
@@ -95,6 +106,8 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The workspace whose listing has answered, so that its cap is known.
+  const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
   // Translated as it is shown, so the listing below needs no `t`, and a
   // change of language says a failure already on screen again.
   const [error, setError] = useState<Message | null>(null);
@@ -105,6 +118,9 @@ export function TerminalWorkspace({
   jobIdRef.current = jobId;
   const mountedRef = useRef(false);
   const sectionRef = useRef<HTMLElement | null>(null);
+  // The sign-in terminals opened here, until they exit.
+  const signInIdsRef = useRef(new Set<string>());
+  const handledSignInRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -133,6 +149,7 @@ export function TerminalWorkspace({
     focusTabRef.current = null;
     setError(null);
     setLoadFailed(false);
+    setListedWorkspace(null);
     setLoading(false);
     setBusy(false);
     loadedWorkspaceRef.current = null;
@@ -171,6 +188,7 @@ export function TerminalWorkspace({
         const items = response.terminals;
         setMaxInputBytes(response.max_input_bytes);
         setMaxSessions(response.max_sessions);
+        setListedWorkspace(requestWorkspace);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened
@@ -254,6 +272,7 @@ export function TerminalWorkspace({
         });
         return;
       }
+      if (signingIn) signInIdsRef.current.add(session.id);
       setSessions((current) => {
         const next = [...current, session];
         // The sandbox manager made room the same way: the oldest ended shells go first.
@@ -285,6 +304,48 @@ export function TerminalWorkspace({
     }
   }
 
+  /**
+   * Show the sign-in still running here, or start one. Two logins at once
+   * would race for the same callback and the same login file. False when
+   * neither can happen yet.
+   */
+  function signInHere(): boolean {
+    const open = sessions.find(
+      (session) => signInIdsRef.current.has(session.id) && !hasExited(session, exitedIds),
+    );
+    if (open) {
+      const pane = visibleIds.indexOf(open.id);
+      select(pane < 0 ? 0 : pane, open.id, 'terminal');
+      return true;
+    }
+    if (!canCreate || busy) return false;
+    void create('new', 0, true);
+    return true;
+  }
+
+  // A sign-in the page asked for starts once, as soon as it can: after this
+  // workspace's listing has answered, so that its cap is known, and while a
+  // slot is free.
+  const startSignIn = useRef(signInHere);
+  startSignIn.current = signInHere;
+  const offersSignIn = Boolean(signIn);
+  const listed = listedWorkspace === workspaceKey;
+  useEffect(() => {
+    if (signInRequest === undefined || handledSignInRef.current === signInRequest) return;
+    if (!offersSignIn || !listed || !startSignIn.current()) return;
+    handledSignInRef.current = signInRequest;
+    onSignInRequestHandled?.(signInRequest);
+  }, [
+    signInRequest,
+    offersSignIn,
+    listed,
+    canCreate,
+    busy,
+    sessions,
+    exitedIds,
+    onSignInRequestHandled,
+  ]);
+
   async function kill(terminalId: string) {
     if (busy) return;
     const requestJobId = jobId;
@@ -292,11 +353,16 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     setBusy(true);
     setError(null);
+    // A login closed before it finished is no sign-in, whatever it reports as
+    // it ends, including while the close is still on its way.
+    const signingIn = signInIdsRef.current.delete(terminalId);
     try {
       await deleteAgentTerminal(requestJobId, terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
+      // Not closed after all: it is still the login it was.
+      if (signingIn) signInIdsRef.current.add(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
         const refreshed = (await listAgentTerminals(requestJobId)).terminals;
@@ -320,7 +386,10 @@ export function TerminalWorkspace({
     setExitedIds((current) =>
       current.has(terminalId) ? current : new Set(current).add(terminalId),
     );
+    const signedIn = signInIdsRef.current.delete(terminalId);
     if (exitCode !== 0) return;
+    // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
+    if (signedIn) onSignedIn?.();
     // `exit` or Ctrl-D closes the terminal, as it would close a terminal
     // window. A shell that failed or was stopped stays open so its last
     // words can be read.
@@ -354,7 +423,9 @@ export function TerminalWorkspace({
         signIn={signIn}
         canCreate={canCreate}
         busy={busy}
-        onSignIn={() => void create('new', 0, true)}
+        onSignIn={() => {
+          signInHere();
+        }}
       />
       {error ? (
         <p

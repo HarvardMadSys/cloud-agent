@@ -183,14 +183,20 @@ def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
 
 
 def test_the_matrix_is_the_one_ci_verifies() -> None:
-    """Both workflows consume projections of the reviewed catalog."""
+    """Both workflows consume projections of the reviewed catalog.
+
+    The same cells, field for field, except the runner: CI may build them on
+    the self-hosted pools, and publication builds each on a hosted VM.
+    """
     mine = job("artifacts")["strategy"]["matrix"]["artifact"]
     assert yaml.safe_load(CI.read_text())["jobs"]["artifacts"]["strategy"]["matrix"][
         "artifact"
     ] == ("${{ fromJSON(needs.changes.outputs.artifacts) }}")
-    expected = [entry.matrix_cell() for entry in artifact_catalog.artifacts()]
-    assert mine == expected
-    assert image_matrix("all") == expected
+    assert mine == [entry.matrix_cell(publish=True) for entry in artifact_catalog.artifacts()]
+    verified = image_matrix("all")
+    assert [cell["name"] for cell in mine] == [cell["name"] for cell in verified]
+    for published, checked in zip(mine, verified, strict=True):
+        assert {**published, "runner": ""} == {**checked, "runner": ""}, published["name"]
     assert generate_artifact_contracts.stale_outputs() == []
     assert job("artifacts")["strategy"]["fail-fast"] is False
 
@@ -418,10 +424,11 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
     """A release must not consume layer or cache-mount state another job left.
 
     CI's trusted cells keep a persistent `ci-<runner>` builder under `_work`
-    on these same runners, and that state outlives whoever wrote it. The
+    on the self-hosted runners, and that state outlives whoever wrote it. The
     publisher therefore creates its own builder, configured under this job's
-    RUNNER_TEMP, and never reuses or self-heals into an existing one. The only
-    layers it reuses are the release cache's, read from the registry.
+    RUNNER_TEMP, and never reuses or self-heals into an existing one, on
+    whatever runner it lands. The only layers it reuses are the release
+    cache's, read from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
     builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
@@ -513,6 +520,29 @@ def test_no_other_workflow_touches_the_release_cache() -> None:
         assert "buildcache-" not in text, path.name
         assert "RELEASE_CACHE" not in text, path.name
         assert "type=registry" not in text, path.name
+
+
+def test_every_uv_installed_here_is_ci_s_pinned_one_and_none_is_restored() -> None:
+    """Not whichever release setup-uv would fetch today, and nothing cached.
+
+    Each job runs uv with its credentials. The Actions cache is no input either:
+    CI's push jobs, some of them on the shared self-hosted machines, can write
+    dev's cache, and an entry they wrote would be restored here.
+    """
+    installs = [
+        (name, candidate)
+        for name, body in workflow()["jobs"].items()
+        for candidate in body["steps"]
+        if str(candidate.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert sorted(name for name, _ in installs) == ["acceptance", "artifacts", "publish"]
+    for name, install in installs:
+        assert install["with"]["version"] == "${{ env.UV_VERSION }}", name
+        assert install["with"]["enable-cache"] is False, name
+    assert workflow()["env"]["UV_VERSION"] == yaml.safe_load(CI.read_text())["env"]["UV_VERSION"]
+    document = str(workflow())
+    assert "actions/cache" not in document
+    assert "type=gha" not in document
 
 
 # ------------------------------------------------------------------- publish
@@ -615,8 +645,9 @@ def test_the_acceptance_may_pull_the_release_but_never_write_one() -> None:
     assert sorted(registries) == ["docker.io", "ghcr.io"], (
         "the stack pulls Postgres and nginx from Docker Hub and the release's own images from GHCR"
     )
-    assert job("acceptance")["runs-on"] == "${{ fromJSON(needs.commit.outputs.arm64) }}", (
-        "the acceptance starts the control and web images, which are built for arm64"
+    assert job("acceptance")["runs-on"] == ["ubuntu-24.04-arm"], (
+        "the acceptance starts the control and web images, which are built for arm64, and "
+        "writes the documents `publish` attaches, so it runs on a hosted VM"
     )
 
 

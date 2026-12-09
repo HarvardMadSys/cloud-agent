@@ -1,10 +1,11 @@
 """Validated deployment-wide policy for retained-sandbox archives.
 
 The control plane stores this policy and returns it on every host heartbeat.
-The runner relays it over the authenticated sandbox-manager channel. SandboxManagers
-authenticate with their workload identity, or with an AWS access key saved by
-an administrator. The secret stays out of ``as_dict``: that form is written
-into sandbox markers, and long-lived credentials never enter the sandbox.
+The runner relays it over the authenticated sandbox-manager channel. Hosts hold
+no S3 credential: the control plane signs each archive request a host makes,
+with its own workload identity or with an AWS access key saved by an
+administrator. The key stays out of ``as_dict``, the form hosts receive and
+sandbox markers record; only the control plane's stored form keeps it.
 
 Enabled archives also capture a restorable checkpoint at each clean stop: the
 container's changes over its image, kept beside the archives. That is the
@@ -97,9 +98,9 @@ class SandboxArchivePolicy:
     region: str = ""
     kms_key_arn: str = ""
     expected_bucket_owner: str = ""
-    # True when uploads authenticate with an access key. Markers keep this
-    # flag and drop the secret, so a sandbox never receives the credential
-    # while still matching the live policy.
+    # True when the control plane signs with a saved access key, which spares
+    # the policy the KMS key and bucket owner a workload identity needs. Hosts
+    # and markers keep this flag and never the key.
     access_key_auth: bool = False
     aws_access_key_id: str = field(default="", compare=False, repr=False)
     aws_secret_access_key: str = field(default="", compare=False, repr=False)
@@ -230,11 +231,10 @@ class SandboxArchivePolicy:
         return self.enabled and not self.checkpoints_enabled
 
     def equivalent(self, other: SandboxArchivePolicy) -> bool:
-        """Compare archive identity and credentials.
+        """Compare archive identity and the access key.
 
-        Equality ignores credentials so a sandbox marker matches the live
-        policy. Heartbeat replay still has to notice a key rotation that
-        arrives without a new revision.
+        Equality ignores the key, so a sandbox marker matches the live policy;
+        this also notices a key that changed without a new revision.
         """
         return (
             self == other
@@ -296,10 +296,11 @@ class SandboxArchivePolicy:
         )
 
     def as_dict(self) -> dict[str, bool | int | str]:
-        """Return the marker and admin identity, without AWS credentials.
+        """Return the policy as hosts receive it and markers record it: without the key.
 
-        Sandbox markers are written inside the container. Keeping the access
-        key out of this form is what stops it from entering the sandbox.
+        Sandbox markers are written inside the container, and hosts sign
+        nothing themselves. Keeping the access key out of this form is what
+        keeps it in the control plane.
         """
         return {
             "enabled": self.enabled,
@@ -316,15 +317,6 @@ class SandboxArchivePolicy:
             # to policies and markers that predate checkpoints.
             **({"checkpoints_enabled": False} if self.checkpoints_opted_out else {}),
         }
-
-    def as_sandbox_manager_dict(self) -> dict[str, bool | int | str]:
-        """Return the host payload, including a saved access key when one exists."""
-        values = self.as_dict()
-        if self.aws_access_key_id:
-            values["aws_access_key_id"] = self.aws_access_key_id
-        if self.aws_secret_access_key:
-            values["aws_secret_access_key"] = self.aws_secret_access_key
-        return values
 
     def as_storage_dict(self) -> dict[str, bool | int | str]:
         """Return only values kept inside the JSONB policy column.

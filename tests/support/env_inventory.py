@@ -771,6 +771,11 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "AGENT_SANDBOX_MANAGER_TOKEN",
     ): "the credential the sandbox manager checks callers against",
     (
+        "apps/backend/cloud_agent_host/archive_relay.py",
+        "create_app",
+        "AGENT_SANDBOX_MANAGER_TOKEN",
+    ): "the credential the archive relay checks its one caller, the sandbox manager, against",
+    (
         "apps/backend/cloud_agent_host/service/host_service.py",
         "run_forever",
         "AGENT_RUNTIME_REGISTRY_URL",

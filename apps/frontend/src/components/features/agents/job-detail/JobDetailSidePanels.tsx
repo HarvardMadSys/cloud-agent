@@ -17,7 +17,7 @@ import {
   type ReactNode,
 } from 'react';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
-import { chatSubscription } from '../composer/providedModels';
+import { chatSignIn } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -92,17 +92,6 @@ function leavesFullScreen(event: ReactKeyboardEvent<HTMLElement>): boolean {
   return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], .xterm`);
 }
 
-/** The sign-in a chat on its agent's own subscription offers in its Terminal tab. */
-function subscriptionSignIn(
-  config: AgentConfigApi | null,
-  job: WorkspaceJob,
-): { account: string; agent: string; runtime: string } | undefined {
-  const source = chatSubscription(config, job.modelConnectionId, job.runtime);
-  return source && job.runtime
-    ? { account: source.name, agent: source.agent, runtime: job.runtime }
-    : undefined;
-}
-
 /**
  * The workspace's tabs. They stay mounted while the workspace is closed, which
  * is what keeps terminals, previews, side chat drafts and scroll positions, so
@@ -126,6 +115,9 @@ function WorkspacePanelsView({
   requestToken,
   recordedFile,
   terminalWorkspaceReady,
+  signInRequest,
+  onSignInRequestHandled,
+  onSignedIn,
   onSelect,
   onAddChat,
   onCloseChat,
@@ -151,6 +143,11 @@ function WorkspacePanelsView({
   requestToken?: number;
   recordedFile: RecordedFileSelection | null;
   terminalWorkspaceReady: boolean;
+  /** A sign-in the page asked this workspace's Terminal tab to start. */
+  signInRequest?: number;
+  onSignInRequestHandled: (request: number) => void;
+  /** A sign-in in the Terminal tab succeeded. */
+  onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
   onAddChat: () => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
@@ -238,7 +235,10 @@ function WorkspacePanelsView({
               workspaceKey={workspaceKey}
               active={open && tab === 'terminal'}
               ready={terminalWorkspaceReady}
-              signIn={subscriptionSignIn(config, job)}
+              signIn={chatSignIn(config, job.modelConnectionId, job.runtime)}
+              signInRequest={signInRequest}
+              onSignInRequestHandled={onSignInRequestHandled}
+              onSignedIn={onSignedIn}
             />
           )
         ) : null}
@@ -341,6 +341,7 @@ export function JobDetailSidePanels({
   terminalWorkspaceReady,
   onReview,
   onWatchPr,
+  onSignedIn,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -351,6 +352,8 @@ export function JobDetailSidePanels({
   terminalWorkspaceReady: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** A sign-in in the chat's Terminal tab succeeded. */
+  onSignedIn?: () => void;
 }) {
   const t = useT();
   const {
@@ -372,6 +375,8 @@ export function JobDetailSidePanels({
     terminalInitialized,
     filesInitialized,
     requestedFile,
+    signInRequest,
+    signInRequestHandled,
     inspector,
     inspectorPane,
     trajectorySteps,
@@ -384,12 +389,14 @@ export function JobDetailSidePanels({
   const workspaceJob = useWorkspaceJob(job);
   // The page's actions are new on every render. The retained panels hold
   // these instead, which call the latest and keep one identity while offered.
-  const actions = useRef({ onReview, onWatchPr });
-  actions.current = { onReview, onWatchPr };
+  const actions = useRef({ onReview, onWatchPr, onSignedIn });
+  actions.current = { onReview, onWatchPr, onSignedIn };
   const review = useCallback(() => actions.current.onReview?.(), []);
   const watchPr = useCallback(() => actions.current.onWatchPr?.(), []);
+  const signedIn = useCallback(() => actions.current.onSignedIn?.(), []);
   const closeRecordedFile = useCallback(() => setRecordedFile(null), [setRecordedFile]);
   const requested = requestedFile?.scope === workspaceScope ? requestedFile : null;
+  const signInAsked = signInRequest?.scope === workspaceScope ? signInRequest.token : undefined;
   return (
     <>
       {workspaceOpen && !workspaceFullScreen ? (
@@ -426,6 +433,9 @@ export function JobDetailSidePanels({
             requestToken={requested?.token}
             recordedFile={recordedFile}
             terminalWorkspaceReady={terminalWorkspaceReady}
+            signInRequest={signInAsked}
+            onSignInRequestHandled={signInRequestHandled}
+            onSignedIn={signedIn}
             onSelect={openWorkspace}
             onAddChat={addSideChat}
             onCloseChat={closeSideChat}

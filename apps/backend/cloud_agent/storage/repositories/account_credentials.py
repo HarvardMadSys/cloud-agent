@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 
-from cloud_agent.domain.accounts import IdentifierTaken
-from cloud_agent.domain.sign_in_provider import LINK_STATE_PROVIDER
+from cloud_agent.domain.accounts import IdentifierTaken, keeps_a_way_in
 from cloud_agent.ports.accounts import EmailBinding, PasswordReset
 from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
@@ -26,6 +25,7 @@ from cloud_agent.storage._sql.local_accounts import (
     locked_account,
     write_audit,
 )
+from cloud_agent.storage._sql.subscription_logins import forget_every_login
 
 if TYPE_CHECKING:
     from cloud_agent.ports.accounts import EmailTokenPurpose
@@ -52,16 +52,25 @@ async def _upsert_password(conn: Any, account_id: str, password_hash: str) -> No
 async def _clear_claimants_details(conn: Any, account_id: str) -> None:
     """Drop what whoever claimed an unproven address wrote, as its holder takes it back.
 
-    With it go the claimant's other ways in: every sign-in identity but the
-    email (a phone, a provider link, a login name), the account's open phone
-    codes and its open provider links. The audit names the kinds removed,
-    never their values.
+    That includes the ways in the claimant added beside the password: a phone
+    number and a link to the sign-in provider. Either would sign the claimant
+    in again after the reset, to an account whose address the reset has just
+    proven, which the administrator address and signup domain lists trust.
+    The vendor sign-ins kept for the account's chats are forgotten too, as
+    **Forget** does: the holder's chats would otherwise start signed in to
+    the claimant's vendor accounts and do the holder's work there.
     """
     await conn.execute(
         "UPDATE agent_local_accounts SET user_name = NULL, tos_accepted_at = NULL, "
         "locale = NULL, locale_chosen_at = NULL WHERE id = $1",
         account_id,
     )
+    removed = await conn.fetch(
+        "DELETE FROM agent_local_login_identities "
+        "WHERE account_id = $1 AND kind IN ('phone', 'provider') RETURNING kind",
+        account_id,
+    )
+    forgotten = await forget_every_login(conn, account_id)
     previous = await conn.fetchval(
         "UPDATE agent_local_admissions a SET purpose = '', "
         "status = CASE WHEN a.status = 'pending' THEN 'not_applied' ELSE a.status END, "
@@ -69,18 +78,6 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         "FROM agent_local_admissions old WHERE a.account_id = $1 AND old.account_id = $1 "
         "RETURNING old.status",
         account_id,
-    )
-    removed = await conn.fetch(
-        "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind <> 'email' "
-        "RETURNING kind",
-        account_id,
-    )
-    await conn.execute("DELETE FROM agent_local_phone_codes WHERE account_key = $1", account_id)
-    await conn.execute(
-        "UPDATE agent_oauth_states SET consumed_at = clock_timestamp() "
-        "WHERE user_id = $1 AND provider = $2 AND consumed_at IS NULL",
-        account_id,
-        LINK_STATE_PROVIDER,
     )
     await write_audit(
         conn,
@@ -91,6 +88,7 @@ async def _clear_claimants_details(conn: Any, account_id: str) -> None:
         details={
             "admission_before": previous,
             "identities_removed": sorted(row["kind"] for row in removed),
+            "kept_sign_ins_forgotten": forgotten,
         },
     )
 
@@ -141,6 +139,13 @@ class CredentialsMixin:
                 "SELECT token_hash FROM agent_local_auth_tokens "
                 "WHERE expires_at < NOW() - INTERVAL '1 day' LIMIT 100)"
             )
+
+    async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
+        """Consume every open token of one purpose: no link already sent for it works any more."""
+        async with self._pool.acquire() as conn, conn.transaction():
+            # The account row first, the order every writer of tokens takes.
+            await lock_account_row(conn, account_id)
+            await conn.execute(_CONSUME_ALL_OF_SQL, account_id, purpose)
 
     async def _consume_token(
         self, conn: Any, token_hash: bytes, purpose: EmailTokenPurpose
@@ -263,18 +268,21 @@ class CredentialsMixin:
         :attr:`PasswordReset.verified_identity` says whether that made the
         identity verified only now.
 
-        An email no link had proven before the reset (accepted unproven while
-        verification was off, or never verified at all) may have been claimed
-        by someone other than its holder. The reset is the holder taking the
-        account back (:attr:`PasswordReset.reclaimed`): what the claimant
-        wrote goes with the claimant's password and sessions (the display
-        name, language, Terms acceptance and application text), and so does
-        every other way the claimant had in: each sign-in identity but the
-        email, and the account's open phone codes and provider links. A
-        pending application returns to not applied for the holder to make,
-        and the reclaim is audited. Decisions an administrator already made
-        stay, as does the sign-in history, which records the claimant. A reset
-        of a proven email is its holder's own and reclaims nothing.
+        An email accepted unproven while verification was off may have been
+        claimed by someone other than its holder. The reset is the holder
+        taking the account back (:attr:`PasswordReset.reclaimed`): what the
+        claimant wrote goes with the claimant's password and sessions (the
+        display name, language, Terms acceptance and application text), as do
+        the phone number and the sign-in provider link, which would otherwise
+        still sign the claimant in, and the vendor sign-ins kept for the
+        account's chats, which would sign the holder's chats in to the
+        claimant's vendor accounts. A pending application returns to not
+        applied for the holder to make, and the reclaim is audited with the
+        kinds of identity it removed and the agents whose kept sign-in it
+        forgot. Decisions an administrator already made stay, as does the
+        sign-in history, which records the claimant. A reset of an address
+        already proven takes nothing: its phone, link and kept sign-ins are
+        the holder's own.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             consumed = await self._consume_token(conn, token_hash, "reset_password")
@@ -286,15 +294,14 @@ class CredentialsMixin:
                 "SELECT identity_verified FROM agent_local_account_access WHERE account_id = $1",
                 account_id,
             )
-            # Proven as the account record counts it (``email_proven``); ``None``
-            # for an account without an email, which has nothing to reclaim.
-            proven = await conn.fetchval(
-                "SELECT coalesce(verified_by IN ('link', 'operator'), FALSE) "
-                "FROM agent_local_login_identities "
-                "WHERE account_id = $1 AND kind = 'email' FOR UPDATE",
-                account_id,
+            reclaimed = (
+                await conn.fetchval(
+                    "SELECT verified_by FROM agent_local_login_identities "
+                    "WHERE account_id = $1 AND kind = 'email' FOR UPDATE",
+                    account_id,
+                )
+                == "policy"
             )
-            reclaimed = proven is False
             if reclaimed:
                 await _clear_claimants_details(conn, account_id)
             await conn.execute(
@@ -381,7 +388,8 @@ class CredentialsMixin:
 
         As HybridInference, binding never replaces or merges: an account that
         already has a different number keeps it (``False``), and so does one
-        that is not active.
+        that is not active. The caller confirmed the owner: a number is
+        another way into the account.
 
         Raises:
             IdentifierTaken: Another account signs in with the number.
@@ -444,7 +452,7 @@ class CredentialsMixin:
         active. Every other session ends, as with a password change: a session
         the provider opened cannot be told from the rest, and unlinking is
         what an owner does when that account is no longer theirs alone.
-        ``keep_session_id`` stays signed in.
+        ``keep_session_id`` stays signed in. The caller confirmed the owner.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
@@ -452,11 +460,7 @@ class CredentialsMixin:
                 return "unavailable"
             if current.provider_key is None:
                 return "not_linked"
-            password_sign_in = current.has_password and (
-                current.login_name is not None
-                or (current.email is not None and current.email_verified)
-            )
-            if current.phone is None and not password_sign_in:
+            if not keeps_a_way_in(current, without="provider"):
                 return "last_method"
             await conn.execute(
                 "DELETE FROM agent_local_login_identities "
@@ -468,6 +472,36 @@ class CredentialsMixin:
             )
             await conn.execute(BUMP_VERSION_SQL, account_id)
             return "unlinked"
+
+    async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the account's phone number; what happened, as one word.
+
+        ``removed``; ``not_bound`` when it has none; ``last_method`` when it
+        would be left with no other way to sign in (the provider link, or a
+        password with a login name or a verified email); ``unavailable`` when
+        it is not active. Every other session ends, as when the provider is
+        unlinked: a session the number's codes opened cannot be told from the
+        rest, and an owner removes a number that may no longer be theirs
+        alone. ``keep_session_id`` stays signed in. The caller confirmed the
+        owner.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            current = await locked_account(conn, account_id)
+            if current.status != "active":
+                return "unavailable"
+            if current.phone is None:
+                return "not_bound"
+            if not keeps_a_way_in(current, without="phone"):
+                return "last_method"
+            await conn.execute(
+                "DELETE FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'phone'",
+                account_id,
+            )
+            await conn.execute(
+                REVOKE_OTHER_SESSIONS_SQL, account_id, "phone_removed", keep_session_id
+            )
+            await conn.execute(BUMP_VERSION_SQL, account_id)
+            return "removed"
 
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""

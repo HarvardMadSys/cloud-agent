@@ -268,14 +268,16 @@ PUBLIC_ROUTES = {
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
     ("POST", "/v1/auth/account/phone"): (
-        "identity only, re-read per request, the owner proves it again in the handler, "
-        "and a single-use code proves the number"
+        "identity only, re-read per request, and the owner proves it again in the handler"
+    ),
+    ("DELETE", "/v1/auth/account/phone"): (
+        "identity only, re-read per request, and the owner proves it again in the handler"
     ),
     ("POST", "/v1/auth/account/delete"): (
         "identity only, re-read per request, and the owner proves it again in the handler"
     ),
     ("DELETE", "/v1/auth/account/provider"): (
-        "identity only, re-read per request: removes a way in, never the last, and grants nothing"
+        "identity only, re-read per request, and the owner proves it again in the handler"
     ),
     ("POST", "/v1/auth/provider/start"): (
         "starts a sign-in before there is a session; its state is bound to this browser"

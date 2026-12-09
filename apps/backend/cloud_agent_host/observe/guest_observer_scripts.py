@@ -78,13 +78,14 @@ BEGIN_SCRIPT = STATUS_READER + (
     "print(json.dumps(fence, separators=(',', ':')))\n"
 )
 
-#: A member window's unread journal bytes: everything from the window's offset
-#: to the end, read only from a journal file whose own device and inode are
-#: still the cursor's, and never from behind that offset.
+#: A member window's unread journal bytes: from the window's offset towards
+#: the end, at most the limit given, read only from a journal file whose own
+#: device and inode are still the cursor's, and never from behind that offset.
+#: A longer backlog is read over several calls, each from where the last ended.
 WINDOW_DELTA_SCRIPT = (
     "import os, sys\n"
-    "filename, offset, expected_dev, expected_ino = sys.argv[1], int(sys.argv[2]), "
-    "int(sys.argv[3]), int(sys.argv[4])\n"
+    "filename, offset, expected_dev, expected_ino, limit = sys.argv[1], int(sys.argv[2]), "
+    "int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])\n"
     "with open(filename, 'rb', buffering=0) as handle:\n"
     "    journal = os.fstat(handle.fileno())\n"
     "    if (int(journal.st_dev) != expected_dev "
@@ -93,7 +94,8 @@ WINDOW_DELTA_SCRIPT = (
     "    if int(journal.st_size) < offset:\n"
     "        raise RuntimeError('observer journal is behind the read fence')\n"
     "    handle.seek(offset)\n"
-    "    sys.stdout.buffer.write(handle.read(max(0, int(journal.st_size) - offset)))\n"
+    "    count = max(0, min(int(journal.st_size) - offset, limit))\n"
+    "    sys.stdout.buffer.write(handle.read(count))\n"
 )
 
 #: A turn's whole close in one exec: the closing publication, a wait until the

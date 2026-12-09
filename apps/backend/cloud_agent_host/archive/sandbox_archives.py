@@ -417,7 +417,7 @@ class SandboxArchiveService:
             self._accepting = True
 
     def close(self) -> None:
-        """Reject new captures, drain admitted work, then close SDK pools."""
+        """Reject new captures, drain admitted work, then close the uploader."""
         with self._lock:
             if self._closed:
                 return

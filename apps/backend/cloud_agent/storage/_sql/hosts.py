@@ -264,6 +264,21 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
         hosts,
     )
     await cancel_enroll_tokens(conn, hosts)
+    await end_host_leases(conn, hosts)
+    await release_covered_sandboxes(conn, hosts)
+
+
+async def end_host_leases(conn: Any, hosts: list[str]) -> None:
+    """Bring forward the expiry of every lease the machines named ``hosts`` hold.
+
+    Their running attempts' and their hot residencies', so from this commit on
+    no fenced write, heartbeat, renewal or tool call succeeds for them: the
+    worker tokens and residency credentials those leases carry name no
+    machine, and only the lease ends what they open. Nothing is superseded or
+    released here; the reaper's next pass does that, as for any lapsed lease.
+    ``LEAST`` so an already-lapsed lease is never pushed back out. Callers
+    hold the rows :func:`lock_hosts_for_revocation` takes, in its order.
+    """
     await conn.execute(
         "UPDATE agent_attempts SET lease_expires_at = LEAST(lease_expires_at, NOW()) "
         "WHERE host_id = ANY($1::text[]) AND status = 'running'",
@@ -279,7 +294,6 @@ async def revoke_host_credentials(conn: Any, hosts: list[str]) -> None:
         """,
         hosts,
     )
-    await release_covered_sandboxes(conn, hosts)
 
 
 async def lock_revocation_rows(conn: Any, hosts: list[str]) -> None:

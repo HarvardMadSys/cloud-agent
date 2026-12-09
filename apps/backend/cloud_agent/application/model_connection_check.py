@@ -40,8 +40,6 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
-import os
-import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -70,10 +68,10 @@ from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.net_policy import (
-    EgressPolicy,
     EndpointRejected,
     check_addresses,
     dial_host,
+    protected_policy,
     validate_endpoint,
 )
 from cloud_agent.mcp.transports import pinned_transport
@@ -216,15 +214,6 @@ async def _system_resolve(host: str, port: int) -> list[str]:
     return [str(info[4][0]).split("%", 1)[0] for info in infos]
 
 
-def _extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
-    """The deployment's additions to the sandbox's protected space."""
-    networks = []
-    for item in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS") or ""):
-        if item:
-            networks.append(ipaddress.IPv4Network(item, strict=False))
-    return tuple(networks)
-
-
 async def guard_base_url(
     base_url: str,
     *,
@@ -233,12 +222,13 @@ async def guard_base_url(
     """Refuse a Base URL whose host a sandbox could not, or must not, reach.
 
     Every resolved address must pass the MCP connection policy (public only,
-    never metadata or platform ranges) and, for IPv4, the sandbox's protected
-    ranges; at least one must be IPv4. The dial that follows in this task is
-    pinned to the checked IPv4 addresses only.
+    never metadata, platform or the deployment's protected ranges) and, for
+    IPv4, the sandbox's protected ranges; at least one must be IPv4. The dial
+    that follows in this task is pinned to the checked IPv4 addresses only.
     """
+    policy = protected_policy()
     try:
-        endpoint = validate_endpoint(base_url, EgressPolicy())
+        endpoint = validate_endpoint(base_url, policy)
     except EndpointRejected:
         raise CheckStop("blocked_address") from None
     try:
@@ -246,10 +236,9 @@ async def guard_base_url(
     except (OSError, TimeoutError):
         raise CheckStop("unreachable") from None
     try:
-        check_addresses(endpoint.host, addresses, EgressPolicy())
-        extra = _extra_protected()
+        check_addresses(endpoint.host, addresses, policy)
         ipv4 = [
-            require_public_ipv4(address, extra)
+            require_public_ipv4(address, policy.protected)
             for address in addresses
             if ipaddress.ip_address(address).version == 4
         ]
@@ -258,7 +247,7 @@ async def guard_base_url(
     if not ipv4:
         raise CheckStop("blocked_address")
     # Pin the dial to the IPv4 addresses alone, which is all a sandbox reaches.
-    check_addresses(endpoint.host, ipv4, EgressPolicy())
+    check_addresses(endpoint.host, ipv4, policy)
 
 
 def _client(
@@ -816,11 +805,12 @@ async def bounded_get(
     return b"".join(chunks)
 
 
-def _models_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
+def listing_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
     """Where to list models, and how to authenticate, in the order to try.
 
     An OpenAI-style ``GET /models`` under the Base URL, then the way the
-    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``.
+    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``. The model
+    relay asks the same to learn whether the provider refuses a key itself.
     """
     return [
         (base_url + "/models", _bearer(api_key)),
@@ -856,7 +846,7 @@ async def discover_listing(
     the sign-in provider's secret (``application.kept_models``). Raises
     ``CheckStop``.
     """
-    attempts = _models_requests(base_url, api_key)
+    attempts = listing_requests(base_url, api_key)
     async with asyncio.timeout(_CONNECT_TIMEOUT_S + _READ_TIMEOUT_S):
         await guard_base_url(base_url, resolve=resolve)
         for position, (url, headers) in enumerate(attempts):
@@ -919,6 +909,7 @@ __all__ = [
     "discover_listing",
     "discover_models",
     "guard_base_url",
+    "listing_requests",
     "streamed_answer",
     "verify_model",
     "verify_models",

@@ -13,8 +13,10 @@ Refreshing reads the listing again with the stored key.
 
 The key is write-only, encrypted under the settings root key in a domain of
 its own, and leaves the control plane in no claim, residency, response, log
-or audit row: turns reach the provider through the model relay. Nothing here
-limits what an owner may use; the provider's own budget on the key does.
+or audit row: turns reach the provider through the model relay. It goes only
+to the Base URL it was saved with: an edit that changes the Base URL must
+send the key again. Nothing here limits what an owner may use; the
+provider's own budget on the key does.
 
 A new connection is disabled. A new Base URL, disabling and deleting close
 every member process still running on the old state. A new key does not: no
@@ -127,7 +129,8 @@ class OperatorModelConnectionUpdate(_Fields):
     """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.
 
     A new key or Base URL reads the provider's listing again and verifies
-    every model it lists before anything is saved.
+    every model it lists before anything is saved. A new Base URL needs
+    ``api_key`` sent with it, even when the key itself is unchanged.
     """
 
     name: str | None = Field(None, max_length=200)
@@ -421,17 +424,28 @@ async def update_connection(
 
     A new key or Base URL reads the provider's listing with it and verifies
     every model it lists; the edit is committed only if that passes and the
-    connection did not change meanwhile (409). A field sent with the value it
-    already has is not a change.
+    connection did not change meanwhile (409). A new Base URL is accepted only
+    with the key sent alongside it, the stored one included (422
+    ``operator_model_connection_key_required`` otherwise): the stored key is
+    never sent to an endpoint it was not saved with. A field sent with the
+    value it already has is not a change.
     """
     store = require_store(store)
     row = await _live(store, connection_id)
+    requested: dict[str, Any] = body.model_dump(exclude_unset=True, include={"name", "base_url"})
+    base_url = requested.get("base_url") or row["base_url"]
+    if base_url != row["base_url"] and body.api_key is None:
+        # Checked before any provider call: a different endpoint gets only a
+        # key the administrator entered for it.
+        raise _refused(
+            422,
+            "operator_model_connection_key_required",
+            "Enter the API key to save a changed Base URL.",
+        )
     new_key = (
         body.api_key if body.api_key is not None and not _same_key(row, body.api_key) else None
     )
-    requested: dict[str, Any] = body.model_dump(exclude_unset=True, include={"name", "base_url"})
     listed: list[ListedModel] | None = None
-    base_url = requested.get("base_url") or row["base_url"]
     if new_key is not None or base_url != row["base_url"]:
         _require_enabled()
         listed = await _listing(

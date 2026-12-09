@@ -33,6 +33,7 @@ from cloud_agent.storage._sql.runner_policy import (
 from cloud_agent.storage.host_settings_import import plan_settings_import
 from cloud_agent.storage.repositories.host_capacity import insert_capacity_history_point
 from cloud_agent.storage.repositories.host_pool._common import logger
+from cloud_agent.storage.repositories.host_pool.archive_access import ArchiveAccessMixin
 from cloud_agent.storage.repositories.host_pool.autoscaling import AutoscalingMixin
 from cloud_agent.storage.repositories.host_pool.enrollment import EnrollmentMixin
 from cloud_agent.storage.repositories.host_pool.hosts import HostAdminMixin
@@ -55,6 +56,7 @@ class PostgresHostPoolRepository(
     AutoscalingMixin,
     RuntimesMixin,
     SettingsMixin,
+    ArchiveAccessMixin,
 ):
     """The runner-host pool: enrollment, heartbeats, and placement."""
 

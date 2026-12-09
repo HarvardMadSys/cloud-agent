@@ -24,8 +24,10 @@ from cloud_agent_host.observe.resources import Sample
 from cloud_agent_host.observe.sandbox_resources import DockerResourceReading
 from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
+    DRAIN_REPLY_MAX_BYTES,
     DRAIN_SCRIPT,
     HOURLY_CAP,
+    MAX_DRAIN_BYTES,
     MAX_SEEN,
     OUTBOX_MAX,
     IncidentOutbox,
@@ -394,6 +396,34 @@ def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> N
     assert [json.loads(line)["seq"] for line in out[str(browser)]] == [2]
     assert [json.loads(line)["seq"] for line in out[str(slot)]] == [5]  # a new journal: all of it
     assert str(tmp_path / "x") not in out
+
+
+def test_a_drain_prints_no_more_than_its_budget_however_its_lines_escape(tmp_path: Path) -> None:
+    """A journal is the sandbox's to write: its lines' length is no bound on what they print.
+
+    Each of these characters is one in its line and twelve once printed.
+    """
+    slot = tmp_path / "slot.jsonl"
+    lines = [
+        json.dumps({"journal": "k", "seq": seq, "note": "\U0001f600" * 200}, ensure_ascii=False)
+        for seq in range(1, 3001)
+    ]
+    slot.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    request = {"journals": {str(slot): ["", 0]}, "budget": MAX_DRAIN_BYTES}
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", DRAIN_SCRIPT],
+        input=json.dumps(request).encode(),
+        capture_output=True,
+        check=True,
+    )
+
+    assert len(result.stdout) <= DRAIN_REPLY_MAX_BYTES
+    drained = [json.loads(line)["seq"] for line in json.loads(result.stdout)[str(slot)]]
+    # The oldest lines, in order, as many as the budget holds: the next drain
+    # starts after the last of them.
+    assert drained == list(range(1, len(drained) + 1))
+    assert len(drained) > 100
 
 
 def test_only_members_holding_a_slot_are_mapped() -> None:

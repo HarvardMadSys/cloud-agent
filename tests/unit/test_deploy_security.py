@@ -80,6 +80,32 @@ def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
     assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
 
 
+def test_publication_never_asks_for_or_names_a_self_hosted_pool() -> None:
+    """Its jobs hold publishing credentials; the pools' machines are shared and persist.
+
+    Without the pool choice, how many self-hosted runners are online cannot
+    move a publish job, and no label of theirs appears anywhere in the file.
+    `test_ci_workflow_policy.py` evaluates where each job and cell then runs.
+    """
+    workflow = yaml.safe_load((WORKFLOW_DIR / "publish.yml").read_text())
+    # Comments, the workflow's and its scripts', may say why; the jobs may not
+    # use any of these.
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "run" in step:
+                lines = str(step["run"]).splitlines()
+                step["run"] = [line for line in lines if not line.lstrip().startswith("#")]
+    document = json.dumps(workflow)
+    for marker in (
+        "runner-pools",
+        "RUNNER_POOLS_TOKEN",
+        "self-hosted",
+        "chameleon",
+        "image-verify",
+    ):
+        assert marker not in document, marker
+
+
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     job = workflow["jobs"]["kata"]
@@ -252,6 +278,30 @@ def test_every_docker_socket_holder_is_known_and_read_only(compose: dict) -> Non
     assert set(holders) == {"runner", "sandbox-manager"}, sorted(holders)
     for name, mounts in holders.items():
         assert all(m.endswith(":ro") for m in mounts), f"{name}: {mounts}"
+
+
+def test_the_host_credential_is_held_by_the_runner_and_read_by_the_archive_relay(
+    compose: dict,
+) -> None:
+    """The credential under the state root is the host's identity to the control plane.
+
+    The runner enrolled for it and keeps it. The archive relay reads it, and
+    cannot change it, to have the sandbox manager's archive requests signed:
+    it answers only the sandbox manager, on the stack's own network. No other
+    service mounts the directory; the sandbox manager gets the archive and
+    receipt children, never the parent the credential sits in.
+    """
+    root = "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}"
+    holders = {
+        name: mounts
+        for name, svc in compose["services"].items()
+        if (mounts := [m for m in _mounts(svc) if m.startswith(f"{root}:")])
+    }
+    assert holders == {"runner": [f"{root}:{root}"], "archive-relay": [f"{root}:{root}:ro"]}
+    relay = compose["services"]["archive-relay"]
+    assert relay["environment"]["AGENT_HOST_CREDENTIAL_FILE"] == f"{root}/credential"
+    assert relay["networks"] == ["internal"]
+    assert "ports" not in relay
 
 
 def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:

@@ -13,14 +13,17 @@ from __future__ import annotations
 import json
 import subprocess
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.unit.test_chat_sandbox import _inspect_payload, _spec as _chat_spec
 
-from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod
+from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
     CHAT_PROBE_LABEL,
+    CHAT_WORKDIR,
     ENVIRONMENT_TEST_LABEL,
     ChatSandboxManager,
     ChatSandboxSpec,
@@ -132,7 +135,7 @@ class _Docker:
         raise AssertionError(f"unmodelled docker command: {argv}")
 
     def capture(self, argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        """``subprocess.run`` for a bounded exec."""
+        """``capture_bounded`` for a bounded exec."""
         self.calls.append(list(argv))
         code, stderr = self._answer(argv)
         return subprocess.CompletedProcess(argv, code, b"", stderr.encode())
@@ -160,7 +163,7 @@ def _world(monkeypatch, *, runtime: str | None = None):
     manager = ChatSandboxManager(backend)
     docker = _Docker()
     monkeypatch.setattr(manager.exact, "run", docker.run)
-    monkeypatch.setattr(chat_sandbox_mod.subprocess, "run", docker.capture)
+    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", docker.capture)
     # The group network is not what these tests are about: its proof is the
     # one test_chat_group_network.py runs against a model of Docker.
     monkeypatch.setattr(
@@ -213,6 +216,36 @@ def test_without_a_proof_an_exec_still_inspects_first(monkeypatch):
 
     assert [argv[1] for argv in docker.calls] == ["container", "exec"]
     assert docker.targets() == ["container-one"]
+
+
+def test_exec_is_bound_to_the_inspected_container_and_workspace(monkeypatch):
+    spec = _chat_spec()
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    payload = _inspect_payload(spec, status="running", running=True)
+    calls: list[list[str]] = []
+
+    def fake_run(argv, **_kwargs):
+        calls.append(list(argv))
+        if argv[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout=payload, stderr="")
+        if argv[1] == "exec":
+            return SimpleNamespace(returncode=0, stdout=b"ok\n", stderr=b"")
+        raise AssertionError(argv)
+
+    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", fake_run)
+    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", fake_run)
+
+    result = manager.exec_capture(
+        spec,
+        ["git", "status", "--short"],
+        env={"SAFE": "1"},
+    )
+
+    assert result.stdout == b"ok\n"
+    exec_command = calls[-1]
+    assert exec_command[:2] == ["docker", "exec"]
+    assert exec_command[exec_command.index("--workdir") + 1] == CHAT_WORKDIR
+    assert exec_command[-4:] == ["sha256:container-one", "git", "status", "--short"]
 
 
 @pytest.mark.parametrize(

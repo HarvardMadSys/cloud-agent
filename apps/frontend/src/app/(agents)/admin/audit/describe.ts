@@ -216,6 +216,7 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   password_change: (who) => `${who} changed its password`,
   request_bind_email: (who) => `${who} asked to add an email address`,
   bind_phone: (who) => `${who} added a phone number`,
+  remove_phone: (who) => `${who} removed its phone number`,
   link_provider: (who) => `${who} linked a sign-in provider`,
   unlink_provider: (who) => `${who} unlinked a sign-in provider`,
   reclaim: (who) => `${who} was reclaimed with a password reset`,

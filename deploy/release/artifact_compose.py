@@ -54,9 +54,9 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
 #: Which release role supplies each service, per stack.
 #:
 #: One image answers several services on purpose — the runner image runs the
-#: sandbox manager, the tunnel image runs both tunnels — and the manifest carries
-#: one entry per role, so this table is what keeps "five roles" from becoming
-#: "six images and nine questions".
+#: sandbox manager and the archive relay, the tunnel image runs the tunnels —
+#: and the manifest carries one entry per role, so this table is what keeps
+#: "five roles" from becoming "six images and nine questions".
 STACKS: dict[str, dict[str, tuple[str, ...]]] = {
     "control-plane": {
         "control": (
@@ -70,7 +70,7 @@ STACKS: dict[str, dict[str, tuple[str, ...]]] = {
         "web": ("web",),
     },
     "host": {
-        "runner": ("runner", "sandbox-manager"),
+        "runner": ("runner", "sandbox-manager", "archive-relay"),
         "tunnel": ("mcp-tunnel", "control-plane-tunnel", "github-tunnel", "model-tunnel"),
     },
 }

@@ -90,12 +90,17 @@ _HOLDS_SLOT = frozenset({"starting", "live", "restarting"})
 
 BROWSER_JOURNAL = "/run/agent-browser/events.jsonl"
 MCP_SLOTS = "/run/agent-mcp-slots"
-#: The most one drain prints back.
+#: The most one drain prints back of the journals' lines, as it prints them.
 MAX_DRAIN_BYTES = 512 * 1024
+#: What a drain's exec may hold of stdout: its lines, and the paths they are
+#: listed under.
+DRAIN_REPLY_MAX_BYTES = MAX_DRAIN_BYTES + 64 * 1024
 
 #: Run as root in the ``agent`` group inside the sandbox: the journals are
 #: group-readable files in group-traversable directories. Reads the paths
-#: given on stdin from their cursors and prints the newer lines, bounded.
+#: given on stdin from their cursors and prints the newer lines, bounded. A
+#: line is charged what it takes once printed: JSON escapes a character the
+#: sandbox wrote to as many as twelve bytes, so its length alone is no bound.
 DRAIN_SCRIPT = r"""
 import json, sys
 request = json.loads(sys.stdin.read() or "{}")
@@ -116,7 +121,7 @@ for path, cursor in request.get("journals", {}).items():
                 continue
         except (ValueError, TypeError, AttributeError):
             continue
-        budget -= len(line) + 1
+        budget -= len(json.dumps(line)) + 2
         if budget < 0:
             break
         fresh.append(line)
@@ -695,6 +700,7 @@ def _json(raw: str | bytes | None) -> Any:
 
 
 __all__ = [
+    "DRAIN_REPLY_MAX_BYTES",
     "DRAIN_SCRIPT",
     "IncidentOutbox",
     "SandboxIncidents",

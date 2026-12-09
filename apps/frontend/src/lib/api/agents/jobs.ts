@@ -10,6 +10,14 @@ const API_BASE = config.apiBase;
 /** Server-side job states. The UI maps these onto its own display states. */
 export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
+/** A file the owner attached to a turn's message, under the chat's `/uploads`. */
+export interface AgentJobAttachmentApi {
+  id: number;
+  path: string;
+  content_type?: string;
+  size_bytes: number;
+}
+
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */
   thread_preview?: boolean;
@@ -40,6 +48,8 @@ export interface AgentJobApi {
   /** Null for a temporary workspace, which has no repository. */
   repo: string | null;
   task_prompt: string;
+  /** The files attached to this turn's message. */
+  attachments?: AgentJobAttachmentApi[];
   runtime: string;
   model: string;
   /** The owner's connection this turn runs on. */

@@ -48,6 +48,24 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 "This chat uses an environment of a team you are no longer a member of"
             )
 
+    async def require_binding_access(self, user_id: str, binding_id: str) -> None:
+        """Refuse a team binding whose owner is no longer the member who bound it.
+
+        What :meth:`get_environment_binding` checks before it hands values out,
+        for a path that hands none out itself but serves a process that holds
+        them: an open terminal's output and input.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT user_id, team_id, team_access_generation "
+                "FROM agent_environment_bindings WHERE id=$1 AND user_id=$2",
+                binding_id,
+                user_id,
+            )
+            if row is None:
+                raise EnvironmentNotFound("Binding not found")
+            await self._require_team_binding_access(conn, row)
+
     async def get_environment_binding(
         self,
         user_id: str,

@@ -52,7 +52,6 @@ from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.sign_in_provider import (
     CALLBACK_PATH,
     KEY_APPROVE,
-    LINK_STATE_PROVIDER,
     MAX_SUBJECT_CHARS,
     SIGN_IN_PROVIDER_SETTINGS,
     IdentityProvider,
@@ -82,7 +81,7 @@ logger = get_logger(__name__)
 Flow = Literal["sign_in", "link"]
 
 #: The ``agent_oauth_states.provider`` of each flow, apart from every other flow's.
-STATE_PROVIDERS: dict[Flow, str] = {"sign_in": "provider-sign-in", "link": LINK_STATE_PROVIDER}
+STATE_PROVIDERS: dict[Flow, str] = {"sign_in": "provider-sign-in", "link": "provider-link"}
 #: The audit actor of an approval that ``approve_new_accounts`` gives.
 PROVIDER_ACTOR = "sign-in-provider"
 #: How many links one account may start in an hour. Each that comes back makes

@@ -288,3 +288,55 @@ async def test_a_keystroke_first_resumes_a_settled_turns_terminals(store: FakeSt
     ]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
     assert store.workspace_start_fences == [workspace_id]
+
+
+async def test_a_member_who_left_the_team_keeps_no_terminal_but_may_close_it(
+    store: FakeStorage, monkeypatch
+):
+    """A terminal of a chat on a team's environment runs a shell holding the team's values.
+
+    Only opening one rechecked the owner's team access; its keystrokes, resizes,
+    list and stream did not, so a member removed from the team went on using the
+    shell they had open. Now each answers 409, as opening one does, and only the
+    kill, which ends that shell, is still the owner's to send.
+    """
+    sandbox_manager = _TerminalSessionSandboxManager()
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    app = _build_app(store)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _create_job(client)
+        workspace_id = _attach_shared_workspace(store, job_id)
+        claimed = await store.attempt_commands.claim_job(
+            worker_id="worker-1",
+            lease_ttl_seconds=60,
+            host="runner-test",
+            host_credential_hash="test-credential-hash",
+        )
+        assert claimed is not None
+        await store.attempt_commands.append_event(
+            attempt_id=claimed["attempt_id"],
+            lease_generation=claimed["lease_generation"],
+            event_type="lifecycle",
+            payload={"phase": "workspace_ready"},
+        )
+        store.jobs[job_id]["environment_binding_id"] = "aenvb_team"
+        assert (await client.get(f"/v1/agent/jobs/{job_id}/terminals")).status_code == 200
+        store.revoked_team_bindings = {"aenvb_team"}
+        sandbox_manager.calls.clear()
+
+        refused = [
+            await client.post(
+                f"/v1/agent/jobs/{job_id}/terminals/term_1/input", json={"data": "eA=="}
+            ),
+            await client.post(
+                f"/v1/agent/jobs/{job_id}/terminals/term_1/resize", json={"rows": 30, "cols": 100}
+            ),
+            await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
+            await client.get(f"/v1/agent/jobs/{job_id}/terminals/term_1/stream"),
+        ]
+        killed = await client.delete(f"/v1/agent/jobs/{job_id}/terminals/term_1")
+
+    assert [response.status_code for response in refused] == [409] * 4
+    assert all("no longer a member" in response.json()["detail"] for response in refused)
+    assert killed.status_code == 200
+    assert sandbox_manager.calls == [("delete", workspace_id, "term_1")]

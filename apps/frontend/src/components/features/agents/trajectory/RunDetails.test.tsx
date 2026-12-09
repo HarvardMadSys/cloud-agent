@@ -325,6 +325,11 @@ describe('RunDetails', () => {
       detail: 'Site misconfigured: no MCP relay is configured. Ask an administrator.',
       guidance: /An admin needs to finish setting up the site/,
     },
+    {
+      detail:
+        'Codex is not signed in to ChatGPT in this chat. Open this chat’s Terminal tab, choose Sign in to ChatGPT, finish signing in there, and send your message again. (subscription_sign_in_required)',
+      guidance: /Sign in from the failed message or from the chat’s Terminal tab/,
+    },
   ])('gives an actionable prerequisite instead of a retry for $detail', ({ detail, guidance }) => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(

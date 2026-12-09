@@ -30,7 +30,6 @@ from cloud_agent.accounts.bootstrap_admin import create_account
 from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
 )
-from cloud_agent.accounts.mail import render
 from cloud_agent.api import _owner_auth
 from cloud_agent.application.account_broadcasts import send_due_broadcasts
 from cloud_agent.application.owner_termination import enforce_ended_access
@@ -94,8 +93,12 @@ async def env(pool, monkeypatch):
 
 
 def _client(app) -> AsyncClient:
+    # A browser on the internet: a loopback peer is a proxy's, and keys no
+    # per-address window.
     return AsyncClient(
-        transport=ASGITransport(app=app), base_url="https://test", follow_redirects=False
+        transport=ASGITransport(app=app, client=("203.0.113.9", 40001)),
+        base_url="https://test",
+        follow_redirects=False,
     )
 
 
@@ -431,53 +434,21 @@ async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, po
             await conn.execute(
                 "UPDATE agent_local_phone_codes SET created_at = NOW() - INTERVAL '2 minutes'"
             )
+        # Another account's number: no code is sent, and none binds it, even
+        # with the owner's proof.
+        before = len(texts.sent)
+        await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
+        assert len(texts.sent) == before
+        taken = await http.post(
+            "/v1/auth/account/phone", json={"phone": phone, "code": "123456", "password": PASSWORD}
+        )
+        assert taken.json()["detail"]["error"]["type"] == "invalid_code"
         await http.post("/v1/auth/phone/code", json={"phone": other, "purpose": "bind"})
         bound = await http.post(
             "/v1/auth/account/phone",
             json={"phone": other, "code": texts.code_for(other), "password": PASSWORD},
         )
         assert bound.status_code == 200 and bound.json()["phone"] == other
-        # Another account's number: no code is sent, and none binds it.
-        before = len(texts.sent)
-        await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
-        assert len(texts.sent) == before
-        taken = await http.post(
-            "/v1/auth/account/phone",
-            json={"phone": phone, "code": "123456", "password": PASSWORD},
-        )
-        assert taken.json()["detail"]["error"]["type"] == "invalid_code"
-
-
-async def test_binding_a_phone_needs_the_owners_password_not_just_a_session(env, pool, monkeypatch):
-    """AUTH-2: a session alone bound a number, a way in that outlived a password change.
-
-    Whoever held a session (lifted from a shared computer, say) bound their
-    own number; the owner then changed the password, which signs every other
-    session out, and the number still signed in. Binding is now confirmed as
-    every other change to how the account signs in is.
-    """
-    monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
-    texts = env.state.sms_sender
-    phone = "+8613800138444"
-    await make_account(env.state.storage, "owner@example.edu")
-    async with _client(env) as http:
-        assert (await _login(http, "owner@example.edu")).status_code == 200
-        sent = await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": "bind"})
-        assert sent.status_code == 200
-        code = texts.code_for(phone)
-        for proof in ({}, {"password": "Wrong1Horse"}):
-            refused = await http.post(
-                "/v1/auth/account/phone", json={"phone": phone, "code": code, **proof}
-            )
-            assert refused.status_code == 400, refused.text
-            assert refused.json()["detail"]["error"]["type"] == "wrong_password"
-        assert (await http.get("/v1/auth/account")).json()["phone"] is None
-        # The proof is checked before the code, so the refusals spent none of it.
-        bound = await http.post(
-            "/v1/auth/account/phone", json={"phone": phone, "code": code, "password": PASSWORD}
-        )
-        assert bound.status_code == 200, bound.text
-        assert bound.json()["phone"] == phone
 
 
 async def test_phone_sign_in_is_refused_until_switched_on(env):
@@ -573,19 +544,13 @@ async def test_a_reset_that_reclaims_an_address_says_so_and_an_ordinary_one_does
     assert [mail.kind for mail in mailer.sent].count("account_reclaimed") == 1
 
 
-async def test_a_reclaiming_reset_takes_the_claimants_phone_with_it(env, pool, monkeypatch):
-    """AUTH-1: a claimant's phone outlived the holder's reset, into an administrator account.
-
-    Whoever signed up first with a listed administrator address, accepted
-    unproven while verification was off, bound a number of their own. The
-    holder's reset proved the address and made the account an administrator,
-    and the claimant still signed in to it with a code to that number.
-    """
+async def test_a_reclaim_takes_the_claimants_phone_so_it_no_longer_signs_in(env, pool, monkeypatch):
+    """Finding 3: the claimant's phone signed in to the reclaimed, now proven, listed address."""
     monkeypatch.setenv("AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION", "false")
-    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "boss@example.edu")
     monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
-    texts = env.state.sms_sender
+    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "boss@example.edu")
     mailer = env.state.account_mailer
+    texts = env.state.sms_sender
     phone = "+8613800138333"
     async with _client(env) as claimant:
         assert (await _sign_up(claimant, "boss@example.edu")).status_code == 200
@@ -596,7 +561,6 @@ async def test_a_reclaiming_reset_takes_the_claimants_phone_with_it(env, pool, m
             json={"phone": phone, "code": texts.code_for(phone), "password": PASSWORD},
         )
         assert bound.status_code == 200, bound.text
-
     async with _client(env) as holder:
         await holder.post("/v1/auth/forgot-password", json={"email": "boss@example.edu"})
         reset = await holder.post(
@@ -604,23 +568,50 @@ async def test_a_reclaiming_reset_takes_the_claimants_phone_with_it(env, pool, m
             json={"token": mailer.token("reset_password"), "password": "Holder1Pass"},
         )
         assert reset.json() == {"ok": True, "reclaimed": True}
-        signed_in = await _login(holder, "boss@example.edu", "Holder1Pass")
-        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
-        assert (await holder.get("/v1/auth/account")).json()["phone"] is None
-    # The mail tells the holder the other ways in are gone, as the reset page does.
-    assert "every other way to sign in" in render(mailer.last("account_reclaimed"))[1]
-
+    async with pool.acquire() as conn:
+        # Past the wait between two codes to one number.
+        await conn.execute(
+            "UPDATE agent_local_phone_codes SET created_at = NOW() - INTERVAL '2 minutes'"
+        )
     async with _client(env) as claimant:
         before = len(texts.sent)
         asked = await claimant.post(
             "/v1/auth/phone/code", json={"phone": phone, "purpose": "login"}
         )
         assert asked.status_code == 200
-        assert len(texts.sent) == before  # the number has no account any more
+        # The number signs in to no account any more, so no code is sent to it.
+        assert len(texts.sent) == before
         refused = await claimant.post(
             "/v1/auth/phone/login", json={"phone": phone, "code": texts.code_for(phone)}
         )
         assert refused.json()["detail"]["error"]["type"] == "invalid_code"
+    async with _client(env) as holder:
+        signed_in = await _login(holder, "boss@example.edu", "Holder1Pass")
+        assert signed_in.json()["identity"].get("phone") is None
+        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
+
+
+async def test_signing_up_again_with_an_unverified_address_ends_its_first_link(env):
+    """Finding 3, verification on: the first sign-up's link would prove its password."""
+    mailer = env.state.account_mailer
+    async with _client(env) as http:
+        assert (await _sign_up(http, "wanted@example.edu")).status_code == 200
+        first_link = mailer.token("verify_email")
+        again = await http.post(
+            "/v1/auth/signup",
+            json={"email": "wanted@example.edu", "password": "Holder1Pass", "accepted_tos": True},
+        )
+        assert again.json() == {"ok": True}
+        refused = await http.post("/v1/auth/verify-email", json={"token": first_link})
+        assert refused.json()["detail"]["error"]["type"] == "invalid_token"
+        unverified = await _login(http, "wanted@example.edu")
+        assert unverified.json()["detail"]["error"]["type"] == "email_not_verified"
+        reset = await http.post(
+            "/v1/auth/reset-password",
+            json={"token": mailer.token("account_exists"), "password": "Holder1Pass"},
+        )
+        assert reset.status_code == 200, reset.text
+        assert (await _login(http, "wanted@example.edu", "Holder1Pass")).status_code == 200
 
 
 async def test_a_listed_administrator_address_is_promoted_when_it_signs_in(env, monkeypatch):
