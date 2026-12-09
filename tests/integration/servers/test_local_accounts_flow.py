@@ -106,6 +106,7 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     first = await http.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
     )
+    pending = app.state.account_mailer.token("verify_email")
     again = await http.post(
         "/v1/auth/signup",
         json={"email": _EMAIL.upper(), "password": "Stranger1Pass", "accepted_tos": True},
@@ -113,10 +114,19 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
     assert first.json() == again.json() == {"ok": True}
     kinds = [mail.kind for mail in app.state.account_mailer.sent]
     assert kinds == ["verify_email", "account_exists"]
-    # The second sign-up changed nothing: only the mailbox can set a password.
-    await http.post(
-        "/v1/auth/verify-email", json={"token": app.state.account_mailer.token("verify_email")}
-    )
+    # A second sign-up for an address nobody has proven voids the link already
+    # mailed for it: whichever sign-up came first, the earlier link must not
+    # prove the address for whoever made it. The stranger's password never
+    # works, and the owner's works once the mailbox proves the address again.
+    refused = await http.post("/v1/auth/verify-email", json={"token": pending})
+    assert refused.status_code == 400
+    assert refused.json()["detail"]["error"]["type"] == "invalid_token"
+    assert (await _login(http, "Stranger1Pass")).status_code == 401
+    assert (await _login(http)).status_code == 403
+    await http.post("/v1/auth/resend-verification", json={"email": _EMAIL})
+    fresh = app.state.account_mailer.token("verify_email")
+    assert fresh != pending
+    assert (await http.post("/v1/auth/verify-email", json={"token": fresh})).json() == {"ok": True}
     assert (await _login(http, "Stranger1Pass")).status_code == 401
     assert (await _login(http)).status_code == 200
 
