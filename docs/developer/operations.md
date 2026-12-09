@@ -3403,20 +3403,26 @@ offered on a subscription.
    before opening a session`), and the turn fails the same way.
 2. In the chat's **Terminal** tab, the owner chooses **Sign in to Claude**,
    **Sign in to ChatGPT**, **Sign in to Grok**, **Sign in to Meta** or **Sign
-   in to Google**. A terminal opens that runs the CLI's own login command
-   (`claude auth login --claudeai`, `codex login --device-auth`, `grok login
-   --device-auth`, `muse login`, `agy acp --login`) as the chat's member, with
-   the member's own home: no shell, no environment and no credential of the
-   platform's. Claude Code prints a link and asks for the code claude.ai shows,
-   and Antigravity for the code Google shows; Codex, Grok Build and Muse Code
-   print a link and a one-time code.
-3. The owner sends their message again. The turn starts the CLI with no key,
-   Base URL, relay, meter or translator, and without any variable that would
-   outrank the login (an API key, a token, a cloud provider). The CLI reaches
-   its vendor with the login it holds. Grok Build also starts with its own lock,
-   `GROK_DISABLE_API_KEY_AUTH=1`, which refuses an API key whatever its
-   configuration says, and Muse Code with `--provider meta`, which keeps it on
-   Meta whatever its settings name.
+   in to Google**. The failed turn offers the same button, which opens that tab
+   with the sign-in started. A terminal opens that runs the CLI's own login
+   command (`claude auth login --claudeai`, `codex login --device-auth`, `grok
+   login --device-auth`, `muse login`, `agy acp --login`) as the chat's member,
+   with the member's own home: no shell, no environment and no credential of
+   the platform's. Claude Code prints a link and asks for the code claude.ai
+   shows, and Antigravity for the code Google shows; Codex, Grok Build and Muse
+   Code print a link and a one-time code.
+3. The owner sends their message again. After a sign-in started from the failed
+   turn, the page sends it once the login exits successfully: as the chat's
+   next turn, with the model, effort and skills the failed one had, and only
+   while the failed turn is still the chat's latest with nothing waiting behind
+   it. It leaves a goal round to its goal, and a message that carried files to
+   its owner, since each upload goes with one message only. The turn starts the
+   CLI with no key, Base URL, relay, meter or translator, and without any
+   variable that would outrank the login (an API key, a token, a cloud
+   provider). The CLI reaches its vendor with the login it holds. Grok Build
+   also starts with its own lock, `GROK_DISABLE_API_KEY_AUTH=1`, which refuses
+   an API key whatever its configuration says, and Muse Code with `--provider
+   meta`, which keeps it on Meta whatever its settings name.
 
 **Where the login is kept.** On the member's own tmpfs,
 `/run/agent-members/<slot>/logins/<sha256(chat)>`, which only the member's UID

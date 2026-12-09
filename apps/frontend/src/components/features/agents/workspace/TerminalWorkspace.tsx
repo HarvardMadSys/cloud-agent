@@ -71,6 +71,14 @@ interface TerminalWorkspaceProps {
    * that runs the agent's own login, as the chat's agent, in a terminal here.
    */
   signIn?: SubscriptionSignInTarget;
+  /**
+   * A sign-in the page asked for, such as the one on a turn that failed for
+   * want of it: started here once a terminal can open, then reported handled.
+   */
+  signInRequest?: number;
+  onSignInRequestHandled?: (request: number) => void;
+  /** A sign-in opened here succeeded: the login it runs exited 0. */
+  onSignedIn?: () => void;
 }
 
 export function TerminalWorkspace({
@@ -79,6 +87,9 @@ export function TerminalWorkspace({
   active,
   ready = true,
   signIn,
+  signInRequest,
+  onSignInRequestHandled,
+  onSignedIn,
 }: TerminalWorkspaceProps) {
   const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
@@ -105,6 +116,9 @@ export function TerminalWorkspace({
   jobIdRef.current = jobId;
   const mountedRef = useRef(false);
   const sectionRef = useRef<HTMLElement | null>(null);
+  // The sign-in terminals opened here, until they exit.
+  const signInIdsRef = useRef(new Set<string>());
+  const handledSignInRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -254,6 +268,7 @@ export function TerminalWorkspace({
         });
         return;
       }
+      if (signingIn) signInIdsRef.current.add(session.id);
       setSessions((current) => {
         const next = [...current, session];
         // The sandbox manager made room the same way: the oldest ended shells go first.
@@ -284,6 +299,18 @@ export function TerminalWorkspace({
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
   }
+
+  // A sign-in the page asked for starts once, as soon as a terminal can open.
+  const startSignIn = useRef(create);
+  startSignIn.current = create;
+  const offersSignIn = Boolean(signIn);
+  useEffect(() => {
+    if (signInRequest === undefined || handledSignInRef.current === signInRequest) return;
+    if (!offersSignIn || !canCreate || busy) return;
+    handledSignInRef.current = signInRequest;
+    onSignInRequestHandled?.(signInRequest);
+    void startSignIn.current('new', 0, true);
+  }, [signInRequest, offersSignIn, canCreate, busy, onSignInRequestHandled]);
 
   async function kill(terminalId: string) {
     if (busy) return;
@@ -320,7 +347,10 @@ export function TerminalWorkspace({
     setExitedIds((current) =>
       current.has(terminalId) ? current : new Set(current).add(terminalId),
     );
+    const signedIn = signInIdsRef.current.delete(terminalId);
     if (exitCode !== 0) return;
+    // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
+    if (signedIn) onSignedIn?.();
     // `exit` or Ctrl-D closes the terminal, as it would close a terminal
     // window. A shell that failed or was stopped stays open so its last
     // words can be read.

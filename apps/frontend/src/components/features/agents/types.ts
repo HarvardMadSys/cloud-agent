@@ -335,9 +335,13 @@ export interface AgentJob {
    * Why a failed turn failed, when the cause outlives the attempt: a follow-up
    * would meet it again, so the run guidance must not suggest one. A
    * `site_misconfigured` turn is the deployment's fault, which only an admin
-   * can clear, so it is shown as an alert rather than a run outcome.
+   * can clear, so it is shown as an alert rather than a run outcome. A
+   * `subscription_sign_in_required` turn found its agent not signed in to the
+   * owner's own subscription: its card offers the sign-in.
    */
-  failureCause?: 'repository_too_large' | 'site_misconfigured';
+  failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
+  /** How many files the owner attached to this turn's message; absent for none. */
+  attachmentCount?: number;
   repo: string;
   baseRef?: string;
   baseSha: string;

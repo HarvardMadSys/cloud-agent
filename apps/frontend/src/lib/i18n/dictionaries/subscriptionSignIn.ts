@@ -1,8 +1,8 @@
 // An agent on its owner's own vendor subscription: the new-task composer's
 // mode for it, how its models read in the pickers, and the sign-in that runs
 // the agent's own login in the chat's sandbox (the Terminal tab of the chat's
-// workspace), and the sign-ins a deployment keeps for the owner's chats
-// (Settings → Models).
+// workspace), the same sign-in offered on a turn that failed for want of it,
+// and the sign-ins a deployment keeps for the owner's chats (Settings → Models).
 
 export const subscriptionSignInEn = {
   'subscription.modeOffer': 'Have your own plan with an agent’s vendor?',
@@ -28,6 +28,15 @@ export const subscriptionSignInEn = {
     'Open the link it prints, sign in with your Meta account, and approve the code it shows.',
   'subscription.signInAntigravity':
     'Open the link it prints, sign in with your Google account, and paste the code Google shows into the terminal.',
+  'subscription.failedTitle': '{agent} is not signed in to {account} in this chat',
+  'subscription.failedResends': 'Sign in, and your message is sent again once you are signed in.',
+  'subscription.failedSendAgain': 'Sign in, then send your message again.',
+  'subscription.failedSendAgainFiles':
+    'Sign in, then send your message again, attaching its files again.',
+  'subscription.resendChanged':
+    'You are signed in. Your message was not sent again: the conversation has moved on since it failed.',
+  'subscription.resendFailed':
+    'You are signed in, but your message could not be sent again. Send it again.',
   'subscription.keptTitle': 'Sign-ins kept for your chats',
   'subscription.keptDescription':
     'You signed in to these with an agent’s own login in one of your chats. This service keeps that sign-in, encrypted, so that your other chats on the agent start signed in. Forget one to have it deleted: each chat that still holds it drops it when its agent next starts, and you sign in there again.',

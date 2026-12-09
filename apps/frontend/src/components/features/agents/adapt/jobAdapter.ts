@@ -229,6 +229,12 @@ function sameValue(left: unknown, right: unknown): boolean {
   );
 }
 
+/** How many files the owner attached to the turn's message, when it had any. */
+function attachmentFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount'> {
+  const count = job.attachments?.length ?? 0;
+  return count > 0 ? { attachmentCount: count } : {};
+}
+
 export function toDisplayJob(job: AgentJobApi, options: AdaptOptions = {}): AgentJob {
   return adaptJob(job, options);
 }
@@ -276,6 +282,7 @@ function adaptJob(
     conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
+    ...attachmentFields(job),
     // A temporary workspace has no repository; it is keyed and grouped under
     // the reserved project key instead (see `temporaryWorkspace`).
     repo: projectKey(job.repo),

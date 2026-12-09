@@ -225,6 +225,8 @@ export const trajectoryEn = {
   'runDetails.failureMissing':
     'The run stopped before it could finish. No failure details were recorded.',
   'runDetails.followUp': 'Review these details before sending a follow-up to try again.',
+  'runDetails.signInRequired':
+    'This chat’s agent is not signed in. Sign in from the failed message or from the chat’s Terminal tab.',
   'runDetails.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
   'runDetails.contextLost':
     'We couldn’t reconnect this chat. You can review its conversation and available files. Start a new chat to continue.',

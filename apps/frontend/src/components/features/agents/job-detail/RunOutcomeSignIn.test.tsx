@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { RUNNING_JOB } from '@/test/agentJobs';
+
+import { toDisplayJob } from '../adapt/jobAdapter';
+import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
+
+// A turn that failed because the chat's agent was not signed in to its owner's
+// own subscription offers the sign-in on its own card, and says what then
+// becomes of the message. `./useSignInAgain.test.tsx` covers what it does.
+
+const DETAIL =
+  "Codex is not signed in to ChatGPT in this chat. Open this chat's Terminal tab, choose " +
+  'Sign in to ChatGPT, finish signing in there, and send your message again. A sign-in ' +
+  "lasts while this chat's sandbox runs. (subscription_sign_in_required)";
+
+const FAILED = toDisplayJob(
+  { ...RUNNING_JOB, runtime: 'codex', state: 'failed', conversation_state: 'failed', detail: DETAIL },
+  {},
+);
+
+function signIn(resend: OutcomeSignIn['resend']): OutcomeSignIn {
+  return { agent: 'Codex', account: 'ChatGPT', resend, onSignIn: vi.fn() };
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('the card of a turn that failed for want of a sign-in', () => {
+  it('offers the sign-in, and says the message goes again by itself', () => {
+    const offer = signIn('auto');
+    render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={offer} />);
+    expect(screen.getByText('Codex is not signed in to ChatGPT in this chat')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sign in, and your message is sent again once you are signed in.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Run failed')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
+    expect(offer.onSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a message it cannot send again to its owner', () => {
+    render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={signIn('manual')} />);
+    expect(screen.getByText('Sign in, then send your message again.')).toBeInTheDocument();
+  });
+
+  it('asks for a message’s files to be attached again', () => {
+    render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} signIn={signIn('files')} />);
+    expect(
+      screen.getByText('Sign in, then send your message again, attaching its files again.'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the runner’s own words where this chat offers no sign-in', () => {
+    render(<OutcomeCard job={FAILED} onOpenDiff={vi.fn()} />);
+    expect(screen.getByText('Run failed')).toBeInTheDocument();
+    expect(screen.getByText(DETAIL)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
+  });
+
+  it('is not offered on a turn that failed for another reason', () => {
+    const other = toDisplayJob(
+      { ...RUNNING_JOB, state: 'failed', conversation_state: 'failed', detail: 'agent exited 1' },
+      {},
+    );
+    render(<OutcomeCard job={other} onOpenDiff={vi.fn()} signIn={signIn('auto')} />);
+    expect(screen.getByText('Run failed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sign in/ })).not.toBeInTheDocument();
+  });
+});

@@ -4,6 +4,7 @@ import type {
   ProvidedModelSourceApi,
   SubscriptionModelSourceApi,
 } from '@/lib/api/agents';
+import type { SubscriptionSignInTarget } from '../workspace/SubscriptionSignIn';
 
 // Models the deployment provides, as their owner-facing pages read them.
 //
@@ -98,6 +99,26 @@ export function chatSubscription(
  */
 export function keepsSignIn(config: AgentConfigApi | null, runtime: string): boolean {
   return (config?.kept_sign_in_runtimes ?? []).includes(runtime);
+}
+
+/**
+ * The sign-in a chat on its agent's own subscription offers: the agent, the
+ * account it signs in to, and whether the deployment keeps that sign-in for
+ * the owner's other chats. None for a chat on a model connection.
+ */
+export function chatSignIn(
+  config: AgentConfigApi | null,
+  connectionId: string | null | undefined,
+  runtime: string | null | undefined,
+): SubscriptionSignInTarget | undefined {
+  const source = chatSubscription(config, connectionId, runtime);
+  if (!source || !runtime) return undefined;
+  return {
+    account: source.name,
+    agent: source.agent,
+    runtime,
+    kept: keepsSignIn(config, runtime),
+  };
 }
 
 /** The provided sources on offer; none where model connections are switched off. */

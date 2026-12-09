@@ -209,17 +209,114 @@ function SiteMisconfiguredAlert({
   );
 }
 
+/** The sign-in a turn that failed for want of it offers on its card. */
+export interface OutcomeSignIn {
+  agent: string;
+  account: string;
+  /**
+   * What becomes of the message: sent again by itself once the owner is
+   * signed in, or left for them to send again, with its files when it had any.
+   */
+  resend: 'auto' | 'manual' | 'files';
+  onSignIn: () => void;
+}
+
+const RESEND_NOTES = {
+  auto: 'subscription.failedResends',
+  manual: 'subscription.failedSendAgain',
+  files: 'subscription.failedSendAgainFiles',
+} as const;
+
+/**
+ * A turn whose agent was not signed in to its owner's own subscription. The
+ * card offers the sign-in itself, which opens the chat's Terminal tab with the
+ * agent's own login running, and says what then becomes of the message.
+ */
+function SignInRequiredCard({
+  job,
+  signIn,
+  onOpenDiff,
+}: {
+  job: AgentJob;
+  signIn: OutcomeSignIn;
+  onOpenDiff: () => void;
+}) {
+  const t = useT();
+  return (
+    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+            {t('subscription.failedTitle', { agent: signIn.agent, account: signIn.account })}
+          </p>
+          <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+            {t(RESEND_NOTES[signIn.resend])}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={signIn.onSignIn}
+          className="rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-1.5 text-[13px] font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white"
+        >
+          {t('subscription.signIn', { account: signIn.account })}
+        </button>
+        <RunActions job={job} onOpenDiff={onOpenDiff} />
+      </div>
+    </div>
+  );
+}
+
+/** A turn that failed or was stopped: why, and what the owner can do next. */
+function StoppedOutcome({
+  job,
+  onOpenDiff,
+  signIn,
+}: {
+  job: AgentJob;
+  onOpenDiff: () => void;
+  signIn?: OutcomeSignIn;
+}) {
+  const runNote = ownerRunNote(job);
+  if (job.failureCause === 'site_misconfigured') {
+    return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
+  }
+  if (job.failureCause === 'subscription_sign_in_required' && signIn) {
+    return <SignInRequiredCard job={job} signIn={signIn} onOpenDiff={onOpenDiff} />;
+  }
+  return (
+    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
+            {job.state === 'failed' ? 'Run failed' : 'Run stopped'}
+          </p>
+          {runNote ? (
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
+              {runNote}
+            </p>
+          ) : null}
+          <RunGuidance job={job} />
+        </div>
+        <RunActions job={job} onOpenDiff={onOpenDiff} />
+      </div>
+    </div>
+  );
+}
+
 export function OutcomeCard({
   job,
   onOpenDiff,
   onReview,
   onWatchPr,
+  signIn,
   firstRun = false,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** The sign-in a turn that failed for want of it offers, when this chat can. */
+  signIn?: OutcomeSignIn;
   firstRun?: boolean;
 }) {
   if (job.state === 'running' || job.state === 'queued') return null;
@@ -255,26 +352,5 @@ export function OutcomeCard({
       </div>
     );
   }
-  const runNote = ownerRunNote(job);
-  if (job.failureCause === 'site_misconfigured') {
-    return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
-  }
-  return (
-    <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {job.state === 'failed' ? 'Run failed' : 'Run stopped'}
-          </p>
-          {runNote ? (
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">
-              {runNote}
-            </p>
-          ) : null}
-          <RunGuidance job={job} />
-        </div>
-        <RunActions job={job} onOpenDiff={onOpenDiff} />
-      </div>
-    </div>
-  );
+  return <StoppedOutcome job={job} onOpenDiff={onOpenDiff} signIn={signIn} />;
 }
