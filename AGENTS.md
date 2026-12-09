@@ -220,7 +220,8 @@ process.
 **Host.** A machine in the pool running the host agent. It registers with a
 one-time enrollment token, heartbeats, and claims jobs it has the capacity and
 capabilities for. Hosts are added and removed without redeploying the control
-plane.
+plane. Enrolling a name again replaces its credential and, as removing a host
+does, ends the leases of every turn and residency the machine it replaced held.
 
 **Sandbox.** A sandbox group is one retained container and its workspace. Each
 chat is a member with its own native session and CLI process; Fork adds a
