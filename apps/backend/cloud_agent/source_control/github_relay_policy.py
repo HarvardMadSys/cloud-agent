@@ -16,9 +16,9 @@ deleting a branch or a tag, or pushing or creating any ref but a branch
 (:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
 allowlist does not hold (``_WRITE_ALLOWLIST``); a read of the repository's
 administration and secrets, or of its security alerts and advisories
-(``_DENIED_READS``); an API path with an empty segment or a backslash, which
-GitHub could route differently from these rules; and anything but git's smart
-HTTP protocol at its Git address.
+(``_DENIED_READS``); an API path with an empty segment or a backslash, and any
+path with a control character, which GitHub could route differently from these
+rules; and anything but git's smart HTTP protocol at its Git address.
 
 The repository check is the whole reason the user's token may be used here.
 GitHub cannot narrow a user token to one repository, so this module does.
@@ -27,6 +27,7 @@ GitHub cannot narrow a user token to one repository, so this module does.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import parse_qs
@@ -170,6 +171,17 @@ def _denied_read(rest: str) -> str | None:
     return next((reason for denied, reason in _DENIED_READS if denied.match(rest)), None)
 
 
+def _as_lenient_router_reads(rest: str) -> str:
+    """``rest`` as a router would read it that trims a segment and drops its ``;`` parameters.
+
+    GitHub's router most likely answers ``hooks%20`` or ``hooks;x`` with a 404,
+    but these rules must not depend on that, so a path is also read this way.
+    Whitespace and ``;`` themselves are not refused: a label (``good first
+    issue``), a file in the contents API and a branch (``a;b``) may hold them.
+    """
+    return "/".join(segment.split(";", 1)[0].strip() for segment in rest.split("/"))
+
+
 #: Non-repository endpoints answered with the owner's token: who am I, and how
 #: much quota is left. ``gh`` asks both before it does anything.
 _ACCOUNT_READS = frozenset({"/user", "/rate_limit"})
@@ -190,6 +202,11 @@ def decide(*, host: str, method: str, path: str, query: str, session_repo: str |
     conversation without a repository, which therefore never speaks as anyone.
     """
     method = method.upper()
+    if any(unicodedata.category(char) == "Cc" for char in path):
+        # No name GitHub routes by holds one. A server that drops one reads
+        # ``hoo\x00ks`` as ``hooks``, and the rules' ``$`` matches before a
+        # final line feed, which GitHub would then receive.
+        return Decision(Outcome.REFUSE, "a control character in a path is not relayed")
     if host == WEB_HOST:
         return _decide_web(method=method, path=path, query=query, session_repo=session_repo)
     if host == API_HOST:
@@ -227,7 +244,8 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
     if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
         return Decision(Outcome.ANONYMOUS)
     rest = match["rest"] or ""
-    if "//" in rest:
+    lenient = _as_lenient_router_reads(rest)
+    if "//" in rest or "//" in lenient:
         # GitHub's router collapses an empty segment, so ``//hooks`` would reach
         # ``/hooks`` there while matching nothing denied here.
         return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
@@ -238,7 +256,7 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         # names cannot hold one, so this is every backslash in the path.
         return Decision(Outcome.REFUSE, "a backslash in a path is not relayed")
     if method in {"GET", "HEAD"}:
-        refusal = _denied_read(rest)
+        refusal = _denied_read(rest) or _denied_read(lenient)
         if refusal is not None:
             return Decision(Outcome.REFUSE, refusal)
         return Decision(Outcome.CREDENTIAL)

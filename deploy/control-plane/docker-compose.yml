@@ -411,7 +411,8 @@ services:
   #
   # It terminates TLS for github.com and api.github.com with a certificate
   # this deployment's own CA signs (deploy/control-plane/github-relay-certs.sh);
-  # sandboxes trust that CA for those two names only. Behind a profile:
+  # sandboxes trust that CA for github.com and the names under it, which its
+  # name constraint admits, and its key stays offline. Behind a profile:
   # `COMPOSE_PROFILES=github-relay` turns it on, together with the host's
   # github-tunnel and AGENT_SANDBOX_GITHUB_RELAY_CA_FILE.
   github-relay:

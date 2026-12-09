@@ -1324,8 +1324,9 @@ conversation's repository, and the reads of `/user` and `/rate_limit` that `gh`
 makes first, with the owner's GitHub App user token, and any other request with
 no credential. It refuses GraphQL, which can name any repository, and a path
 that GitHub could route differently from how the relay reads it: one with a dot
-segment, or with an escaped character in the segments that name a repository.
-In the conversation's repository it also refuses:
+segment, a fragment or a control character, or with an escaped character in the
+segments that name a repository. In the conversation's repository it also
+refuses:
 
 - deleting a branch or a tag, and pushing or creating any ref that is not a
   branch;
@@ -1337,19 +1338,36 @@ In the conversation's repository it also refuses:
   dispatching a workflow is not;
 - reads of the repository's administration, its secrets, variables and
   secret-scanning alerts, and its unpublished vulnerability data: security
-  advisories, code scanning, Dependabot and vulnerability alerts;
+  advisories, code scanning, Dependabot and vulnerability alerts, also when
+  whitespace or a `;` parameter sits beside the name;
 - an API path with an empty segment or a backslash, and anything but git's
   smart HTTP protocol at the repository's Git address.
+
+Reviewing a pull request is on the allowlist, approving and dismissing reviews
+included. Accepted: an agent can therefore approve, or dismiss a review of, any
+pull request in the conversation's repository as its owner, another person's
+included, which satisfies a required approval wherever the owner's counts
+([AGENTS.md §7](../../AGENTS.md#github)).
 
 A pull request it sees created is recorded for the conversation. The control
 plane renews the owner's token, so a long turn does not outlive it.
 
+The relay keeps 1,000 connections to GitHub, and a request holds one until its
+answer has been relayed. Each chat may have 32 requests at GitHub at once, and
+the requests that present no placeholder (git's first try at any repository,
+and requests with a token the sandbox brought itself) may have 500 together,
+since nothing tells their sandboxes apart. A request past either, or past the
+1,000, is answered `429` with `Retry-After: 5` at once.
+
 To turn it on:
 
 1. Run `deploy/control-plane/github-relay-certs.sh <dir>`. Keep `ca.key`
-   offline; give `relay.pem` and `relay.key` to the control plane
-   (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem` to every host
-   (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
+   offline, or delete it: nothing at runtime needs it, and rotating makes a new
+   CA. The CA is name-constrained to `github.com` and `api.github.com`, which,
+   as DNS name constraints do, admits every name under `github.com` as well,
+   so whoever holds `ca.key` could sign for any of them. Give `relay.pem` and
+   `relay.key` to the control plane (`AGENT_GITHUB_RELAY_TLS_DIR`) and `ca.pem`
+   to every host (`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`).
 2. Give `relay.key` to the relay's user. The `github-relay` container runs as
    uid 10001 and reads the directory through a read-only bind mount, which keeps
    host ownership, so a key the operator owns at `0600` fails with

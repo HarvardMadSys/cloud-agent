@@ -295,14 +295,17 @@ the residency serves a running turn, the relay sends requests about the
 conversation's repository, and reads of `/user` and `/rate_limit`, with the
 owner's GitHub user token, and any other request with no credential. It
 refuses GraphQL, and a path GitHub could route differently from how the relay
-reads it: one with a dot segment, or with an escaped character in the segments
-that name a repository. In the conversation's repository it also refuses
-branch deletion and tags; any other API write it does not list; reads of the
-repository's administration, its secrets, variables and secret-scanning
-alerts, and its unpublished vulnerability data (security advisories, code
-scanning, Dependabot and vulnerability alerts); an API path with an empty
-segment or a backslash; and anything but git's smart HTTP protocol at its Git
-address. Commits are authored as the owner; the owner's token and refresh
+reads it: one with a dot segment, a fragment or a control character, or with
+an escaped character in the segments that name a repository. In the
+conversation's repository it also refuses branch deletion and tags; any other
+API write it does not list; reads of the repository's administration, its
+secrets, variables and secret-scanning alerts, and its unpublished
+vulnerability data (security advisories, code scanning, Dependabot and
+vulnerability alerts), also with whitespace or a `;` parameter beside the
+name; an API path with an empty segment or a backslash; and anything but git's
+smart HTTP protocol at its Git address. A chat may have 32 requests at GitHub
+at once, and requests without a placeholder 500 together; past either, the
+relay answers 429 at once. Commits are authored as the owner; the owner's token and refresh
 token, and the App's private key, stay in the control plane. Nothing on the
 platform scans what goes through the relay: branch protection, GitHub's push
 protection and the repository's CI still apply
@@ -316,6 +319,12 @@ whatever secrets and token permissions those workflows give it, so deploy
 credentials belong in protected environments. An administrator who grants the
 App `workflows` themselves accepts that a sandbox can then run any workflow it
 writes with the repository's secrets.
+
+Accepted: reviewing a pull request is on the relay's allowlist, approving and
+dismissing reviews included, so an agent can approve, or dismiss a review of,
+any pull request in the conversation's repository as its owner, another
+person's included. Where the owner's approval counts toward required reviews,
+an agent's approval satisfies them.
 
 ### Owner environment credentials
 

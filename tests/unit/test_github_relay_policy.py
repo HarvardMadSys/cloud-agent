@@ -226,6 +226,85 @@ def test_a_backslash_in_a_path_is_refused(method, path):
     assert decision.reason == "a backslash in a path is not relayed"
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        # Whitespace or ``;`` parameters beside a denied word, as a router that
+        # trims a segment, or drops its parameters, would read them.
+        "/repos/owner/repo/hooks ",
+        "/repos/owner/repo/ hooks",
+        "/repos/owner/repo/hooks;x",
+        "/repos/owner/repo/hooks;/1",
+        "/repos/owner/repo/hooks.json ",
+        "/repos/owner/repo/actions/secrets\u00a0",
+        "/repos/owner/repo/actions;x/secrets",
+        "/repos/owner/repo/branches/main/protection ",
+        "/repos/owner/repo/branches/main/protection;x/required_status_checks",
+        "/repos/owner/repo/dependabot /alerts",
+    ],
+)
+def test_a_denied_read_with_whitespace_or_parameters_beside_its_word_is_refused(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason.endswith("are not relayed")
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/repos/owner/repo/ /hooks",
+        "/repos/owner/repo/pulls/;x/7",
+        "/repos/owner/repo/actions/ /secrets",
+    ],
+)
+def test_a_segment_only_a_lenient_router_would_drop_is_an_empty_one(path):
+    decision = _api("GET", path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "an empty path segment is not relayed"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/repos/owner/repo/hoo\x00ks"),
+        ("GET", "/repos/owner/repo/hooks\t"),
+        ("GET", "/repos/owner/repo/hooks\x85"),
+        ("GET", "/repos/owner/repo/contents/a\nb"),
+        # The rules' ``$`` matches before a final line feed.
+        ("GET", "/repos/owner/repo/pulls\n"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/a\x7fb"),
+    ],
+)
+def test_a_control_character_in_a_path_is_refused(method, path):
+    """No name GitHub routes by holds one, and a server that drops one reads another name."""
+    decision = _api(method, path)
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a control character in a path is not relayed"
+
+
+def test_a_control_character_in_a_git_path_is_refused():
+    decision = _web("GET", "/owner/repo.git/info/refs\n", query="service=git-upload-pack")
+    assert decision.outcome is Outcome.REFUSE
+    assert decision.reason == "a control character in a path is not relayed"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        # A label, a file and a branch may hold a space or a ``;``.
+        ("DELETE", "/repos/owner/repo/issues/1/labels/good first issue"),
+        ("POST", "/repos/owner/repo/issues/1/labels"),
+        ("GET", "/repos/owner/repo/labels/good first issue"),
+        ("GET", "/repos/owner/repo/contents/docs/My Notes; draft.md"),
+        ("GET", "/repos/owner/repo/branches/fix;semicolon"),
+        ("PATCH", "/repos/owner/repo/git/refs/heads/fix;semicolon"),
+        ("GET", "/repos/owner/repo/contents/hooks /x.md"),
+    ],
+)
+def test_whitespace_and_parameters_elsewhere_still_speak_as_the_owner(method, path):
+    assert _api(method, path).outcome is Outcome.CREDENTIAL
+
+
 def test_graphql_is_refused_with_the_rest_alternative():
     decision = _api("POST", "/graphql")
     assert decision.outcome is Outcome.REFUSE
