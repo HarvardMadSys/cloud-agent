@@ -146,6 +146,23 @@ async def test_two_accounts_racing_for_one_number_bind_it_once(storage):
     assert not await storage.local_accounts.bind_phone(account_id=owner, phone="+8613800138009")
 
 
+async def test_one_account_racing_to_bind_two_numbers_keeps_one(storage):
+    """The binding locks the account and reads it afresh, and an account holds one number."""
+    account_id = await make_account(storage, "racer@example.edu")
+    numbers = ("+8613800138010", "+8613800138011")
+    results = await asyncio.gather(
+        *(
+            storage.local_accounts.bind_phone(account_id=account_id, phone=number)
+            for number in numbers
+        )
+    )
+    assert sorted(results) == [False, True]
+    owners = [await storage.local_accounts.identifier_owner("phone", number) for number in numbers]
+    assert sorted(owners, key=lambda owner: owner is None) == [account_id, None]
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None and record.phone == numbers[results.index(True)]
+
+
 async def test_removing_a_number_frees_it_and_ends_every_other_session(storage, pool):
     accounts = storage.local_accounts
     account_id = await make_account(storage, "numbered@example.edu")
