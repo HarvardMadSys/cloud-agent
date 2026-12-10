@@ -433,10 +433,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           enabled={hasAgentPermission(state.user?.agent_access, 'agent.use')}
         >
           <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            {/* `not-sr-only`, which shows the link on focus, also sets its
+                padding to 0, so the padding comes with the focus too. */}
             <a
               href="#agents-workspace"
               onClick={closeMobileSidebar}
-              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface px-4 py-3 font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3"
+              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
             >
               {t('nav.skipToWorkspace')}
             </a>
