@@ -1,6 +1,8 @@
 'use client';
 
-import { useT } from '@/components/providers';
+// From its own module, not the providers index: the task page's tests mock the
+// index with only the session in it, and they render this button.
+import { useT } from '@/components/providers/LocaleProvider';
 import { say } from '@/lib/i18n/translate';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
