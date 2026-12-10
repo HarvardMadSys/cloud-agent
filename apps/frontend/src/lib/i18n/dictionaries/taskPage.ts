@@ -45,6 +45,10 @@ export const taskPageEn = {
   'transcript.compact': 'Compact',
   'transcript.standard': 'Standard',
   'transcript.detailed': 'Detailed',
+  // A long conversation opens on its latest turns; older ones load on request.
+  'transcript.loadOlder': 'Load older conversation history',
+  'transcript.loadingOlder': 'Loading history…',
+  'transcript.olderFailed': 'Could not load older history',
   'transcript.viewExecution': 'View execution',
   'transcript.showProcess': 'Show process ({count})',
   'transcript.hideProcess': 'Hide process ({count})',
@@ -209,6 +213,12 @@ export const taskPageEn = {
   'terminal.starting': 'Starting…',
   'terminal.note':
     'Changes appear in Git and Files, but do not automatically update an existing pull request.',
+  // Shown in the terminal itself, around the shell's own output, or in its place.
+  'terminal.inputFailed': 'Could not send terminal input',
+  'terminal.streamLost': 'Terminal stream disconnected',
+  'terminal.truncated': '[Earlier output truncated]',
+  'terminal.processExited': '[process exited with code {code}]',
+  'terminal.runtimeFailed': 'Could not load terminal',
 
   'gitPanel.region': 'Git workspace',
   'gitPanel.unavailable': 'Unavailable',

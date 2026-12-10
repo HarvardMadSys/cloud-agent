@@ -5,7 +5,6 @@ import { useApplePlatform } from '@/components/features/settings/keyboardShortcu
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
-import { failureText } from '@/lib/utils/errors';
 import { Suspense, useId, useState, type FormEvent, type RefObject } from 'react';
 import { ComposerCommandMenu } from '../composer/ComposerCommandMenu';
 import { ComposerDialogLoading } from '../composer/ComposerDialogLoading';
@@ -308,8 +307,10 @@ export function JobComposer({
                 setReadingFiles(true);
                 void filesFromDataTransfer(event.dataTransfer)
                   .then(attachments.add)
-                  .catch((cause: unknown) => {
-                    setActionError(failureText(cause, 'Could not read dropped files'));
+                  .catch(() => {
+                    // The browser could not list what was dropped: its words
+                    // for that are its own, not the reader's.
+                    setActionError(t('attach.dropFailed'));
                   })
                   .finally(() => setReadingFiles(false));
               }}

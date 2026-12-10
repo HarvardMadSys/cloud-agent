@@ -3,6 +3,8 @@
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useEffect, useState } from 'react';
+import { useT } from '@/components/providers';
+import { say } from '@/lib/i18n/translate';
 import {
   deleteSkill,
   getSkill,
@@ -222,6 +224,7 @@ type DialogState =
 
 /** Personal instruction library, directly below MCP on the Integrations page. */
 export function SkillsSection() {
+  const t = useT();
   const { skills, setSkills, loading, error, reload } = useSkillLibrary();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -304,7 +307,7 @@ export function SkillsSection() {
           {notice}
         </p>
       ) : null}
-      <SkillErrorMessage message={mutationError ?? error} />
+      <SkillErrorMessage message={mutationError ?? (error && say(t, error))} />
       {error ? (
         <button
           type="button"

@@ -55,7 +55,8 @@ const receiptStorageKey = (userId: string) =>
 
 /**
  * A title for a conversation the notice could not look up: its own, else its
- * repository, else — a temporary workspace has none — its first line.
+ * repository, else — a temporary workspace has none — its first line. Without
+ * any, it is empty, and the notification names it in the reader's language.
  */
 type WatchedJob = AgentJobApi | AgentNotificationJobApi;
 
@@ -63,7 +64,7 @@ function fallbackTitle(job: WatchedJob): string {
   return (
     job.title ||
     job.repo ||
-    ('task_prompt' in job ? job.task_prompt.split('\n')[0].slice(0, 80) : 'Agent task')
+    ('task_prompt' in job ? job.task_prompt.split('\n')[0].slice(0, 80) : '')
   );
 }
 
@@ -677,7 +678,7 @@ export function AgentNotifications() {
         return false;
       try {
         const notification = new Notification(t(`notifications.${notice.kind}`), {
-          body: notice.title,
+          body: notice.title || t('notifications.untitled'),
           tag: notice.key,
         });
         const recipient = state.user?.id;
