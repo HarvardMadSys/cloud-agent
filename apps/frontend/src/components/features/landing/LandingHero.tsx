@@ -239,7 +239,7 @@ export function LandingHero({
             href={COURSE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="ui-focus-ring whitespace-nowrap rounded-sm text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+            className="whitespace-nowrap hover:underline focus-visible:underline"
           >
             {t('landing.ledeLink')}
           </a>
