@@ -3,6 +3,8 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
+import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
@@ -39,7 +41,6 @@ const demo = () => screen.getByRole('group', { name: /Cloud Agent/ });
 const row = () => demo().querySelector('[data-demo="pr-row"]');
 const message = () => demo().querySelector('[data-demo="message"]');
 const composer = () => demo().querySelector('[data-demo="composer"]');
-const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 /** A chosen example starts asking once the old one has faded out and the new one settled. */
 const CHOSEN_STARTS = 700;
@@ -75,10 +76,12 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(0);
 
-    const hero = screen.getByRole('region', { name: /Run a task/ });
+    const hero = screen.getByRole('region', { name: /Agents learn/ });
     expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Run a task.See the diff.',
+      'Agents learn.So do you.',
     );
+    // With no organization configured, the line above the headline says what the product is.
+    expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
     );
@@ -156,51 +159,17 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
   });
 
-  it('rewrites a short draft into a full prompt, which is what is sent', async () => {
-    render(<LandingPage />);
-    await advance(2000);
-    const second = EXAMPLES[1];
-    fireEvent.click(screen.getByRole('button', { name: 'Rewrite prompt' }));
-    const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
-    const done = beatTime(1, (patch) => patch.rewrite === 'done');
-
-    // The draft is typed in full, and Rewrite prompt is not pressed yet.
-    await advance(CHOSEN_STARTS + pressed - 150);
-    expect(composer()).toHaveTextContent(second.draft ?? '');
-    expect(rewrite()).toHaveAttribute('data-state', 'idle');
-
-    await advance(150 + 170 + 100);
-    expect(rewrite()).toHaveAttribute('data-state', 'busy');
-    expect(rewrite()).toHaveTextContent('Rewriting…');
-
-    await advance(done - pressed - 170);
-    expect(rewrite()).toHaveAttribute('data-state', 'done');
-    expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
-    expect(composer()).toHaveTextContent('Objective: after sign-in');
-    expect(composer()).toHaveTextContent('Success criteria: tests cover both cases.');
-    // Nothing is sent until the rewrite has been read.
-    expect(message()).toHaveAttribute('data-in', 'false');
-
-    await advance(stageDuration(second, 0) - done + 300);
-    expect(message()).toHaveAttribute('data-in', 'true');
-    expect(message()).toHaveTextContent(
-      'Objective: after sign-in, return people to the page they asked for. Requirements:',
-    );
-    expect(message()).not.toHaveTextContent(second.draft ?? '');
-    expect(rewrite()).toHaveAttribute('data-state', 'idle');
-  });
-
   it('lights the suggestion while the example that follows it is typed', async () => {
     render(<LandingPage />);
     await advance(2000);
-    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
-    const focused = beatTime(2, (patch) => patch.focus === true);
+    fireEvent.click(screen.getByRole('button', { name: 'Agentability' }));
+    const focused = beatTime(1, (patch) => patch.focus === true);
 
     await advance(CHOSEN_STARTS + focused + 600);
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
     expect(composer()).toHaveTextContent('Pull');
 
-    await advance(stageDuration(EXAMPLES[2], 0) - focused);
+    await advance(stageDuration(EXAMPLES[1], 0) - focused);
     expect(message()).toHaveTextContent('test that it gives up after 3 attempts');
     expect(suggestion()).toHaveAttribute('data-lit', 'false');
   });
@@ -233,7 +202,13 @@ describe('the signed-out home page', () => {
     );
     await advance(0);
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('云端跑任务，回来审代码。');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Agent 会学习，你也会进步。',
+    );
+    expect(screen.getByRole('button', { name: '自动记忆' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(screen.getAllByRole('link', { name: '注册' })[0]).toHaveAttribute('href', '/signup');
     expect(message()).toHaveTextContent(
       '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
@@ -269,7 +244,10 @@ describe('the signed-out home page', () => {
     const first = EXAMPLES[0];
 
     expect(message()).toHaveAttribute('data-in', 'false');
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     // The opening delay, then the task is asked and sent.
     await advance(1100 + stageDuration(first, 0) + 300);
@@ -285,7 +263,7 @@ describe('the signed-out home page', () => {
 
     // After the pause, the next example starts on its own.
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -301,11 +279,14 @@ describe('the signed-out home page', () => {
 
     fireEvent.pointerEnter(demo(), { pointerType: 'mouse' });
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     fireEvent.pointerLeave(demo());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -326,7 +307,10 @@ describe('the signed-out home page', () => {
     // Chosen by hand, it does not move on by itself.
     await advance(HOLD_MS * 2);
     expect(row()).toHaveAttribute('data-state', 'opened');
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   it('shows the task title again when a replay lands on it mid-fade', async () => {
@@ -401,27 +385,77 @@ describe('the signed-out home page', () => {
     const tab = within(demo()).getByRole('tab', { selected: true });
     act(() => tab.focus());
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Auto-memory' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 
     act(() => tab.blur());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Agentability' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
   });
 
-  it('switches to the chosen example', async () => {
+  it('switches to the chosen feature, and says what it does at each step', async () => {
     render(<LandingPage />);
     await advance(2000);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
-    await advance(1000);
-    expect(screen.getByRole('button', { name: 'Portrait and feedback' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    const features = screen.getByRole('group', { name: 'Watch a feature' });
+    expect(
+      within(features)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-pressed')),
+    ).toEqual(['true', 'false']);
+    const agentability = within(features).getByRole('button', { name: 'Agentability' });
+    expect(agentability).toHaveAccessibleDescription(
+      'Your portrait tells you what your requests miss.',
     );
-    await advance(stageDuration(EXAMPLES[2], 0) + 500);
-    expect(message()).toHaveTextContent(EXAMPLES[2].prompt);
+    const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*The task states a rule: run make check before every commit\./,
+    );
+
+    fireEvent.click(agentability);
+    await advance(1000);
+    expect(agentability).toHaveAttribute('aria-pressed', 'true');
+    expect(giveTask()).toHaveAccessibleName(
+      /Give it a task\s*Following your portrait’s tip, this request says how to check success\./,
+    );
+    await advance(stageDuration(EXAMPLES[1], 0) + 500);
+    expect(message()).toHaveTextContent(EXAMPLES[1].prompt);
+  });
+
+  it('names the organization that runs the deployment above the headline', async () => {
+    const config = (orgName: string, orgUrl: string) => ({
+      branding: { ...NEUTRAL_SITE_CONFIG.branding, orgName, orgUrl },
+    });
+    const { unmount } = render(
+      <SiteConfigProvider config={config('Example Lab', 'https://lab.example/')}>
+        <LandingPage />
+      </SiteConfigProvider>,
+    );
+    await advance(0);
+
+    const hero = screen.getByRole('region', { name: /Agents learn/ });
+    const link = within(hero).getByRole('link', { name: 'Example Lab' });
+    expect(link).toHaveAttribute('href', 'https://lab.example/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // The organization takes the place of the generic line.
+    expect(within(hero).queryByText('A cloud workspace for coding agents')).not.toBeInTheDocument();
+    unmount();
+
+    // Named without an address, it is plain text.
+    render(
+      <SiteConfigProvider config={config('Example Lab', '')}>
+        <LandingPage />
+      </SiteConfigProvider>,
+    );
+    await advance(0);
+    const named = screen.getByRole('region', { name: /Agents learn/ });
+    expect(within(named).getByText('Example Lab')).toBeInTheDocument();
+    expect(within(named).queryByRole('link', { name: 'Example Lab' })).not.toBeInTheDocument();
   });
 });

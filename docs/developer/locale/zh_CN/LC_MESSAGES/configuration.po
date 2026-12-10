@@ -3745,8 +3745,10 @@ msgid "`AGENT_WEB_ORG_NAME`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "Optional organisation name beside the product name. Empty hides it."
-msgstr "可选，显示在产品名旁边的组织名称。留空就不显示。"
+msgid ""
+"Optional organisation name beside the product name and above the home page "
+"headline. Empty hides it."
+msgstr "可选，显示在产品名旁边和首页标题上方的组织名称。留空就不显示。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WEB_ORG_URL`"

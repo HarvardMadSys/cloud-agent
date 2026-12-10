@@ -121,30 +121,20 @@ describe('the home page demo script', () => {
     }
   });
 
-  it('rewrites a draft into the prompt before anything is sent', () => {
-    const index = EXAMPLES.findIndex((example) => example.draft);
-    const { draft, prompt } = EXAMPLES[index];
-    expect(draft && draft.length).toBeLessThan(prompt.length / 2);
-    const frames = askingFrames(index);
-    const rewritten = frames.findIndex((frame) => frame.rewrite === 'done');
-    // Until the rewrite lands, only the draft is typed, and Send waits for it.
-    for (const frame of frames.slice(0, rewritten)) {
-      expect(draft?.startsWith(frame.typed)).toBe(true);
-      expect(frame.sendPressed).toBe(false);
-    }
-    expect(frames.map((frame) => frame.rewrite)).toEqual(
-      expect.arrayContaining(['pressed', 'busy', 'done']),
-    );
-    expect(frames[rewritten].typed).toBe(prompt);
-    expect(frames.at(-1)).toMatchObject({ typed: prompt, rewrite: 'done', sendPressed: true });
-    // Sent, the composer is ready for the next draft.
-    expect(frameAfter(EXAMPLES[index], 1, 'kilo').rewrite).toBe('idle');
+  it('shows auto-memory first, then agentability, one feature per example', () => {
+    expect(EXAMPLES.map((example) => example.id)).toEqual(['memory', 'agentability']);
+    // Agentability is the example that follows the portrait's suggestion.
+    expect(EXAMPLES.find((example) => example.followsSuggestion)?.id).toBe('agentability');
   });
 
-  it('never rewrites an example typed in full', () => {
+  it('types the prompt in full, then sends it', () => {
     EXAMPLES.forEach((example, index) => {
-      if (example.draft) return;
-      expect(askingFrames(index).every((frame) => frame.rewrite === 'idle')).toBe(true);
+      const frames = askingFrames(index);
+      for (const frame of frames.slice(0, -1)) {
+        expect(example.prompt.startsWith(frame.typed)).toBe(true);
+        expect(frame.sendPressed).toBe(false);
+      }
+      expect(frames.at(-1)).toMatchObject({ typed: example.prompt, sendPressed: true });
     });
   });
 

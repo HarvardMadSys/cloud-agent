@@ -710,7 +710,7 @@ environment, for standalone development.
 | Variable | Notes |
 |---|---|
 | `AGENT_WEB_APP_NAME` | Product name in the header and the document title. Empty shows `Cloud Agent`. |
-| `AGENT_WEB_ORG_NAME` | Optional organisation name beside the product name. Empty hides it. |
+| `AGENT_WEB_ORG_NAME` | Optional organisation name beside the product name and above the home page headline. Empty hides it. |
 | `AGENT_WEB_ORG_URL` | Link target for `AGENT_WEB_ORG_NAME`. |
 | `AGENT_WEB_STATUS_URL` | Status page, opened in a new tab from the header. Empty hides the link. |
 | `AGENT_WEB_DOCS_URL` | The deployment's user documentation, opened in a new tab from Help in the account menu and from the My Settings page. Empty hides the link. |
