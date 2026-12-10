@@ -2,12 +2,12 @@
 
 Cloud Agent runs coding agents against a user's repository inside retained
 sandbox containers. Users work from a web interface, while enrolled hosts run
-Claude Code, Codex, pi, OpenCode, Kilo, or Grok Build. The control plane
-coordinates jobs and sessions, and relays the agents' own pushes and pull
-requests to GitHub. Accounts are its own: people sign up, apply through a
-waiting list and are approved by an administrator. A task runs on a model
-connection, one its owner adds with their own provider key or one the
-deployment provides through its control-plane model relay, or, where the
+Claude Code, Codex, pi, OpenCode, Kilo, Grok Build, Muse Code, or Antigravity.
+The control plane coordinates jobs and sessions, and relays the agents' own
+pushes and pull requests to GitHub. Accounts are its own: people sign up,
+apply through a waiting list and are approved by an administrator. A task runs
+on a model connection, one its owner adds with their own provider key or one
+the deployment provides through its control-plane model relay, or, where the
 deployment allows it, on its owner's own subscription with the agent's vendor.
 
 This site documents the software: running it locally, operating a
