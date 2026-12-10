@@ -87,7 +87,7 @@ describe('the signed-out home page', () => {
     expect(course).toHaveAttribute('href', 'https://cs2680.com');
     expect(course).toHaveAttribute('target', '_blank');
     expect(course.closest('p')).toHaveTextContent(
-      'and your portrait teaches you lessons from Harvard CS2680.',
+      'your portrait teaches you to direct them better, with lessons from Harvard CS2680.',
     );
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
