@@ -76,6 +76,7 @@ function StoppedSetup({
           reasons={setup.blocked_reasons}
           user={allocation.nodes.find((node) => node.username)?.username ?? '<user>'}
           path={allocation.sandbox_storage_path ?? '<path>'}
+          address={allocation.nodes.find((node) => node.address)?.address}
         />
       ) : (
         <p>{setup.message}</p>
