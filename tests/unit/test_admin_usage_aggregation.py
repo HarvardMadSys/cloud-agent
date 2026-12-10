@@ -153,6 +153,14 @@ def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
     assert summarize_runtime_job(silent, terminal=True).attempts[0].reason == NO_RUNTIME_REPORT
 
 
+def test_a_queued_turn_is_as_unfinished_as_a_running_one():
+    """What the page names "queued or running": every turn in neither final state."""
+    queued = job(job_id="ajob_queued", state="queued", usage=[])
+    running = job(job_id="ajob_running", state="running", usage=[attempt(saw_usage=False)])
+    ended = [job(job_id=f"ajob_{state}", state=state) for state in TERMINAL]
+    assert aggregate([queued, running, *ended]).active_runs == 2
+
+
 def test_a_reported_zero_is_a_real_zero():
     summary = aggregate(
         [job(usage=[attempt(input_tokens=0, output_tokens=0, cache_read_tokens=0)])]
