@@ -192,3 +192,56 @@ describe('conversation links', () => {
     expect(link).toHaveAttribute('data-prefetch', 'false');
   });
 });
+
+describe('row actions at rest', () => {
+  const row = {
+    key: 'conversation-1',
+    job: JOB,
+    jobIds: [JOB.id],
+    archived: false,
+    lastActivityAt: null,
+  };
+  const actions = {
+    activeKey: null,
+    isUnread: () => false,
+    onRead: vi.fn(),
+    archiving: null,
+    pinning: null,
+    deleting: null,
+    onArchive: vi.fn(),
+    onSetPinned: vi.fn(),
+    onDelete: vi.fn(),
+  };
+  // A desktop row's actions show on hover or focus. Tailwind's `disabled:`
+  // outranks `opacity-0`, so a bare `disabled:opacity-*` showed a disabled
+  // action at rest, drawn over the row's title and time.
+  function shownAtRestWhenDisabled(button: HTMLElement): string[] {
+    return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
+  }
+
+  it('keeps an archived row’s Archive hidden until the row is hovered or focused', () => {
+    render(<TaskRow row={{ ...row, archived: true }} {...actions} flat search query="request" />);
+    const archive = screen.getByRole('button', { name: `Archive ${JOB.title}` });
+    expect(archive).toBeDisabled();
+    expect(archive).toHaveClass('opacity-0', 'group-hover:opacity-100');
+    expect(shownAtRestWhenDisabled(archive)).toEqual([]);
+  });
+
+  it('keeps every action hidden at rest while the row’s delete is being confirmed', () => {
+    render(<TaskRow row={row} {...actions} deleting={row.key} />);
+    for (const action of ['Pin', 'Archive', 'Permanently delete']) {
+      const button = screen.getByRole('button', { name: `${action} ${JOB.title}` });
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('opacity-0');
+      expect(shownAtRestWhenDisabled(button)).toEqual([]);
+    }
+  });
+
+  it('still dims a pinned row’s Pin, which always shows, while it is busy', () => {
+    const pinned = { ...row, job: { ...JOB, pinnedAt: '2026-12-01T00:00:00Z' } };
+    render(<TaskRow row={pinned} {...actions} pinning={row.key} />);
+    const pin = screen.getByRole('button', { name: `Unpin ${JOB.title}` });
+    expect(pin).toBeDisabled();
+    expect(pin).toHaveClass('opacity-100', 'disabled:opacity-60');
+  });
+});
