@@ -83,16 +83,22 @@ storage path in place of `/mydata`:
   moved aside. Stop both daemons, unmount a store an earlier setup left
   mounted, and keep the old data in dated `.old-` folders, which you can
   remove once nothing in them is needed. A store that is not there is
-  skipped, so the commands can run again:
+  skipped, so the commands can run again. They act only where the sandbox
+  storage is mounted, so on any other machine, such as the one running Cloud
+  Agent, they change nothing:
 
   ```bash
-  sudo systemctl stop docker.socket docker containerd
-  for store in /var/lib/docker /var/lib/containerd; do
-    if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
-  done
-  for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
-    if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
-  done
+  if sudo mountpoint -q /mydata; then
+    sudo systemctl stop docker.socket docker containerd
+    for store in /var/lib/docker /var/lib/containerd; do
+      if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi
+    done
+    for store in /var/lib/docker /var/lib/containerd /mydata/docker /mydata/containerd; do
+      if sudo test -e "$store"; then sudo mv "$store" "$store.old-$(date +%Y%m%d%H%M%S)"; fi
+    done
+  else
+    echo 'Nothing changed: /mydata is not mounted on this machine. Run this on the server.'
+  fi
   ```
 
   Both daemons must also keep their default storage: no `data-root` in

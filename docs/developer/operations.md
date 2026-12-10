@@ -3411,23 +3411,26 @@ pays for as a subscription, and never share one owner's login with another.
 **How an owner signs in.** New task keeps these agents in a mode of their own.
 Below the composer, **Run on your own subscription** switches to it, and a box
 above the composer then says that the agent runs on the owner's plan and signs
-in from the chat's **Terminal** tab, with **Use a model connection instead** to
-switch back. The other mode lists no plan model and none of the agents only a
-plan runs (Grok Build, Muse Code and Antigravity), and still asks an owner with
-no model connection to set one up. New task opens in the mode
-the owner's default model runs in, and a follow-up offers only models of the
-kind its chat runs on. The subscription mode lists the offered models as
-*model · your Claude plan*, *model · your ChatGPT plan*, *model · your Grok
-plan*, *model · your Meta plan* or *model · your Google plan*. They run at Auto
-reasoning only, the agent choosing its own level, except Antigravity's Gemini
-models: for those the composer offers the thinking levels Google documents,
-`low`, `medium` and `high` on each, and `xhigh` (Google's Extra) on Neon and
-Hydrogen. Antigravity's session takes the level apart from the model, as its
-own thinking level, and a level the signed-in session does not offer for the
-model fails the turn rather than run at another. A turn on one runs only its
-own agent, and nothing verifies the models: one the owner's plan does not
-include fails in the turn with the vendor's answer. Prompt rewriting is not
-offered on a subscription.
+in from the chat's **Terminal** tab, with **Use *name* instead** to switch
+back. *name* is the one name the owner's enabled connections and the provided
+ones all go by or, for an owner with no connection at all, the provider the
+deployment offers a key at; where several names or none cover it, the button
+reads **Use a model connection instead**. The other mode lists no plan model
+and none of the agents only a plan runs (Grok Build, Muse Code and
+Antigravity), and still asks an owner with no model connection to set one up.
+New task opens in the mode the owner's default model runs in, and a follow-up
+offers only models of the kind its chat runs on. The subscription mode lists
+the offered models as *model · your Claude plan*, *model · your ChatGPT plan*,
+*model · your Grok plan*, *model · your Meta plan* or *model · your Google
+plan*. They run at Auto reasoning only, the agent choosing its own level,
+except Antigravity's Gemini models: for those the composer offers the thinking
+levels Google documents, `low`, `medium` and `high` on each, and `xhigh`
+(Google's Extra) on Neon and Hydrogen. Antigravity's session takes the level
+apart from the model, as its own thinking level, and a level the signed-in
+session does not offer for the model fails the turn rather than run at another.
+A turn on one runs only its own agent, and nothing verifies the models: one the
+owner's plan does not include fails in the turn with the vendor's answer.
+Prompt rewriting is not offered on a subscription.
 
 1. The chat's first turn gives its agent a place in the sandbox. Before the
    CLI starts, the host runs the CLI's own status command (`claude auth

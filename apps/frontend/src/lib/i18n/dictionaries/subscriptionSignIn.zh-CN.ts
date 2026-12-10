@@ -9,7 +9,10 @@ export const subscriptionSignInZhCN: Record<keyof typeof subscriptionSignInEn, s
   'subscription.modeTitle': '你自己的订阅',
   'subscription.modeDescription':
     'agent 用你自己在其厂商处的套餐运行，而不是模型连接。对话开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
+  'subscription.modeDescriptionNamed':
+    'agent 用你自己在其厂商处的套餐运行，而不是 {name}。对话开始后，请在它的“终端”标签页中用该 agent 自带的登录命令登录。',
   'subscription.modeLeave': '改用模型连接',
+  'subscription.modeLeaveNamed': '改用 {name}',
   'subscription.choice': '{model} · 你的 {account} 套餐',
   'subscription.choiceUnknown': '{model} · 你自己的订阅',
   'subscription.signIn': '登录 {account}',

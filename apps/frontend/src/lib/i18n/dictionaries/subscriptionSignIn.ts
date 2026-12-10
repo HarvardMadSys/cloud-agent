@@ -10,7 +10,10 @@ export const subscriptionSignInEn = {
   'subscription.modeTitle': 'Your own subscription',
   'subscription.modeDescription':
     'The agent runs on your own plan with its vendor, not on a model connection. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
+  'subscription.modeDescriptionNamed':
+    'The agent runs on your own plan with its vendor, not on {name}. Once the chat starts, sign in from its Terminal tab with the agent’s own login.',
   'subscription.modeLeave': 'Use a model connection instead',
+  'subscription.modeLeaveNamed': 'Use {name} instead',
   'subscription.choice': '{model} · your {account} plan',
   'subscription.choiceUnknown': '{model} · your own subscription',
   'subscription.signIn': 'Sign in to {account}',

@@ -85,7 +85,10 @@ describe('SetupNeedsAttention', () => {
     vi.mocked(api.actOnComputeOperation).mockResolvedValue({ operation: retried });
     const { onOperation } = renderNotice([setup()]);
     expect(notice()).toHaveTextContent(dataPresent.message);
-    expect(notice()).toHaveTextContent('sudo systemctl stop docker.socket docker containerd');
+    // They stop Docker, so they act only where this server's storage is mounted.
+    expect(notice()).toHaveTextContent(
+      'if sudo mountpoint -q /home/agent/cloud-agent; then sudo systemctl stop docker.socket docker containerd',
+    );
     // A store an earlier setup left mounted is unmounted first; a link is not followed.
     expect(notice()).toHaveTextContent(
       'if [ ! -L "$store" ] && mountpoint -q "$store"; then sudo umount "$store"; fi',
@@ -113,6 +116,24 @@ describe('SetupNeedsAttention', () => {
     ]);
     expect(notice()).toHaveTextContent(
       "echo '/home/agent/cloud-agent /home/agent/cloud-agent none bind 0 0' | sudo tee -a /etc/fstab",
+    );
+  });
+
+  it.each<[string, ComputeAllocation['nodes'], string]>([
+    [
+      'the address setup signs in to',
+      [{ id: 'node-1', name: 'pot', hosts: [], address: '192.0.2.10' }],
+      '192.0.2.10',
+    ],
+    ['the server, before it has a node', [], 'the server'],
+  ])('names %s as the machine to run the commands on', (_, nodes, machine) => {
+    renderNotice([setup()], { ...server, nodes });
+    expect(notice()).toHaveTextContent(
+      `Run on ${machine}, as an account that can already use sudo. The commands stop Docker and containerd there:`,
+    );
+    // Pasted into a terminal on any other machine, they change nothing.
+    expect(notice()).toHaveTextContent(
+      `else echo 'Nothing changed: /home/agent/cloud-agent is not mounted on this machine. Run this on ${machine}.' fi`,
     );
   });
 

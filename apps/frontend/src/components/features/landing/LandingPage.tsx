@@ -119,10 +119,11 @@ export function LandingPage() {
           }
         />
         <AgentStrip />
-        <ReviewSection />
+        {/* In the README's order: what the agents learn first, pull requests last. */}
         <LearnSection />
         <ContinuitySection />
         <StackSection />
+        <ReviewSection />
         <ClosingSection
           signupOpen={signupOpen}
           actions={<AccountActions signupOpen={signupOpen} loading={loading} onDark />}

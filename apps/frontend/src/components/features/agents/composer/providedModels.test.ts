@@ -17,6 +17,7 @@ import {
   keepsSignIn,
   leadingProvidedSource,
   modelSetupRequired,
+  modelsModeName,
   modeRuntimes,
   providedSources,
   sourceMode,
@@ -74,6 +75,57 @@ describe('provided sources in the configuration', () => {
     expect(leadingProvidedSource(config({ provided_sources: [other, source] }))).toBe(other);
     expect(leadingProvidedSource(config({ provided_sources: [source, other] }))).toBe(source);
     expect(leadingProvidedSource(config())).toBeUndefined();
+  });
+});
+
+describe('what the composer’s models mode runs on, by name', () => {
+  const house = providedSource(['house-fast']);
+  const signIn = { name: 'Example Models', base_url: 'https://models.example/v1' };
+  function mine(name: string, id = 'mconn_test') {
+    return { id, name, models: [], model_runtimes: {}, model_efforts: undeclaredEfforts({}) };
+  }
+
+  it('is the one name the owner’s connections and the provided sources go by', () => {
+    expect(modelsModeName(config({ model_connections: [mine('Example Models')] }))).toBe(
+      'Example Models',
+    );
+    expect(modelsModeName(config({ provided_sources: [house] }))).toBe('House models');
+    // Two connections to one provider, or one beside a provided source of that name: one name.
+    const twice = [mine('Example Models', 'mconn_a'), mine(' Example Models ', 'mconn_b')];
+    expect(modelsModeName(config({ model_connections: twice }))).toBe('Example Models');
+    expect(
+      modelsModeName(
+        config({ model_connections: [mine('House models')], provided_sources: [house] }),
+      ),
+    ).toBe('House models');
+  });
+
+  it('is none where they go by several names: the copy then says a model connection', () => {
+    const two = [mine('Example Models', 'mconn_a'), mine('Mine', 'mconn_b')];
+    expect(modelsModeName(config({ model_connections: two, model_sign_in: signIn }))).toBeNull();
+    expect(
+      modelsModeName(config({ model_connections: [mine('Mine')], provided_sources: [house] })),
+    ).toBeNull();
+  });
+
+  it('is the provider the deployment offers a key at, while the owner has nothing to run on', () => {
+    expect(modelsModeName(config({ model_sign_in: signIn }))).toBe('Example Models');
+    expect(modelsModeName(config({ model_sign_in: { ...signIn, creates_account: true } }))).toBe(
+      'Example Models',
+    );
+    // A disabled connection is asked to be enabled instead of a key fetched.
+    expect(
+      modelsModeName(config({ model_sign_in: signIn, disabled_model_connections: 1 })),
+    ).toBeNull();
+  });
+
+  it('names nothing where model connections are switched off, or before /config answers', () => {
+    const off = { model_connections_enabled: false };
+    expect(modelsModeName(config({ ...off, model_connections: [mine('Mine')] }))).toBeNull();
+    expect(modelsModeName(config({ ...off, provided_sources: [house] }))).toBeNull();
+    expect(modelsModeName(config({ ...off, model_sign_in: signIn }))).toBeNull();
+    expect(modelsModeName(config())).toBeNull();
+    expect(modelsModeName(null)).toBeNull();
   });
 });
 
