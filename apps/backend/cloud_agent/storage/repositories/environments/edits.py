@@ -257,14 +257,21 @@ class EditsMixin(EnvironmentRepositoryBase):
                     revision=revision + 1,
                 )
                 # A personal environment's first save becomes its repository's
-                # default; a team's never changes its members' own choices.
+                # default when the repository has none; a team's never changes
+                # its members' own choices. A cleared default (its environment
+                # removed) is none: its row stays, holding NULL and the
+                # revision that a change of default is compared against.
                 if repo is not None and row["team_id"] is None:
                     await conn.execute(
-                        "INSERT INTO agent_repository_environment_defaults(user_id,repo,environment_id) "
-                        "VALUES($1,$2,$3) ON CONFLICT(user_id,repo) DO NOTHING",
+                        "INSERT INTO agent_repository_environment_defaults AS d"
+                        "(user_id,repo,environment_id) VALUES($1,$2,$3) "
+                        "ON CONFLICT(user_id,repo) DO UPDATE SET "
+                        "environment_id=EXCLUDED.environment_id,revision=d.revision+1 "
+                        "WHERE d.environment_id IS NULL AND $4",
                         user_id,
                         repo,
                         row["id"],
+                        created,
                     )
                 return await self._environment_publish(
                     conn, {**row, "name": name}, scripts, list(values.values()), changes
@@ -276,7 +283,10 @@ class EditsMixin(EnvironmentRepositoryBase):
         """Retain history and bindings while removing future default selection.
 
         Every account's default that named it is cleared, a team's members'
-        included: none of them can select it any more.
+        included: none of them can select it any more. The owner of a personal
+        one keeps a default while another of their own remains for the
+        repository: the first of those created, the one that would have
+        become the default had the removed one never been saved.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await self._environment_lock(conn, user_id)
@@ -289,9 +299,20 @@ class EditsMixin(EnvironmentRepositoryBase):
                 "UPDATE agent_environments SET archived_at=NOW(),updated_at=NOW() WHERE id=$1",
                 environment_id,
             )
+            # A team's removal never picks one of its members' own instead.
+            successor = None
+            if row["team_id"] is None:
+                successor = await conn.fetchval(
+                    "SELECT id FROM agent_environments WHERE user_id=$1 AND repo=$2 "
+                    "AND team_id IS NULL AND archived_at IS NULL ORDER BY created_at,id LIMIT 1",
+                    row["user_id"],
+                    row["repo"],
+                )
             await conn.execute(
-                "UPDATE agent_repository_environment_defaults SET environment_id=NULL,revision=revision+1 WHERE environment_id=$1",
+                "UPDATE agent_repository_environment_defaults "
+                "SET environment_id=$2,revision=revision+1 WHERE environment_id=$1",
                 environment_id,
+                successor,
             )
             await self._team_environment_audit(conn, row, user_id, "environment_archived")
 
