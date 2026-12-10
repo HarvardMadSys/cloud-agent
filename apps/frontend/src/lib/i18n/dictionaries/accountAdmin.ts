@@ -117,7 +117,6 @@ export const accountAdminEn = {
   'adminAccounts.erase.accountId': 'Account id:',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
-  'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
   'adminAccounts.erase.archives':
     '{count} sandbox archive(s) remain in object storage under its retention policy.',
   'adminAccounts.erase.teams': '{count} team(s) it owned alone were deleted.',
@@ -163,7 +162,6 @@ export const accountAdminEn = {
   'adminAccounts.policy.purge': 'Purge',
   'adminAccounts.policy.purgeConfirm':
     'Delete every account’s sign-in records older than {days} days? This cannot be undone.',
-  'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
 
   'adminAccounts.mail.description': 'Mail accounts by their state: now or at a time you choose.',
   'adminAccounts.mail.new': 'New message',

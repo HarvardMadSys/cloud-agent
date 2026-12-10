@@ -26,6 +26,10 @@ export const countsEn = {
   'adminAccounts.mail.cancelConfirmOne': 'Cancel this message to 1 account? It will not be sent.',
   'adminAccounts.mail.cancelConfirm':
     'Cancel this message to {count} accounts? It will not be sent.',
+  'adminAccounts.erase.rowsOne': 'Erased 1 row of Agent data.',
+  'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
+  'adminAccounts.policy.purgedOne': 'Deleted 1 sign-in record.',
+  'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
   'archive.deleteBodyOne':
     'You will no longer be able to view or restore this session, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
   'archive.deleteBody':

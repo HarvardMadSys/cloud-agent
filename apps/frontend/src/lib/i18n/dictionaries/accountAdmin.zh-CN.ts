@@ -113,7 +113,6 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.erase.accountId': '账号 ID：',
   'adminAccounts.erase.confirm': '输入账号 ID 以确认',
   'adminAccounts.erase.button': '擦除账号',
-  'adminAccounts.erase.rows': '已擦除 {count} 行 Agent 数据。',
   'adminAccounts.erase.archives': '{count} 个沙箱归档仍留在对象存储中，按其保留策略处理。',
   'adminAccounts.erase.teams': '已删除它独自拥有的 {count} 个团队。',
   'adminAccounts.erase.environments': '它创建的 {count} 个团队环境保留在各自团队中。',
@@ -156,7 +155,6 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.policy.olderThan': '早于（天）',
   'adminAccounts.policy.purge': '清除',
   'adminAccounts.policy.purgeConfirm': '删除所有账号早于 {days} 天的登录记录？此操作无法撤销。',
-  'adminAccounts.policy.purged': '已删除 {count} 条登录记录。',
 
   'adminAccounts.mail.description': '按账号状态发送邮件：立即发送或在指定时间发送。',
   'adminAccounts.mail.new': '新邮件',

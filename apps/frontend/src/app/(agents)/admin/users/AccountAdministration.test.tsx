@@ -158,7 +158,7 @@ describe('account decisions', () => {
       target: { value: base.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    const result = await screen.findByText(/Erased 1 rows/);
+    const result = await screen.findByText(/Erased 1 row of Agent data\./);
     expect(result).toHaveTextContent('1 team(s) it owned alone were deleted.');
     expect(result).toHaveTextContent('2 team environment(s) it made stay with their teams.');
   });
