@@ -79,6 +79,16 @@ describe('Admin → Teams', () => {
     expect(screen.getByRole('link', { name: 'Teams' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('names the member count of a team of one in the singular', async () => {
+    vi.mocked(listAdminTeams).mockResolvedValue({
+      teams: [team({ member_count: 1 }), team({ id: 'ateam_2', name: 'Data', member_count: 0 })],
+      next_before: null,
+    });
+    render(<AdminTeamsPage />);
+    expect(await screen.findByRole('link', { name: '1 member of Platform' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '0 members of Data' })).toBeVisible();
+  });
+
   it('searches, filters by state and shows more', async () => {
     vi.mocked(listAdminTeams).mockResolvedValue({
       teams: [team({ state: 'deleted', deleted_at: '2026-10-16T00:00:00Z' })],

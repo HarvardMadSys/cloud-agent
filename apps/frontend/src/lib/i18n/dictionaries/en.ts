@@ -641,8 +641,6 @@ export const en = {
     'Could not collect all matching sessions. No changes were made. Please try again.',
   'archive.deleteTitleOne': 'Permanently delete this session?',
   'archive.deleteTitle': 'Permanently delete {count} sessions?',
-  'archive.deleteBody':
-    'You will no longer be able to view or restore these sessions, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
   'archive.deleteSkipped': '{count} sessions preparing a fork are excluded.',
   'archive.noDeletableTitle': 'No sessions can be deleted yet',
   'archive.noDeletable': 'All matching sessions are preparing a fork. Try again after they finish.',

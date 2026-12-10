@@ -222,7 +222,7 @@ export default function AdminTeamsPage() {
                     <td className="px-4 py-3 text-right tabular-nums">
                       <Link
                         href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-                        aria-label={`${team.member_count} members of ${team.name}`}
+                        aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
                         className="ui-focus-ring rounded text-foreground hover:underline"
                       >
                         {team.member_count}

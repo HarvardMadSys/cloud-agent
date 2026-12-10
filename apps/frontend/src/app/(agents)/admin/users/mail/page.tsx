@@ -140,11 +140,16 @@ function MailList({ reload }: { reload: number }) {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="break-all font-medium">{entry.subject}</span>
               <span className="text-xs text-muted">
-                {t('adminAccounts.mail.entry', {
-                  status: entry.status,
-                  count: entry.recipient_count,
-                  when: entryTime(entry, t),
-                })}
+                {t(
+                  entry.recipient_count === 1
+                    ? 'adminAccounts.mail.entryOne'
+                    : 'adminAccounts.mail.entry',
+                  {
+                    status: entry.status,
+                    count: entry.recipient_count,
+                    when: entryTime(entry, t),
+                  },
+                )}
               </span>
             </div>
             <div className="mt-2 flex gap-2">
@@ -168,7 +173,12 @@ function MailList({ reload }: { reload: number }) {
             {cancelling === entry.id && (
               <div className="mt-2 flex flex-wrap items-center gap-2" role="alertdialog">
                 <span className="text-sm">
-                  {t('adminAccounts.mail.cancelConfirm', { count: entry.recipient_count })}
+                  {t(
+                    entry.recipient_count === 1
+                      ? 'adminAccounts.mail.cancelConfirmOne'
+                      : 'adminAccounts.mail.cancelConfirm',
+                    { count: entry.recipient_count },
+                  )}
                 </span>
                 <button
                   className="ui-button ui-button-danger"

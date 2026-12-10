@@ -607,8 +607,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'archive.prepareFailed': '无法获取全部匹配会话，尚未进行任何更改，请重试。',
   'archive.deleteTitleOne': '永久删除这个会话？',
   'archive.deleteTitle': '永久删除这 {count} 个会话？',
-  'archive.deleteBody':
-    '删除后你将无法再查看或恢复这些会话，正在运行的任务会被停止。此操作无法撤销。已 Fork 出的会话、已推送的分支和 PR 不受影响；与其他会话共用的工作区会保留。',
   'archive.deleteSkipped': '已排除 {count} 个正在准备 Fork 的会话。',
   'archive.noDeletableTitle': '暂时没有可删除的会话',
   'archive.noDeletable': '匹配的会话都在准备 Fork，请等待完成后再试。',
