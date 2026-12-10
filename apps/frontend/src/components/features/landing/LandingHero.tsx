@@ -15,10 +15,11 @@ const FLOW: [TranslationKey, TranslationKey][] = [
   ['landing.flow3', 'landing.flow3Detail'],
 ];
 
+// Each example shows one of what the README leads with.
 const EXAMPLE_LABELS: TranslationKey[] = [
-  'landing.exampleTests',
-  'landing.exampleBug',
-  'landing.exampleRefactor',
+  'landing.exampleMemory',
+  'landing.exampleRewrite',
+  'landing.exampleFeedback',
 ];
 
 function flowState(stage: DemoStage, current: DemoStage) {

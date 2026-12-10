@@ -302,8 +302,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding-bottom: 24px;
+  gap: 6px;
+  padding: 0 16px 10px;
   color: rgb(var(--ui-muted));
   font-size: 12px;
   transition:
@@ -313,7 +313,7 @@
 
 .empty strong {
   color: rgb(var(--ui-foreground));
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -323,10 +323,153 @@
   transform: translateY(-12px);
 }
 
+/* ---------- the new-task screen: the portrait and a suggestion ---------- */
+
+.portrait {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+}
+
+/* The tilted card the app draws behind a portrait. */
+.portrait::before {
+  position: absolute;
+  inset: -3px;
+  border: 1px solid rgb(var(--ui-accent) / 0.2);
+  border-radius: 15px;
+  background: rgb(var(--ui-accent) / 0.05);
+  content: '';
+  transform: rotate(-6deg);
+}
+
+/* The habitat takes the colour of the leading work area: testing. */
+.portraitTile {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 13px;
+  background: linear-gradient(165deg, rgb(55 121 104 / 0.12), rgb(55 121 104 / 0.34));
+}
+
+.companion {
+  display: flex;
+  width: 24px;
+  height: 27px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-bottom: -5px;
+  padding-bottom: 7px;
+  border: 1px solid rgb(var(--ui-border-strong) / 0.7);
+  border-radius: 12px 12px 9px 9px;
+  background: rgb(var(--ui-surface));
+}
+
+.companion i {
+  width: 3px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: rgb(var(--ui-foreground));
+}
+
+.portraitBadge {
+  position: absolute;
+  bottom: -5px;
+  display: flex;
+  width: 17px;
+  height: 17px;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid rgb(var(--ui-surface));
+  border-radius: 999px;
+  color: #fff;
+}
+
+.portraitBadge[data-area='testing'] {
+  left: -6px;
+}
+
+.portraitBadge[data-area='backend'] {
+  right: -6px;
+}
+
+.portraitBadge svg {
+  width: 10px;
+  height: 10px;
+}
+
+.portraitSpark {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 13px;
+  height: 13px;
+  color: rgb(var(--ui-accent));
+}
+
+.tip {
+  display: flex;
+  width: min(100%, 272px);
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 8px;
+  padding: 8px 11px 9px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 10px;
+  background: rgb(var(--ui-surface-raised));
+  text-align: left;
+  transition:
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+.tip[data-lit='true'] {
+  border-color: rgb(var(--ui-accent) / 0.55);
+  box-shadow: 0 0 0 4px rgb(var(--ui-accent) / 0.08);
+}
+
+.tipHead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: rgb(var(--ui-muted));
+  font-size: 10.5px;
+}
+
+.tipHead svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  color: rgb(var(--ui-accent));
+}
+
+.tipTitle {
+  margin-top: 2px;
+  color: rgb(var(--ui-foreground));
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tipReason {
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+/* ---------- the conversation ---------- */
+
+/* Moved up by `useFollowLatest` so the newest line stays in view. */
 .thread {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: transform 0.5s var(--ease-out);
 }
 
 .message {
@@ -337,6 +480,7 @@
   background: rgb(var(--ui-surface-hover));
   font-size: 13.5px;
   line-height: 1.5;
+  white-space: pre-line;
   opacity: 0;
   transform: translateY(18px) scale(0.97);
   transform-origin: 100% 100%;
@@ -396,16 +540,27 @@
   gap: 4px;
   margin: 0 0 0 6px;
   padding: 0 0 0 14px;
-  border-left: 1px solid rgb(var(--ui-border));
+  /* Drawn once the work starts: before that the list is laid out but empty. */
+  border-left: 1px solid transparent;
   list-style: none;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
+  transition: border-color 0.3s ease;
+}
+
+.steps[data-on='true'] {
+  border-left-color: rgb(var(--ui-border));
+}
+
+.message b,
+.typed b {
+  font-weight: 600;
 }
 
 .step {
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 3px 10px;
   opacity: 0;
   transform: translateY(4px);
   transition:
@@ -455,6 +610,17 @@
 
 .step[data-done='true'] .stepValue {
   opacity: 1;
+}
+
+/* What a tool call was given: the rule a memory_save keeps. */
+.stepNote {
+  grid-column: 2 / -1;
+  padding: 3px 8px;
+  border-left: 2px solid rgb(var(--ui-status-success) / 0.6);
+  border-radius: 0 6px 6px 0;
+  background: rgb(var(--ui-status-success) / 0.08);
+  color: rgb(var(--ui-foreground));
+  line-height: 1.45;
 }
 
 .ok {
@@ -555,6 +721,7 @@
 /* ---------- composer ---------- */
 
 .composer {
+  container-type: inline-size;
   margin: 6px 16px 14px;
   border: 1px solid rgb(var(--ui-border-strong) / 0.6);
   border-radius: 12px;
@@ -574,7 +741,98 @@
   padding: 11px 13px 6px;
   color: rgb(var(--ui-muted) / 0.8);
   font-size: 13px;
+  white-space: pre-line;
   transition: opacity 0.3s ease;
+}
+
+.composer[data-rewrite='busy'] .composerText {
+  opacity: 0.45;
+}
+
+/* Rewrite prompt, under the text as in the app. */
+.rewrite {
+  padding: 0 8px 1px;
+}
+
+.rewriteRow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.rewriteButton {
+  display: inline-flex;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border-radius: 7px;
+  color: rgb(var(--ui-muted));
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    opacity 0.2s ease,
+    transform 0.14s ease;
+}
+
+.rewriteButton svg {
+  width: 13px;
+  height: 13px;
+}
+
+.rewriteButton[data-ready='false'],
+.rewrite[data-state='busy'] .rewriteButton {
+  opacity: 0.5;
+}
+
+.rewriteButton[data-pressed='true'] {
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-foreground));
+  transform: scale(0.95);
+}
+
+.rewriteBusy {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: rgb(var(--ui-muted));
+  font-size: 11.5px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.rewrite[data-state='busy'] .rewriteBusy {
+  opacity: 1;
+}
+
+.rewriteSpin {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
+  border-top-color: rgb(var(--ui-muted));
+  border-radius: 999px;
+  animation: spin 0.8s linear infinite;
+}
+
+.rewriteApplied {
+  display: none;
+  padding: 1px 6px 0;
+  color: rgb(var(--ui-muted));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.rewrite[data-state='done'] .rewriteApplied {
+  display: block;
+  animation: rise 0.3s ease both;
 }
 
 .typed {
@@ -594,7 +852,7 @@
 .composerBar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 6px 8px 8px;
 }
 
@@ -603,7 +861,7 @@
   height: 26px;
   align-items: center;
   gap: 6px;
-  padding: 0 9px;
+  padding: 0 8px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 999px;
   background: rgb(var(--ui-surface-muted));
@@ -614,6 +872,31 @@
 
 .pill svg {
   color: rgb(var(--ui-foreground));
+}
+
+/* A narrow composer drops the + first, the control that says least here, then
+   shortens the model pill; the agent and send keep their size. */
+.pill,
+.send {
+  flex-shrink: 0;
+}
+
+@container (max-width: 330px) {
+  .pillIcon {
+    display: none;
+  }
+}
+
+.pillModel {
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.pillModel .swap {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pillIcon {
@@ -1172,6 +1455,8 @@ button.tab:hover,
   .caret,
   .checksSpin,
   .busy,
+  .rewriteSpin,
+  .rewrite[data-state='done'] .rewriteApplied,
   .terminal > div {
     animation: none;
   }
