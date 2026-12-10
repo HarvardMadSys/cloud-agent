@@ -1950,17 +1950,6 @@ jobs:
           if runner.get("AGENT_RELAY_NETWORK") != relays.get("name"):
               failures.append("the runner looks for its relays on a network Compose does not create")
 
-          # One network: nothing may select another, and no proxy remains.
-          retired = ("AGENT_EGRESS_SETUP_TIER", "AGENT_EGRESS_AGENT_TIER",
-                     "AGENT_EGRESS_NETWORK_", "AGENT_EGRESS_PROXY", "AGENT_EGRESS_ALLOWLIST",
-                     "AGENT_SANDBOX_ALLOW_OPEN_NETWORK", "AGENT_SANDBOX_NETWORK")
-          for name, svc in stack["services"].items():
-              if "proxy" in name:
-                  failures.append(f"a proxy service remains: {name}")
-              for key in svc.get("environment") or {}:
-                  if key.startswith(retired):
-                      failures.append(f"{name} still passes the retired {key}")
-
           # The Docker socket is the host's authority. `:ro` on the bind mount
           # does not narrow the API: whatever can connect can start a privileged
           # container with the host's root mounted. What this check can pin is

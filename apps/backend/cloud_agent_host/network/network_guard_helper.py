@@ -142,7 +142,7 @@ takes at most :data:`CLOSE_GRACE_S` to see. Taking down a helper that failed
 takes at most :data:`KILL_REAP_S` to kill and reap its client and
 :data:`REMOVE_TIMEOUT_S` to remove its container. All of that together is less
 than the minute, and the per-run helper that runs the step again gets what is
-left of it, so a step takes no longer than it could before. On a daemon that
+left of it, so a step still fits in the minute. On a daemon that
 is slow but working, though, the split can fail a step that a per-run helper
 given the whole minute would have finished: when starting a container takes
 half a minute or more, the step that starts a helper gives up on it, and the

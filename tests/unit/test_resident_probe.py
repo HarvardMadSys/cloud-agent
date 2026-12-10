@@ -46,7 +46,7 @@ from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 
-@pytest.mark.parametrize("borrow_only", [True, False], ids=["probe", "unmarked"])
+@pytest.mark.parametrize("borrow_only", [True, False], ids=["probe", "keyless-launch"])
 @pytest.mark.parametrize(
     ("change", "reason"),
     [
@@ -59,7 +59,8 @@ def test_a_refused_probe_names_what_differs_without_its_value(change, reason, bo
 
     The startup measurement records this reason, so it carries field names
     only: the model, keys and tokens a launch holds never reach the message.
-    A runner that does not mark its probe is refused the same way.
+    A launch that is not a probe but carries no key is refused the same way,
+    before the live process is closed.
     """
     supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=_TransportFactory())
     first = supervisor.acquire(

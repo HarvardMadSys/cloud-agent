@@ -27,7 +27,6 @@ from tests.support.sigstore_signing import (
 )
 
 from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
     NodeObservation,
     ProviderError,
     SshConnection,
@@ -226,58 +225,17 @@ async def test_retry_without_enrollment_uses_persisted_host_credential(tmp_path)
     assert params["reenroll"] is False
 
 
-#: A CloudLab node saved while the form still offered SSH without host-key checking.
-UNCHECKED_NODE = NODE.model_copy(
-    update={
-        "connection": SshConnection(
-            address="node.example.org",
-            username="agent",
-            credential_ref="ssh-1",
-            known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-        )
-    }
-)
-#: A node that registered its host key at first boot; it may still carry the marker.
+#: A node that registered its host key at first boot.
 REGISTERED_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k="
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("step", ["deploy", "reenroll", "update", "stage"])
-async def test_no_host_credential_goes_to_a_node_whose_host_key_is_not_checked(tmp_path, step):
-    bootstrap, profile, transport, _ = setup(tmp_path)
-    resolver = bootstrap._resolver
-
-    with pytest.raises(ProviderError) as refused:
-        if step == "stage":
-            await bootstrap.stage(UNCHECKED_NODE, profile, INTENT)
-        else:
-            await bootstrap.deploy(
-                UNCHECKED_NODE,
-                profile,
-                INTENT,
-                None if step == "update" else SecretStr("one-time-enrollment"),
-                reenroll=step == "reenroll",
-            )
-
-    assert refused.value.code == "host_key_unverified"
-    assert refused.value.retryable is False
-    assert "Release the server and add it again" in str(refused.value)
-    assert "Registered by the node at first boot" in str(refused.value)
-    # Refused before the first SSH command, and before any secret was read.
-    transport.run.assert_not_awaited()
-    resolver.resolve.assert_not_awaited()
-    resolver.bundle.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("trust", [None, UNCHECKED_CLOUDLAB_HOST_KEY_REF])
-async def test_a_node_that_registered_its_host_key_is_set_up(tmp_path, trust):
+async def test_a_node_that_registered_its_host_key_is_set_up(tmp_path):
     bootstrap, profile, transport, _ = setup(tmp_path)
     connection = SshConnection(
         address="node.example.org",
         username="agent",
         credential_ref="ssh-1",
-        known_hosts_ref=trust,
         host_key=REGISTERED_HOST_KEY,
     )
     node = NODE.model_copy(update={"connection": connection})

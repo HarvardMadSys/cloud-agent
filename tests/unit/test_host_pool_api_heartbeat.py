@@ -12,11 +12,10 @@ from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtur
 )
 
 
-async def test_a_heartbeat_no_longer_takes_the_address_as_broker_url(client):
-    """Every host sends ``sandbox_manager_url``, as those since #974 do.
+async def test_a_heartbeat_names_its_address_only_as_sandbox_manager_url(client):
+    """A beat that carries ``broker_url`` instead reports no address.
 
-    The old name is not read any more: a beat that carries only it reports no
-    address, and the one enrollment stored stays.
+    The address enrollment stored stays.
     """
     async_client, store = client
     credential = await _enroll(async_client, store)

@@ -1017,18 +1017,7 @@ class ComputeReconciler:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        # An experiment still waiting for its reserved start has no machine
-        # yet: there is no node scope to compare and no node to record.
-        not_started = (
-            observation.scheduled_start_at is not None
-            and not observation.nodes
-            and not allocation.get("nodes")
-        )
-        if (
-            allocation.get("desired_state") != "present"
-            and observation.state != "terminated"
-            and not not_started
-        ):
+        if allocation.get("desired_state") != "present" and observation.state != "terminated":
             expected = {
                 (node["provider_node_id"], node["instance_identity"])
                 for node in allocation.get("nodes", [])
@@ -1054,9 +1043,7 @@ class ComputeReconciler:
                 "expires_at": observation.expires_at,
                 "expiration_known": observation.lease_known,
                 "scope_complete": observation.scope_complete,
-                "nodes": None
-                if not_started
-                else [
+                "nodes": [
                     {
                         "provider_node_id": node.provider_node_id,
                         "instance_identity": node.instance_identity,

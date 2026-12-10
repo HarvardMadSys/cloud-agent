@@ -3916,6 +3916,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -3974,6 +3978,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -5332,6 +5340,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -7024,7 +7036,7 @@
         "type": "object"
       },
       "AgentRunnerHost": {
-        "description": "One machine in the agent runner pool.\n\nMost fields below ``seconds_since_seen`` arrived with the dynamic pool\n(phase G) and retain defaults for hosts that joined by polling. The drain\nfence epoch is different: its migration backfills every host and the API\nrequires it so an automation client never mistakes a partial fence\ncontract for a safe compare-and-swap base.",
+        "description": "One machine in the agent runner pool.\n\nMost fields below ``seconds_since_seen`` have defaults, so a row missing a\ndisplay field still renders. The drain fence epoch is different: the API\nrequires it so an automation client never mistakes a partial fence\ncontract for a safe compare-and-swap base.",
         "properties": {
           "active": {
             "title": "Active",
@@ -7104,7 +7116,7 @@
           },
           "enrolled": {
             "default": false,
-            "description": "Whether this host holds a credential issued by enrollment. False means it joined by polling and is not expected to heartbeat, so the offline reaper leaves it alone.",
+            "description": "Whether this host holds a credential issued by enrollment. False for a compute node's row waiting for its machine to enroll and for a revoked host; neither heartbeats, so the offline reaper leaves them alone.",
             "title": "Enrolled",
             "type": "boolean"
           },
@@ -7287,7 +7299,7 @@
             "title": "Sandboxes Unmovable"
           },
           "seconds_since_seen": {
-            "description": "Age of the last claim poll, by the server's clock. A runner polls only between jobs, so a busy machine can look quiet for as long as its longest job.",
+            "description": "Age of the host's last heartbeat, by the server's clock, or of its row while it has not sent one.",
             "title": "Seconds Since Seen",
             "type": "number"
           },
@@ -8561,6 +8573,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -17918,33 +17934,13 @@
       },
       "LoginRequest": {
         "additionalProperties": false,
-        "description": "Sign-in with an email or a login name. ``email`` is the older name of the field.",
+        "description": "Sign-in with an email or a login name, which ``identifier`` holds.",
         "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
           "identifier": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identifier"
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
           },
           "password": {
             "maxLength": 1024,
@@ -17954,6 +17950,7 @@
           }
         },
         "required": [
+          "identifier",
           "password"
         ],
         "title": "LoginRequest",
@@ -23448,7 +23445,7 @@
                 "type": "null"
               }
             ],
-            "description": "A host that has polled at least once, or null to unpin.",
+            "description": "A host in the pool, or null to unpin.",
             "title": "Host"
           }
         },
@@ -26115,7 +26112,8 @@
         },
         "required": [
           "status",
-          "method"
+          "method",
+          "capacity_cores"
         ],
         "title": "TurnCpuResources",
         "type": "object"
@@ -33231,7 +33229,7 @@
     },
     "/admin/agent/runner-hosts": {
       "get": {
-        "description": "List every machine that has polled for agent work, and the pinned one.",
+        "description": "List every machine in the agent runner pool, and the pinned one.",
         "operationId": "list_agent_runner_hosts_admin_agent_runner_hosts_get",
         "parameters": [
           {
@@ -42805,7 +42803,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/stats": {
       "get": {
-        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nEvery number is derived from rows the platform already writes, so a\nthread that predates this endpoint answers it in full. Measures the\nthread's runtime does not report come back ``null`` rather than zero.",
+        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nEvery number is derived from the rows each turn writes anyway, with\nnothing recorded for this endpoint alone, so every thread answers it in\nfull. Measures the thread's runtime does not report come back ``null``\nrather than zero.",
         "operationId": "get_agent_thread_stats_v1_agent_jobs__job_id__thread_stats_get",
         "parameters": [
           {

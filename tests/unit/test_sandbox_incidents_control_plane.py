@@ -29,7 +29,6 @@ from cloud_agent.application.sandbox_incidents import (
 )
 from cloud_agent.schemas.hosts import RetainedSandboxBeat
 from cloud_agent_shared.sandbox_incidents import parse_incidents
-from cloud_agent_shared.shared_protocol import SANDBOX_BROWSER_CAPABILITY
 
 
 def _incident(kind: str, n: int = 1, **fields: Any) -> dict[str, Any]:
@@ -168,10 +167,9 @@ def _claim(turn_no: int = 1) -> dict[str, Any]:
     return {"thread_id": "th-1", "attempt_id": 7, "turn_no": turn_no}
 
 
-async def test_the_first_turn_on_a_browser_host_is_told_about_the_browser() -> None:
-    assert (await sandbox_notes(Store(), _claim(1), [SANDBOX_BROWSER_CAPABILITY])).browser
-    assert not (await sandbox_notes(Store(), _claim(2), [SANDBOX_BROWSER_CAPABILITY])).browser
-    assert not (await sandbox_notes(Store(), _claim(1), [])).browser
+async def test_a_chats_first_turn_is_told_about_the_browser() -> None:
+    assert (await sandbox_notes(Store(), _claim(1))).browser
+    assert not (await sandbox_notes(Store(), _claim(2))).browser
 
 
 async def test_untold_incidents_are_told_newest_first_and_marked_on_the_attempt() -> None:
@@ -185,7 +183,7 @@ async def test_untold_incidents_are_told_newest_first_and_marked_on_the_attempt(
     ]
     store = Store(untold={"through_id": 42, "rows": rows, "total": 9})
 
-    notes = await sandbox_notes(store, _claim(3), [])
+    notes = await sandbox_notes(store, _claim(3))
 
     assert store.marked == [{"attempt_id": 7, "thread_id": "th-1", "through_id": 42}]
     assert len(notes.incident_lines) == 5
@@ -197,7 +195,7 @@ async def test_untold_incidents_are_told_newest_first_and_marked_on_the_attempt(
 
 async def test_a_sandbox_with_no_incident_marks_nothing() -> None:
     store = Store(untold=None)
-    notes = await sandbox_notes(store, _claim(2), [])
+    notes = await sandbox_notes(store, _claim(2))
     assert store.marked == [] and notes.incidents_text() == ""
 
 

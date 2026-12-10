@@ -1,6 +1,7 @@
 """Encrypted, write-only compute credentials resolved inside the control plane.
 
-The encryption key is separate from gateway, host and sandbox credentials.
+The encryption key is separate from the deployment's other keys and from host
+and sandbox credentials.
 Ciphertexts are bound to both connection identity and provider, so swapping
 database values cannot turn one administrator connection into another.
 """

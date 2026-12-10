@@ -41,7 +41,6 @@ from cloud_agent.ports.external.compute_provider import (
     UnsupportedCapability,
 )
 from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
-from cloud_agent.providers.compute.cloudlab_reservations import SCHEDULE_FIELDS, portal_timestamp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -74,18 +73,9 @@ class CloudLabConfig(ComputeValue):
     ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
-    # "known_hosts": every node key must already be in the administrator's
-    # verified list. A server saved while unchecked SSH was offered has the
-    # reserved unchecked marker as its trust reference instead; the host
-    # bootstrap refuses to install or update a Host over it.
-    # "registration" pins the key supplied by the node's first-boot script.
+    # "known_hosts" requires every node key in the administrator's verified
+    # list; "registration" pins the key supplied by the node's first-boot script.
     host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
-    # Set by an earlier release's acquisition that found no preferred node free
-    # and reserved the earliest slot: the reservation group it made, which
-    # releasing the server deletes, and when CloudLab starts the experiment.
-    # Acquisitions no longer reserve.
-    reservation_id: str | None = None
-    scheduled_start_at: datetime | None = None
 
     @model_validator(mode="after")
     def validate_node_types(self) -> CloudLabConfig:
@@ -102,23 +92,15 @@ class CloudLabConfig(ComputeValue):
             return None
         return normalize_user_public_key(value.strip())
 
-    @field_validator("external_id", "reservation_id")
+    @field_validator("external_id")
     @classmethod
     def validate_external_id(cls, value: str | None) -> str | None:
-        """Canonicalize an experiment or reservation UUID before constructing a request URL."""
+        """Canonicalize an experiment UUID before constructing a request URL."""
         return str(UUID(value)) if value else None
 
-    @field_validator("scheduled_start_at")
-    @classmethod
-    def validate_scheduled_start_at(cls, value: datetime | None) -> datetime | None:
-        """Keep the scheduled start comparable with the current time."""
-        if value is not None and value.tzinfo is None:
-            raise ValueError("The scheduled start needs a timezone")
-        return value
 
-
-#: The largest Portal API body this adapter keeps — the ceiling it always had,
-#: now applied while the body arrives instead of after all of it has.
+#: The largest Portal API body this adapter keeps, enforced while the body
+#: arrives.
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 #: An error body is read only for its short ``error`` diagnostic.
 _MAX_ERROR_BYTES = 16 * 1024
@@ -211,14 +193,6 @@ def _operation_name(method: str, path: str) -> str:
         }.get(method, "experiments.request")
     if parts and parts[0] == "profiles":
         return "profiles.read" if method == "GET" else "profiles.request"
-    if parts and parts[0] == "resgroups":
-        if len(parts) >= 2 and parts[1] == "search":
-            return "reservations.search"
-        if len(parts) == 1:
-            return "reservations.create" if method == "POST" else "reservations.list"
-        return {"GET": "reservations.read", "DELETE": "reservations.delete"}.get(
-            method, "reservations.request"
-        )
     return "provider.request"
 
 
@@ -894,21 +868,6 @@ class CloudLabProvider(ComputeProvider):
             )
         return candidates
 
-    async def _cancel_reservation(
-        self, config: CloudLabConfig, reservation_id: str, context: dict[str, Any]
-    ) -> None:
-        """Delete a reservation this adapter made; it lapses at its end otherwise.
-
-        Acquisitions no longer reserve, but servers made before still hold theirs.
-        """
-        with suppress(ProviderError):
-            await self._request(
-                "DELETE",
-                f"/resgroups/{reservation_id}",
-                config.credential_ref,
-                diagnostic_context=context,
-            )
-
     async def acquire(self, request: AcquireRequest, intent: OperationIntent) -> ProviderReceipt:
         """Execute the persisted acquisition intent and return its acknowledgement."""
         validated = self.validate_config(request.mode, request.config)
@@ -922,8 +881,6 @@ class CloudLabProvider(ComputeProvider):
             return self._receipt(observation)
         # No vendor idempotency key exists. The orchestrator must call this
         # only on an unsent persisted intent; recovery must never re-POST it.
-        validated = {key: value for key, value in validated.items() if key not in SCHEDULE_FIELDS}
-        config = CloudLabConfig.model_validate(validated)
         name = config.name or "ca-" + intent.allocation_id.replace("-", "")[:13]
         bindings, payload = _acquire_payload(config, request, name=name)
         context = _diagnostic_context(
@@ -1118,24 +1075,17 @@ class CloudLabProvider(ComputeProvider):
                     ),
                 ) from None
         nodes, complete = await self._nodes(ref, config, data, state == "ready")
-        observed_at = datetime.now(UTC)
-        # An experiment made for a reserved slot waits for CloudLab to start it.
-        # The start this adapter asked for wins over whatever the Portal reports.
-        scheduled = config.scheduled_start_at or portal_timestamp(data.get("start_at"))
         return ResourceObservation(
             ref=ref,
             state=state,
             raw_state=raw[:128],
-            observed_at=observed_at,
+            observed_at=datetime.now(UTC),
             expires_at=expires,
             lease_known=expires is not None,
             nodes=tuple(nodes),
             scope_complete=complete,
             provider_http_status=response.status_code,
             provider_request_id=response.headers.get("x-request-id"),
-            scheduled_start_at=scheduled
-            if state in {"pending", "unknown"} and scheduled is not None and scheduled > observed_at
-            else None,
         )
 
     async def _manifest_logins(
@@ -1333,22 +1283,8 @@ class CloudLabProvider(ComputeProvider):
         A second DELETE cannot affect a later experiment with the same name.
         Only documented 204 acknowledgement proves deletion. A 404 may reflect
         lost visibility and cannot confirm a previously ambiguous operation.
-        A reservation made for the experiment is deleted after it: nothing else
-        uses that node, and the reservation would hold it until it lapses.
         """
         config = CloudLabConfig.model_validate(ref.config)
-        receipt = await self._release_experiment(ref, config)
-        if config.reservation_id:
-            await self._cancel_reservation(
-                config,
-                config.reservation_id,
-                _diagnostic_context(config, external_id=str(UUID(ref.external_id))),
-            )
-        return receipt
-
-    async def _release_experiment(
-        self, ref: ResourceRef, config: CloudLabConfig
-    ) -> ProviderReceipt:
         external_id = str(UUID(ref.external_id))
         diagnostic_context = _diagnostic_context(config, external_id=external_id)
         try:

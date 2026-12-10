@@ -30,7 +30,7 @@
     },
     {
       "files": ["src/app/(agents)/admin/hosts/ComputeResources.test.tsx"],
-      "rules": { "max-lines": ["error", { "max": 2010 }] }
+      "rules": { "max-lines": ["error", { "max": 2008 }] }
     },
     {
       "files": ["src/app/(agents)/admin/hosts/page.test.tsx"],

@@ -44,7 +44,7 @@ services:
       TUNNEL_REMOTE_HOST: ${AGENT_MCP_TUNNEL_REMOTE_HOST:-127.0.0.1}
       # **8001, the MCP-only listener — never 8000.** A sandbox reaches the far
       # end of this tunnel; 8000 serves jobs, sessions, host registration and
-      # admin, and no longer the relay at all. Pointing here fails every tool
+      # admin, and not the relay at all. Pointing here fails every tool
       # call, and it would put the entire trusted control plane one
       # authorization bug away from untrusted code — a reachability decision
       # that should not rest on an authorization one.

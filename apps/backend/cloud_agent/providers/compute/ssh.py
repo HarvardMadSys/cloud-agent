@@ -113,42 +113,20 @@ class OpenSshTransport:
         if not key.strip():
             raise ProviderError("ssh_configuration", "SSH key is required")
         known_hosts = ""
-        verify_host_key = connection.verify_host_key
-        if verify_host_key:
-            if connection.host_key:
-                # A key the node registered with its one-time token: trust exactly it.
-                known_hosts = known_hosts_line(
-                    connection.address, connection.port, connection.host_key
-                )
-            elif connection.known_hosts_ref:
-                known_hosts = await self._resolver.resolve(connection.known_hosts_ref)
-            if not known_hosts.strip():
-                raise ProviderError("ssh_configuration", "Verified SSH host keys are required")
+        if connection.host_key:
+            # A key the node registered with its one-time token: trust exactly it.
+            known_hosts = known_hosts_line(connection.address, connection.port, connection.host_key)
+        elif connection.known_hosts_ref:
+            known_hosts = await self._resolver.resolve(connection.known_hosts_ref)
+        if not known_hosts.strip():
+            raise ProviderError("ssh_configuration", "Verified SSH host keys are required")
         with tempfile.TemporaryDirectory(prefix="agent-compute-ssh-") as directory:
             key_path = Path(directory) / "identity"
             key_path.write_text(key.rstrip() + "\n", encoding="utf-8")
             key_path.chmod(0o600)
-            host_key_args: list[str]
-            if verify_host_key:
-                known_path = Path(directory) / "known_hosts"
-                known_path.write_text(known_hosts.rstrip() + "\n", encoding="utf-8")
-                known_path.chmod(0o600)
-                host_key_args = [
-                    "-o",
-                    "StrictHostKeyChecking=yes",
-                    "-o",
-                    f"UserKnownHostsFile={known_path}",
-                ]
-            else:
-                # Only a CloudLab server saved while unchecked SSH was offered
-                # gets here. Its reads and release steps still run; the host
-                # bootstrap refuses to send it any Host credential.
-                host_key_args = [
-                    "-o",
-                    "StrictHostKeyChecking=no",
-                    "-o",
-                    "UserKnownHostsFile=/dev/null",
-                ]
+            known_path = Path(directory) / "known_hosts"
+            known_path.write_text(known_hosts.rstrip() + "\n", encoding="utf-8")
+            known_path.chmod(0o600)
             args = [
                 "ssh",
                 "-F",
@@ -160,7 +138,10 @@ class OpenSshTransport:
                 "IdentitiesOnly=yes",
                 "-o",
                 "IdentityAgent=none",
-                *host_key_args,
+                "-o",
+                "StrictHostKeyChecking=yes",
+                "-o",
+                f"UserKnownHostsFile={known_path}",
                 "-o",
                 "GlobalKnownHostsFile=/dev/null",
                 "-o",

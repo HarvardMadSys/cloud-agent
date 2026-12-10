@@ -16,9 +16,6 @@ from __future__ import annotations
 #: report, checkpoints and their restore) comes with it, so nothing asks for
 #: those separately.
 SHARED_SANDBOX_CAPABILITY = "shared-sandbox-v1"
-#: Advertised by a host whose sandbox image carries the browser service
-#: (``cloud-agent-browser``): a chat's first prompt then says the browser is there.
-SANDBOX_BROWSER_CAPABILITY = "sandbox-browser-v1"
 #: Advertised once per runtime by a host whose sandbox manager can hand a message to a
 #: running turn of that runtime (``POST /shared-sandboxes/{thread}/input``).
 #: Per runtime because each CLI takes mid-turn input through its own channel,
@@ -32,7 +29,7 @@ PLATFORM_MCP_SERVER_PREFIX = ":platform:"
 #: The prefix of an MCP credential that belongs to a chat's resident process
 #: rather than to one turn (``cloud_agent.tokens.mint_residency_mcp_token``).
 #: The relay resolves it to whichever turn of that chat is running, so the
-#: process keeps it across turns; a credential without it names one attempt.
+#: process keeps it across turns, and the relay opens for no other credential.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."
 
 

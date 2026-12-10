@@ -90,7 +90,7 @@ class ClaudeCodeRuntime(AgentRuntime):
     # heard of it yet.
     MILESTONE_SUBTYPES = frozenset({"init", "compact_boundary"})
     #: System subtypes that are understood and deliberately not stored, so they
-    #: no longer arrive once per job as "unclassified" and bury a subtype that
+    #: do not arrive once per job as "unclassified" and bury a subtype that
     #: really is new. Progress counters (``status``, ``thinking_tokens``,
     #: ``task_progress``), and notices whose substance is already an event: a
     #: task is a ``Bash``/``Agent`` tool call with its own result, and the

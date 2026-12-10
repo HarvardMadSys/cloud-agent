@@ -163,15 +163,15 @@ def load_control_plane_host_release(directory: Path | None = None) -> HostReleas
     Memoized per process, keyed by the ``(st_mtime_ns, st_size)`` of
     ``release.json`` and ``source.tar.gz`` plus the expected deployment SHA
     (issue #770). The reconciler's schedule pass calls this every
-    ``compute.poll_seconds`` — synchronous work that used to re-read,
-    re-hash, and re-validate the whole archive each pass. Both files are
-    still stat'ed on every call, so a bundle that changes on disk (a new
+    ``compute.poll_seconds``, and the memo spares that synchronous pass
+    re-reading, re-hashing and re-validating the whole archive. Both files
+    are still stat'ed on every call, so a bundle that changes on disk (a new
     deployment) reloads and re-validates from scratch. Only a successful
     load is memoized. Any failure returns None and is retried on the next
     call: an OSError while stat'ing, invalid content, a SHA mismatch, and
     an OSError mid-read, which ``load_host_release`` raises as
     ``HostReleaseError``. A bundle that stays invalid is therefore re-read
-    on every pass, as it was before the memo existed.
+    on every pass.
     """
     directory = directory or Path("/app/compute-host-release")
     if not directory.is_dir():

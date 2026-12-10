@@ -44,7 +44,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
 # surface inherits it, so the next compute action cannot ship without one by
 # omission. Mutating routes keep their per-route ``actor`` parameter for the
 # audit trail — FastAPI runs a shared dependency once per request, so the two
-# do not double-ask the gateway.
+# do not check the caller twice.
 router = APIRouter(
     prefix="/admin/agent",
     route_class=ComputeSensitiveRoute,

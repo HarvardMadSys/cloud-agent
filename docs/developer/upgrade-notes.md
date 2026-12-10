@@ -91,6 +91,20 @@ hosts.
   downgrade drops the column; after the next upgrade, each host records its
   namespace again with its first lifecycle archive.
 
+### Profiling records name the Sandbox Manager by its own ID
+
+`0148_sandbox_manager_producer` rewrites the stored profiling records
+(`agent_operation_measurements.record`) that name the Sandbox Manager `broker`,
+the ID earlier builds gave its producer. Wherever a record names a producer, and
+in each stage, span or milestone name that begins with that ID, it reads
+`sandbox_manager` instead. Nothing else in a record changes: not its timings,
+and not its stored payload hash. The revision reads the table once and locks
+only the rows it rewrites, which no writer changes, because a record is stored
+once and never updated. The control plane being replaced serves on this
+revision unchanged. The records it stores until it is replaced keep `broker`,
+and the admin pages show that ID as it is. The downgrade leaves every record as
+it is.
+
 ### Saved settings are read only under their own names
 
 An existing deployment's saved settings are no longer completed from its
@@ -140,6 +154,36 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+### CloudLab servers without SSH host-key checking
+
+The control plane now opens SSH to a server only with its host key checked. A
+CloudLab server that an earlier build added without host-key checking, whose
+Servers page says **SSH host-key checking is disabled for this CloudLab
+server**, keeps a reference that this release does not resolve: every step that
+reaches its node over SSH fails with `credential_unavailable` before it
+connects. Its Host can then be neither installed nor updated, so it stays on the
+commit it runs and takes no new chat.
+
+Before deploying, add a replacement for each such server with **SSH host-key
+checking → Registered by the node at first boot**
+([CloudLab nodes that register their own host keys](operations-compute.md#cloudlab-nodes-that-register-their-own-host-keys)),
+and release the old one while the earlier build still runs. This query lists
+the servers whose experiments are still there:
+
+```sql
+SELECT id, name
+FROM agent_compute_allocations
+WHERE provider_id = 'cloudlab'
+  AND observed_state NOT IN ('terminated', 'absent')
+  AND configuration->>'ssh_known_hosts_ref' = 'cloudlab:unchecked-host-key-v1';
+```
+
+A release begun after the upgrade still checks first that nothing depends on
+the server. It then stops at the scan of the server's node with
+`credential_unavailable`, and deletes nothing while the experiment exists.
+Delete the experiment in the CloudLab portal, or let it expire, and retry the
+release: it finds the experiment gone and completes.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier
@@ -158,6 +202,26 @@ them changes stored data.
 - **Profiling samples.** While operation profiling collects, each record a host
   of the previous release delivers is refused with 422, and the host drops that
   sample. Stop collection for the rollout to keep the samples whole.
+
+### The tunnel firewall on the control-plane machine
+
+Server setup installs the `ip cloud_agent_tunnels` firewall table on the
+control-plane machine before it authorizes any tunnel key
+([Automatic setup](operations-compute.md#automatic-setup)). A machine whose
+setups were all prepared by earlier builds has no table until a setup is
+prepared there again. After upgrading, prepare one, then check that
+`sudo nft list table ip cloud_agent_tunnels` shows the table.
+
+### Records stored by earlier builds
+
+The web app reads only the forms of records that current builds store. Older
+records still open, with less detail:
+
+- **Trajectories.** A Codex event stored without the mark that names its
+  protocol shows as a raw step, and a Claude progress counter that a run kept
+  as a diagnostic shows as a step of its own.
+- **Audit log.** A sandbox archive settings change recorded without the
+  settings before and after it reads *Changed sandbox archive settings*.
 
 ## When a change needs a note here
 

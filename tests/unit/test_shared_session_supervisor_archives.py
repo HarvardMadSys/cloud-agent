@@ -1102,10 +1102,10 @@ def test_github_placeholder_is_kept_by_a_probe_and_replaced_only_by_another_resi
     assert not transport.compatible_with(replace(launch, git_author_email="8+other@x"))
     assert not transport.compatible_with(replace(launch, github_repo="owner/other"))
     # A process holding something other than a residency placeholder is not borrowed.
-    legacy = ResidentTransport(
+    holding_installation = ResidentTransport(
         launch=replace(launch, github_credential="ghs_installation"), session=SimpleNamespace()
     )
-    assert not legacy.compatible_with(replace(launch, github_credential=""))
+    assert not holding_installation.compatible_with(replace(launch, github_credential=""))
 
 
 def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fresh():

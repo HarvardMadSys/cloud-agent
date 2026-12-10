@@ -668,8 +668,8 @@ _ALLOWED_NON_AGENT_ENV = {
 #: The relays a host's sandboxes and runner reach: the MCP-only relay and the
 #: control-plane API. Each has its own key and known_hosts file.
 _TUNNEL_PREFIXES = ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL")
-#: Tunnels a profile may leave out: the model relay's, absent from setups
-#: saved before server setup wrote it. Present, it is held to the same rule.
+#: Tunnels a profile may leave out: the model relay's, which only a host that
+#: serves provided models needs. Present, it is held to the same rule.
 _OPTIONAL_TUNNEL_PREFIXES = ("AGENT_MODEL_TUNNEL",)
 _FORBIDDEN_ENV = {
     "AGENT_COMPUTE_SECRET_KEY",
@@ -678,8 +678,6 @@ _FORBIDDEN_ENV = {
     "AGENT_SETTINGS_ENCRYPTION_KEY",
     "AGENT_LOCAL_SESSION_SECRET",
     "AGENT_SMTP_PASSWORD",
-    "AGENT_SANDBOX_ALLOW_OPEN_NETWORK",
-    "AGENT_EGRESS_AGENT_TIER",
     "ALLOW_UNSAFE_CONTAINER_BACKEND",
 }
 
@@ -1059,8 +1057,8 @@ class SshHostBootstrap:
                     "deployment_profile_invalid",
                     "Deployed credential files must be inside .compute-secrets/",
                 )
-            # OpenSSH refuses a private key without its final newline, and
-            # profiles saved before inputs were kept exactly have lost it.
+            # OpenSSH refuses a private key without its final newline, which a
+            # key pasted into a manual profile can lack.
             assets[name] = ((await self._resolver.resolve(ref)).rstrip() + "\n").encode()
         prefixes = _TUNNEL_PREFIXES + tuple(
             prefix
@@ -1144,19 +1142,6 @@ class SshHostBootstrap:
         *,
         bundle: bytes | None = None,
     ) -> BootstrapResult:
-        if not self._connection(node).verify_host_key:
-            # The archive carries the enrollment token, the Sandbox Manager
-            # token and the tunnel keys. A CloudLab server saved while the form
-            # offered unchecked SSH keeps that marker in its stored
-            # configuration, so the refusal sits here, on every install and
-            # update, before any connection to the node.
-            raise ProviderError(
-                "host_key_unverified",
-                "This server's SSH host key is not checked, so its Host credentials are not "
-                "sent to it. Release the server and add it again with SSH host-key checking "
-                "set to Registered by the node at first boot, or to verified keys saved on "
-                "the SSH key.",
-            )
         preflight = await self.preflight(
             node, profile, deployment={"root": params["root"], "identity": params["identity"]}
         )

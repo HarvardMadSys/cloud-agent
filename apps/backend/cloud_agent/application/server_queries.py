@@ -10,7 +10,6 @@ from cloud_agent.domain.compute import (
     CREDENTIAL_REJECTED_REASON,
     REJECTED_RECHECK_SECONDS,
 )
-from cloud_agent.ports.external.compute_provider import UNCHECKED_CLOUDLAB_HOST_KEY_REF
 from cloud_agent.schemas.compute import RenewalPolicy
 
 if TYPE_CHECKING:
@@ -160,8 +159,6 @@ class ServerQueries:
         if row["provider_id"] == "cloudlab":
             if configuration.get("host_key_source") == "registration":
                 ssh_host_key_policy = "registration"
-            elif configuration.get("ssh_known_hosts_ref") == UNCHECKED_CLOUDLAB_HOST_KEY_REF:
-                ssh_host_key_policy = "unchecked"
             else:
                 # Anything else trusts the allocation's known-hosts file.
                 ssh_host_key_policy = "known_hosts"

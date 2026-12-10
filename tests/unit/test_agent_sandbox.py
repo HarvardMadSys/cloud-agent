@@ -500,6 +500,14 @@ def test_the_candidate_preflight_touches_no_network(monkeypatch):
     assert ensured == []
 
 
+def _menu(runtime: str) -> str:
+    """The label an image lists ``runtime``'s whole menu in."""
+    return (
+        f"{sandbox_mod.RUNTIME_VERSION_LABEL_PREFIX}{runtime}"
+        f"{sandbox_mod.RUNTIME_VERSION_MENU_LABEL_SUFFIX}"
+    )
+
+
 def _inspect_json(**overrides):
     import json as _json
 
@@ -509,7 +517,9 @@ def _inspect_json(**overrides):
         "Config": {
             "Labels": {
                 "org.freeinference.runtime.claude-code.version": "1.2.3",
+                _menu("claude-code"): "1.2.3",
                 "org.freeinference.runtime.codex.version": "0.5.0",
+                _menu("codex"): "0.5.0",
                 "org.freeinference.helper.claude-agent-sdk.version": "0.2.148",
                 "org.freeinference.runtime..version": "nameless",
                 "org.opencontainers.image.source": "irrelevant",
@@ -574,16 +584,17 @@ def test_version_stamp_offers_downloaded_versions_after_the_images_own(monkeypat
     assert backend.image_menu()["claude-code"] == ["1.2.3"]
 
 
-def _holding(monkeypatch, versions, *, in_use=(), menu_label=None):
+def _holding(monkeypatch, versions, *, in_use=(), menu_label="1.2.3"):
     """A host with the image's claude-code 1.2.3 that downloaded ``versions`` since.
 
     ``in_use`` are the versions its chat containers run. Returns every
     Docker call made.
     """
     calls = []
-    labels = {"org.freeinference.runtime.claude-code.version": "1.2.3"}
-    if menu_label is not None:
-        labels["org.freeinference.runtime.claude-code.versions"] = menu_label
+    labels = {
+        "org.freeinference.runtime.claude-code.version": "1.2.3",
+        _menu("claude-code"): menu_label,
+    }
 
     def fake_run(argv, **kwargs):
         calls.append(argv)

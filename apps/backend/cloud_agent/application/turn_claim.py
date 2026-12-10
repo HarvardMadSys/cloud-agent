@@ -213,7 +213,7 @@ async def _hand_over(
     thread_attachment_count = await store.attachments.count_thread_attachments(
         thread_id=str(claim["thread_id"])
     )
-    task_prompt, context_injections = await _task_prompt(store, claim, ssh_state, capabilities)
+    task_prompt, context_injections = await _task_prompt(store, claim, ssh_state)
     return WorkerClaimResponse(
         thread_attachment_count=thread_attachment_count,
         turn_attachment_count=len(claim.get("attachments") or []),
@@ -583,7 +583,6 @@ async def _task_prompt(
     store: ClaimStorage,
     claim: dict[str, Any],
     ssh_state: dict[str, Any] | None,
-    capabilities: Sequence[str],
 ) -> tuple[str, list[dict[str, Any]]]:
     """The task prompt the agent receives, and what each wrapper added to it.
 
@@ -597,7 +596,7 @@ async def _task_prompt(
         if claim["runtime"] in runtimes_supporting_mcp()
         else None
     )
-    notes = await sandbox_notes(store.sandbox_incidents, claim, capabilities)
+    notes = await sandbox_notes(store.sandbox_incidents, claim)
     return claim_prompt(
         claim["task_prompt"],
         attachments=claim.get("attachments"),

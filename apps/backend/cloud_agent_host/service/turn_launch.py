@@ -345,7 +345,7 @@ class TurnSpare:
     spare to a handover, :meth:`replenish` starts the next, and :meth:`close`
     retires the waiting one for good. None of them raises an ``Exception``: a
     spare only saves time, and a host that cannot keep one starts a cold child
-    for every turn, as it did before spares existed.
+    for every turn.
     """
 
     def __init__(
@@ -446,11 +446,11 @@ def spawn_turn(
     """Hand one claimed turn to a child and find out whether it took it.
 
     The waiting spare takes it when ``spare`` has one that can still be
-    handed a turn; otherwise a cold child is started for it, exactly as
-    before spares existed. Either way the turn travels on the child's
-    standard input. The child's answer comes back on a descriptor of its own,
-    because its standard output is the container log and a reader that
-    stopped draining that would block the turn it was waiting for.
+    handed a turn; otherwise a cold child is started for it. Either way the
+    turn travels on the child's standard input. The child's answer comes back
+    on a descriptor of its own, because its standard output is the container
+    log and a reader that stopped draining that would block the turn it was
+    waiting for.
 
     Every path that returns ``LAUNCH_NOT_STARTED`` has shown the child never
     had the turn: no process was created or the child explicitly declined it.

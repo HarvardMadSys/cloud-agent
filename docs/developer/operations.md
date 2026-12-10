@@ -1032,8 +1032,7 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 
 To check a host, run `cloud-agent-browser status` and `cloud-agent-browser self-test`
 in a sandbox; the image build runs the self-test too. `/run/agent-browser/daemon.log`
-has the service's log. A container created from an image without the browser has
-none until it is recreated.
+has the service's log.
 
 ## Sandbox MCP servers
 
