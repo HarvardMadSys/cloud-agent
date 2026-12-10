@@ -308,8 +308,8 @@ def _other_key() -> rsa.RSAPrivateKey:
     [
         {"aud": "another-client"},
         {"iss": "https://elsewhere.example"},
-        {"exp": datetime.now(UTC) - timedelta(minutes=5)},
-        {"iat": datetime.now(UTC) + timedelta(minutes=5)},
+        {"exp": timedelta(minutes=-5)},
+        {"iat": timedelta(minutes=5)},
         {"sub": None},
         {"exp": None},
         {"iat": None},
@@ -319,7 +319,14 @@ def _other_key() -> rsa.RSAPrivateKey:
     ],
 )
 async def test_a_token_that_is_not_for_this_deployment_now_is_refused(provider, claims):
-    provider.claims = claims
+    # A time is an offset from when the test runs. A datetime made at
+    # collection ages with the session: a future ``iat`` stops being refused
+    # once the test runs more than four minutes after collection.
+    now = datetime.now(UTC)
+    provider.claims = {
+        name: now + value if isinstance(value, timedelta) else value
+        for name, value in claims.items()
+    }
     with pytest.raises(Refused) as refused:
         await identify(provider)
     assert refused.value.type == "provider_sign_in_refused"
