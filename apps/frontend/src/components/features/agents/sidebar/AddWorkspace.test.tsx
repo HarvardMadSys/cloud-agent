@@ -145,6 +145,33 @@ describe('add workspace picker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('closes when Tab leaves its last control or Shift+Tab its first, resuming from its button', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: 'Add workspace' });
+    fireEvent.click(trigger);
+    const last = await screen.findByRole('button', { name: 'Create repository' });
+    // Between its own controls, Tab is the browser's and the panel stays.
+    const input = screen.getByRole('textbox', { name: 'Search repositories…' });
+    expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Add workspace' })).toBeInTheDocument();
+
+    // Past the last one, the panel closes and Tab goes on from its button.
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Backwards past the first one, it closes onto the button itself.
+    fireEvent.click(trigger);
+    const first = await screen.findByRole('button', { name: 'Close workspace picker' });
+    first.focus();
+    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
   it('retries errors and directs disconnected accounts to repository integrations', async () => {
     vi.mocked(getAgentConfig)
       .mockRejectedValueOnce(new Error('Unavailable'))
