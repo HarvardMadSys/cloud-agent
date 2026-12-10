@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import time
+from multiprocessing import connection
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -458,9 +459,12 @@ async def test_a_body_past_the_deadline_is_refused_and_its_process_ended() -> No
         lane._deadline_s = 0.2
         with pytest.raises(ReadFailed):
             await lane.read(600)  # type: ignore[arg-type]
-        # Ended, not left sleeping beside the next body's process.
-        first.join(10)
-        assert first.exitcode is not None
+        # Ended, not left sleeping beside the next body's process. Watched by
+        # its sentinel, which is ready once the process has exited whoever
+        # reaps it: the executor's own thread joins its workers too, and until
+        # that thread records the exit status it reaped, `exitcode` here reads
+        # None as if the process still ran.
+        assert connection.wait([first.sentinel], timeout=10) == [first.sentinel]
         lane._deadline_s = 60.0
         assert await lane.read(0) is None  # type: ignore[arg-type]
         assert _worker(lane).pid != first.pid
