@@ -49,8 +49,15 @@ _RECOMMENDED = (
     "io.github.getsentry/sentry-mcp",
 )
 _RECOMMENDED_RANK = {name: index for index, name in enumerate(_RECOMMENDED)}
-_MAX_CHECKPOINT_ENTRIES = 100_000
-_MAX_CHECKPOINT_BYTES = 64 * 1024 * 1024
+# What one scan may hold and read before it gives up, so that a Registry which
+# never stops paging, or lists absurd entries, cannot exhaust this process.
+# On 2026-12-10 the public Registry listed 86,227 active servers in 876 pages,
+# 66 MiB as a scan counts them, and each bound admits about three times that.
+# It grows by thousands of servers a week, so expect to raise them again; the
+# saved directory is one jsonb value, which Postgres caps at 256 MiB.
+_MAX_CHECKPOINT_ENTRIES = 300_000
+_MAX_CHECKPOINT_BYTES = 192 * 1024 * 1024
+_MAX_PAGES = 3_000
 _MAX_CURSOR_BYTES = 16 * 1024
 _ENTRY_MEMORY_OVERHEAD = 256
 _CURSOR_MEMORY_OVERHEAD = 64
@@ -694,7 +701,7 @@ async def fetch_catalog(
     if state.complete is not None:
         return state.complete
     async with asyncio.timeout(number_setting("mcp_catalog_sync_timeout_s")):
-        while state.pages < 1000:
+        while state.pages < _MAX_PAGES:
             page = await _read_page(client, registry_url, state)
             page_entries, page_sizes = _page_entries(state, page["servers"])
             cursor = page["metadata"].get("nextCursor")

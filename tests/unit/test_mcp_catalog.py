@@ -479,13 +479,16 @@ async def test_falsey_non_string_cursor_keeps_snapshot_and_restarts_scan(cursor)
 
 
 @pytest.mark.parametrize("terminal", [True, False])
-async def test_registry_page_limit_accepts_only_a_terminal_thousandth_page(terminal):
+async def test_registry_page_limit_accepts_only_a_terminal_last_page(terminal):
+    from cloud_agent.mcp import catalog as catalog_module
+
+    limit = catalog_module._MAX_PAGES
     pages = 0
 
     def handle(_request):
         nonlocal pages
         pages += 1
-        metadata = {} if terminal and pages == 1000 else {"nextCursor": f"cursor-{pages}"}
+        metadata = {} if terminal and pages == limit else {"nextCursor": f"cursor-{pages}"}
         return httpx.Response(
             200,
             json={"servers": [record(f"com.example/page-{pages}")], "metadata": metadata},
@@ -494,12 +497,12 @@ async def test_registry_page_limit_accepts_only_a_terminal_thousandth_page(termi
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
         if terminal:
             entries = await fetch_catalog(client)
-            assert len(entries) == 1000
+            assert len(entries) == limit
         else:
             with pytest.raises(ValueError, match="Registry exceeded page limit"):
                 await fetch_catalog(client)
 
-    assert pages == 1000
+    assert pages == limit
 
 
 async def test_resumable_checkpoint_has_an_aggregate_memory_bound(monkeypatch):
@@ -555,6 +558,57 @@ async def test_oversized_normalized_page_stops_before_processing_every_record(mo
             await fetch_catalog(client)
 
     assert 1 < processed < len(records)
+
+
+async def test_a_directory_the_size_of_the_public_registry_completes(monkeypatch):
+    """On 2026-12-10 the public Registry listed 86,227 active servers in 876 pages: 66 MiB as a
+    scan counts them, each entry's compact JSON plus 256 bytes. A scan then held at most 64 MiB,
+    so every sync failed at the 83,562nd server: a new deployment never got a directory, and an
+    existing one kept an ever older copy.
+
+    Each server here stands in for one at least as large as the Registry's average, so the scan
+    holds what that directory holds without normalizing 87,600 records.
+    """
+    from cloud_agent.mcp import catalog as catalog_module
+
+    average = catalog_entry(
+        record(
+            description="Search, read and update the team knowledge base: pages and comments.",
+            websiteUrl="https://docs.example.com",
+            remotes=[{"type": "streamable-http", "url": "https://docs.example.com/mcp"}],
+            packages=[
+                {
+                    "registryType": "npm",
+                    "identifier": "@example/docs-mcp",
+                    "version": "1.2.3",
+                    "transport": {"type": "stdio"},
+                }
+            ],
+        )
+    )
+    # The Registry's entries averaged 802 bytes as the bound counts them.
+    assert len(json.dumps(average, separators=(",", ":"))) + 256 >= 802
+    monkeypatch.setattr(
+        catalog_module,
+        "catalog_entry",
+        lambda listed: {**average, "name": listed["server"]["name"]},
+    )
+
+    def handle(request):
+        page = int(request.url.params.get("cursor") or 0)
+        servers = [{"server": {"name": f"com.example/{page}-{index}"}} for index in range(100)]
+        metadata = {"nextCursor": str(page + 1)} if page < 875 else {}
+        return httpx.Response(200, json={"servers": servers, "metadata": metadata})
+
+    checkpoint = catalog_module._CatalogFetchCheckpoint(catalog_module.REGISTRY_URL)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        entries = await fetch_catalog(client, checkpoint=checkpoint)
+
+    assert (checkpoint.pages, len(entries)) == (876, 87_600)
+    # And the Registry can double before a sync gives up.
+    assert 2 * len(entries) <= catalog_module._MAX_CHECKPOINT_ENTRIES
+    assert 2 * checkpoint.entry_bytes <= catalog_module._MAX_CHECKPOINT_BYTES
+    assert 2 * checkpoint.pages <= catalog_module._MAX_PAGES
 
 
 async def test_transient_page_failure_resumes_without_publishing_partial_results():
