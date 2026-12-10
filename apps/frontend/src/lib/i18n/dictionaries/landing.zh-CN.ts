@@ -130,7 +130,7 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.viewPr': '查看 PR',
   'landing.demo.opening': '正在创建…',
   'landing.demo.prOpened': '草稿 PR #{number} 已创建',
-  'landing.demo.placeholder': '发消息或运行任务，/ 命令，@ 文件或会话',
+  'landing.demo.placeholder': '发送消息或运行任务；/ 输入命令',
   'landing.demo.review': '审查',
   'landing.demo.changes': '修改',
   'landing.demo.files': '文件',

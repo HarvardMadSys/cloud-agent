@@ -135,7 +135,7 @@ export const landingEn = {
   'landing.demo.viewPr': 'View PR',
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
-  'landing.demo.placeholder': 'Message or run a task, / commands, @ files or sessions',
+  'landing.demo.placeholder': 'Message or run a task, / commands',
   'landing.demo.review': 'Review',
   'landing.demo.changes': 'Changes',
   'landing.demo.files': 'Files',

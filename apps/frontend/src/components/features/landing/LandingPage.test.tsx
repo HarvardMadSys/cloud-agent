@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
-import { loadDictionary } from '@/lib/i18n/translate';
+import { loadDictionary, translate } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
 import { EXAMPLES, STAGES, stageBeats, stageDuration, type DemoFrame } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
@@ -241,6 +241,26 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
+  });
+
+  it('gives its follow-up box the app’s own placeholder, which offers no @ mentions', async () => {
+    // Nothing in the app completes files or sessions after an @, so the
+    // drawing of its box must not promise it either.
+    render(<LandingPage />);
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
+    cleanup();
+
+    localStorage.setItem('agents.locale', 'zh-CN');
+    render(
+      <LocaleProvider>
+        <LandingPage />
+      </LocaleProvider>,
+    );
+    await advance(0);
+    expect(composer()?.textContent).toBe(translate('zh-CN', 'composer.followUpPlaceholder'));
+    expect(composer()).not.toHaveTextContent('@');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
