@@ -1124,6 +1124,7 @@ export const en = {
   'ssh.loadFailed': 'Could not load SSH servers.',
   'ssh.statusReady': 'Ready',
   'ssh.statusPending': 'Not checked',
+  'ssh.statusFailed': 'Check failed',
   'ssh.check': 'Check connection',
   'ssh.manage': 'Manage',
   'ssh.edit': 'Edit',

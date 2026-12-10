@@ -164,6 +164,29 @@ describe('SshServersSection', () => {
     await waitFor(() => expect(verifySshServer).toHaveBeenCalledWith(rotating, FINGERPRINT));
   });
 
+  it('says a check failed, rather than that none was made', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({
+      configured: true,
+      servers: [
+        server(),
+        server({
+          id: 'srv-2',
+          name: 'db',
+          address: 'db.example.org',
+          last_check_at: '2026-10-15T01:00:00Z',
+          last_check_error: 'timeout',
+          last_check_message: 'The server did not answer in time.',
+        }),
+      ],
+    });
+    render(<SshServersSection />);
+    const failed = (await screen.findByText('The server did not answer in time.')).closest('li')!;
+    expect(within(failed).getByText('Check failed')).toBeInTheDocument();
+    expect(within(failed).queryByText('Not checked')).not.toBeInTheDocument();
+    const fresh = screen.getByText('gpu.example.org', { exact: false }).closest('li')!;
+    expect(within(fresh).getByText('Not checked')).toBeInTheDocument();
+  });
+
   it('opens its actions with the shared keyboard contract and closes on Escape', async () => {
     vi.mocked(listSshServers).mockResolvedValue({
       configured: true,

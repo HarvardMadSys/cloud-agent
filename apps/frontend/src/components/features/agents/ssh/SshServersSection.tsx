@@ -16,12 +16,19 @@ import {
   rotateSshServerKey,
   type SshServerApi,
 } from '@/lib/api/sshServers';
-import { say, type Message } from '@/lib/i18n/translate';
+import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ERROR_MESSAGES, getErrorMessage } from '@/lib/utils/errors';
 import { SshCheckDialog } from './SshCheckDialog';
 import { SshServerDialog } from './SshServerDialog';
 
 const ACTION = 'ui-button ui-button-secondary min-h-11';
+
+/** The badge beside a server's name: Ready, or whether a check has failed yet. */
+function statusLabel(server: SshServerApi): TranslationKey {
+  if (server.status === 'ready') return 'ssh.statusReady';
+  // The control plane clears the error once a check passes or the address changes.
+  return server.last_check_error ? 'ssh.statusFailed' : 'ssh.statusPending';
+}
 
 /** The per-server overflow actions, with the shared menu keyboard contract. */
 function ServerActionsMenu({
@@ -291,7 +298,7 @@ export function SshServersSection() {
                         : 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
                     }`}
                   >
-                    {server.status === 'ready' ? t('ssh.statusReady') : t('ssh.statusPending')}
+                    {t(statusLabel(server))}
                   </span>
                 </h3>
                 <p className="mt-1 break-words font-mono text-xs text-muted">
