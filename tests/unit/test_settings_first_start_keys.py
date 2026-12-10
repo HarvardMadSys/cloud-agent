@@ -103,12 +103,13 @@ async def test_keys_the_environment_supplies_are_imported_not_replaced(monkeypat
 async def test_an_existing_row_is_never_given_a_key(monkeypatch) -> None:
     """An empty stored key stays empty; the setup status names it instead."""
     row = settings.initial_settings()
-    late = {setting.storage_key for setting in settings.MIGRATED_SETTINGS[:3]}
-    repository = Repository(revision=7, values={k: v for k, v in row.items() if k not in late})
+    # One key absent from the row altogether, the others stored empty.
+    absent = _KEYS[0]
+    repository = Repository(revision=7, values={k: v for k, v in row.items() if k != absent})
 
     await settings.initialize_settings(repository)
 
-    assert repository.seeds == 1, "the missing imports were still taken"
+    assert repository.seeds == 0, "an existing row was seeded again"
     assert all(settings.text_setting(key) == "" for key in _KEYS)
 
 

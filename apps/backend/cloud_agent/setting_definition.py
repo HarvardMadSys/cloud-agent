@@ -15,8 +15,6 @@ from urllib.parse import SplitResult, urlsplit
 
 from pydantic import AnyHttpUrl, ValidationError
 
-from cloud_agent_shared.sandbox_manager_compat import STORED_SETTING_KEYS
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -76,11 +74,6 @@ class Setting:
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
-    #: The floor arrived after deployments had already saved this value. A
-    #: shorter saved or imported value still loads, and startup warns about
-    #: it: refusing it would stop the control plane before the settings page
-    #: that replaces it could open. Every new value is held to the floor.
-    minimum_bytes_new_values_only: bool = False
     #: An empty environment value is imported as empty instead of meaning
     #: "unset". Only for a text setting whose empty value is itself a choice;
     #: its compose entry then defaults with ``${NAME-value}``, never ``:-``.
@@ -101,10 +94,6 @@ class Setting:
     #: Which component must restart (``apply_mode="restart"``), or what else
     #: the administrator should know about when the value is used.
     apply_description: str = ""
-    #: The reader this setting replaced used its default for a missing,
-    #: unparsable or out-of-range environment value. The import keeps doing
-    #: that rather than stopping the control plane on an old value.
-    invalid_env_uses_default: bool = False
     #: A saved value this registry now refuses is kept, and reported, rather
     #: than replaced by the default. For a destination its reader sends
     #: credentials to, whose default is another destination: the default would
@@ -116,11 +105,6 @@ class Setting:
     #: clear it as well, so a write-only value never goes to a destination it
     #: was not entered for.
     sent_to: tuple[str, ...] = ()
-
-    @property
-    def storage_key(self) -> str:
-        """Keep existing saved secrets readable across the service rename."""
-        return STORED_SETTING_KEYS.get(self.key, self.key)
 
     def validate(self, value: Any, *, saved: bool = False) -> SettingValue:
         """Return a checked value, raising a message that contains no supplied data.
@@ -160,14 +144,9 @@ class Setting:
                 RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
             )
             raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
-        # Last, and its own error: a stored key saved before its minimum
-        # existed is still the key everything was signed or encrypted with.
-        if (
-            isinstance(value, str)
-            and value
-            and len(value.encode()) < self.minimum_bytes
-            and not (saved and self.minimum_bytes_new_values_only)
-        ):
+        # Last, and its own error: a saved key shorter than its minimum is
+        # still the key everything was signed or encrypted with.
+        if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
                 f"Invalid value for {self.label} ({self.key}): "
@@ -313,7 +292,6 @@ def _numeric(
     description: str = "Applies to subsequent operations after settings synchronize.",
     apply_mode: ApplyMode = "unverified",
     apply_description: str = "",
-    invalid_env_uses_default: bool = False,
 ) -> Setting:
     return Setting(
         key,
@@ -327,7 +305,6 @@ def _numeric(
         description=description,
         apply_mode=apply_mode,
         apply_description=apply_description,
-        invalid_env_uses_default=invalid_env_uses_default,
     )
 
 

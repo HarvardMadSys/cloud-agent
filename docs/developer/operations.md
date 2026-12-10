@@ -86,11 +86,11 @@ appearance it read, or neutral defaults before its first successful read.
 ### Settings during an upgrade
 
 Apply migrations first ([upgrade notes](upgrade-notes.md)), then start the main
-control-plane listener with its full environment. It imports the registered
-environment settings once, and settings a new release adds only when they are
-absent, never overwriting a saved value; the MCP-only listener waits for that
-import. After that, `.env` values no longer matter, and resetting a field never
-brings one back.
+control-plane listener. On a database without saved settings it imports the
+registered environment settings once; the MCP-only listener waits for that
+import. After that, `.env` values no longer matter: an upgrade imports nothing,
+a setting a new release adds starts at its default, and resetting a field never
+brings an environment value back.
 
 The import refuses an `AGENT_CONTROL_TOKEN_SECRET` or
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` shorter than 32 bytes, an
@@ -1240,8 +1240,8 @@ AGENT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/cloud-agent/github-app.pem
 to that mount, so the Compose deployment sets only
 `AGENT_GITHUB_APP_PRIVATE_KEY_FILE`. Put the file on the host, owned by the
 service user, with `chmod 600`. Alternatively, save an inline PEM in Admin
-Settings: it is encrypted and takes precedence over the mounted file. A legacy
-`AGENT_GITHUB_APP_PRIVATE_KEY` value is imported once.
+Settings: it is encrypted and takes precedence over the mounted file. An inline
+`AGENT_GITHUB_APP_PRIVATE_KEY` is imported once, like the other initial imports.
 
 **The saved GitHub App ID decides whether GitHub is configured.** It is imported
 once from `AGENT_GITHUB_APP_ID`. The key path always has a default, and

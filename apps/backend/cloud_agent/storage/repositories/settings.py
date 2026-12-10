@@ -39,7 +39,7 @@ class PostgresSettingsRepository:
         return _snapshot(row)
 
     async def seed_settings(self, values: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Initialize or import new fields once, preserving every saved value."""
+        """Create the settings once; a racing listener's values never replace saved ones."""
         async with self._pool.acquire() as conn, conn.transaction():
             imported = dict(values)
             await conn.execute(

@@ -13,9 +13,8 @@ deployment scripts migrate before replacing the API, so the control plane being
 replaced serves on the new schema until then. A migration it cannot serve on is
 listed below, and is applied with the writers stopped, as
 [applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
-describes. After migrating, start the main control-plane listener with its
-complete existing environment, so it imports newly registered settings once
-([Admin Settings](operations.md#admin-settings)).
+describes. The control plane imports no settings from its environment on an
+upgrade ([Admin Settings](operations.md#admin-settings)).
 
 ### One baseline replaces the revisions before `0141_schema_baseline`
 
@@ -91,6 +90,55 @@ hosts.
   the column, so it serves on this revision until its replacement does. The
   downgrade drops the column; after the next upgrade, each host records its
   namespace again with its first lifecycle archive.
+
+### Saved settings are read only under their own names
+
+An existing deployment's saved settings are no longer completed from its
+environment when the control plane starts: a setting they lack takes its
+default until it is saved in Admin → Settings. Review the settings page after
+upgrading.
+
+The Sandbox Manager credential and its allowed hosts, which earlier releases
+saved as `workspace_broker_token` and `broker_url_allowed_hosts`, are now read
+only as `sandbox_manager_token` and `sandbox_manager_url_allowed_hosts`. Until
+they are saved under those names, the deployment's readiness check stops with
+`set the sandbox manager credential in Admin Settings`, and the control plane
+being replaced cannot save them under the new names. Before deploying, run the
+script below once with this release's control-plane image and the
+control-plane service's environment, with `SANDBOX_MANAGER_TOKEN` set to the
+credential the hosts hold (their `AGENT_SANDBOX_MANAGER_TOKEN`) and
+`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` to the saved allowlist, or empty to accept
+any hostname. The control plane being replaced ignores both new entries.
+
+```python
+import asyncio
+import os
+
+import asyncpg
+
+from cloud_agent import settings
+from cloud_agent.storage.repositories.settings import PostgresSettingsRepository
+
+
+async def main() -> None:
+    pool = await asyncpg.create_pool(os.environ["AGENT_DATABASE_URL"], min_size=1, max_size=1)
+    try:
+        await PostgresSettingsRepository(pool).update_settings(
+            settings.encode_changes(
+                {
+                    "sandbox_manager_token": os.environ["SANDBOX_MANAGER_TOKEN"],
+                    "sandbox_manager_url_allowed_hosts": os.environ.get(
+                        "SANDBOX_MANAGER_URL_ALLOWED_HOSTS", ""
+                    ),
+                }
+            )
+        )
+    finally:
+        await pool.close()
+
+
+asyncio.run(main())
+```
 
 ## When a change needs a note here
 

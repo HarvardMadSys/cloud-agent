@@ -78,16 +78,15 @@ async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
     its host has to resolve to public addresses only (``guard_webhook``).
     """
     setting = settings.SETTINGS_BY_KEY[settings.ALERT_WEBHOOK_SETTING]
-    for name in dict.fromkeys((setting.key, setting.storage_key)):
-        url = changes.get(name)
-        if not isinstance(url, str) or not url.strip():
-            continue
-        try:
-            await guard_webhook(url.strip())
-        except WebhookRefused as exc:
-            raise settings.InvalidSetting(
-                setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
-            ) from None
+    url = changes.get(setting.key)
+    if not isinstance(url, str) or not url.strip():
+        return
+    try:
+        await guard_webhook(url.strip())
+    except WebhookRefused as exc:
+        raise settings.InvalidSetting(
+            setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
+        ) from None
 
 
 def _no_store(response: Response) -> None:
@@ -167,16 +166,15 @@ async def update_settings(
         definition["key"]: definition["default"] for definition in current_view["definitions"]
     }
     safe_changes = {}
-    for stored_key in changes:
-        key = settings.SETTINGS_BY_STORAGE_KEY[stored_key].key
+    for key in changes:
         if key in current_view["secret_configured"]:
             safe_changes[key] = {
-                "previous": "[redacted]" if previous.get(stored_key) else None,
+                "previous": "[redacted]" if previous.get(key) else None,
                 "value": "[redacted]" if current_view["secret_configured"].get(key) else None,
             }
         else:
             safe_changes[key] = {
-                "previous": previous.get(stored_key, defaults.get(key)),
+                "previous": previous.get(key, defaults.get(key)),
                 "value": current_view["values"].get(key),
             }
     await log_admin_action(

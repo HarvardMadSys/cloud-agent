@@ -254,14 +254,13 @@ _KEYS_WITH_A_MINIMUM = (
 
 @pytest.mark.parametrize("key", _KEYS_WITH_A_MINIMUM)
 def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when_saved(
-    key, monkeypatch
+    key, monkeypatch, caplog
 ):
     """The HMAC key's tokens sit inside every sandbox, a ready offline oracle.
 
-    The editor and the API refuse a value a person could have typed; the editor
-    reads the floor from the definition. A value the environment supplied
-    before the floor existed still loads, as a saved one does, and is reported
-    by name until it is replaced.
+    The editor, the API and a new deployment's environment refuse a value a
+    person could have typed; the editor reads the floor from the definition. A
+    saved one still loads, and is reported by name until it is replaced.
     """
     definition = settings.SETTINGS_BY_KEY[key]
     assert definition.definition()["minimum_bytes"] == 32
@@ -270,19 +269,29 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     assert settings.encode_changes({key: "k" * 32})[key]
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
-    settings.apply_settings(1, settings.initial_settings())
+    with pytest.raises(ValueError, match="at least 32 bytes") as refused:
+        settings.initial_settings()
+    assert definition.env in str(refused.value)
+    assert "k" * 31 not in str(refused.value)
+    monkeypatch.delenv(definition.env)
+    stored = {**settings.initial_settings(), key: settings._encode(definition, "k" * 31)}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+    settings.apply_settings(1, stored)
     assert settings.text_setting(key) == "k" * 31
-    assert definition.env in settings.weak_credentials()
+    logged = _warnings(caplog)
+    assert len(logged) == 1
+    assert key in logged[0]
+    assert "k" * 31 not in logged[0]
 
 
-def test_a_short_signing_key_saved_before_the_minimum_keeps_its_hosts_working():
+def test_a_saved_short_signing_key_keeps_its_hosts_working():
     """Refusing it on load would invalidate every host and worker credential."""
     from cloud_agent import tokens
 
     definition = settings.SETTINGS_BY_KEY["control_signing_secret"]
     stored = {
         **settings.initial_settings(),
-        "control_signing_secret": settings._encode(definition, "a-short-legacy-key"),
+        "control_signing_secret": settings._encode(definition, "a-short-saved-key"),
     }
     settings.apply_settings(1, stored)
     minted = tokens.mint_worker_token(job_id="ajob_1", attempt_id=1, lease_generation=1)
@@ -625,25 +634,18 @@ async def test_relay_never_seeds_a_partial_environment(monkeypatch):
     assert settings.text_setting("github_api_url") == "https://main-import.example"
 
 
-async def test_upgrade_imports_new_fields_once_without_reimporting_old_settings(monkeypatch):
+async def test_an_existing_row_never_imports_the_environment(monkeypatch):
+    """A setting the row lacks reads its default, not its environment variable."""
     repository = Repository()
     repository.revision = 4
     repository.values = {"github_api_url": "https://saved.example", "max_attempts": 3}
     monkeypatch.setenv("AGENT_GITHUB_API", "https://stale-env.example")
-    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://original.example")
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "private-host-signing-key-of-32-bytes")
+    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://unsaved.example")
     await settings.initialize_settings(repository)
-    assert repository.revision == 5
+    assert repository.seeds == 0
+    assert repository.revision == 4
     assert settings.text_setting("github_api_url") == "https://saved.example"
-    assert settings.text_setting("public_api_url") == "https://original.example"
-    assert (
-        settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == "private-host-signing-key-of-32-bytes"
-    )
-    assert "private-host-signing-key-of-32-bytes" not in json.dumps(repository.values)
-    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://stale-new-env.example")
-    await settings.initialize_settings(repository)
-    assert repository.seeds == 1
-    assert settings.text_setting("public_api_url") == "https://original.example"
+    assert settings.text_setting("public_api_url") == ""
 
 
 def test_missing_required_setup_is_reported_without_exposing_saved_secrets(monkeypatch):
@@ -886,26 +888,30 @@ def test_a_new_control_signing_key_must_be_at_least_32_bytes():
     }
 
 
-async def test_a_short_control_signing_key_saved_before_the_floor_still_loads_and_warns(
-    monkeypatch, caplog
-):
-    """An upgrade must not lock a deployment out of the page that would replace it."""
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "legacy-host-signing-key")
-    monkeypatch.setenv("ADMIN_TOKEN", "legacy-admin-token")
+async def test_a_new_deployment_refuses_a_short_control_signing_key(monkeypatch):
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "short-host-signing-key")
+    repository = Repository()
+    with pytest.raises(ValueError, match="AGENT_CONTROL_TOKEN_SECRET") as refused:
+        await settings.initialize_settings(repository)
+    assert repository.seeds == 0
+    assert "short-host-signing-key" not in str(refused.value)
+
+
+async def test_a_short_admin_token_still_loads_and_warns(monkeypatch, caplog):
+    """Refusing the recovery credential would lock a deployment out of the page that replaces it."""
+    monkeypatch.setenv("ADMIN_TOKEN", "short-admin-token")
     repository = Repository()
     with caplog.at_level("WARNING", logger="cloud_agent.settings"):
         await settings.initialize_settings(repository)
-    assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == "legacy-host-signing-key"
-    # The saved value is decoded again on every synchronization.
+    # The saved row is decoded again on every synchronization.
     settings.apply_settings(repository.revision + 1, repository.values)
     warned = {
         getattr(record, "credential", None)
         for record in caplog.records
         if getattr(record, "event", None) == "agent_weak_credential"
     }
-    assert warned == {"AGENT_CONTROL_TOKEN_SECRET", "ADMIN_TOKEN"}
-    assert "legacy-host-signing-key" not in caplog.text
-    assert "legacy-admin-token" not in caplog.text
+    assert warned == {"ADMIN_TOKEN"}
+    assert "short-admin-token" not in caplog.text
 
 
 async def test_credentials_at_the_floor_are_not_reported(monkeypatch, caplog):

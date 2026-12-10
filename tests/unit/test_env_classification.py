@@ -19,8 +19,6 @@ on. These tests hold the code to it:
   whose variable the source does not name is a registry loop listed in
   ``REGISTRY_READS``; and backend code that hands its whole environment to a
   child says where.
-* **Imported.** A new registration with an environment name joins
-  ``MIGRATED_SETTINGS``, the only list an existing database imports from.
 * **Out of the template.** The managed host template
   (``deploy/control-plane/compute-host.env.example``) offers nothing Admin
   manages: such a line would only be an initial import, and the file is meant
@@ -59,7 +57,7 @@ from tests.support.env_scan import (
 )
 from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_sources
 
-from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
+from cloud_agent.settings import SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
 
 if TYPE_CHECKING:
@@ -312,23 +310,6 @@ def unexplained_reads(reads: Iterable[EnvRead]) -> list[str]:
     return problems
 
 
-def unmigrated_registrations(settings: Iterable[object], migrated: Iterable[object]) -> list[str]:
-    migrated_keys = {setting.key for setting in migrated}  # type: ignore[attr-defined]
-    outside = {
-        setting.env  # type: ignore[attr-defined]
-        for setting in settings
-        if setting.env and setting.key not in migrated_keys  # type: ignore[attr-defined]
-    }
-    return [
-        f"{name} is a new environment import outside MIGRATED_SETTINGS: an existing "
-        "database would never read it. Register it in MIGRATED_SETTINGS"
-        for name in sorted(outside - inventory.UNMIGRATED_ENV_SETTINGS)
-    ] + [
-        f"{name} left UNMIGRATED_ENV_SETTINGS; remove it from the frozen list"
-        for name in sorted(inventory.UNMIGRATED_ENV_SETTINGS - outside)
-    ]
-
-
 def unused_exceptions(reads: list[EnvRead]) -> list[str]:
     problems = []
     for module in inventory.RESOLVER_MODULES:
@@ -542,10 +523,6 @@ def test_every_read_names_its_variable(scan: Scan) -> None:
     assert problems == [], "\n".join(problems)
 
 
-def test_new_environment_imports_are_migrated() -> None:
-    assert unmigrated_registrations(SETTINGS, MIGRATED_SETTINGS) == []
-
-
 def test_production_examples_offer_nothing_admin_manages() -> None:
     examples = {path: (REPO / path).read_text() for path in PRODUCTION_EXAMPLES}
     assert admin_names_offered(examples) == []
@@ -710,23 +687,6 @@ def test_an_unnamed_read_or_copy_fails_outside_its_exceptions() -> None:
         unexplained_reads(_reads(copy, "apps/backend/cloud_agent_host/container/docker_engine.py"))
         != []
     )
-
-
-@dataclass(frozen=True)
-class _Setting:
-    key: str
-    env: str | None
-
-
-def test_a_new_environment_import_outside_migrated_settings_fails() -> None:
-    settings = [*SETTINGS, _Setting("example.new_import", "AGENT_EXAMPLE_NEW_IMPORT")]
-    assert unmigrated_registrations(settings, MIGRATED_SETTINGS) == [
-        "AGENT_EXAMPLE_NEW_IMPORT is a new environment import outside MIGRATED_SETTINGS: "
-        "an existing database would never read it. Register it in MIGRATED_SETTINGS"
-    ]
-    assert unmigrated_registrations(settings, [*MIGRATED_SETTINGS, settings[-1]]) == []
-    # A setting without an environment name imports nothing and may go anywhere.
-    assert unmigrated_registrations([*SETTINGS, _Setting("x", None)], MIGRATED_SETTINGS) == []
 
 
 def test_operator_templates_cannot_offer_internal_names() -> None:

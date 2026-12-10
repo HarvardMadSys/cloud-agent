@@ -312,15 +312,12 @@ async def test_finish_saves_every_credential_in_one_write_and_answers_none(githu
     assert len(store.settings.writes) == 1
     write = store.settings.writes[0]
     assert set(write) == {
-        settings.SETTINGS_BY_KEY[key].storage_key
-        for key in (
-            "github_app_id",
-            "github_app_client_id",
-            "github_app_client_secret",
-            "github_app_private_key",
-            "github_app_install_url",
-            "github_coauthor",
-        )
+        "github_app_id",
+        "github_app_client_id",
+        "github_app_client_secret",
+        "github_app_private_key",
+        "github_app_install_url",
+        "github_coauthor",
     }
     # Secrets are stored encrypted, never as sent.
     assert _CLIENT_SECRET not in json.dumps(write) and "PRIVATE KEY" not in json.dumps(write)
@@ -346,7 +343,7 @@ async def test_a_bot_github_does_not_name_yet_leaves_the_co_author_alone(github)
 
     assert response.status_code == 201
     assert response.json()["coauthor"] == ""
-    assert settings.SETTINGS_BY_KEY["github_coauthor"].storage_key not in store.settings.writes[0]
+    assert "github_coauthor" not in store.settings.writes[0]
 
 
 async def test_a_state_works_once_and_only_for_its_administrator(github):
