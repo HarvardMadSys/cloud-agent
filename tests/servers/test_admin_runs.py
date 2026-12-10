@@ -417,6 +417,11 @@ async def test_list_default_window_and_exact_filters_are_forwarded(setup):
         {"since": "2026-01-01T00:00:00", "until": "2026-01-02T00:00:00Z"},
         {"since": "2026-01-02T00:00:00Z", "until": "2026-01-01T00:00:00Z"},
         {"since": "2024-01-01T00:00:00Z", "until": "2026-01-01T00:00:00Z"},
+        # Past the calendar's edges in UTC: no default week before the year
+        # 1, no UTC instant for a boundary whose offset crosses it.
+        {"until": "0001-01-03T00:00:00Z"},
+        {"since": "0001-01-01T00:00:00+01:00", "until": "0001-01-02T00:00:00Z"},
+        {"since": "9999-12-31T00:00:00Z", "until": "9999-12-31T23:00:00-05:00"},
     ],
 )
 async def test_invalid_or_unbounded_queries_are_rejected_before_store_reads(setup, query):
