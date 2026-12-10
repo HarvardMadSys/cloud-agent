@@ -16,6 +16,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -904,6 +905,22 @@ describe('archive before physical sandbox deletion', () => {
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('href', archiveKey);
     }
+  });
+
+  it('says the archive size in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({
+        state: 'lost',
+        container_id: null,
+        deletion_state: 'deleted',
+        deletion_archive_key: 'sandbox-archives/sandbox-one.tar.gz',
+        deletion_size_bytes: 1_048_576,
+        deleted_at: observedAt,
+      }),
+    );
+    mount();
+    expect(await screen.findByText('Archive size: 1,048,576 bytes')).toBeInTheDocument();
   });
 
   it('hides a restored deleted record again while preserving its S3 receipt', async () => {
