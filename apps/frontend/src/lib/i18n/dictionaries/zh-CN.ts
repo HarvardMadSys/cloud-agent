@@ -1,3 +1,4 @@
+import { countsZhCN } from './counts.zh-CN';
 import { integrationsZhCN } from './integrations.zh-CN';
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
@@ -6,7 +7,6 @@ import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
-import { countsZhCN } from './counts.zh-CN';
 
 import type { TranslationKey } from './en';
 

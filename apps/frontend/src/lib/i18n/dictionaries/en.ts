@@ -1,3 +1,4 @@
+import { countsEn } from './counts';
 import { integrationsEn } from './integrations';
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
@@ -6,7 +7,6 @@ import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
-import { countsEn } from './counts';
 
 /**
  * The source dictionary.
