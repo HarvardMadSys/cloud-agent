@@ -6,6 +6,7 @@ import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
+import { countsEn } from './counts';
 
 /**
  * The source dictionary.
@@ -21,6 +22,7 @@ import { taskPageEn } from './taskPage';
 export const en = {
   ...accountsEn,
   ...landingEn,
+  ...countsEn,
   'environment.title': 'Environment',
   'environment.configure': 'Configure Environment',
   'environment.sectionTitle': 'Environments',
@@ -37,7 +39,6 @@ export const en = {
   'environment.globalScope': 'Used in every repository and temporary workspace',
   'environment.globalDescription':
     'Used in every repository and temporary workspace. A variable with the same name in an environment takes precedence.',
-  'environment.variableCount': '{count} variables',
   'environment.versionLabel': 'Version {revision}',
   'environment.currentVersion': 'Current',
   'environment.default': 'Default',
@@ -133,7 +134,6 @@ export const en = {
   'environment.previewImport': 'Preview',
   'environment.importAdd': 'New',
   'environment.importReplace': 'Replaces saved value',
-  'environment.confirmImport': 'Import {count} variables',
   'environment.installScript': 'Install script',
   'environment.installHelp':
     'Runs once in each new workspace to install dependencies, for example npm ci. Skipped when the workspace starts from a saved installation. Up to 15 minutes.',
@@ -993,7 +993,6 @@ export const en = {
   'teams.role.owner': 'Owner',
   'teams.role.admin': 'Admin',
   'teams.role.member': 'Member',
-  'teams.memberCount': '{count} members',
   'teams.cancel': 'Cancel',
   'teams.create.label': 'New team',
   'teams.create.placeholder': 'Team name',

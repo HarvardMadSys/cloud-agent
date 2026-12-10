@@ -6,6 +6,7 @@ import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
+import { countsZhCN } from './counts.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -23,6 +24,7 @@ import type { TranslationKey } from './en';
 export const zhCN: Record<TranslationKey, string> = {
   ...accountsZh,
   ...landingZh,
+  ...countsZhCN,
   'environment.title': '环境',
   'environment.configure': '配置环境',
   'environment.sectionTitle': '环境',
@@ -36,7 +38,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.globalVariables': '个人全局变量',
   'environment.globalScope': '在你所有的仓库和临时工作区里可用',
   'environment.globalDescription': '在你所有的仓库和临时工作区里可用；环境里的同名变量优先。',
-  'environment.variableCount': '{count} 个变量',
   'environment.versionLabel': '版本 {revision}',
   'environment.currentVersion': '当前',
   'environment.default': '默认',
@@ -126,7 +127,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.previewImport': '预览',
   'environment.importAdd': '新增',
   'environment.importReplace': '替换已有值',
-  'environment.confirmImport': '导入 {count} 个变量',
   'environment.installScript': '安装脚本',
   'environment.installHelp':
     '每个新工作区运行一次，用来安装依赖，例如 npm ci。新工作区从已保存的安装结果启动时会跳过。最长 15 分钟。',
@@ -925,7 +925,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'teams.role.owner': 'Owner',
   'teams.role.admin': '管理员',
   'teams.role.member': '成员',
-  'teams.memberCount': '{count} 名成员',
   'teams.cancel': '取消',
   'teams.create.label': '新建团队',
   'teams.create.placeholder': '团队名称',

@@ -80,6 +80,16 @@ describe('TeamsSettingsView', () => {
   });
   afterEach(cleanup);
 
+  it('counts a team of one as 1 member, and a larger team in the plural', async () => {
+    vi.mocked(listTeams).mockResolvedValue([
+      owned,
+      { ...owned, id: 'ateam_2', name: 'Data', role: 'member', member_count: 3 },
+    ]);
+    view();
+    expect(await screen.findByText('1 member')).toBeVisible();
+    expect(screen.getByText('3 members')).toBeVisible();
+  });
+
   it('shows a new invitation link once, with the token only in its fragment', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
       invitation: {

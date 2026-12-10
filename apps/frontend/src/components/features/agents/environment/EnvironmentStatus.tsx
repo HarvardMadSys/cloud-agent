@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import type { TranslationKey } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type {
   EnvironmentConfig,
   EnvironmentSnapshotSummary,
@@ -47,6 +47,24 @@ const TONES: Record<Tone, string> = {
 };
 
 export const ACTIVE_STATES = ['queued', 'starting', 'running', 'paused', 'suspended'];
+
+const VARIABLE_COUNTS = {
+  held: ['environment.variableCountOne', 'environment.variableCount'],
+  import: ['environment.confirmImportOne', 'environment.confirmImport'],
+} as const;
+
+/**
+ * A number of variables, "1 variable" or "3 variables": what an environment or
+ * version holds, or, as `import`, the Import button's "Import 1 variable".
+ */
+export function variableCount(
+  t: Translator,
+  count: number,
+  kind: keyof typeof VARIABLE_COUNTS = 'held',
+): string {
+  const [one, many] = VARIABLE_COUNTS[kind];
+  return t(count === 1 ? one : many, { count });
+}
 
 /** A state carries a dot; a plain label such as Default does not. */
 export function Badge({

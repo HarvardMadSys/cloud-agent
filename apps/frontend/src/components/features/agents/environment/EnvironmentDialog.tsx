@@ -25,7 +25,7 @@ import type {
 } from '@/lib/api/environments';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { pollWhileVisible } from '@/lib/visiblePolling';
-import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 
 // The one place an environment is edited. Settings, the new-task picker and a
@@ -405,7 +405,7 @@ export function EnvironmentDialog({
                       })
                     }
                   >
-                    {t('environment.confirmImport', { count: preview.length })}
+                    {variableCount(t, preview.length, 'import')}
                   </button>
                 ) : null}
               </div>
@@ -654,7 +654,7 @@ export function EnvironmentDialog({
                     </span>
                   ) : null}
                   <span className="text-xs text-muted">
-                    {t('environment.variableCount', { count: version.variables.length })}
+                    {variableCount(t, version.variables.length)}
                   </span>
                   {version.created_at ? (
                     <time dateTime={version.created_at} className="ml-auto text-xs text-muted">
