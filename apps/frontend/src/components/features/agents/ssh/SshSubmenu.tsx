@@ -100,7 +100,7 @@ export function SshSubmenu({
                   <SkillSwitch
                     label={choice.name}
                     checked={choice.selected}
-                    disabled={saving}
+                    busy={saving}
                     onChange={(on) => onToggle(choice, on)}
                   />
                 )}

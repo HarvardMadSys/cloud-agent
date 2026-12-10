@@ -236,7 +236,10 @@ export function ModelConnectionForm({
       noValidate
       className="mt-4 space-y-4 rounded-xl border border-border p-4"
     >
-      <fieldset disabled={busy} className="space-y-4">
+      {/* The fields are read-only while the connection is saved, not
+          disabled, and Save is only marked aria-disabled: Enter in a field
+          submits the form, and a browser takes focus from a disabled control. */}
+      <fieldset className="space-y-4">
         <legend className="sr-only">
           {t(connection ? 'connections.edit' : 'connections.add')}
         </legend>
@@ -245,6 +248,7 @@ export function ModelConnectionForm({
             {(describedBy, inputId) => (
               <input
                 id={inputId}
+                readOnly={busy}
                 className={inputClass}
                 value={name}
                 onChange={(event) => edited(setName)(event.target.value)}
@@ -259,6 +263,7 @@ export function ModelConnectionForm({
             {(describedBy, inputId) => (
               <input
                 id={inputId}
+                readOnly={busy}
                 className={inputClass}
                 type="url"
                 value={url}
@@ -277,6 +282,7 @@ export function ModelConnectionForm({
           {(describedBy, inputId) => (
             <PasswordInput
               id={inputId}
+              readOnly={busy}
               className={inputClass}
               toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
               value={key}
@@ -325,8 +331,9 @@ export function ModelConnectionForm({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={busy || incomplete(fields, connection, maxModels)}
-          className="ui-button ui-button-primary min-h-11"
+          disabled={!busy && incomplete(fields, connection, maxModels)}
+          aria-disabled={busy}
+          className="ui-button ui-button-primary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {actionLabel(busy, verify, t)}
         </button>

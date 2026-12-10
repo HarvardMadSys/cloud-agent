@@ -199,8 +199,10 @@ it('a verifying save cannot be submitted twice', async () => {
   await screen.findByRole('article', { name: 'My provider' });
   editBaseUrl('https://new.example/v1');
   const busy = screen.getByRole('button', { name: 'Verifying…' });
-  expect(busy).toBeDisabled();
+  // Waiting, not disabled: a disabled button would lose focus.
+  expect(busy).toHaveAttribute('aria-disabled', 'true');
   fireEvent.click(busy);
+  fireEvent.submit(busy.closest('form')!);
   expect(api.updateModelConnection).toHaveBeenCalledTimes(1);
   await act(async () => {
     save.resolve({ ...connection, base_url: 'https://new.example/v1', updated_at: 'later' });
