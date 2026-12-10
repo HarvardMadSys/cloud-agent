@@ -394,6 +394,28 @@ class TestConfigImport:
         assert [draft.label for draft in result.drafts] == ["good"]
         assert result.rejected and result.rejected[0][0] == "bad"
 
+    def test_a_name_is_trimmed_as_a_server_added_by_hand_is(self) -> None:
+        """The name is the connection's label: spaces around it are no part of it."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"  docs  ": {"url": "https://x.example/mcp"},'
+            ' "   ": {"url": "https://y.example/mcp"}, " bad ": []}}'
+        )
+        assert [draft.label for draft in result.drafts] == ["docs", ""]
+        assert result.rejected == (("bad", "the entry is not an object"),)
+
+    def test_a_second_server_of_a_name_once_trimmed_is_rejected(self) -> None:
+        """The save gives a draft its location and missing values by name."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"docs": {"url": "https://x.example/mcp"},'
+            ' " docs ": {"url": "https://y.example/mcp"}}}'
+        )
+        assert [(draft.label, draft.url) for draft in result.drafts] == [
+            ("docs", "https://x.example/mcp")
+        ]
+        assert result.rejected == (
+            ("docs", "another server in this configuration has the same name"),
+        )
+
     @pytest.mark.parametrize(
         ("name", "shown"),
         [("", "''"), ("A=B", "A=B"), ("A=" + "x" * 10_000, "A=" + "x" * 62 + "\u2026")],

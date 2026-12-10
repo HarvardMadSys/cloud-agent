@@ -274,17 +274,24 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
             "no MCP servers found: expected an 'mcpServers', 'servers' or 'mcp_servers' key"
         )
     entries, declared_inputs = servers
-    drafts: list[ImportDraft] = []
+    drafts: dict[str, ImportDraft] = {}
     rejected: list[tuple[str, str]] = []
-    for name, raw in entries.items():
+    for key, raw in entries.items():
+        # A server's name is its connection's label, trimmed as one added by hand is.
+        name = str(key).strip()
         if not isinstance(raw, Mapping):
-            rejected.append((str(name), "the entry is not an object"))
+            rejected.append((name, "the entry is not an object"))
+            continue
+        if name in drafts:
+            # The save is given each draft's location and missing values by its
+            # name: two servers of one name would be given each other's.
+            rejected.append((name, "another server in this configuration has the same name"))
             continue
         try:
-            drafts.append(_draft(str(name), raw, declared_inputs=declared_inputs))
+            drafts[name] = _draft(name, raw, declared_inputs=declared_inputs)
         except ImportError_ as exc:
-            rejected.append((str(name), str(exc)))
-    return ImportResult(drafts=tuple(drafts), rejected=tuple(rejected), dialect=dialect)
+            rejected.append((name, str(exc)))
+    return ImportResult(drafts=tuple(drafts.values()), rejected=tuple(rejected), dialect=dialect)
 
 
 #: Where a walk stands in a document: the key or index it took last, and the
