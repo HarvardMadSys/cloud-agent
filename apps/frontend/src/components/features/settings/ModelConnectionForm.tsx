@@ -249,6 +249,8 @@ export function ModelConnectionForm({
                 value={name}
                 onChange={(event) => edited(setName)(event.target.value)}
                 maxLength={64}
+                // The control that opened the form is gone or disabled now.
+                autoFocus
                 autoComplete="off"
                 aria-invalid={describedBy ? true : undefined}
                 aria-describedby={describedBy}

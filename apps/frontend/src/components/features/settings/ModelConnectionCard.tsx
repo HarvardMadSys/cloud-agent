@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import { useT } from '@/components/providers';
 import {
   addConnectionModel,
@@ -99,6 +99,7 @@ export function ModelConnectionCard({
   operate,
   refreshed,
   offer,
+  editRef,
   onEdit,
   onChange,
   onRefreshed,
@@ -111,6 +112,8 @@ export function ModelConnectionCard({
   refreshed?: Refreshed | null;
   /** Models the provider keeps for this service that this connection could add. */
   offer?: KeptModelOffer;
+  /** Edit, which the page gives focus back to when the form it opened closes. */
+  editRef?: Ref<HTMLButtonElement>;
   onEdit: () => void;
   onChange: (connection: ModelConnection) => void;
   onRefreshed: (refreshed: Refreshed | null) => void;
@@ -197,6 +200,7 @@ export function ModelConnectionCard({
         </div>
         <div className="flex flex-wrap gap-2">
           <button
+            ref={editRef}
             type="button"
             className={buttonClass}
             onClick={onEdit}
