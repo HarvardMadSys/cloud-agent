@@ -49,7 +49,8 @@ vi.mock('../githubAccess', () => ({ githubAccessUrl: vi.fn(), leaveFor: vi.fn() 
 
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 const USE = 'Run on your own subscription';
-const LEAVE = 'Use a model connection instead';
+/** The way back names the owner's one connection. */
+const LEAVE = 'Use My provider instead';
 
 /** A connection that runs Claude Code and Codex; Claude Code and Grok Build on their plans. */
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
@@ -254,6 +255,46 @@ describe('TaskComposer own-subscription mode', () => {
     fireEvent.click(screen.getByRole('button', { name: USE }));
     expect(screen.queryByText('Connect your model to start a task')).toBeNull();
     expect(screen.getByRole('region', { name: 'Your own subscription' })).toBeVisible();
+  });
+
+  it('names what the default mode runs on, and says a model connection where no one name does', async () => {
+    const onPlan = { default_model: 'opus', default_model_connection_id: 'sub_claude-code' };
+    vi.mocked(getAgentConfig).mockResolvedValue(config(onPlan));
+    const { unmount } = render(<TaskComposer />);
+    const named = await screen.findByRole('region', { name: 'Your own subscription' });
+    expect(named).toHaveTextContent('not on My provider.');
+    expect(within(named).getByRole('button', { name: LEAVE })).toBeVisible();
+    unmount();
+
+    const [mine] = config().model_connections;
+    const other = { ...mine, id: 'mconn_fedcba9876543210fedcba9876543210', name: 'Other' };
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({ ...onPlan, model_connections: [mine, other] }),
+    );
+    render(<TaskComposer />);
+    const generic = await screen.findByRole('region', { name: 'Your own subscription' });
+    expect(generic).toHaveTextContent('not on a model connection.');
+    fireEvent.click(
+      within(generic).getByRole('button', { name: 'Use a model connection instead' }),
+    );
+    expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
+  });
+
+  it('names the provider an owner with nothing to run on yet sets up', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(
+      config({
+        model_connections: [],
+        default_model: null,
+        default_model_connection_id: null,
+        model_connection_required: true,
+        model_sign_in: { name: 'Example Models', base_url: 'https://models.example/v1' },
+      }),
+    );
+    render(<TaskComposer />);
+    fireEvent.click(await screen.findByRole('button', { name: USE }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use Example Models instead' }));
+    expect(screen.queryByRole('region', { name: 'Your own subscription' })).toBeNull();
+    expect(screen.getByText('Connect your model to start a task')).toBeVisible();
   });
 
   it('offers no way in where no agent runs on a plan', async () => {

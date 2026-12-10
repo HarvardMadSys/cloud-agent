@@ -178,6 +178,29 @@ export function leadingProvidedSource(
 }
 
 /**
+ * What the composer's `models` mode runs on, by the one name that covers it:
+ * the name the owner's own enabled connections and the provided sources all
+ * go by, or, with none of either, the provider the deployment offers a key at,
+ * which that mode's notice then offers (not where it asks to enable a
+ * connection instead). Null where they go by several names, or there is
+ * nothing to name: the copy then says "a model connection".
+ */
+export function modelsModeName(config: AgentConfigApi | null): string | null {
+  const names = new Set(
+    [...ownConnections(config), ...providedSources(config)]
+      .map((source) => source.name.trim())
+      .filter(Boolean),
+  );
+  if (names.size > 1) return null;
+  const [name] = names;
+  if (name) return name;
+  if (config?.model_connections_enabled !== true || config.disabled_model_connections > 0) {
+    return null;
+  }
+  return config.model_sign_in?.name.trim() || null;
+}
+
+/**
  * The line that says a turn ran on a provided model, on this deployment's
  * key; `null` for a turn on the owner's own connection, or one that named no
  * connection, which has no such line.
