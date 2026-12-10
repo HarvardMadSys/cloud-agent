@@ -41,6 +41,7 @@ from tests.servers.test_agent_jobs_mcp_api import _binding, _job_body
 from tests.support.owners import on_connection
 
 from cloud_agent.application.follow_ups import PreparedFollowUp
+from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
 
 pytestmark = pytest.mark.asyncio
@@ -1718,4 +1719,5 @@ async def test_unavailable_durable_memory_never_blocks_a_claim(client, store, mo
     assert created.status_code == 201, created.text
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert claim.status_code == 200, claim.text
-    assert claim.json()["task_prompt"] == "fix it"
+    # A chat's first turn is told about the browser; no memory is added.
+    assert claim.json()["task_prompt"] == BROWSER_NOTE + "fix it"
