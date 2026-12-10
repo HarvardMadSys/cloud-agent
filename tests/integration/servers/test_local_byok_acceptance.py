@@ -99,7 +99,7 @@ async def byok(monkeypatch):
         "AGENT_SESSION_COOKIE_SECURE": "true",
         "AGENT_WEB_BASE_URL": _WEB,
         "ADMIN_TOKEN": ADMIN_TOKEN,
-        # A legacy deployment default must confer no model access in local mode.
+        # A deployment-wide default model must confer no model access.
         "AGENT_DEFAULT_MODEL": _MODEL,
     }.items():
         monkeypatch.setenv(name, value)

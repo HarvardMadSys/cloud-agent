@@ -140,6 +140,25 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+### Requests that span the upgrade
+
+The control plane no longer reads the forms of these requests that earlier
+releases sent or issued, so each is refused once around the upgrade. None of
+them changes stored data.
+
+- **Sign-in.** A browser tab that loaded the web app before the upgrade names
+  the account in a field the control plane no longer reads, so its sign-in is
+  refused with 422 until the page is reloaded.
+- **Retries.** A new conversation or message retried with the same
+  `Idempotency-Key` across the upgrade is refused with 409, the answer to a key
+  reused for different content. The first send was accepted and stands.
+- **Next pages.** A next-page cursor of the conversation list or of a
+  conversation search issued before the upgrade is refused. Loading the list
+  again starts from its first page.
+- **Profiling samples.** While operation profiling collects, each record a host
+  of the previous release delivers is refused with 422, and the host drops that
+  sample. Stop collection for the rollout to keep the samples whole.
+
 ## When a change needs a note here
 
 Describe it here in the same pull request:
