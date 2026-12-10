@@ -412,6 +412,35 @@ describe('McpAddDialog', () => {
     expect(screen.getByRole('button', { name: 'Add 1 server' })).toBeEnabled();
   });
 
+  it('calls a server with a blank name "MCP server", as its card will', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const blank = {
+      ...preview.drafts[0],
+      label: '',
+      secrets: [{ name: 'Authorization', target: 'header', value: '(not provided)' }],
+    };
+    vi.mocked(previewMcpImport).mockResolvedValue({
+      ...preview,
+      drafts: [blank],
+      // Trimmed, two more servers named with spaces are refused under one name.
+      rejected: [
+        { name: '', reason: 'another server in this configuration has the same name' },
+        { name: '', reason: 'the entry is not an object' },
+      ],
+    });
+    render(<McpAddDialog templates={[]} initialMode="json" onClose={vi.fn()} onAdded={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('MCP configuration'), { target: { value: text } });
+    await screen.findByRole('button', { name: 'Add 1 server' });
+    expect(screen.getByText('MCP server', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByLabelText('MCP server · Value for Authorization')).toBeInTheDocument();
+    expect(
+      screen.getByText('MCP server: another server in this configuration has the same name'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('MCP server: the entry is not an object')).toBeInTheDocument();
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
+    errors.mockRestore();
+  });
+
   it('asks for a separate credential for each server in a batch', async () => {
     const drafts = ['wiki', 'tracker'].map((label) => ({
       ...preview.drafts[0],

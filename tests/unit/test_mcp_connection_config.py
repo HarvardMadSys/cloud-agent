@@ -17,6 +17,7 @@ import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
 from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
     ExecutionLocation,
     InvalidEnvironmentName,
     LaunchSpec,
@@ -414,6 +415,26 @@ class TestConfigImport:
         ]
         assert result.rejected == (
             ("docs", "another server in this configuration has the same name"),
+        )
+
+    def test_a_name_longer_than_a_label_may_be_is_rejected(self) -> None:
+        """A label has at most 120 characters, its spaces trimmed, however it is added."""
+        longest = "d" * MAX_LABEL_CHARS
+        over = "o" * (MAX_LABEL_CHARS + 1)
+        result = config_import.parse_import(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        f"  {longest}  ": {"url": "https://x.example/mcp"},
+                        over: {"url": "https://y.example/mcp"},
+                        "docs": {"url": "https://z.example/mcp"},
+                    }
+                }
+            )
+        )
+        assert [draft.label for draft in result.drafts] == [longest, "docs"]
+        assert result.rejected == (
+            (over, f"the name should have at most {MAX_LABEL_CHARS} characters"),
         )
 
     @pytest.mark.parametrize(

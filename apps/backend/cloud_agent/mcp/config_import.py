@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
     AuthKind,
     HeaderAuth,
     InvalidEnvironmentName,
@@ -279,6 +280,10 @@ def _from_mapping(payload: Any, *, dialect: str) -> ImportResult:
     for key, raw in entries.items():
         # A server's name is its connection's label, trimmed as one added by hand is.
         name = str(key).strip()
+        if len(name) > MAX_LABEL_CHARS:
+            # Adding or editing a server by hand refuses such a label (422) too.
+            rejected.append((name, f"the name should have at most {MAX_LABEL_CHARS} characters"))
+            continue
         if not isinstance(raw, Mapping):
             rejected.append((name, "the entry is not an object"))
             continue
