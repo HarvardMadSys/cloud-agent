@@ -282,39 +282,31 @@ describe('Claude runtime telemetry', () => {
     estimated_tokens_delta: 1,
   };
 
-  it.each(['text', 'line'])(
-    'keeps historical %s counters in logs without adding steps or token usage',
-    (field) => {
-      const records = [
-        event(1, 'raw', {
-          [field]: JSON.stringify(counter),
-          reason: "unclassified system subtype 'thinking_tokens'",
-        }),
-        event(2, 'raw', { [field]: JSON.stringify({ ...counter, estimated_tokens: 2 }) }),
-        event(3, 'raw', { [field]: JSON.stringify(counter) }, 2),
-        event(4, 'message', { text: 'Inspecting the repo', usage_id: 'm' }),
-      ];
-      const steps = buildTrajectorySteps(records);
-      const visible = steps.filter((step) => !step.diagnostic);
-      expect(visible.map((step) => step.actor)).toEqual(['assistant']);
-      expect(visible[0].stepNo).toBe(1);
-      expect(visible[0].usage?.reasoningTokens).toBeNull();
-      const logs = steps.filter((step) => step.diagnostic);
-      expect(logs.map((step) => step.sourceEvents.map((source) => source.id))).toEqual([
-        [1, 2],
-        [3],
-      ]);
-      expect(logs.every((step) => step.stepNo === 0 && step.label === 'Runtime records')).toBe(
-        true,
-      );
-      expect(logs.flatMap((step) => step.sourceEvents)).toEqual(records.slice(0, 3));
-      expect(
-        toSessionLog(records)
-          .split('\n')
-          .map((line) => JSON.parse(line)),
-      ).toEqual(records);
-    },
-  );
+  it('keeps historical counters in logs without adding steps or token usage', () => {
+    const records = [
+      event(1, 'raw', {
+        text: JSON.stringify(counter),
+        reason: "unclassified system subtype 'thinking_tokens'",
+      }),
+      event(2, 'raw', { text: JSON.stringify({ ...counter, estimated_tokens: 2 }) }),
+      event(3, 'raw', { text: JSON.stringify(counter) }, 2),
+      event(4, 'message', { text: 'Inspecting the repo', usage_id: 'm' }),
+    ];
+    const steps = buildTrajectorySteps(records);
+    const visible = steps.filter((step) => !step.diagnostic);
+    expect(visible.map((step) => step.actor)).toEqual(['assistant']);
+    expect(visible[0].stepNo).toBe(1);
+    expect(visible[0].usage?.reasoningTokens).toBeNull();
+    const logs = steps.filter((step) => step.diagnostic);
+    expect(logs.map((step) => step.sourceEvents.map((source) => source.id))).toEqual([[1, 2], [3]]);
+    expect(logs.every((step) => step.stepNo === 0 && step.label === 'Runtime records')).toBe(true);
+    expect(logs.flatMap((step) => step.sourceEvents)).toEqual(records.slice(0, 3));
+    expect(
+      toSessionLog(records)
+        .split('\n')
+        .map((line) => JSON.parse(line)),
+    ).toEqual(records);
+  });
 
   it.each([
     { error: 'Counter failed' },

@@ -144,7 +144,7 @@ export interface TurnCpuResourcesApi {
   status: ResourceMetricStatus;
   method: 'live_and_exit_task_counters';
   usec: number | null;
-  /** Sandbox CPU quota in cores captured for this window; absent in older records. */
+  /** Sandbox CPU quota in cores captured for this window; absent when none was captured. */
   capacity_cores?: number | null;
   reason_codes: TurnResourceReasonCode[];
 }
@@ -250,7 +250,7 @@ export interface RunResourceSummaryApi {
 export interface AgentAttemptSummaryApi {
   attempt_id: number;
   attempt_no: number;
-  continuity_mode: 'hot' | 'warm_native' | 'cold_native' | 'replay' | null;
+  continuity_mode: 'hot' | 'warm_native' | null;
   context_status: 'new' | 'live' | 'restored' | 'lost' | null;
   duration_ms: number | null;
 }

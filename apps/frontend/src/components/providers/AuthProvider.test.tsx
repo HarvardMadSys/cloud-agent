@@ -162,8 +162,8 @@ it('retains only the documented identity fields of a session', async () => {
 
 it('clears only the signing-out user’s unsent side drafts', async () => {
   getMe.mockResolvedValue({ id: 'draft-owner' });
-  const own = sideChatKeys('draft-owner', 'main').draft;
-  const other = sideChatKeys('other-owner', 'main').draft;
+  const own = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  const other = sideChatKeys('other-owner', 'main', 'side-chat-1').draft;
   sessionStorage.setItem(own, 'private draft');
   sessionStorage.setItem(other, 'other draft');
   render(
@@ -222,7 +222,7 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
   vi.mocked(endSession).mockRejectedValueOnce(
     new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: Bad Gateway', 502),
   );
-  const own = sideChatKeys('draft-owner', 'main').draft;
+  const own = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
   sessionStorage.setItem(own, 'private draft');
   const composer = composerDraftStorageKey('draft-owner', 'new-task');
   localStorage.setItem(composer, 'private draft');

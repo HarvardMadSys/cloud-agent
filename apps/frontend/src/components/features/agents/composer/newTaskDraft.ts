@@ -7,8 +7,8 @@ interface NewTaskDraft {
   task: string;
   repo: string;
   /**
-   * The mode the owner switched to, if they did; otherwise the composer
-   * follows their default model's source. Missing from older drafts.
+   * The mode the owner switched to. Missing when they did not, and the
+   * composer follows their default model's source.
    */
   mode?: ComposerMode;
   runtime: string;

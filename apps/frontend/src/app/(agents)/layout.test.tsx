@@ -822,22 +822,19 @@ describe('AgentsLayout product navigation', () => {
     expect(screen.getByRole('link', { name: 'Admin' })).not.toHaveAttribute('aria-current');
   });
 
-  it.each(['/admin/hosts', '/admin/runs', '/admin/runs/job-1'])(
-    'moves the highlight to Admin on %s',
-    (route) => {
-      pathname = route;
+  it.each(['/admin/hosts', '/admin/runs/job-1'])('moves the highlight to Admin on %s', (route) => {
+    pathname = route;
 
-      renderLayout();
+    renderLayout();
 
-      expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('aria-current', 'page');
 
-      // And Agents is a way back rather than a label: it was a bare <span>, so
-      // the only route off this page was the browser's back button.
-      const agents = screen.getByRole('link', { name: 'Agents' });
-      expect(agents).not.toHaveAttribute('aria-current');
-      expect(agents).toHaveAttribute('href', '/');
-    },
-  );
+    // And Agents is a way back rather than a label: it was a bare <span>, so
+    // the only route off this page was the browser's back button.
+    const agents = screen.getByRole('link', { name: 'Agents' });
+    expect(agents).not.toHaveAttribute('aria-current');
+    expect(agents).toHaveAttribute('href', '/');
+  });
 
   it.each(['/archived'])(
     'keeps the workspace sidebar on %s and only changes the main content',

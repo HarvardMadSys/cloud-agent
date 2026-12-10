@@ -776,9 +776,7 @@ describe('toDisplayJob', () => {
   it.each([
     ['container', 'runc', 'Container'],
     ['process', '', 'Host process'],
-    ['kata', '', 'Isolated VM'],
-    ['io.containerd.kata.v2', '', 'Isolated VM'],
-    ['', 'io.containerd.kata.v2', 'Isolated VM'],
+    ['container', 'io.containerd.kata.v2', 'Isolated VM'],
   ])('describes the %s boundary accurately', (backend, runtime, label) => {
     const job = toDisplayJob(JOB, {
       events: [
@@ -866,7 +864,7 @@ describe('toDisplayJob', () => {
           {
             attempt_id: 10,
             attempt_no: 1,
-            continuity_mode: 'replay',
+            continuity_mode: null,
             context_status: 'lost',
             duration_ms: 3_000,
           },
@@ -906,7 +904,7 @@ describe('toDisplayJob', () => {
           {
             attempt_id: 10,
             attempt_no: 1,
-            continuity_mode: 'replay',
+            continuity_mode: null,
             context_status: 'lost',
             duration_ms: 3_000,
           },

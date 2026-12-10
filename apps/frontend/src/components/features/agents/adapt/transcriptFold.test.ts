@@ -130,7 +130,7 @@ describe('folding appended events', () => {
       'a record naming an item an earlier notification used',
       [
         stored(1, 'raw', {
-          line: JSON.stringify({
+          text: JSON.stringify({
             method: 'item/started',
             params: { item: { type: 'reasoning', id: 'r', text: 'Planning' } },
           }),

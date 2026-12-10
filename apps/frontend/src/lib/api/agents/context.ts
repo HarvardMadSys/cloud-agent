@@ -224,7 +224,7 @@ export interface ThreadContextApi {
   largest_changes: ContextChangeApi[];
   coverage: ContextCoverageApi;
   /** Order of every point's `categories`. */
-  category_keys?: string[];
+  category_keys: string[];
   tokens?: SessionTokensApi | null;
   events: ContextEventApi[];
   event_counts: Partial<Record<ContextEventKind, number>>;
@@ -337,7 +337,8 @@ export interface ReconstructedCompositionApi {
 /**
  * What the request's attempt sent ahead of the conversation, as the member's
  * request meter measured it: the system prompt and each tool schema, by size
- * only (estimates). Absent for a turn from before the meter.
+ * only (estimates). Absent when the meter measured none, as for a CLI on its
+ * vendor's own host.
  */
 export interface MeasuredPrefixApi {
   source: 'member_request_meter';

@@ -151,7 +151,7 @@ export function eventStream(seed: number, { plain = false } = {}) {
           'thinking_tokens',
         ]);
         const payload: Record<string, unknown> = { phase };
-        if (phase === 'started') payload.sandbox_backend = pick(['kata', 'docker', 'process']);
+        if (phase === 'started') payload.sandbox_backend = pick(['container', 'process']);
         if (phase === 'checked_out') payload.reused = chance(0.5);
         if (phase === 'api_retry') Object.assign(payload, { retry_delay_ms: 2000, attempt: 1 });
         if (phase === 'rate_limit') payload.info = { status: pick(['rejected', 'allowed']) };
@@ -240,7 +240,11 @@ export function eventStream(seed: number, { plain = false } = {}) {
       1,
       () => {
         attempt += 1;
-        return make('lifecycle', { phase: 'started', sandbox_backend: 'kata' });
+        return make('lifecycle', {
+          phase: 'started',
+          sandbox_backend: 'container',
+          sandbox_runtime: 'io.containerd.kata.v2',
+        });
       },
     ],
   ];
@@ -267,7 +271,7 @@ export function eventStream(seed: number, { plain = false } = {}) {
           const item = `raw-${++serial}`;
           unnamed.push(item);
           return make('raw', {
-            line: JSON.stringify({
+            text: JSON.stringify({
               method: pick(['item/started', 'item/updated', 'item/completed']),
               params: {
                 item: { type: pick(['reasoning', 'agentMessage']), id: item, text: `raw ${id}` },

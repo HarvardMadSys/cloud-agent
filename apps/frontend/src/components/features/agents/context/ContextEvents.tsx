@@ -84,11 +84,11 @@ export function ContextEvents({
   const { t, locale } = useLocale();
   const [kind, setKind] = useState<ContextEventKind | null>(null);
   const [all, setAll] = useState(false);
-  const merged = mergeCompactions(view.events ?? [], view.compactions ?? []);
+  const merged = mergeCompactions(view.events, view.compactions);
   const counts = {
     ...view.event_counts,
-    // An older recording's compactions are counted even where no event lists them.
-    compaction: Math.max(view.event_counts?.compaction ?? 0, merged.compactions),
+    // A compaction no listed event carries is counted too.
+    compaction: Math.max(view.event_counts.compaction ?? 0, merged.compactions),
   };
   const shown = filterEvents(merged.items, kind);
   const drawn = all ? shown : shown.slice(-FIRST_EVENTS);
@@ -343,7 +343,7 @@ function modeLabel(value: string, t: Translator): string {
 /** Each runtime of the conversation, and why a kind of event cannot be shown for it. */
 function EventCoverage({ view }: { view: ThreadContextApi }) {
   const { t } = useLocale();
-  const rows = (view.event_capabilities ?? []).filter((row) => row.support !== 'reported');
+  const rows = view.event_capabilities.filter((row) => row.support !== 'reported');
   if (rows.length === 0) return null;
   return (
     <details className="mt-2 text-xs">

@@ -391,7 +391,7 @@ describe('task and delegation activity in the conversation', () => {
       expect(within(cards).queryByRole('note')).not.toBeInTheDocument();
     });
 
-    it('says when an earlier host stored only the start of a task’s answer', () => {
+    it('says when only the start of a task’s answer was stored', () => {
       const clipped = `<task id="ses_child" state="completed">\n<task_result>\n${'finding '.repeat(600)}`;
       const cards = renderCards(task(clipped.slice(0, 4000)));
       expect(within(cards).getByRole('note')).toHaveTextContent(

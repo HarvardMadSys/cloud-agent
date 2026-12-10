@@ -73,9 +73,8 @@ export function validPluginForRuntime(runtime: string, selection: AgentPluginInp
   );
 }
 
-/** An older draft has no plugins. Malformed stored values never reach the API. */
+/** A draft's plugins, or null when malformed: malformed stored values never reach the API. */
 export function readDraftPlugins(value: unknown): AgentPluginInputApi[] | null {
-  if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_PLUGINS) return null;
   const names = new Set<string>();
   const marketplaceSources = new Map<string, string>();

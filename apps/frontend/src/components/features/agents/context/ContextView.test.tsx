@@ -185,6 +185,7 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
     events: [],
     event_counts: {},
     events_omitted: 0,
@@ -480,7 +481,7 @@ describe('ContextView', () => {
     const { onOpenPoint } = show();
     const events = await vi.waitFor(() => card('Context events'));
     const filters = within(events).getByRole('group', { name: 'Show events of one kind' });
-    // An older recording: the compaction is in the view's record, not in its events.
+    // The compaction is in the view's record, not in its events.
     expect(within(filters).getByRole('button', { name: /Compactions 1/ })).toBeInTheDocument();
     const rows = within(events).getAllByRole('listitem');
     expect(rows).toHaveLength(1);

@@ -317,7 +317,7 @@ describe('TrajectoryView', () => {
   });
 
   it('shows a raw row, which is all a Tier-2 runtime produces', () => {
-    render(<Harness events={[event({ id: 9, event_type: 'raw', payload: { line: 'x=1' } })]} />);
+    render(<Harness events={[event({ id: 9, event_type: 'raw', payload: { text: 'x=1' } })]} />);
 
     const row = screen.getByText('raw').closest('button');
     expect(within(row as HTMLElement).getByText('x=1')).toBeInTheDocument();

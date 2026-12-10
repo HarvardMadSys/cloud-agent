@@ -99,6 +99,7 @@ const EVENTS: ContextEventApi[] = [
 
 function view(): ThreadContextApi {
   return {
+    compactions: [],
     events: EVENTS,
     event_counts: { injection: 1, compaction: 2, prune: 0, model_switch: 1, mode: 1 },
     events_omitted: 3,
@@ -297,10 +298,10 @@ describe('compactions in the events', () => {
     expect(compactionRequest([], { job_id: 'j1', turn_no: 1, attempt_id: 1, seq: 1 })).toBeNull();
   });
 
-  it('lists an older recording’s compactions with both sizes, and selects their request', () => {
+  it('lists compactions the events do not carry with both sizes, and selects their request', () => {
     const onSelect = vi.fn();
     const onOpenPoint = vi.fn();
-    const older = {
+    const unlisted = {
       ...view(),
       events: [],
       event_counts: {},
@@ -320,7 +321,9 @@ describe('compactions in the events', () => {
         }),
       ],
     } as unknown as ThreadContextApi;
-    render(<ContextEvents view={older} nowMs={0} onOpenPoint={onOpenPoint} onSelect={onSelect} />);
+    render(
+      <ContextEvents view={unlisted} nowMs={0} onOpenPoint={onOpenPoint} onSelect={onSelect} />,
+    );
     const filters = screen.getByRole('group', { name: 'Show events of one kind' });
     expect(within(filters).getByRole('button', { name: /Compactions 2/ })).toBeInTheDocument();
     expect(within(filters).getByRole('button', { name: /All 2/ })).toBeInTheDocument();

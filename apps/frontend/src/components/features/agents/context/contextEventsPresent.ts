@@ -123,8 +123,8 @@ function after(a: ContextEventApi, b: ContextEventApi): boolean {
 /**
  * The events, each compaction joined to the view's record of it by evidence
  * identity (attempt and sequence, else stored event), and every reported
- * compaction the events do not carry (an older recording, or one past the
- * listed events) added once, in its place. Nothing is inferred from a drop.
+ * compaction the events do not carry, such as one past the listed events,
+ * added once, in its place. Nothing is inferred from a drop.
  */
 export function mergeCompactions(
   events: ContextEventApi[],

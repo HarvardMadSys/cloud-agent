@@ -135,6 +135,7 @@ function view(): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
     events: [],
     event_counts: {},
     events_omitted: 0,

@@ -40,9 +40,7 @@ function remember(models: string[]) {
  */
 export function KeptModelsNotice({ config }: { config: AgentConfigApi | null }) {
   const t = useT();
-  const offers = useKeptModels(
-    config?.model_connections_enabled === true && config.kept_models === true,
-  );
+  const offers = useKeptModels(config?.model_connections_enabled === true && config.kept_models);
   const [dismissed, setDismissed] = useState<string[]>(remembered);
   const shown = offers
     .map((offer) => ({

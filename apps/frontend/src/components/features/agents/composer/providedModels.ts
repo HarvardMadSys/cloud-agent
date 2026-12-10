@@ -57,7 +57,7 @@ export function modeRuntimes(config: AgentConfigApi | null, mode: ComposerMode):
     );
     return runtimes.filter((runtime) => offered.has(runtime));
   }
-  const signInOnly = new Set(config?.sign_in_only_runtimes ?? []);
+  const signInOnly = new Set(config?.sign_in_only_runtimes);
   return runtimes.filter((runtime) => !signInOnly.has(runtime));
 }
 
@@ -94,11 +94,10 @@ export function chatSubscription(
 
 /**
  * Whether this deployment keeps the owner's sign-in to `runtime`'s vendor for
- * their other chats: one sign-in, in any chat, signs in the rest. False on an
- * older server, which never keeps one.
+ * their other chats: one sign-in, in any chat, signs in the rest.
  */
 export function keepsSignIn(config: AgentConfigApi | null, runtime: string): boolean {
-  return (config?.kept_sign_in_runtimes ?? []).includes(runtime);
+  return config?.kept_sign_in_runtimes.includes(runtime) === true;
 }
 
 /**
@@ -147,7 +146,7 @@ export function findSource(
   if (!id) return undefined;
   return (
     providedSource(config, id) ??
-    config?.subscription_sources?.find((entry) => entry.id === id) ??
+    config?.subscription_sources.find((entry) => entry.id === id) ??
     config?.model_connections.find((entry) => entry.id === id)
   );
 }

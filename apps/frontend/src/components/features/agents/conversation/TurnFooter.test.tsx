@@ -156,7 +156,6 @@ describe('TurnFooter', () => {
               no: 1,
               status: 'superseded',
               telemetry: {
-                continuityMode: 'replay',
                 contextStatus: 'lost',
                 durationMs: 3_000,
                 resources: first,
@@ -188,11 +187,9 @@ describe('TurnFooter', () => {
     { contextStatus: 'new' },
     { contextStatus: 'live' },
     { contextStatus: 'restored', continuityMode: 'warm_native' },
-    { contextStatus: 'lost', continuityMode: 'replay' },
+    { contextStatus: 'lost' },
     { continuityMode: 'hot' },
     { continuityMode: 'warm_native' },
-    { continuityMode: 'cold_native' },
-    { continuityMode: 'replay' },
   ])('keeps duration and resources without internal session badges: %j', (telemetry) => {
     const { container, rerender } = render(
       <TurnFooter job={job({ ...telemetry, durationMs: 42_000, resources: RESOURCES })} />,

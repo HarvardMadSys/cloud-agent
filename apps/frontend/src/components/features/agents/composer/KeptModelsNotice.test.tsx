@@ -128,7 +128,6 @@ describe('KeptModelsNotice', () => {
   it.each([
     ['the deployment has turned connections off', { model_connections_enabled: false }],
     ['no connection of the owner\u2019s could take one', { kept_models: false }],
-    ['the server does not say', { kept_models: undefined }],
   ])('reads nothing while %s', (_, overrides) => {
     const { container } = render(<KeptModelsNotice config={config(overrides)} />);
     expect(container).toBeEmptyDOMElement();

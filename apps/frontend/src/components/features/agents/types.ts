@@ -6,7 +6,7 @@ import type { LiveNote } from './trajectory/agentLiveStatus';
 // The normalized event kinds mirror the agent_job_events schema decided in the
 // roadmap — thinking | message | tool_use | tool_result | diff | usage |
 // error | lifecycle. Tool results are folded into their matching activity when
-// possible, but remain renderable on their own for older/partial event logs.
+// possible, but remain renderable on their own for partial event logs.
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
 export type ConversationState = 'queued' | 'running' | 'idle' | 'failed';
@@ -19,7 +19,7 @@ export interface AgentAttempt {
   note?: string;
   /** Metrics from this attempt only; absent when it recorded none. */
   telemetry?: {
-    continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+    continuityMode?: 'hot' | 'warm_native';
     contextStatus?: 'new' | 'live' | 'restored' | 'lost';
     durationMs?: number;
     resources?: TurnResources;
@@ -392,8 +392,8 @@ export interface AgentJob {
   diffFileDetails?: AgentDiffFile[];
   diffStat?: { add: number; del: number };
   gates: AgentGate[];
-  /** Attempt continuity telemetry; `replay` can occur only on historical rows. */
-  continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+  /** Attempt continuity telemetry. */
+  continuityMode?: 'hot' | 'warm_native';
   /** Canonical user-facing context state; independent of process-id reuse. */
   contextStatus?: 'new' | 'live' | 'restored' | 'lost';
   /** Process residency is distinct from context correctness. */

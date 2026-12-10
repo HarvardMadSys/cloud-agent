@@ -102,7 +102,7 @@ export function parseKeyboardShortcuts(value: string | null): KeyboardShortcuts 
       if (stored[action] === null) next[action] = null;
       else if (isShortcutBinding(stored[action])) next[action] = stored[action];
     }
-    // A malformed or older record must never bind one chord to two actions.
+    // A malformed record must never bind one chord to two actions.
     if (SHORTCUT_ACTIONS.some((action) => shortcutConflict(next, action, next[action])))
       return DEFAULT_KEYBOARD_SHORTCUTS;
     return next;

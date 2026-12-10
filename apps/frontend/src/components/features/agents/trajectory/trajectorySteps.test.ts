@@ -677,7 +677,7 @@ describe('buildTrajectorySteps', () => {
           job_id: 'a',
           turn_no: 1,
           event_type: 'raw',
-          payload: { line: '{"weird":true}' },
+          payload: { text: '{"weird":true}' },
         }),
         event({ id: 3, job_id: 'a', turn_no: 1, event_type: 'mystery', payload: { x: 1 } }),
       ],
@@ -875,7 +875,7 @@ describe('buildTrajectorySteps', () => {
         turn_no: 1,
         event_type: 'raw',
         payload: {
-          line: '{"method":"thread/status/changed","params":{"status":{"type":"active"}}}',
+          text: '{"method":"thread/status/changed","params":{"status":{"type":"active"}}}',
         },
       });
     const [before] = buildTrajectorySteps([notification(2)]);

@@ -13,7 +13,7 @@ function rawRecord(event: StoredEvent): Record<string, unknown> | null {
   const payload = record(event.payload);
   let value = record(payload.notification);
   if (payload.protocol !== 'codex-app-server' || !value.method) {
-    const text = payload.line ?? payload.text;
+    const text = payload.text;
     if (typeof text !== 'string') return null;
     try {
       value = record(JSON.parse(text));

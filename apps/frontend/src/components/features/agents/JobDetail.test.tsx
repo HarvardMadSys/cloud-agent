@@ -304,6 +304,7 @@ function openWorkspace() {
 
 function addSideChat() {
   fireEvent.click(screen.getByRole('button', { name: 'New Side Chat' }));
+  return screen.getByRole('tabpanel', { name: /^Side Chat/ }).dataset.sideChatId!;
 }
 
 function sideChatFixture() {
@@ -1115,7 +1116,7 @@ describe('JobDetail', () => {
     const props = { job, userId, threadJobs: [source] };
     const view = render(<JobDetail {...props} />);
     openWorkspace();
-    addSideChat();
+    const receipt = sideChatKeys(userId, source.thread_id!, addSideChat()).session;
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(1));
     addSideChat();
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(2));
@@ -1125,9 +1126,7 @@ describe('JobDetail', () => {
     expect(screen.getByRole('tab', { name: /Git/ })).toHaveFocus();
     expect(screen.getByRole('tab', { name: /Git/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('textbox', { name: 'Message side chat' })).not.toBeInTheDocument();
-    expect(localStorage.getItem(sideChatKeys(userId, source.thread_id!).session)).toContain(
-      'tabs-child-1',
-    );
+    expect(localStorage.getItem(receipt)).toContain('tabs-child-1');
     view.unmount();
     render(<JobDetail {...props} />);
     openWorkspace();
@@ -1152,7 +1151,7 @@ describe('JobDetail', () => {
     );
     render(<JobDetail job={job} userId={userId} threadJobs={[source]} />);
     openWorkspace();
-    addSideChat();
+    const receipt = sideChatKeys(userId, source.thread_id!, addSideChat()).session;
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Close Side Chat' }));
     const child = {
@@ -1164,9 +1163,7 @@ describe('JobDetail', () => {
     };
     jobs.set(child.id, child);
     await act(async () => resolve(child));
-    expect(localStorage.getItem(sideChatKeys(userId, source.thread_id!).session)).toContain(
-      'closed-child',
-    );
+    expect(localStorage.getItem(receipt)).toContain('closed-child');
     addSideChat();
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(2));
     expect(vi.mocked(forkAgentJob).mock.calls[0][1]?.requestId).not.toEqual(

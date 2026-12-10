@@ -353,16 +353,11 @@ function localParameters() {
 }
 
 it('automatic setup needs only a control machine and submits no inference machine', async () => {
-  // Defaults saved by an older release, with an inference machine, are not sent.
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],
-    defaults: {
-      ...savedParameters,
-      gateway: { connection_id: 'old', address: 'old.example.org', username: 'old', port: 22 },
-      gateway_port: 8080,
-    } as never,
+    defaults: localParameters(),
   });
   const saved = vi.fn();
   render(<ComputeSetup connections={[connections[0]]} onSaved={saved} />);
