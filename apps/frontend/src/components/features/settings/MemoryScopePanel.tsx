@@ -48,6 +48,7 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
   const [confirmClear, setConfirmClear] = useState(false);
   const mounted = useRef(false);
   const request = useRef<AbortController | null>(null);
+  const addField = useRef<HTMLInputElement>(null);
   const addId = useId();
 
   /** Run one change, then show the scope as stored; a failure keeps drafts. */
@@ -212,20 +213,31 @@ export function MemoryScopePanel({ repo }: { repo: string | null }) {
         onSubmit={async (event) => {
           event.preventDefault();
           const content = draft.trim();
-          if (!content) return;
+          if (!content || pending) return;
+          const form = event.currentTarget;
           if (await run((signal) => addMemory(repo, content, signal))) setDraft('');
+          // Add is disabled while the memory is sent, and a browser takes focus
+          // from it: give focus back to the field, for the next memory or to
+          // correct a refused one, unless the owner has moved on meanwhile.
+          const active = document.activeElement;
+          if (!active || active === document.body || form.contains(active)) {
+            addField.current?.focus();
+          }
         }}
       >
         <label htmlFor={addId} className="sr-only">
           {t('settings.memory.addLabel')}
         </label>
+        {/* Read-only, not disabled, while a memory is sent: a disabled field
+            loses focus, and what the owner types next with it. */}
         <input
+          ref={addField}
           id={addId}
           value={draft}
           maxLength={CONTENT_LIMIT}
           onChange={(event) => setDraft(event.target.value)}
           placeholder={t('settings.memory.addPlaceholder')}
-          disabled={pending}
+          readOnly={pending}
           className="ui-input min-h-11 min-w-0 flex-1 rounded-lg"
         />
         <button
