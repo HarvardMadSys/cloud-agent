@@ -65,7 +65,7 @@ export const landingEn = {
   'landing.learnTitleLead': 'Say it once.',
   'landing.learnTitleTail': 'It remembers.',
   'landing.learnLede':
-    'Agents keep the rules you give them, short requests arrive complete, and your homepage shows how you work.',
+    'Agents carry your rules into every request. Drafts become full prompts, and your portrait shows how to prompt better.',
   'landing.learnMemory': 'Memory it manages itself',
   'landing.learnMemoryDetail':
     'Claude Code, Codex, pi, OpenCode and Kilo Code save lasting rules as you work, and every later task follows them. You can edit, delete or restore any of them.',
@@ -74,61 +74,52 @@ export const landingEn = {
   'landing.learnMemoryRule3': 'Use pnpm, not npm',
   'landing.learnMemorySaved': 'saved',
   'landing.learnMemoryArchived': 'archived',
-  'landing.learnPrompt': 'Prompts that arrive complete',
-  'landing.learnPromptDetail':
-    'Your memories go ahead of each request, and Rewrite prompt turns a short draft into a full prompt that you review before it runs.',
+  'landing.learnContext': 'Your memories, in every request',
+  'landing.learnContextDetail':
+    'When a task starts on an agent with memory, the repository’s memories and yours go ahead of your request, so a short request arrives complete. Your request always wins over a memory.',
+  'landing.learnContextMemory': 'memory',
+  'landing.learnContextRequest': 'request',
+  'landing.learnRewrite': 'A draft becomes a full prompt',
+  'landing.learnRewriteDetail':
+    'Rewrite prompt turns a short draft into a prompt with the objective, requirements and success criteria, without inventing facts. You review it before it runs.',
   'landing.learnPromptDraft': 'add csv export tests',
   'landing.learnPromptRewrite': 'Rewrite prompt',
   'landing.learnPromptObjective': 'Objective',
   'landing.learnPromptCriteria': 'Success criteria',
-  'landing.learnPortrait': 'A portrait of how you work',
+  'landing.learnPortrait': 'A portrait to improve your agentability',
   'landing.learnPortraitDetail':
-    'Your homepage shows the areas you work in, and vibe-coding feedback points out what your recent requests left unsaid.',
+    'Your homepage portrait shows the areas you work in. Automatic feedback on your recent requests says what to add next time, to help you get better at directing agents.',
   'landing.learnPortraitArea1': 'Testing',
   'landing.learnPortraitArea2': 'Backend and APIs',
   'landing.learnPortraitTip': 'Make success explicit',
-  'landing.learnPortraitTipReason':
-    '4 recent change requests did not include clear success checks.',
-  'landing.stackEyebrow': 'Make it your workspace',
-  'landing.stackTitle': 'Your stack comes with you.',
-  'landing.stackLede':
-    'Choose the agent, and run it on your own key or plan. Set up the repo once. Connect the tools you already use.',
-  'landing.stackAgent': 'Pick your agent',
-  'landing.stackAgentDetail':
-    'Claude Code, Codex, pi, OpenCode or Kilo Code, with their own tools and sessions. Where offered, Grok Build, Muse Code and Antigravity too, on your own plan (without memory, MCP tools or Fork yet).',
-  'landing.stackModel': 'Bring your key or your plan',
-  'landing.stackModelDetail':
-    'Add a provider’s Base URL and your own API key; each model is checked before a task runs on it. Where the admin allows it, sign in to your own Claude, ChatGPT, Grok, Meta or Google plan instead (without Rewrite prompt or Fork yet).',
-  'landing.stackModelVerified': 'my key · verified',
-  'landing.stackModelPlan': 'Your Claude plan',
-  'landing.stackModelSignedIn': 'signed in',
-  'landing.stackEnvironment': 'Set up once',
-  'landing.stackEnvironmentDetail':
-    'Save setup scripts and variables for a repo. Every new task starts ready.',
-  'landing.stackEnvironmentScript': 'Setup script',
-  'landing.stackTools': 'Bring your tools',
-  'landing.stackToolsDetail':
-    'Connect your MCP servers. Approve held tool calls from the workspace.',
-  'landing.stackToolsConnected': 'connected',
-  'landing.stackToolsWaiting': 'Waiting for your approval',
-  'landing.stackToolsDeny': 'Deny',
-  'landing.stackToolsAllow': 'Allow',
-  'landing.reviewEyebrow': 'Stay in the loop',
-  'landing.reviewTitleLead': 'Work you can see.',
-  'landing.reviewTitleTail': 'Changes you can review.',
-  'landing.reviewLede':
-    'Follow the commands, open the files, read the diff. When it’s ready, ask for a draft pull request.',
-  'landing.reviewPointToken': 'The PR opens as you, with no GitHub token in the sandbox',
-  'landing.reviewPoint1': 'Start an independent review agent',
-  'landing.reviewPoint2': 'Ask it to watch checks and reviews, then merge',
-  'landing.reviewPoint3': 'Keep discussing changes in the same workspace',
-  'landing.reviewTests': '12 tests passed',
-  'landing.reviewAgent': 'Review agent: no blocking findings',
-  'landing.reviewChecks': 'Required checks passed',
-  'landing.reviewAfter': 'You decide what happens next.',
+  'landing.learnPortraitTipReason': '4 recent change requests had no clear success checks.',
+  'landing.freeEyebrow': 'Free to start',
+  'landing.freeTitleLead': 'Free sandboxes.',
+  'landing.freeTitleTail': 'Free LLM inference.',
+  'landing.freeLede':
+    'Bring a browser and a repository. The deployment brings the sandbox and, where it provides models, the inference too.',
+  'landing.freeSandbox': 'No machine to set up',
+  'landing.freeSandboxDetail':
+    'Tasks run in a sandbox on the deployment’s servers, with your repository checked out. There is nothing to install, rent or keep running.',
+  'landing.freeSandboxReady': 'sandbox ready',
+  'landing.freeSandboxHost': 'Runs on',
+  'landing.freeSandboxHostValue': 'the deployment’s servers',
+  'landing.freeSandboxCost': 'Cost',
+  'landing.freeSandboxCostValue': 'free',
+  'landing.freeModel': 'No API key needed',
+  'landing.freeModelDetail':
+    'Where the deployment provides models, your tasks run on them at no cost. Add your own key whenever you want another model.',
+  'landing.freeModelPick': 'Pick a model',
+  'landing.freeModelProvided': 'Provided by the deployment',
+  'landing.freeModelFree': 'free',
+  'landing.freeModelOwnKey': 'Your own API key',
+  'landing.freeModelOptional': 'optional',
   'landing.closingTitle': 'What’s next on your list?',
-  'landing.closingSteps': 'Create an account → get approved → add your model key',
-  'landing.closingStepsSignIn': 'Sign in → pick an agent → give it a task',
+  // Non-breaking spaces keep each step whole on a phone: the line breaks only after an arrow.
+  'landing.closingSteps':
+    'Create\u00a0an\u00a0account\u00a0→ get\u00a0approved\u00a0→ give\u00a0an\u00a0agent\u00a0a\u00a0task',
+  'landing.closingStepsSignIn':
+    'Sign\u00a0in\u00a0→ pick\u00a0an\u00a0agent\u00a0→ give\u00a0it\u00a0a\u00a0task',
 
   'landing.demo.newTask': 'New task',
   'landing.demo.searchTasks': 'Search tasks',

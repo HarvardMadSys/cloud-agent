@@ -90,38 +90,37 @@ describe('the signed-out home page', () => {
       expect(within(agents).getByText(name)).toBeInTheDocument();
   });
 
-  it('shows what agents learn, your own key or plan, and the sandbox you come back to', async () => {
+  it('shows what agents learn, the sandbox you come back to, and what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
     const learn = screen.getByRole('region', { name: /Say it once/ });
     for (const name of [
       'Memory it manages itself',
-      'Prompts that arrive complete',
-      'A portrait of how you work',
+      'Your memories, in every request',
+      'A draft becomes a full prompt',
+      'A portrait to improve your agentability',
     ])
       expect(within(learn).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    const stack = screen.getByRole('region', { name: 'Your stack comes with you.' });
-    expect(
-      within(stack).getByRole('heading', { level: 3, name: 'Bring your key or your plan' }),
-    ).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
       'from any device',
     );
+    const free = screen.getByRole('region', { name: /Free sandboxes/ });
+    for (const name of ['No machine to set up', 'No API key needed'])
+      expect(within(free).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    // The page is the same on every deployment, so free inference says where it holds.
+    expect(free).toHaveTextContent('Where the deployment provides models');
   });
 
-  it('follows the README: what agents learn first, then the sandbox, the stack and pull requests', async () => {
+  it('leads with what agents learn, then the sandbox, then what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const order = [/Say it once/, /Keep the sandbox/, 'Your stack comes with you.', /Changes you/];
+    const order = [/Say it once/, /Keep the sandbox/, /Free sandboxes/];
     const regions = screen.getAllByRole('region');
     const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
     expect(places.every((place) => place >= 0)).toBe(true);
     expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(screen.getByRole('region', { name: /Changes you/ })).toHaveTextContent(
-      'The PR opens as you, with no GitHub token in the sandbox',
-    );
   });
 
   it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
@@ -241,6 +240,7 @@ describe('the signed-out home page', () => {
     );
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
+    expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
