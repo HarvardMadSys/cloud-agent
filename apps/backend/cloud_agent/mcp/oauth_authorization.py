@@ -440,6 +440,7 @@ async def post_json(
     import httpx
 
     from cloud_agent.mcp.net_policy import check_addresses, validate_endpoint
+    from cloud_agent.mcp.network_failure import network_failure
     from cloud_agent.mcp.transports import TransportError, pinned_transport, read_bounded
 
     try:
@@ -449,7 +450,7 @@ async def post_json(
     except EndpointRejected as exc:
         raise _invalid(str(exc)) from exc
     except OSError as exc:
-        raise _invalid(f"that address could not be resolved: {exc}") from exc
+        raise _invalid(f"that address could not be resolved: {network_failure(exc)}") from exc
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(15.0),
@@ -476,7 +477,8 @@ async def post_json(
             finally:
                 await response.aclose()
     except (httpx.HTTPError, TransportError) as exc:
-        raise _invalid(f"the authorization server could not be reached: {exc}") from exc
+        reason = str(exc) if isinstance(exc, TransportError) else network_failure(exc)
+        raise _invalid(f"the authorization server could not be reached: {reason}") from exc
     if status >= 400:
         raise _invalid(f"the authorization server answered {status} to registration")
     try:
