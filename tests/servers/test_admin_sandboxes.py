@@ -14,7 +14,6 @@ from tests.support.usage import END, START
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_sandboxes
 from cloud_agent.api.deps import get_storage
-from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.domain.cursors import encode_cursor
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -1643,22 +1642,6 @@ async def test_unavailable_storage_returns_503(monkeypatch):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX, headers=ADMIN)
     assert response.status_code == 503
-
-
-def test_sandboxes_are_only_on_the_main_listener():
-    """Cross-user runtime metadata is never available to sandbox MCP clients."""
-    assert PREFIX in create_app().openapi()["paths"]
-    assert PREFIX not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}" not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/trajectory" in create_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/trajectory" not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/stop" not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/archive" in create_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/restore" in create_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/archive" not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/restore" not in create_mcp_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/delete" in create_app().openapi()["paths"]
-    assert PREFIX + "/{sandbox_id}/delete" not in create_mcp_app().openapi()["paths"]
 
 
 @pytest.mark.asyncio

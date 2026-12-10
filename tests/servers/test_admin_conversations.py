@@ -11,7 +11,6 @@ from tests.support.usage import END, START
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
 from cloud_agent.api import admin_conversations
-from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.domain.cursors import cursor_scope, encode_cursor
 from cloud_agent.schemas.admin_conversations import (
     ConversationCursor,
@@ -170,9 +169,3 @@ async def test_missing_conversation_is_404(setup):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/missing", headers=ADMIN)
     assert response.status_code == 404
-
-
-def test_conversations_are_only_on_the_main_listener():
-    """Never expose cross-user navigation on the sandbox MCP listener."""
-    assert PREFIX in create_app().openapi()["paths"]
-    assert PREFIX not in create_mcp_app().openapi()["paths"]

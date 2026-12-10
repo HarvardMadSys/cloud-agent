@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import uploads
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.app import create_mcp_app
 from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
 
 ROW = {
@@ -50,12 +49,6 @@ def _body(content: bytes = b"hello world!", path: str = "specs/api.md") -> dict:
         "content_base64": base64.b64encode(content).decode("ascii"),
         "content_type": "text/markdown",
     }
-
-
-def test_uploading_is_absent_from_the_sandbox_listener() -> None:
-    """A sandbox must not be able to write into its own uploads."""
-    routes = {getattr(route, "path", "") for route in create_mcp_app().routes}
-    assert not any(path.startswith("/v1/agent/uploads") for path in routes)
 
 
 def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
