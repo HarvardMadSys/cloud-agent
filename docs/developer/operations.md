@@ -1824,8 +1824,9 @@ saved access key):
   `s3:DeleteObjectVersion` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/env/*`
   (see [Environment installation snapshots](#environment-installation-snapshots)).
 
-Hosts need none of these: once every host runs a release with the archive relay,
-remove whatever S3 and KMS access their own identities had to the bucket.
+Hosts need none of these: their S3 requests are signed by the control plane
+([Archive requests](#archive-requests)), so their own identities need no access
+to the bucket or its key.
 
 Configure lifecycle retention and access logging on the bucket, with an
 `AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. The card
@@ -3058,8 +3059,8 @@ accepted risks.
 - **Turning it off.** `AGENT_MODEL_CONNECTIONS_ENABLED` is on unless set to `0`,
   `false` or `no`. Off, it stops new connections and new turns or messages on
   owners' connections and provided models alike; admitted turns still run. Set
-  it to `false` during a rollout to hold new turns until every host and replica
-  runs the new release. It does not stop running work.
+  it to `false` to hold new turns during maintenance, then unset it. It does
+  not stop running work.
 - **Key.** Keys are encrypted with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under
   their own `hybridinference/model-connection-key/v1` domain; without that key
   nothing can be saved. No owner route returns a key, and only the host's

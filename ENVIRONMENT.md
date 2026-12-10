@@ -107,13 +107,12 @@ and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-a
 ### Sandbox Manager naming
 
 The service is **Sandbox Manager** (`sandbox-manager` in Compose,
-`cloud_agent_host.sandbox_manager` in Python), configured by the
-`AGENT_SANDBOX_MANAGER_*` variables. A few old names stay on purpose: the
-`broker_url` database column (the API takes a host's address only as
-`sandbox_manager_url`), the storage keys of the two saved settings, the
-telemetry producer ID, and the paths `/var/lib/freeinference-broker` (in
-retained sandboxes) and `/var/lib/hybridinference/broker-archives` (in the
-manager), which hold lifecycle fences and pending deletion receipts.
+`cloud_agent_host.sandbox_manager` in Python, `sandbox_manager` in profiling
+records), configured by the `AGENT_SANDBOX_MANAGER_*` variables. Two stored
+names differ: the `broker_url` database column holds each host's Sandbox
+Manager address, which the API takes only as `sandbox_manager_url`, and the
+manager keeps its lifecycle markers in `/var/lib/freeinference-broker` inside
+each retained sandbox.
 
 ## The one rule
 
@@ -355,7 +354,7 @@ listener restarts. The MCP tunnel is a host setting
 
 | Variable | Value / who provisions |
 |---|---|
-| `AGENT_MODEL_CONNECTIONS_ENABLED` | Whether owners may add model connections (OpenAI Chat Completions or Responses, Anthropic Messages) and start turns on them, and whether turns start on connections the deployment provides. On unless set to `0`, `false` or `no`. Connections are the only inference, so off stops every new turn; turns already admitted still run or fail. Set it to `false` to hold new turns during maintenance or while some host or control-plane replica still runs an earlier release, then unset it. |
+| `AGENT_MODEL_CONNECTIONS_ENABLED` | Whether owners may add model connections (OpenAI Chat Completions or Responses, Anthropic Messages) and start turns on them, and whether turns start on connections the deployment provides. On unless set to `0`, `false` or `no`. Connections are the only inference, so off stops every new turn; turns already admitted still run or fail. Set it to `false` to hold new turns during maintenance, then unset it. |
 
 ### Web search
 
@@ -495,7 +494,7 @@ Compose: they name the stack rather than configure it.
 | `AGENT_RETAINED_DOCKER_DATA_ROOT` | Expected daemon `DockerRootDir`; host and local Compose default `/var/lib/docker`. A mismatch at sandbox manager startup fails retained mode closed. To keep sandboxes on a data disk, bind `<disk>/docker` onto `/var/lib/docker` and `<disk>/containerd` onto `/var/lib/containerd` and leave this at `/var/lib/docker`; a non-default daemon `data-root` or containerd `root` is rejected ([Retained Docker storage](docs/developer/operations.md#retained-docker-storage-on-a-host)). The path is never mounted into sandbox managers or sandboxes. It is not a checkpoint or an off-node backup. |
 | `AGENT_CONTAINERD_CONTENT_DIR` | Where the Sandbox Manager sees containerd's content store, read-only. Code and host Compose default `/var/lib/hybridinference/containerd-content`, bound from `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default `/var/lib/containerd/io.containerd.content.v1.content`, the system containerd Docker uses for its image store). A restorable checkpoint then copies only the commit's new layers; without the store it streams the whole image through `docker image save`, slower but equivalent. Docker's own managed containerd keeps the store under `/var/lib/docker/containerd/daemon/io.containerd.content.v1.content`. |
 | `AGENT_UPLOAD_RECEIPT_DIR` | Attachment-import receipts, shared read-write by the runner and sandbox manager. Host Compose sets `/var/lib/hybridinference/upload-receipts` and binds only `${AGENT_HOST_STATE_ROOT}/upload-receipts` into the sandbox manager, not the directory holding the host credential. Keep it durable so imports stay incremental across service replacement. Unset, direct execution uses `upload-receipts` beside `AGENT_HOST_CREDENTIAL_FILE`. |
-| `AGENT_SANDBOX_ARCHIVE_STATE_DIR` | Sandbox Manager-only directory for stopped-container exports, deletion receipts and checkpoint state (`checkpoints/`, `checkpoint-spool/`). Code default `/var/lib/hybridinference/broker-archives`; host Compose binds `${AGENT_HOST_STATE_ROOT}/sandbox-archives` there. Keep it durable so a replacement sandbox manager can finish a verified deletion, and never mount it into a sandbox. Exports are mode 0600 and hold repository files and native session state, without credential tmpfs. Archives over 5 GiB are refused and the original kept; at most four requests hold pending archives per sandbox manager. |
+| `AGENT_SANDBOX_ARCHIVE_STATE_DIR` | Sandbox Manager-only directory for stopped-container exports, deletion receipts and checkpoint state (`checkpoints/`, `checkpoint-spool/`). Code default `/var/lib/hybridinference/sandbox-archives`; host Compose binds `${AGENT_HOST_STATE_ROOT}/sandbox-archives` there. Keep it durable so a replacement sandbox manager can finish a verified deletion, and never mount it into a sandbox. Exports are mode 0600 and hold repository files and native session state, without credential tmpfs. Archives over 5 GiB are refused and the original kept; at most four requests hold pending archives per sandbox manager. |
 | `AGENT_SHARED_RESIDENT_CAPACITY` | Member slots (separate UIDs and private tmpfs) built into each new shared container, default 8, accepted 2 to 128. Fork reserves a free slot first. It bounds the chats in one group; `AGENT_HOST_SLOTS` bounds the turns a machine runs at once. The admin pages override it. |
 | `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group, default 1800 seconds. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The admin pages override it. |
 | `AGENT_ENROLL_TOKEN` | One-time enrollment token, minted at `POST /admin/agent/runner-hosts/enroll-token` for a named `host` and redeemed once at `POST /v1/agent/host/register` for the host credential. It lasts 15 minutes, is hashed at rest and is shown once: if you lose it, issue another. Registration under any other host name is refused without spending it, so a typo cannot revoke a live machine's credential. |

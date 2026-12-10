@@ -20,8 +20,6 @@ from .schema import (
     MAX_REMOTE_STAGES,
     MAX_SPANS,
     SCHEMA_VERSION,
-    STARTUP_OPERATION,
-    STARTUP_OUTCOME_ALIAS,
     STOP_REASON_EXPIRED,
     V3_OUTCOMES,
 )
@@ -524,8 +522,6 @@ def to_record(
         "outcome": outcome,
         "duration_us": ended,
         "collection_complete": collection_complete(measurement, outcome),
-        # The v2 name for the same judgement, kept while readers migrate.
-        "measurement_complete": collection_complete(measurement, outcome),
         # The outcome and completeness that were frozen with the end boundary.
         # Stated explicitly because they are what every other report of this
         # measurement reads, and a reader has to be able to see that they are
@@ -560,11 +556,6 @@ def to_record(
         record["run_expires_at"] = measurement.run_manifest.expires_at.isoformat()
     elif measurement.run_manifest.continuous:
         record["run_expires_at"] = None
-    if measurement.operation == STARTUP_OPERATION:
-        # A v1 consumer reads this field by name. It is written only where the
-        # name is true -- for the runner's own startup operation -- so a file
-        # or terminal record cannot be mistaken for a startup by that reader.
-        record[STARTUP_OUTCOME_ALIAS] = outcome
     # Which control source rooted this measurement, and -- for a run an
     # administrator started -- the deployment revision that authorized it. A
     # reader that has the revision can tell two experiments that reused a run

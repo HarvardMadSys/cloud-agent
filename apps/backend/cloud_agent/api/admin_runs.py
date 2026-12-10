@@ -53,7 +53,8 @@ def _no_store(response: Response) -> None:
 # The guard is on the router, not only on each route: a route added to this
 # surface inherits it, so the next runs read cannot ship without one by
 # omission. The routes that also name it as their ``_admin`` parameter do not
-# ask the gateway twice: FastAPI runs a shared dependency once per request.
+# authenticate the administrator twice: FastAPI runs a shared dependency once
+# per request.
 router = APIRouter(
     prefix="/admin/agent/runs",
     dependencies=[Depends(_no_store), Depends(verify_admin_access)],

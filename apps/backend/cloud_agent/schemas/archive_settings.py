@@ -85,9 +85,6 @@ class HostSandboxArchiveSettings(SandboxArchiveSettingsResponse):
         data.pop("aws_secret_access_key_configured", None)
         if not data.get("access_key_auth"):
             data.pop("access_key_auth", None)
-        # Only an explicit opt-out goes on the wire; omission is the default.
-        if not (data.get("enabled") and data.get("checkpoints_enabled") is False):
-            data.pop("checkpoints_enabled", None)
         return data
 
     @classmethod

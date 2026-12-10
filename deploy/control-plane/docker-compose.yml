@@ -327,8 +327,8 @@ services:
       # Which hosts a registering machine may name as its sandbox manager. The token
       # above is shared across the pool, so an address accepted at
       # registration is an address that receives a credential good for every
-      # sandbox manager in it. Unset means any host, which is what this did before the
-      # check existed — a multi-host pool should name its machines here.
+      # sandbox manager in it. Unset means any host; a multi-host pool should name
+      # its machines here.
       AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS: ${AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS:-}
     volumes:
       - agent-keys:/run/cloud-agent/keys:ro

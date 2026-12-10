@@ -32,6 +32,7 @@ from cloud_agent_shared.operation_profiling import (
     PROFILING_ANSWER_RECORDED_HEADER,
     PROFILING_ANSWER_STAGES_HEADER,
     PROFILING_ANSWER_TRUNCATED_HEADER,
+    SANDBOX_MANAGER_PRODUCER,
     StageRecorder,
     answer_from_headers,
     context_call_id,
@@ -39,7 +40,6 @@ from cloud_agent_shared.operation_profiling import (
     start_stage_recording,
     substage,
 )
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
 
 logger = logging.getLogger(__name__)
 

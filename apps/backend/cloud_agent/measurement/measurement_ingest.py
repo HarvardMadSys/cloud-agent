@@ -71,7 +71,6 @@ ALLOWED_FACTS: Final = frozenset(
     {
         "operation",
         "outcome",
-        "startup_outcome",
         "failure_stage",
         "startup_path",
         "container_action",
@@ -501,12 +500,6 @@ def _validate_completeness(
     end_to_end_complete: bool,
 ) -> None:
     """Reject records whose summary flag contradicts their own evidence."""
-    alias = record.get("measurement_complete")
-    if alias is not None:
-        if not isinstance(alias, bool):
-            raise MeasurementRejected("measurement_complete must be a boolean")
-        if alias != collection_complete:
-            raise MeasurementRejected("measurement_complete contradicts collection_complete")
     truncated = record.get("truncated", False)
     if not isinstance(truncated, bool):
         raise MeasurementRejected("truncated must be a boolean")

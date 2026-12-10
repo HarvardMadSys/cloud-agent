@@ -168,7 +168,7 @@ def test_checkpoints_follow_archives_and_only_the_opt_out_is_written() -> None:
     disabled = SandboxArchivePolicy.from_mapping({"enabled": False, "checkpoints_enabled": True})
 
     # Enabled archives checkpoint by default, and that default is written as
-    # nothing, so it matches policies and markers that predate checkpoints.
+    # nothing: the policy and the markers that record it carry only an opt-out.
     assert default.checkpoints_enabled is True
     assert "checkpoints_enabled" not in default.as_dict()
     assert "checkpoints_enabled" not in default.as_storage_dict()

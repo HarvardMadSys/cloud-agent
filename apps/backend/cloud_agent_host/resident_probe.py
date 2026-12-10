@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
+from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
     from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport

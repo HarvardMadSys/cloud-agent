@@ -127,7 +127,6 @@
     "tests/unit/test_sandbox_archives.py": 8,
     "tests/unit/test_sandbox_checkpoints.py": 13,
     "tests/unit/test_sandbox_image_labels.py": 1,
-    "tests/unit/test_sandbox_manager_compat.py": 1,
     "tests/unit/test_sandbox_python_isolation.py": 2,
     "tests/unit/test_setup_kata_runtime.py": 6,
     "tests/unit/test_shared_session_supervisor.py": 2,

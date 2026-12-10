@@ -465,19 +465,18 @@ class HostAdminMixin(HostPoolBase):
         """Mark enrolled hosts that stopped heartbeating as ``offline``.
 
         Only *enrolled* hosts — ones holding a credential — are candidates.
-        A host that joined by polling never promised to heartbeat, and marking
-        it offline would stop the claims of a machine that is working
-        perfectly, which is the whole pre-G deployment.
+        A compute node's placeholder row has none until its machine enrolls:
+        it is waiting for a machine, not missing heartbeats.
 
         ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
         registered and then never came up ages out of ``enrolling`` too,
         instead of sitting there looking like it is mid-setup forever.
 
-        **``draining`` is not a candidate, and that is the point.** It was, and
-        the result was that an operator's drain undid itself: this pass moved
-        ``draining → offline``, and the next heartbeat moved ``offline →
-        online``, because a machine returning from a partition is supposed to
-        come back without an operator. A drained host that goes quiet and
+        **``draining`` is not a candidate, and that is the point.** Were it
+        one, an operator's drain would undo itself: this pass would move
+        ``draining → offline``, and the next heartbeat ``offline → online``,
+        because a machine returning from a partition is supposed to come back
+        without an operator. A drained host that goes quiet and
         returns would silently rejoin the claim pool — quietly taking work the
         operator had just decided it must not take. Drain is an instruction,
         not an observation, so nothing here overwrites it; ``remove`` is what
@@ -506,9 +505,10 @@ class HostAdminMixin(HostPoolBase):
     async def set_active_runner_host(self, *, host: str | None) -> bool:
         """Pin new-chat placement to one host, or unpin with ``None``.
 
-        Returns ``False`` when ``host`` names a machine that has never polled —
-        pinning to one would park every chat without a sandbox on a host that
-        may not exist. Existing groups remain on their owning hosts.
+        Returns ``False`` when ``host`` names a machine the pool does not know,
+        or one compute admission does not admit — pinning to one would park
+        every chat without a sandbox on a host that may not exist. Existing
+        groups remain on their owning hosts.
 
         Takes the policy lock exclusively *first*, with the policy row, then the
         host row it is about to point at. Every writer here uses that order, and

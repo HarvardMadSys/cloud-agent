@@ -51,19 +51,16 @@ PROFILING_MODES = (MODE_DISABLED, MODE_ENVIRONMENT, MODE_ADMIN)
 
 
 #: Who rooted a run. A record carries this so a reader can tell a static
-#: env experiment from one an administrator started, which is what makes the
-#: "no control state" compatibility answer possible instead of a guess.
+#: env experiment, which has no Admin control state, from one an
+#: administrator started, instead of guessing.
 SOURCE_ENVIRONMENT = "environment"
 
 
 SOURCE_ADMIN = "admin"
 
 
-#: Major is bumped when a reader of an older record would misread a new one;
-#: minor when fields are only added. v2 is additive over v1: ``outcome`` joins
-#: ``startup_outcome``, and ``producer`` names whichever producer rooted the
-#: operation instead of always the runner. A v1 reader can still consume a v2
-#: record for ``attempt.startup`` by ignoring fields it does not know.
+#: Version of the record shape. Bumped when a reader of an older record would
+#: misread a new one; the ingest accepts only the versions it knows.
 SCHEMA_VERSION = 3
 
 
@@ -104,14 +101,8 @@ BOUNDARIES_BY_OPERATION: dict[str, tuple[str, str]] = {
 }
 
 
-#: The runner's root operation. Only this operation keeps the v1
-#: ``startup_outcome`` alias, because that name is a claim about a startup.
+#: The runner's root operation.
 STARTUP_OPERATION = "attempt.startup"
-
-
-#: Alias carrying the same value as ``outcome``, written only for
-#: ``attempt.startup``. A file read is not a startup and must not say it is.
-STARTUP_OUTCOME_ALIAS = "startup_outcome"
 
 
 COVERAGE_BY_OPERATION[STARTUP_OPERATION] = COVERAGE_HOST_STARTUP
@@ -119,6 +110,10 @@ COVERAGE_BY_OPERATION[STARTUP_OPERATION] = COVERAGE_HOST_STARTUP
 
 #: Producer name for a record whose root is the runner process.
 DEFAULT_PRODUCER = "runner"
+
+#: Producer name for the fragments the Sandbox Manager contributes to a record
+#: that the runner or the control plane roots.
+SANDBOX_MANAGER_PRODUCER = "sandbox_manager"
 
 
 #: Header a selected root operation's context travels in. It is measurement
@@ -273,7 +268,6 @@ V3_RECORD_FIELDS = frozenset(
         "outcome",
         "collection_complete",
         "end_to_end_complete",
-        "measurement_complete",
         "boundary_frozen",
         "observed_at",
         "facts",
@@ -290,7 +284,6 @@ V3_RECORD_FIELDS = frozenset(
         "run_expires_at",
         "run_source",
         "control_revision",
-        "startup_outcome",
         "failure_stage",
     }
 )

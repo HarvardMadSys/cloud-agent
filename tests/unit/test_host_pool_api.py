@@ -3075,7 +3075,7 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
 
 
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
+async def test_a_host_is_sent_the_resolved_checkpoint_setting(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
@@ -3087,11 +3087,8 @@ async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client,
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key.
-    if opted_out:
-        assert delivered["checkpoints_enabled"] is False
-    else:
-        assert "checkpoints_enabled" not in delivered
+    # The heartbeat states the setting either way, the default included.
+    assert delivered["checkpoints_enabled"] is (not opted_out)
 
 
 def _retained_with_checkpoint(checkpoint: Any) -> dict[str, Any]:

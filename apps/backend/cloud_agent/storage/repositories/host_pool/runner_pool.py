@@ -30,12 +30,11 @@ class RunnerPoolMixin(HostPoolBase):
     """Read the runner pool and where turns run."""
 
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
-        """The host row an attempt ran on, or ``None`` when it had none.
+        """The host row an attempt ran on, or ``None`` when it has none.
 
-        ``None`` covers both "this attempt predates host reporting" and "the
-        host it ran on was forgotten" — the FK is ``ON DELETE SET NULL``, so
-        both present as the same absence, and both mean the caller falls back
-        to the single-host configuration.
+        The enrolled host that claimed an attempt is named on it; ``None``
+        means that host has since been forgotten (the FK is ``ON DELETE SET
+        NULL``), and there is no sandbox manager left to reach for it.
         """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -69,9 +68,9 @@ class RunnerPoolMixin(HostPoolBase):
             return None
         host = self._host_row_to_dict(row)
         # A retained sandbox remains hard-pinned even if its host row was
-        # administratively forgotten. Returning a placeholder (with no sandbox manager
-        # URL) makes sandbox manager routing fail closed instead of falling back to a
-        # different machine's single-host environment setting.
+        # administratively forgotten. The placeholder keeps the owner's name
+        # with no sandbox manager URL, so sandbox manager routing fails closed
+        # instead of reaching any other machine.
         host["host"] = row["owner_host"]
         return host
 
@@ -88,15 +87,16 @@ class RunnerPoolMixin(HostPoolBase):
         One transaction because all three are shown side by side: read
         separately, a switch landing between them renders a page whose list and
         whose header name different hosts, which reads as a bug in the thing
-        the operator is using to fix a bug. The version selection joined that
-        for the same reason — a page offering a menu that no longer contains
-        the selection it displays is the same failure wearing a different hat.
+        the operator is using to fix a bug. The version selection is read with
+        them for the same reason — a page offering a menu that no longer
+        contains the selection it displays is the same failure wearing a
+        different hat.
 
         **Repeatable read, and read-only.** The pool is the page an operator
         reads while changing things, so a claim, a pin and a drain landing
-        between the policy read and the host read used to be able to produce a
-        list that never existed: slots already spent shown against a pin not
-        yet switched. One snapshot for all of it removes that class of answer,
+        between the policy read and the host read could produce a list that
+        never existed: slots already spent shown against a pin not yet
+        switched. One snapshot for all of it removes that class of answer,
         and ``observed_at`` is the database's own instant for the same
         snapshot, so the ages the page renders are measured from the moment the
         data was taken rather than from whenever the client's clock says.
@@ -274,6 +274,6 @@ class RunnerPoolMixin(HostPoolBase):
         return {key: int(row[key]) for key in ("queued", "unavailable", "running")}
 
     async def list_runner_hosts(self) -> list[dict[str, Any]]:
-        """Return every host seen polling, most recent poll first."""
+        """Return every host in the pool, the one heard from most recently first."""
         hosts, _, _, _ = await self.runner_pool()
         return hosts

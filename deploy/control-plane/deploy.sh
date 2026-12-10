@@ -13,8 +13,7 @@
 #
 # Usage:  deploy.sh [--phase prepare|prepare-database|activate] <sha>
 #
-# With no `--phase` this runs all three in order, which is what every caller
-# before the split invoked.
+# With no `--phase` this runs all three in order.
 #
 # The phases exist because the release design sequences them across two
 # machines (#270): both sides prepare, *then* this side prepares the database,
@@ -107,9 +106,9 @@ if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
   log "previous: ${PREVIOUS}"
   log "target:   ${SHA}"
 else
-  # This directory was an rsync drop until CD existed, and `git reset --hard`
-  # against a non-checkout silently does nothing useful. Fail rather than deploy
-  # something that is not what the caller asked for.
+  # `git reset --hard` against a directory that is not a checkout silently does
+  # nothing useful. Fail rather than deploy something that is not what the
+  # caller asked for.
   git rev-parse --git-dir >/dev/null 2>&1 \
     || die "${DEPLOY_ROOT} is not the git checkout required by AGENT_DEPLOY_MODE=source"
 
@@ -243,11 +242,11 @@ compose() {
 # daemon, where the next deploy can reuse it.
 export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 
-# A new installation's keys are not this script's business any more: the
-# Compose `keys` service stores, keeps or generates them in the agent-keys
-# volume before anything that needs one starts, and refuses to invent one where
-# data may depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py).
-# A value this deployment's .env still sets is stored there on the next start.
+# The deployment keys are not this script's business: the Compose `keys`
+# service stores, keeps or generates them in the agent-keys volume before
+# anything that needs one starts, and refuses to invent one where data may
+# depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py). A
+# value this deployment's .env sets is stored there on the next start.
 
 # Ports come from .env when set; these defaults match the compose file.  The
 # control-plane port is needed before the compatibility fence only on a true

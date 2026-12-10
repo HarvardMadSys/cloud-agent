@@ -1657,9 +1657,9 @@ def test_startup_measurement_records_every_runner_stage(monkeypatch, caplog, tmp
     assert result == 0
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["startup_outcome"] == "dispatched"
-    assert record["measurement_complete"] is True
-    assert record["producers"] == ["runner", "broker"]
+    assert record["outcome"] == "dispatched"
+    assert record["collection_complete"] is True
+    assert record["producers"] == ["runner", "sandbox_manager"]
     assert [stage["stage"] for stage in record["stages"]] == [
         "validate",
         "reserve",
@@ -1786,14 +1786,14 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
             "stage": "container_start",
             "duration_us": 690_000,
             "outcome": "ok",
-            "source": "broker",
+            "source": "sandbox_manager",
             "call_id": "c1",
         },
         {
             "stage": "service_hosts_sync",
             "duration_us": 1_200,
             "outcome": "ok",
-            "source": "broker",
+            "source": "sandbox_manager",
             "call_id": "c1",
         },
     ]
@@ -1802,16 +1802,16 @@ def test_sandbox_manager_sub_stages_hang_off_the_stage_they_happened_in(monkeypa
             "stage": "cli_spawn",
             "duration_us": 240_000,
             "outcome": "ok",
-            "source": "broker",
+            "source": "sandbox_manager",
             "call_id": "c2",
         }
     ]
     # The sandbox manager contributed, and the record says so.
-    assert record["producers"] == ["runner", "broker"]
+    assert record["producers"] == ["runner", "sandbox_manager"]
     # Every child is attributable, and no child pretends to a timeline offset.
     for child in acquire["children"] + resident["children"]:
         assert "start_offset_us" not in child
-        assert child["source"] == "broker"
+        assert child["source"] == "sandbox_manager"
 
 
 def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monkeypatch, tmp_path):
@@ -1848,12 +1848,12 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
     assert record["producers"] == ["runner"]
     # The sandbox manager was asked for its fragment and did not answer, so the record
     # is partial rather than a quiet but complete timeline.
-    assert record["missing_producers"] == ["broker"]
+    assert record["missing_producers"] == ["sandbox_manager"]
     assert record["missing_fragments"] == [
-        "broker:c1:supervisor_acquire",
-        "broker:c2:resident_start",
+        "sandbox_manager:c1:supervisor_acquire",
+        "sandbox_manager:c2:resident_start",
     ]
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
     acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
     assert "children" not in acquire
 
@@ -1885,9 +1885,9 @@ def test_startup_measurement_reports_the_stage_a_pre_dispatch_failure_stopped_at
     assert result == 2
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["startup_outcome"] == "failed"
+    assert record["outcome"] == "failed"
     assert record["failure_stage"] == "terminal_suspend"
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
     assert record["duration_us"] >= 0
     # The stage that failed is the last one and it has a duration. Without the
     # closing boundary the slow stage -- the one worth profiling -- had none.
@@ -1932,7 +1932,7 @@ def test_stream_helper_closes_the_measurement_at_the_prompt_handoff(monkeypatch,
     assert started[0]["prompt"] == _JOB.task_prompt
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["startup_outcome"] == "dispatched"
+    assert record["outcome"] == "dispatched"
     assert measurement.finished is True
 
 
@@ -1964,12 +1964,12 @@ def test_a_failed_prompt_handoff_is_a_failure_stage_with_a_duration(monkeypatch,
     assert result == 2
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["startup_outcome"] == "failed"
+    assert record["outcome"] == "failed"
     assert record["failure_stage"] == "turn_stream"
     # The handoff stage is closed even though the call never returned.
     assert record["stages"][-1]["stage"] == "prompt_dispatch"
     assert record["stages"][-1]["duration_us"] >= 0
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
 
 
 def test_the_runner_hands_its_selection_to_the_sandbox_manager(monkeypatch, tmp_path):
@@ -2065,10 +2065,10 @@ def test_an_acquire_fragment_does_not_cover_a_missing_resident_fragment(monkeypa
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["missing_fragments"] == [
-        "broker:c1:supervisor_acquire",
-        "broker:c2:resident_start",
+        "sandbox_manager:c1:supervisor_acquire",
+        "sandbox_manager:c2:resident_start",
     ]
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
 
 
 def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypatch, tmp_path):
@@ -2103,7 +2103,7 @@ def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypat
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["truncated"] is True
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
     assert "missing_fragments" not in record
 
 
@@ -2146,7 +2146,7 @@ def test_a_reuse_that_does_no_timed_work_is_a_complete_fragment(monkeypatch, tmp
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["facts"]["startup_path"] == "reuse_live"
     assert "missing_fragments" not in record
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
 
 
 def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, tmp_path):
@@ -2210,8 +2210,8 @@ def test_a_retried_call_is_a_second_fragment_that_must_also_answer(monkeypatch, 
     assert attempts == ["c2", "c3"], "each attempt must carry its own call id"
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["missing_fragments"] == ["broker:c2:resident_start"]
-    assert record["measurement_complete"] is False
+    assert record["missing_fragments"] == ["sandbox_manager:c2:resident_start"]
+    assert record["collection_complete"] is False
     # The retry's timing is still reported.
     resident = next(item for item in record["stages"] if item["stage"] == "resident_start")
     assert [child["call_id"] for child in resident["children"]] == ["c3"]
@@ -2226,7 +2226,7 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     the sandbox manager's had one second, the member-lock wait spent it, and the CLI
     start was never timed. The answer was `stages: []` with
     `profiling_recorded: true`, which the runner read as "collected, nothing to
-    time" and reported `measurement_complete: true`.
+    time" and reported `collection_complete: true`.
     """
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
@@ -2262,8 +2262,8 @@ def test_a_sandbox_manager_cut_short_by_its_own_deadline_keeps_the_record_incomp
     # Both calls answered, so nothing is "missing" -- the record is partial.
     assert "missing_fragments" not in record
     assert record["truncated"] is True
-    assert record["truncated_fragments"] == ["broker:c1", "broker:c2"]
-    assert record["measurement_complete"] is False
+    assert record["truncated_fragments"] == ["sandbox_manager:c1", "sandbox_manager:c2"]
+    assert record["collection_complete"] is False
     # What the sandbox manager did manage to measure is still reported.
     acquire = next(item for item in record["stages"] if item["stage"] == "supervisor_acquire")
     assert [child["stage"] for child in acquire["children"]] == ["phase_network"]

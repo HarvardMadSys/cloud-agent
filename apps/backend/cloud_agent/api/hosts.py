@@ -1,9 +1,5 @@
 """The two endpoints a host agent calls about itself: register and heartbeat.
 
-Kept out of ``routes.py``. That file is the moved gateway router and is held to
-a move-as-is diff; these are net-new phase-G surface, and mixing them in would
-make the one file nobody should be editing the file everybody edits.
-
 **Why enrollment exists at all.** A host must be something the platform issued
 a credential to, so revoking it has meaning and a heartbeat/claim is evidence
 rather than a request-body assertion. The credential opens those surfaces for

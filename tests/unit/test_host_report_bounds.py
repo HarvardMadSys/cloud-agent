@@ -71,6 +71,17 @@ def test_a_real_runners_reports_are_accepted() -> None:
     WorkerClaimRequest(worker_id=f"{default_worker_id()}-12")
 
 
+def test_a_registration_names_where_its_sandbox_manager_serves() -> None:
+    registered = _register(sandbox_manager_url="https://node.example:8092")
+    assert registered.sandbox_manager_url == "https://node.example:8092"
+
+
+def test_a_registration_without_a_sandbox_manager_address_is_refused() -> None:
+    body = {"enroll_token": "token", "name": "runner-a", "slots_total": 4}
+    with pytest.raises(ValidationError, match="sandbox_manager_url"):
+        HostRegisterRequest.model_validate(body)
+
+
 def test_an_oversized_capability_is_refused_everywhere_a_host_declares_one() -> None:
     too_long = "x" * (HOST_CAPABILITY_MAX_CHARS + 1)
     with pytest.raises(ValidationError):

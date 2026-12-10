@@ -33,11 +33,13 @@ if TYPE_CHECKING:
         ChatSandboxSpec,
     )
 
-#: Sandbox Manager-owned durable receipt for the immutable pre-prompt archive. It is
-#: deliberately outside every agent-writable or archived root.  Guest root
-#: creates this directory as 0700 and the one marker as 0600; all operations
-#: validate those exact properties without following symlinks.
-# Keep the on-disk path so existing retained containers keep their archive fences.
+#: The Sandbox Manager's private directory in a retained container: the durable
+#: receipt for the immutable pre-prompt archive, the final archive's fence and
+#: the setup marker. It is deliberately outside every agent-writable or archived
+#: root. Guest root creates this directory as 0700 and each marker as 0600; all
+#: operations validate those exact properties without following symlinks.
+#: Retained containers, and the checkpoints and installation snapshots made from
+#: them, carry their markers at this path, the only one the manager reads.
 INITIAL_ARCHIVE_MARKER_ROOT = "/var/lib/freeinference-broker"
 INITIAL_ARCHIVE_MARKER_NAME = "initial-archive-v1.json"
 INITIAL_ARCHIVE_MARKER_MAX_BYTES = 4096

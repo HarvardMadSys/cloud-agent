@@ -879,7 +879,7 @@ def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
         "expires_at": __import__("time").time() + 60,
         "call_id": "c1",
     }
-    assert operation_profiling.start_stage_recording(context, producer="broker") is None
+    assert operation_profiling.start_stage_recording(context, producer="sandbox_manager") is None
 
 
 class _IdleSupervisor:

@@ -27,8 +27,8 @@ neither.
 
 ## Vocabulary
 
-The code and the wire keep their historical names; documentation and new code
-use the terms in the first column. A job is one turn of a conversation, not the
+The code and the wire use the names in the second column; documentation and new
+code use the terms in the first. A job is one turn of a conversation, not the
 user's whole task.
 
 | Term | In code and on the wire | Meaning |
