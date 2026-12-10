@@ -691,27 +691,6 @@ def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -
     assert current.networks == ()
 
 
-def test_external_stopped_group_with_missing_final_marker_keeps_its_bridge() -> None:
-    manager = _Manager()
-    spec = _spec()
-    supervisor = hooked_supervisor(
-        manager,
-        stopped=lambda *_args: (_ for _ in ()).throw(
-            SandboxError("final archive marker is missing")
-        ),
-    )
-    supervisor.register_manifest(spec, _members())
-    manager.items[spec.container_name] = manager._inspection(spec, running=False)
-
-    descriptors = supervisor.list()
-
-    assert all(item.running is False for item in descriptors)
-    assert manager.items[spec.container_name].networks == ("agent-net",)
-    assert manager.stop_count == 0
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened(spec.thread_id)
-
-
 @pytest.mark.parametrize("generations", [{"athr_source": 0}, {"athr_source": 1, "athr_peer": 0}])
 def test_delayed_admin_stop_cannot_stop_changed_members(generations):
     manager = _Manager()

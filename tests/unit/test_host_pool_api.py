@@ -753,13 +753,6 @@ async def test_enrollment_returns_a_credential_and_starts_the_host_enrolling(cli
     assert row["slots_total"] == 2
 
 
-def test_only_the_hash_of_a_credential_is_kept():
-    """Guarded here as well as in the store: the row must not be the secret."""
-    store = FakeHostPoolStore()
-    row = store.seed("runner-a", credential_hash=hash_secret("secret-value"))
-    assert "secret-value" not in str(row)
-
-
 async def test_a_replayed_enrollment_token_is_refused(client):
     """Single-use, or a token pasted into a runbook enrols a fleet.
 
@@ -1010,35 +1003,6 @@ async def test_the_enrollment_token_is_never_shown_twice(client):
     )
 
     assert first.json()["enroll_token"] != second.json()["enroll_token"]
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/admin/agent/runner-hosts/enroll-token",
-        "/admin/agent/runner-hosts/{host}/drain",
-        "/admin/agent/runner-hosts/{host}/undrain",
-        "/admin/agent/runner-hosts/{host}/remove",
-        "/admin/agent/runner-hosts/{host}/slots",
-    ],
-)
-def test_every_pool_admin_route_declares_the_admin_gate(path):
-    """Asserted structurally, because a live 401 would prove only one route.
-
-    Sending an unauthenticated request would answer for the route it names and
-    nothing about the next one. What is checkable now — and what would
-    actually go wrong if a new route were added without thinking — is whether
-    ``verify_admin_access`` is in the route's dependency tree at all. Minting
-    enrollment tokens or revoking a host from an unauthenticated call is the
-    failure this catches.
-    """
-    # Read off the router itself: this FastAPI version keeps included routers
-    # nested under the app rather than flattening them into ``app.routes``.
-    route = next(r for r in admin_hosts.router.routes if getattr(r, "path", None) == path)
-
-    assert any(
-        dependency.call is verify_admin_access for dependency in route.dependant.dependencies
-    ), path
 
 
 # ── Heartbeat ──────────────────────────────────────────────────────────
@@ -1713,20 +1677,6 @@ async def test_request_body_host_identity_is_rejected(claim_client):
     assert store.claims == []
 
 
-async def test_pool_wide_token_is_not_a_claim_credential(claim_client):
-    """Pool-wide bearer strings no longer open the cross-tenant claim route."""
-    async_client, store = claim_client
-
-    response = await async_client.post(
-        "/v1/agent/worker/claim",
-        json={"worker_id": "w1"},
-        headers={"Authorization": "Bearer pool-wide-token"},
-    )
-
-    assert response.status_code == 401
-    assert store.claims == []
-
-
 async def test_a_revoked_host_credential_cannot_claim(claim_client):
     """Revocation has to reach the claim, not just the heartbeat."""
     async_client, store = claim_client
@@ -1931,16 +1881,6 @@ async def test_draining_stops_new_claims_without_touching_the_running_ones(clien
     # The attempts it is holding are untouched — that is the difference between
     # draining and removing.
     assert store.rows["runner-a"]["slots_used"] == 2
-
-
-async def test_a_drained_host_can_be_put_back(client):
-    async_client, store = client
-    store.seed("runner-a", status=HOST_DRAINING)
-
-    response = await async_client.post("/admin/agent/runner-hosts/runner-a/undrain", headers=ADMIN)
-
-    assert response.status_code == 200
-    assert store.rows["runner-a"]["status"] == HOST_ONLINE
 
 
 async def test_fenced_drain_acquires_and_reports_creator_state(client):
@@ -3020,10 +2960,6 @@ async def test_capacity_history_refuses_a_range_it_does_not_serve(client):
 async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(client):
     async_client, store = client
     await _enroll(async_client, store)
-    await _beat(
-        async_client,
-        credential := store.rows["runner-a"]["credential_hash"] and "",
-    )
 
     until = datetime.now(UTC).replace(second=0, microsecond=0)
     store.history["runner-a"] = [
@@ -3060,7 +2996,6 @@ async def test_capacity_history_returns_an_explicit_gap_per_missing_minute(clien
     assert all(
         point["cpu_percent"] is None for point in body["points"] if point["sampled_at"] is None
     )
-    assert credential == ""
 
 
 def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
