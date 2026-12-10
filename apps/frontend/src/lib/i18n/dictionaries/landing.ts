@@ -14,8 +14,12 @@ export const landingEn = {
   'landing.kicker': 'A cloud workspace for coding agents',
   'landing.titleLead': 'Agents learn.',
   'landing.titleAccent': 'So do you.',
-  'landing.lede':
-    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait shows how to direct them better.',
+  // One sentence around a link to the course: before it, the link, after it.
+  // Each part carries its own spacing, since Chinese puts none around the link.
+  'landing.ledeBefore':
+    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait teaches you lessons from ',
+  'landing.ledeLink': 'Harvard CS2680',
+  'landing.ledeAfter': '.',
   'landing.seeItWork': 'See it work',
   'landing.flowLabel': 'One task, from idea to review',
   'landing.flow1': 'Give it a task',
