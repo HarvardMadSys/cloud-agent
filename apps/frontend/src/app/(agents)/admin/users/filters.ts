@@ -52,16 +52,20 @@ export function queryFromFilters(filters: UserFilters): string {
   return params.toString();
 }
 
-export type FilterChange = UserFilters | ((current: UserFilters) => UserFilters);
+export type FilterChange<F = UserFilters> = F | ((current: F) => F);
 
 /**
- * The filters, read from the address bar and written back to it in place. A
- * query this page did not write (back and forward, a link to it) replaces
- * them; the one it wrote is already on screen.
+ * A page's filters, read from the address bar and written back to it in
+ * place. A query this page did not write (back and forward, a link to it)
+ * replaces them; the one it wrote is already on screen. `read` and `write`
+ * convert between the query and the filters; pass module-level functions.
  */
-export function useUserFilters(): [UserFilters, (change: FilterChange) => void] {
+export function useQueryFilters<F>(
+  read: (query: string) => F,
+  write: (filters: F) => string,
+): [F, (change: FilterChange<F>) => void] {
   const query = useSearchParams()?.toString() ?? '';
-  const [filters, setFilters] = useState(() => filtersFromQuery(query));
+  const [filters, setFilters] = useState(() => read(query));
   const written = useRef(query);
   // What a change made from a timer starts from: the filters now, not the ones
   // on screen when the timer was set.
@@ -72,16 +76,25 @@ export function useUserFilters(): [UserFilters, (change: FilterChange) => void] 
   useEffect(() => {
     if (query === written.current) return;
     written.current = query;
-    setFilters(filtersFromQuery(query));
-  }, [query]);
-  const update = useCallback((change: FilterChange) => {
-    const next = typeof change === 'function' ? change(latest.current) : change;
-    if (next === latest.current) return;
-    latest.current = next;
-    const nextQuery = queryFromFilters(next);
-    written.current = nextQuery;
-    window.history.replaceState(null, '', nextQuery ? `?${nextQuery}` : window.location.pathname);
-    setFilters(next);
-  }, []);
+    setFilters(read(query));
+  }, [query, read]);
+  const update = useCallback(
+    (change: FilterChange<F>) => {
+      const next =
+        typeof change === 'function' ? (change as (current: F) => F)(latest.current) : change;
+      if (next === latest.current) return;
+      latest.current = next;
+      const nextQuery = write(next);
+      written.current = nextQuery;
+      window.history.replaceState(null, '', nextQuery ? `?${nextQuery}` : window.location.pathname);
+      setFilters(next);
+    },
+    [write],
+  );
   return [filters, update];
+}
+
+/** The People view's filters, kept in the address bar. */
+export function useUserFilters(): [UserFilters, (change: FilterChange) => void] {
+  return useQueryFilters(filtersFromQuery, queryFromFilters);
 }
