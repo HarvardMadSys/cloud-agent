@@ -12,25 +12,20 @@ export const landingEn = {
   'landing.signUp': 'Sign up',
   'landing.signupHint': 'An admin reviews access after sign-up.',
   'landing.kicker': 'A cloud workspace for coding agents',
-  'landing.titleLead': 'Run a task.',
-  'landing.titleAccent': 'See the diff.',
+  'landing.titleLead': 'Agents learn.',
+  'landing.titleAccent': 'So do you.',
   'landing.lede':
-    'Give your coding agent a task in a cloud sandbox. It remembers your rules and completes your prompts. Come back to review its changes and open a draft PR.',
+    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait shows how to direct them better.',
   'landing.seeItWork': 'See it work',
   'landing.flowLabel': 'One task, from idea to review',
   'landing.flow1': 'Give it a task',
-  'landing.flow1Detail':
-    'Pick the agent and say what you need, or let Rewrite prompt complete a draft.',
   'landing.flow2': 'Follow the work',
-  'landing.flow2Detail':
-    'It reads, edits and runs tests in its own sandbox, and keeps the rules you give it.',
   'landing.flow3': 'Review the result',
-  'landing.flow3Detail': 'Read the diff, then open a draft PR.',
-  'landing.examplesLabel': 'Example task',
-  'landing.tryAnother': 'Try another:',
-  'landing.exampleMemory': 'Memory',
-  'landing.exampleRewrite': 'Rewrite prompt',
-  'landing.exampleFeedback': 'Portrait and feedback',
+  'landing.examplesLabel': 'Watch a feature',
+  'landing.featureMemory': 'Auto-memory',
+  'landing.featureMemoryDetail': 'Say a rule once. Every later task follows it.',
+  'landing.featureAgentability': 'Agentability',
+  'landing.featureAgentabilityDetail': 'Your portrait tells you what your requests miss.',
   'landing.demoLabel':
     'The Cloud Agent workspace: a task list, a conversation with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
@@ -126,8 +121,6 @@ export const landingEn = {
   'landing.demo.projects': 'Projects',
   'landing.demo.emptyTitle': 'What should the agent do?',
   'landing.demo.suggestions': 'Suggestions for your next request',
-  'landing.demo.rewriting': 'Rewriting…',
-  'landing.demo.rewriteApplied': 'Prompt rewritten. Review it before sending.',
   'landing.demo.working': 'Working…',
   'landing.demo.workedFor': 'Worked for {time}',
   'landing.demo.notInPr': 'Changes not in the PR yet.',
@@ -158,20 +151,23 @@ export const landingEn = {
   'landing.demo.sidebarTask2': 'Upgrade to Next 15',
   'landing.demo.sidebarTask3': 'Profile the solver loop',
   'landing.demo.sidebarTask4': 'Port configs to TOML',
-  'landing.demo.example1.title': 'Add CSV export tests',
-  'landing.demo.example1.prompt':
+  'landing.demo.memory.title': 'Add CSV export tests',
+  'landing.demo.memory.prompt':
     'Add tests for the CSV export, including empty files. Always run make check before you commit.',
-  'landing.demo.example1.answer':
+  'landing.demo.memory.answer':
     'An empty file dropped the header row. Fixed in `csv.ts`, and `make check` passes. I saved your rule as a memory for later tasks.',
-  'landing.demo.example2.title': 'Fix login redirect',
-  'landing.demo.example2.draft': 'after sign-in go back to the page i asked for. no outside urls',
-  'landing.demo.example2.prompt':
-    'Objective: after sign-in, return people to the page they asked for.\nRequirements: reject return URLs that point to other sites.\nSuccess criteria: tests cover both cases.',
-  'landing.demo.example2.answer':
-    'Sign-in now returns to the page you asked for, and outside URLs fall back to `/`. As your memory asks, `make check` passes.',
-  'landing.demo.example3.title': 'Share one retry helper',
-  'landing.demo.example3.prompt':
+  'landing.demo.memory.caption1': 'The task states a rule: run make check before every commit.',
+  'landing.demo.memory.caption2': 'It saves the rule as a memory, then follows it.',
+  'landing.demo.memory.caption3':
+    'Review the diff and open a draft PR. Later tasks follow the rule too.',
+  'landing.demo.agentability.title': 'Share one retry helper',
+  'landing.demo.agentability.prompt':
     'Pull the duplicated retry logic into one helper. Same behavior; test that it gives up after 3 attempts.',
-  'landing.demo.example3.answer':
-    'Three callers now share `withRetry` and behave as before. Tests cover recovery and giving up after 3 attempts.',
+  'landing.demo.agentability.answer':
+    'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
+  'landing.demo.agentability.caption1':
+    'Following your portrait’s tip, this request says how to check success.',
+  'landing.demo.agentability.caption2':
+    'It runs make check without being asked, because your memory says to.',
+  'landing.demo.agentability.caption3': 'The tests prove the success check you added.',
 } as const;

@@ -14,23 +14,20 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.signUp': '注册',
   'landing.signupHint': '注册后，由管理员审核使用权限。',
   'landing.kicker': '为编程 Agent 准备的云端工作空间',
-  'landing.titleLead': '云端跑任务，',
-  'landing.titleAccent': '回来审代码。',
+  'landing.titleLead': 'Agent 会学习，',
+  'landing.titleAccent': '你也会进步。',
   'landing.lede':
-    '把任务交给你熟悉的编程 Agent，让它在云端沙箱里工作。它记得你定下的规则，也会补全你的提示词。回来审阅改动，再开一个草稿 PR。',
+    '在云端沙箱里把任务交给编程 Agent。它们会把学到的东西存成记忆，你的画像则告诉你怎样更好地驾驭它们。',
   'landing.seeItWork': '看看它怎么工作',
   'landing.flowLabel': '一个任务，从想法到审阅',
   'landing.flow1': '交给它一个任务',
-  'landing.flow1Detail': '选好 Agent，说清楚要做什么，或用「改写提示词」把草稿补全。',
   'landing.flow2': '看它怎么做',
-  'landing.flow2Detail': '它在自己的沙箱里读代码、改文件、跑测试，并记下你定的规则。',
   'landing.flow3': '审阅结果',
-  'landing.flow3Detail': '看 diff，满意了再开草稿 PR。',
-  'landing.examplesLabel': '示例任务',
-  'landing.tryAnother': '换个示例：',
-  'landing.exampleMemory': '记忆',
-  'landing.exampleRewrite': '改写提示词',
-  'landing.exampleFeedback': '画像与反馈',
+  'landing.examplesLabel': '选一个功能看看',
+  'landing.featureMemory': '自动记忆',
+  'landing.featureMemoryDetail': '规则说一次，之后的每个任务都会遵守。',
+  'landing.featureAgentability': 'Agent 驾驭力',
+  'landing.featureAgentabilityDetail': '你的画像会指出你的请求缺了什么。',
   'landing.demoLabel': 'Cloud Agent 工作区：任务列表、与 Agent 的对话，以及它做的修改',
   'landing.agentsLabel': '支持的 Agent',
   'landing.agentsTitle': '熟悉的 Agent，新的工作地点。',
@@ -121,8 +118,6 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.projects': '项目',
   'landing.demo.emptyTitle': '要让 Agent 做什么？',
   'landing.demo.suggestions': '下一次请求的改进建议',
-  'landing.demo.rewriting': '正在改写…',
-  'landing.demo.rewriteApplied': '提示词已改写，请检查后再发送。',
   'landing.demo.working': '工作中…',
   'landing.demo.workedFor': '用时 {time}',
   'landing.demo.notInPr': '这些修改还没有进 PR。',
@@ -153,20 +148,20 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.sidebarTask2': '升级到 Next 15',
   'landing.demo.sidebarTask3': '分析求解器循环性能',
   'landing.demo.sidebarTask4': '迁移配置到 TOML',
-  'landing.demo.example1.title': '补齐 CSV 导出测试',
-  'landing.demo.example1.prompt':
+  'landing.demo.memory.title': '补齐 CSV 导出测试',
+  'landing.demo.memory.prompt':
     '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
-  'landing.demo.example1.answer':
+  'landing.demo.memory.answer':
     '空文件漏掉了表头行。已在 `csv.ts` 中修复，`make check` 也通过了。你的规则已存为记忆，之后的任务都会遵守。',
-  'landing.demo.example2.title': '修复登录跳转',
-  'landing.demo.example2.draft': '登录后回到我原来要去的页面，别跳去外站',
-  'landing.demo.example2.prompt':
-    '目标：登录后，把用户送回他们原本请求的页面。\n要求：拒绝指向其他站点的回调地址。\n成功标准：测试覆盖这两种情况。',
-  'landing.demo.example2.answer':
-    '登录后会回到原本访问的页面，指向站外的回调地址会回退到 `/`。按你的记忆，`make check` 已通过。',
-  'landing.demo.example3.title': '提取公共重试函数',
-  'landing.demo.example3.prompt':
+  'landing.demo.memory.caption1': '任务里顺带一条规则：每次提交前先跑 make check。',
+  'landing.demo.memory.caption2': '它把规则存成记忆，并马上照做。',
+  'landing.demo.memory.caption3': '审阅 diff，开草稿 PR。之后的任务也会遵守这条规则。',
+  'landing.demo.agentability.title': '提取公共重试函数',
+  'landing.demo.agentability.prompt':
     '把重复的重试逻辑抽成一个公共辅助函数，行为保持不变，并测试 3 次尝试后会放弃。',
-  'landing.demo.example3.answer':
-    '三个调用处现在共用 `withRetry`，行为与之前一致。测试覆盖了重试恢复，以及 3 次尝试后放弃。',
+  'landing.demo.agentability.answer':
+    '三个调用处现在共用 `withRetry`，行为与之前一致。测试证明它在 3 次尝试后会放弃；按你的记忆，`make check` 也已通过。',
+  'landing.demo.agentability.caption1': '按画像的建议，这次请求写清了怎样算成功。',
+  'landing.demo.agentability.caption2': '这次没人提，它也会跑 make check，因为你的记忆要求这样做。',
+  'landing.demo.agentability.caption3': '测试验证的，正是你写下的成功标准。',
 };
