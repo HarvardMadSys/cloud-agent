@@ -153,7 +153,9 @@ function SignInRetention() {
           onConfirm={() => void purge()}
           onCancel={() => setConfirming(false)}
         >
-          {t('adminAccounts.policy.purgeConfirm', { days })}
+          {Number(days) === 1
+            ? t('adminAccounts.policy.purgeConfirmOne')
+            : t('adminAccounts.policy.purgeConfirm', { days })}
         </ConfirmBar>
       )}
     </section>

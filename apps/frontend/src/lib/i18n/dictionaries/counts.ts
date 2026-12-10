@@ -30,6 +30,9 @@ export const countsEn = {
   'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
   'adminAccounts.policy.purgedOne': 'Deleted 1 sign-in record.',
   'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
+  // The plural, `adminAccounts.policy.purgeConfirm`, stays in accountAdmin.ts.
+  'adminAccounts.policy.purgeConfirmOne':
+    'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
   'archive.deleteBodyOne':
     'You will no longer be able to view or restore this session, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
   'archive.deleteBody':

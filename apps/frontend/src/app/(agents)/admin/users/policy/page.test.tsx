@@ -30,4 +30,15 @@ describe('sign-in records', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete them' }));
     expect(await screen.findByText('Deleted 1 sign-in record.')).toBeInTheDocument();
   });
+
+  it('asks about records older than one day in the singular', () => {
+    render(<AccountPolicyPage />);
+    fireEvent.change(screen.getByLabelText('Older than (days)'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
+    expect(
+      screen.getByText(
+        'Delete every account’s sign-in records older than 1 day? This cannot be undone.',
+      ),
+    ).toBeInTheDocument();
+  });
 });
