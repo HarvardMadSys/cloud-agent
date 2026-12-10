@@ -17,7 +17,7 @@ export const landingEn = {
   // One sentence around a link to the course: before it, the link, after it.
   // Each part carries its own spacing, since Chinese puts none around the link.
   'landing.ledeBefore':
-    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait teaches you to direct them better, with lessons from ',
+    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait teaches you lessons from ',
   'landing.ledeLink': 'Harvard CS2680',
   'landing.ledeAfter': '.',
   'landing.seeItWork': 'See it work',
