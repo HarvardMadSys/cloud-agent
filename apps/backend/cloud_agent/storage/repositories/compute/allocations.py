@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import uuid4
 
-from cloud_agent.domain.compute import provider_resource_absent
+from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, provider_resource_absent
 from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
@@ -15,6 +15,7 @@ from cloud_agent.storage._sql.compute_inventory import (
     load_scheduling_operations,
 )
 from cloud_agent.storage._sql.compute_observation import (
+    TERMINAL_STATES,
     release_terminated_groups,
     resume_blocked_retirement,
     terminal_proof_stands,
@@ -23,6 +24,9 @@ from cloud_agent.storage._sql.hosts import GONE_MACHINE_RETAINED_GROUP, HOST_RET
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
+
+#: Why the operations of a server an administrator stated gone stopped.
+_STATED_GONE = "An administrator removed this server without its provider's confirmation."
 
 
 class AllocationsMixin(ComputeRepositoryBase):
@@ -128,6 +132,127 @@ class AllocationsMixin(ComputeRepositoryBase):
         """Read one allocation and its stable node and Host bindings."""
         async with self._pool.acquire() as conn:
             return await self._allocation(conn, allocation_id)
+
+    async def record_allocation_gone(
+        self, *, allocation_id: str, expected_revision: int, quiet_seconds: int
+    ) -> int | None:
+        """Record an administrator's statement that a server's machine is gone.
+
+        Nothing asks the provider: this is for a machine its provider cannot
+        confirm gone, because it now refuses the account's credential, say.
+        The server ends as a provider's terminal answer ends it
+        (``observe_allocation``): a stopped group its checkpoint covers goes
+        cold, and the reconciler's reclaim marks the rest lost
+        (``lose_reclaimed_groups``). Its operations that are not running are
+        cancelled, so nothing calls the provider for it again, and a node that
+        has not registered yet never can. An ended server is never reopened
+        (``terminal_proof_stands``).
+
+        Refused, changing nothing, while a Host of the server reported within
+        ``quiet_seconds`` or something else still uses it (``_refuse_ending``).
+        Returns the new revision, or ``None`` when the server had already ended.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            # The dispatcher claims operations under this lock: none starts
+            # between the check that none is running and their cancellation.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('compute-dispatch',0))"
+            )
+            row = await conn.fetchrow(
+                "SELECT revision,observed_state,predecessor_id FROM agent_compute_allocations "
+                "WHERE id=$1 FOR UPDATE",
+                allocation_id,
+            )
+            if row is None:
+                raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
+            if row["revision"] != expected_revision:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            if row["observed_state"] in TERMINAL_STATES:
+                return None
+            await self._refuse_ending(conn, allocation_id, row["predecessor_id"], quiet_seconds)
+            await conn.execute(
+                """UPDATE agent_compute_operations
+                   SET state='cancelled',message=$2,completed_at=NOW(),updated_at=NOW()
+                   WHERE allocation_id=$1 AND state NOT IN ('succeeded','failed','cancelled')""",
+                allocation_id,
+                _STATED_GONE,
+            )
+            await conn.execute(
+                "DELETE FROM agent_compute_node_registrations "
+                "WHERE allocation_id=$1 AND registered_at IS NULL",
+                allocation_id,
+            )
+            revision = await conn.fetchval(
+                """UPDATE agent_compute_allocations
+                   SET desired_state='absent',observed_state='terminated',provider_state=$2,
+                       observation_error=NULL,observed_at=NOW(),
+                       revision=revision+1,updated_at=NOW()
+                   WHERE id=$1 RETURNING revision""",
+                allocation_id,
+                ADMINISTRATOR_STATED_GONE,
+            )
+            await self._release_terminal_autoscaling_reservation(conn, allocation_id)
+            await release_terminated_groups(conn, allocation_id)
+            return int(revision)
+
+    async def _refuse_ending(
+        self, conn: Any, allocation_id: str, predecessor_id: str | None, quiet_seconds: int
+    ) -> None:
+        """Refuse to end a server whose machine still reports, or that is still in use.
+
+        A Host that reported within ``quiet_seconds`` says its machine runs. A
+        running operation may be calling the provider now, and a move to or
+        from a replacement node ends through its own cancellation, which
+        settles the other node. The default placement, a running attempt and a
+        deployment drain would keep the records anyway (``remove_allocation``).
+        """
+        hosts = [
+            dict(host)
+            for host in await conn.fetch(
+                """SELECT h.host,h.drain_fence_active,
+                          h.last_heartbeat_at >= NOW() - make_interval(secs => $2) AS reporting
+                   FROM agent_compute_nodes n
+                   JOIN agent_runner_hosts h ON h.compute_node_id=n.id
+                   WHERE n.allocation_id=$1 ORDER BY h.host""",
+                allocation_id,
+                quiet_seconds,
+            )
+        ]
+        names = [host["host"] for host in hosts]
+        if any(host["reporting"] for host in hosts):
+            raise StorageConflict(ConflictCode.HOST_STILL_REPORTING)
+        if await conn.fetchval(
+            "SELECT 1 FROM agent_compute_operations "
+            "WHERE allocation_id=$1 AND state='running' LIMIT 1",
+            allocation_id,
+        ):
+            raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
+        if await conn.fetchval(
+            """SELECT 1 FROM agent_compute_operations o
+               WHERE o.state NOT IN ('succeeded','failed','cancelled') AND (
+                   (o.kind='rotate' AND (
+                       o.allocation_id=$1 OR o.allocation_id=$2
+                       OR o.result->'candidate'->>'id'=$1
+                       OR o.result->'attempts' @> jsonb_build_array(
+                           jsonb_build_object('candidate',$1::text))))
+                   OR (o.kind IN ('acquire','discard')
+                       AND o.parameters->>'source_allocation_id'=$1))
+               LIMIT 1""",
+            allocation_id,
+            predecessor_id,
+        ):
+            raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS)
+        if await conn.fetchval("SELECT active_host FROM agent_runner_policy WHERE id") in names:
+            raise StorageConflict(ConflictCode.PLACEMENT_PINNED)
+        if await conn.fetchval(
+            "SELECT 1 FROM agent_attempts "
+            "WHERE host_id=ANY($1::text[]) AND status='running' LIMIT 1",
+            names,
+        ):
+            raise StorageConflict(ConflictCode.ACTIVE_ATTEMPTS_PRESENT)
+        if any(host["drain_fence_active"] for host in hosts):
+            raise StorageConflict(ConflictCode.DEPLOYMENT_DRAIN_ACTIVE)
 
     async def remove_allocation(self, *, allocation_id: str, expected_revision: int) -> None:  # noqa: PLR0912, PLR0915 complexity baseline, #771
         """Forget an unused server and its inventory after rechecking dependencies.

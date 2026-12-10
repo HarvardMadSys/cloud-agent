@@ -75,6 +75,8 @@ const FIXED: Record<string, string> = {
   'agent.compute.profile.remove': 'Removed a server setup',
   'agent.compute.cloudlab_autoscaling.set': 'Changed CloudLab autoscaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
+  'agent.compute.server.force_remove':
+    "Forced a server's removal, stating its machine is gone without the provider's confirmation",
   'agent.compute.allocation.rotate': 'Requested replacing a server',
   'agent.compute.operation.confirm_absent':
     'Confirmed a server operation left nothing behind at the provider',

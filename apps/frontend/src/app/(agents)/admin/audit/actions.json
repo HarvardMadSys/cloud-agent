@@ -305,6 +305,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.server.force_remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.allocation.import",
     "category": "servers",
     "kind": "change"
