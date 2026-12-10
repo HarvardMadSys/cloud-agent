@@ -51,7 +51,7 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   'account.verifyDescription': '确认此邮箱地址以完成账号创建。',
   'account.verifyDone': '邮箱验证成功。请登录并申请使用 Cloud Agent。',
   'account.verifyNeedsPassword':
-    '请在你注册或登录时使用的浏览器中打开此链接，或输入该链接所属账号的密码。',
+    '请输入你为此账号设置的密码，或在你注册或登录时使用的浏览器中打开邮件里的链接。忘记密码？可通过邮件重置：重置链接在任何浏览器中都能使用，并会同时验证此邮箱。',
   'account.resetDone': '密码已更新，之前的登录会话已失效。请使用新密码登录。',
   'account.missingToken': '此链接不完整。请重新获取邮件并打开其中的链接。',
   'account.newLink': '获取新链接',
