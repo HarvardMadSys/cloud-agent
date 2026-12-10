@@ -257,6 +257,21 @@ describe('sign-up policy', () => {
     expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
     expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
   });
+  it('asks for the number of days before it offers to purge', () => {
+    vi.mocked(admin.listSignupDomains).mockResolvedValue({
+      domains: [],
+      approval_policy: 'manual',
+    });
+    render(<AccountPolicyPage />);
+    const days = screen.getByLabelText('Older than (days)');
+    fireEvent.change(days, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
+    // The browser says the field is empty; no "older than  days?" to confirm.
+    expect(days).toBeInvalid();
+    expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete them' })).not.toBeInTheDocument();
+    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
+  });
 });
 
 describe('mail to accounts', () => {
