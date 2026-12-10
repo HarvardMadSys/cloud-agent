@@ -10,6 +10,7 @@ import {
 import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { usageSourceKey } from '../composer/providedModels';
 import {
@@ -68,26 +69,36 @@ function UsageSummary({
   label: string;
   className?: string;
 }) {
-  const values: Array<{ value: number; label: string }> = [];
+  const t = useT();
+  // Each count's words hold the count, so a language puts it where it reads.
+  const values: Array<{ value: number; key: TranslationKey }> = [];
   if (known(totals.calls)) {
-    values.push({ value: totals.calls, label: totals.calls === 1 ? 'model call' : 'model calls' });
+    values.push({
+      value: totals.calls,
+      key:
+        totals.calls === 1
+          ? 'conversationPage.modelCalls.one'
+          : 'conversationPage.modelCalls.other',
+    });
   }
-  if (known(totals.tokens_in)) values.push({ value: totals.tokens_in, label: 'input tokens' });
-  if (known(totals.tokens_out)) values.push({ value: totals.tokens_out, label: 'output tokens' });
+  if (known(totals.tokens_in))
+    values.push({ value: totals.tokens_in, key: 'conversationPage.inputTokens' });
+  if (known(totals.tokens_out))
+    values.push({ value: totals.tokens_out, key: 'conversationPage.outputTokens' });
   return values.length > 0 ? (
     <p aria-label={label} className={className}>
       {values.map((item, index) => (
-        <span key={item.label}>
+        <span key={item.key}>
           {index > 0 ? ' · ' : ''}
-          <span title={`${count(item.value)} ${item.label}`}>
-            {compactCount(item.value)} {item.label}
+          <span title={t(item.key, { count: count(item.value) })}>
+            {t(item.key, { count: compactCount(item.value) })}
           </span>
         </span>
       ))}
     </p>
   ) : (
     <p aria-label={label} className={className}>
-      Token totals are unavailable.
+      {t('conversationPage.usageUnavailable')}
     </p>
   );
 }
@@ -166,14 +177,14 @@ export function LedgerUsage({ usage }: { usage: LoadedUsage | null }) {
   const sourceKey = usageSourceKey(usage?.data);
   return (
     <section
-      aria-label="Usage"
+      aria-label={t('conversationPage.usage')}
       className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs leading-5 text-gray-500 dark:text-gray-400"
     >
       {totals && hasValues ? (
         <>
-          <UsageSummary totals={totals} label="Run usage" />
-          <span title="Only model calls the agent can tie to this turn are counted; Codex subagent work that continues after the turn is not.">
-            Reported by agent.
+          <UsageSummary totals={totals} label={t('conversationPage.runUsage')} />
+          <span title={t('conversationPage.reportedByAgentTitle')}>
+            {t('conversationPage.reportedByAgent')}
           </span>
         </>
       ) : null}

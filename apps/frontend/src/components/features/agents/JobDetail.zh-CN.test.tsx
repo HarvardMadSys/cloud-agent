@@ -8,7 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { optionNames } from '@/components/ui/__tests__/select';
-import { getAgentConfig, type AgentThreadEventApi } from '@/lib/api/agents';
+import { cancelAgentJob, getAgentConfig, type AgentThreadEventApi } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -214,6 +214,17 @@ describe('the workspace in Chinese', () => {
 });
 
 describe('the chat in Chinese', () => {
+  it('names the conversation and the agent’s activity in it', async () => {
+    render(
+      <LocaleProvider>
+        <JobDetail job={JOB} events={EVENTS} threadJobs={[]} />
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByRole('region', { name: '任务进度' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Agent 活动')).toBeInTheDocument();
+  });
+
   it('names the subagent each delegation switches to as the subagents window does', async () => {
     render(
       <LocaleProvider>
@@ -289,5 +300,22 @@ describe('a failed request in Chinese', () => {
     fireEvent.click(watch);
 
     expect(await screen.findByText('无法开始关注此 PR。')).toBeInTheDocument();
+  });
+
+  it('says the run did not stop', async () => {
+    vi.mocked(cancelAgentJob).mockRejectedValueOnce(new APIError('conversation_busy', '', 409));
+    render(
+      <LocaleProvider>
+        <JobDetail
+          job={{ ...SENDABLE, state: 'running', conversationState: 'running' }}
+          events={EVENTS}
+          threadJobs={[]}
+        />
+      </LocaleProvider>,
+    );
+    await screen.findByRole('region', { name: '任务进度' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(await screen.findByText('无法停止这次运行')).toBeInTheDocument();
   });
 });
