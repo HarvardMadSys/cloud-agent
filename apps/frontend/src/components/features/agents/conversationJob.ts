@@ -31,3 +31,12 @@ export function ownerRunNote(job: AgentJob): string | undefined {
 export function latestAttempt(job: AgentJob): number {
   return job.currentAttemptNo ?? job.attempts.at(-1)?.no ?? 0;
 }
+/**
+ * Whether the chat ever had a workspace: its sandbox, made when a host first
+ * takes one of its turns, or a turn's own changes. A chat whose turns were all
+ * stopped before that ran nothing, so it saved nothing to continue from or to
+ * download.
+ */
+export function workspaceStarted(job: Pick<AgentJob, 'sandboxId' | 'diffFiles'>): boolean {
+  return Boolean(job.sandboxId) || job.diffFiles.length > 0;
+}
