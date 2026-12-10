@@ -271,7 +271,13 @@ function normalizeSearch(text: string): string {
     .trim();
 }
 
-/** Search only setting metadata, never saved values, defaults, or editor drafts. */
+/**
+ * Search only setting metadata, never saved values, defaults, or editor drafts.
+ *
+ * A setting the query names comes before one that only mentions it, its exact
+ * name first of all: Enter opens the first result. Equal matches keep the
+ * page's order.
+ */
 export function searchSettingsItems(
   items: SettingsSearchItem[],
   query: string,
@@ -279,10 +285,19 @@ export function searchSettingsItems(
   const normalizedQuery = normalizeSearch(query);
   if (!normalizedQuery) return [];
   const terms = normalizedQuery.split(/\s+/);
-  return items.filter((item) => {
-    const text = normalizeSearch(
-      [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
-    );
-    return terms.every((term) => text.includes(term));
-  });
+  const rank = (item: SettingsSearchItem) => {
+    const label = normalizeSearch(item.label);
+    if (label === normalizedQuery) return 0;
+    return terms.every((term) => label.includes(term)) ? 1 : 2;
+  };
+  return items
+    .filter((item) => {
+      const text = normalizeSearch(
+        [item.label, item.description, item.section, ...(item.keywords ?? [])].join(' '),
+      );
+      return terms.every((term) => text.includes(term));
+    })
+    .map((item) => ({ item, rank: rank(item) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
 }
