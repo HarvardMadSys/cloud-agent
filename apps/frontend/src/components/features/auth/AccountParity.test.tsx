@@ -15,6 +15,8 @@ import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
+const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
+vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
 const sync = vi.hoisted(() => ({
   handlers: [] as ((message: { userId: string | null }) => void)[],
 }));
@@ -471,6 +473,9 @@ const saveButton = () => screen.getByRole('button', { name: 'Save and continue' 
 const readySaveButton = () => screen.findByRole('button', { name: 'Save and continue' });
 
 describe('first-run setup', () => {
+  afterEach(() => {
+    auth.state.user = null;
+  });
   it('creates the administrator with the setup code, then asks for the site address', async () => {
     vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(settingsSnapshot(null));
     await createAdministrator();
@@ -566,5 +571,31 @@ describe('first-run setup', () => {
       4,
     );
     expect(adminSettings.getAgentAdminSettings).toHaveBeenCalledTimes(2);
+  });
+  it('takes the administrator, signed in, back to the site address after a reload', async () => {
+    // The administrator exists, so a reload no longer offers step 1.
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    vi.mocked(adminSettings.getAgentAdminSettings).mockResolvedValue(
+      settingsSnapshot('https://saved.example.edu'),
+    );
+    auth.state.user = { is_local_admin: true };
+    render(<FirstRunSetup />);
+    await screen.findByRole('heading', { name: 'Confirm the site address' });
+    expect(currentStep()).toBe('Site address');
+    await waitFor(() => expect(siteField().value).toBe('https://saved.example.edu'));
+    fireEvent.click(await readySaveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/admin/hosts'));
+    expect(screen.queryByText(/already has an administrator/)).toBeNull();
+  });
+  it.each([
+    ['signed out', null],
+    ['signed in without administration', { is_local_admin: false }],
+  ])('tells someone %s that the administrator exists', async (_who, user) => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...OPTIONS, setup_required: false });
+    auth.state.user = user;
+    render(<FirstRunSetup />);
+    expect(await screen.findByText(/already has an administrator/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Confirm the site address' })).toBeNull();
+    expect(adminSettings.getAgentAdminSettings).not.toHaveBeenCalled();
   });
 });
