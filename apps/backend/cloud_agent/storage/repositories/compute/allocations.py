@@ -183,18 +183,24 @@ class AllocationsMixin(ComputeRepositoryBase):
                 "WHERE allocation_id=$1 AND registered_at IS NULL",
                 allocation_id,
             )
-            revision = await conn.fetchval(
+            await conn.execute(
                 """UPDATE agent_compute_allocations
                    SET desired_state='absent',observed_state='terminated',provider_state=$2,
                        observation_error=NULL,observed_at=NOW(),
                        revision=revision+1,updated_at=NOW()
-                   WHERE id=$1 RETURNING revision""",
+                   WHERE id=$1""",
                 allocation_id,
                 ADMINISTRATOR_STATED_GONE,
             )
+            # Ending an autoscaled server commits its release, which moves the
+            # revision again: the removal needs the one the server ends at.
             await self._release_terminal_autoscaling_reservation(conn, allocation_id)
             await release_terminated_groups(conn, allocation_id)
-            return int(revision)
+            return int(
+                await conn.fetchval(
+                    "SELECT revision FROM agent_compute_allocations WHERE id=$1", allocation_id
+                )
+            )
 
     async def _refuse_ending(
         self, conn: Any, allocation_id: str, predecessor_id: str | None, quiet_seconds: int

@@ -212,6 +212,46 @@ async def test_records_a_settling_group_holds_stay_with_the_ended_server(
     assert await repo.get_allocation(allocation_id) is None
 
 
+async def test_an_autoscaled_server_forced_out_is_removed_in_the_same_request(
+    host_pool_db, host_pool_store, hosts
+):
+    """Ending it commits its release, which moves its revision once more."""
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="removed")
+    await _silent(host_pool_db, "removed")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_members
+               (allocation_id,deployment_profile,state) VALUES ($1,'pool-profile','active')""",
+            allocation_id,
+        )
+        await conn.execute(
+            """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
+               (deployment_profile,profile_snapshot,allocation_id)
+               VALUES ('pool-profile','{"id":"pool-profile"}',$1)""",
+            allocation_id,
+        )
+    repo = host_pool_store.compute_resources
+    server = await repo.get_allocation(allocation_id)
+    assert server is not None and server["autoscaling_owned"]
+    ended: list[str] = []
+
+    async def on_ended() -> None:
+        ended.append(allocation_id)
+
+    kept_by = await _commands(host_pool_store).force_remove_server(
+        allocation_id, expected_revision=server["revision"], on_ended=on_ended
+    )
+
+    assert kept_by is None
+    assert ended == [allocation_id]
+    assert await repo.get_allocation(allocation_id) is None
+    async with host_pool_db.acquire() as conn:
+        assert not await conn.fetchval(
+            "SELECT 1 FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
+            allocation_id,
+        )
+
+
 @pytest.mark.parametrize(
     "blocker",
     [
