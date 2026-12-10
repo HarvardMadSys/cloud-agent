@@ -154,6 +154,19 @@ class ComputeResourceRepository(Protocol):
         """Read one allocation and its stable node and Host bindings."""
         ...
 
+    async def record_allocation_gone(
+        self, *, allocation_id: str, expected_revision: int, quiet_seconds: int
+    ) -> int | None:
+        """Record an administrator's statement that a server's machine is gone.
+
+        Ends the server as a provider's terminal answer would and cancels its
+        operations that are not running, without asking the provider. Refused
+        while one of its Hosts reported within ``quiet_seconds`` or something
+        still uses the server. Returns the new revision, or ``None`` when the
+        server had already ended.
+        """
+        ...
+
     async def remove_allocation(self, *, allocation_id: str, expected_revision: int) -> None:
         """Atomically remove safe server inventory and its private bookkeeping."""
         ...

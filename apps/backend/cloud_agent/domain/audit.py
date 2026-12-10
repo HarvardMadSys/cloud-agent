@@ -215,6 +215,7 @@ _DECLARED: tuple[AuditAction, ...] = (
     _compute("server.add", "compute_operation", "operation_id", correlated=True),
     _compute("server.preflight", "compute_operation", "operation_id", correlated=True),
     _compute("server.remove", "compute_server", "allocation_id"),
+    _compute("server.force_remove", "compute_server", "allocation_id"),
     _compute("allocation.import", "compute_operation", "operation_id", correlated=True),
     _compute("allocation.policy", "compute_server", "allocation_id"),
     _compute("allocation.extend", "compute_server", "allocation_id", correlated=True),

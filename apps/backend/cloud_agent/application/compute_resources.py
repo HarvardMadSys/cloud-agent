@@ -21,6 +21,7 @@ from cloud_agent.application.cloudlab_inventory import (
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
+    RECLAIMED_QUIET_SECONDS,
     ComputeRefusal,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
@@ -42,6 +43,8 @@ from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
@@ -971,6 +974,48 @@ class ComputeCommands:
         await self.repository.remove_allocation(
             allocation_id=allocation_id, expected_revision=expected_revision
         )
+
+    async def force_remove_server(
+        self,
+        allocation_id: str,
+        *,
+        expected_revision: int,
+        on_ended: Callable[[], Awaitable[None]],
+    ) -> ConflictCode | None:
+        """Remove a server whose machine an administrator states is gone.
+
+        For a machine its provider cannot confirm gone, so that its release
+        never completes. The statement ends the server without asking the
+        provider (``record_allocation_gone``), and ``on_ended`` runs as soon as
+        it is saved. The groups that went with the machine are then marked lost
+        as for a machine its provider reclaimed, and the records are removed
+        with every guard of an ordinary removal.
+
+        A refusal before the statement changes nothing and raises, as does one
+        of a server that had already ended. A removal refused after the
+        statement keeps the ended server's records: its refusal is returned,
+        and ``None`` once the records are gone.
+        """
+        revision = await self.repository.record_allocation_gone(
+            allocation_id=allocation_id,
+            expected_revision=expected_revision,
+            quiet_seconds=RECLAIMED_QUIET_SECONDS,
+        )
+        if revision is not None:
+            await on_ended()
+        await self.repository.lose_reclaimed_groups(
+            allocation_id=allocation_id, quiet_seconds=RECLAIMED_QUIET_SECONDS
+        )
+        try:
+            await self.repository.remove_allocation(
+                allocation_id=allocation_id,
+                expected_revision=expected_revision if revision is None else revision,
+            )
+        except StorageConflict as exc:
+            if revision is None:
+                raise
+            return exc.code
+        return None
 
     def allocation_view(self, row: dict[str, Any]) -> dict[str, Any]:
         """Use the same public projection for command responses and queries."""

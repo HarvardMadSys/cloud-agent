@@ -262,9 +262,17 @@ export interface ComputeServerSnapshot {
 
 export const getComputeServers = (signal?: AbortSignal) =>
   get<ComputeServerSnapshot>('/servers', signal);
-export const removeComputeServer = (id: string, expectedRevision: number) =>
+/**
+ * `force` is for a machine its provider cannot confirm gone: the control plane
+ * takes the administrator's word that it is, then removes the records.
+ */
+export const removeComputeServer = (
+  id: string,
+  expectedRevision: number,
+  { force = false }: { force?: boolean } = {},
+) =>
   write<{ removed: true }>(
-    `/servers/${encodeURIComponent(id)}`,
+    `/servers/${encodeURIComponent(id)}${force ? '?force=true' : ''}`,
     { expected_revision: expectedRevision },
     'DELETE',
   );
