@@ -282,9 +282,8 @@ class AgentJobResponse(BaseModel):
     #: before connections were the only source, which runs on nothing.
     model_connection_id: str | None = None
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null means Auto, which is also what every turn created before this
-    #: control existed reports. The UI renders nothing for it: an absent chip
-    #: is the honest display of "nobody chose".
+    #: Null means Auto. The UI renders nothing for it: an absent chip is the
+    #: honest display of "nobody chose".
     reasoning_effort: str | None = None
     base_ref: str | None = None
     base_sha: str | None = None
@@ -338,9 +337,8 @@ class AgentJobResponse(BaseModel):
     updated_at: str | None = None
     pinned_at: str | None = None
     archived_at: str | None = None
-    # Attempt continuity telemetry. Current retained follow-ups report hot or
-    # warm-native; a first NEW turn has no continuity rung, while cold/replay
-    # remain readable for historical rows.
+    # Attempt continuity telemetry. A retained follow-up reports hot or
+    # warm-native; a first NEW turn has no continuity rung.
     #
     # **Populated only by the single-job read** (``GET /jobs/{id}``), which is
     # the one the turn view renders from. List and thread reads leave all
@@ -350,7 +348,7 @@ class AgentJobResponse(BaseModel):
     # ("fetched, and nothing could be measured"). A future consumer that
     # wants these in a listing needs a batched read, not a loop.
     telemetry_attempt_id: int | None = None
-    continuity_mode: str | None = None
+    continuity_mode: Literal["hot", "warm_native"] | None = None
     # Product-level context correctness for restartable chats. Kept beside the
     # optimization rung above: RESTORED can be warm_native today and another
     # native transport tomorrow without rewriting what the user was promised.

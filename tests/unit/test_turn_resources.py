@@ -357,14 +357,23 @@ def test_cpu_capacity_survives_validation_and_projection():
     assert projected["window"]["duration_ms"] == 130_000
 
 
-def test_legacy_cpu_capacity_stays_unknown_and_does_not_change_retry_payloads():
-    """An old snapshot gains no new key on a retry after a control-plane upgrade."""
+def test_unknown_cpu_capacity_stays_unknown_and_does_not_change_retry_payloads():
+    """A sandbox without a readable quota is stored as reported, so a retry stays identical."""
     payload = snapshot()
+    payload["cpu"]["capacity_cores"] = None
     stored = WorkerTurnResourcesRequest.model_validate(payload).model_dump()
     assert stored == payload
     projected = summarize_turn_resources(stored, attempt_terminal=True)
     assert projected is not None
     assert projected["cpu"]["capacity_cores"] is None
+
+
+def test_a_report_without_its_cpu_capacity_is_rejected():
+    """The host states the quota it measured against, null when there is none."""
+    payload = snapshot()
+    assert "capacity_cores" not in payload["cpu"]
+    with pytest.raises(ValidationError):
+        WorkerTurnResourcesRequest.model_validate(payload)
 
 
 @pytest.mark.parametrize("quota", [0, -1, True, float("inf"), float("nan"), "2"])

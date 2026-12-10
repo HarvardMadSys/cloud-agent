@@ -934,6 +934,8 @@ class TestProductionChainRegressions:
             duration_ms=60_000,
         )
         snapshot["report_seq"] = 1
+        # As the census completes it: this sandbox has no CPU quota.
+        snapshot["cpu"]["capacity_cores"] = None
 
         assert snapshot["state"] == "collecting"
         assert snapshot["window"]["duration_ms"] == 60_000

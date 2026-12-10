@@ -168,10 +168,10 @@ async function authPost<T>(path: string, body: object): Promise<T> {
 }
 /**
  * Sign in with an email or, for an account created without one, its login
- * name. The field keeps the name `email`, as HybridInference's does.
+ * name.
  */
-export const loginAccount = (email: string, password: string) =>
-  authPost<SessionUserApi>('login', { email, password });
+export const loginAccount = (identifier: string, password: string) =>
+  authPost<SessionUserApi>('login', { identifier, password });
 export const signupAccount = (email: string, password: string, details?: SignupDetails) =>
   authPost<{ ok: boolean }>('signup', { email, password, ...details });
 export const sendPhoneCode = (phone: string, purpose: PhonePurpose, turnstileToken?: string) =>

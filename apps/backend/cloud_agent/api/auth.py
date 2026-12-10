@@ -364,9 +364,9 @@ async def sign_in(
     The identifier is an email address or, for an account created without
     one, its login name.
     """
-    key = identifier_key(body.name)
+    key = identifier_key(body.identifier)
     try:
-        await enforce_login_limits(request, body.name)
+        await enforce_login_limits(request, body.identifier)
     except HTTPException as exc:
         if exc.status_code == 429:
             await record_sign_in(
@@ -375,7 +375,7 @@ async def sign_in(
         raise
     flows = local_flows(request)
     try:
-        signed_in = await flows.sign_in(body.name, body.password)
+        signed_in = await flows.sign_in(body.identifier, body.password)
         browser = await joinable_browser(request, signed_in)
         await complete_sign_in(
             request,

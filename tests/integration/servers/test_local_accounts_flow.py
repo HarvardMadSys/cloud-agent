@@ -95,7 +95,9 @@ def _browser(app) -> AsyncClient:
 
 
 async def _login(http, password: str = _PASSWORD) -> Any:
-    return await http.post("/v1/auth/login", json={"email": _EMAIL.lower(), "password": password})
+    return await http.post(
+        "/v1/auth/login", json={"identifier": _EMAIL.lower(), "password": password}
+    )
 
 
 async def _version(http) -> int:
@@ -143,7 +145,7 @@ async def test_sign_up_answers_the_same_and_never_hands_a_stranger_the_password(
 async def test_sign_in_refusals_say_nothing_about_who_exists(env):
     http, app = env
     unknown = await http.post(
-        "/v1/auth/login", json={"email": "nobody@example.edu", "password": _PASSWORD}
+        "/v1/auth/login", json={"identifier": "nobody@example.edu", "password": _PASSWORD}
     )
     await http.post(
         "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}

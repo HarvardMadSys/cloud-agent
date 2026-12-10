@@ -25,7 +25,10 @@ describe('local account HTTP contract', () => {
     expect(url).toContain('/v1/auth/login');
     expect(init.credentials).toBe('include');
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
-    expect(JSON.parse(init.body)).toEqual({ email: 'user@example.test', password: 'Password123' });
+    expect(JSON.parse(init.body)).toEqual({
+      identifier: 'user@example.test',
+      password: 'Password123',
+    });
   });
   it('bad login credentials do not sign out a different existing session', async () => {
     const expired = vi.fn();
