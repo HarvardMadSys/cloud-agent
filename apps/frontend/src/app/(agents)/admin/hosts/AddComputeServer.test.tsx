@@ -183,6 +183,13 @@ describe('adding an existing SSH server', () => {
     ).toBeVisible();
     expect(screen.getByText(sudo.message)).toBeVisible();
     expect(screen.getByText(storage.message)).toBeVisible();
+    // Each fix names the machine it is for, not whichever one a terminal is open on.
+    expect(
+      screen.getByText('Run on host.example, as an account that can already use sudo:'),
+    ).toBeVisible();
+    expect(
+      screen.getByText('To bind a folder on the system disk, run on host.example:'),
+    ).toBeVisible();
     // The sudoers rule is validated before it is installed, already read-only.
     expect(
       screen.getByText(
