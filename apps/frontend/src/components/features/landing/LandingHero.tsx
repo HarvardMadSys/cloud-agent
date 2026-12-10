@@ -221,7 +221,7 @@ export function LandingHero({
   return (
     <section
       aria-labelledby="landing-title"
-      className="mx-auto grid max-w-[1200px] items-center gap-x-9 gap-y-3 px-[18px] pb-8 pt-7 sm:px-7 sm:pb-12 sm:pt-12 min-[1101px]:grid-cols-[minmax(280px,0.46fr)_minmax(0,1fr)]"
+      className="mx-auto grid max-w-[1200px] items-center gap-x-9 gap-y-3 px-[18px] pb-8 pt-5 sm:px-7 sm:pb-12 sm:pt-12 min-[1101px]:grid-cols-[minmax(280px,0.46fr)_minmax(0,1fr)]"
     >
       <div className="pb-4 min-[1101px]:col-start-1 min-[1101px]:row-start-1 min-[1101px]:pb-0">
         <Eyebrow />
@@ -233,7 +233,7 @@ export function LandingHero({
           <br />
           <span className="text-accent">{t('landing.titleAccent')}</span>
         </h1>
-        <p className="mt-4 max-w-[42ch] text-pretty text-base leading-relaxed text-muted">
+        <p className="mt-3 max-w-[42ch] text-pretty text-base leading-relaxed text-muted sm:mt-4">
           {t('landing.ledeBefore')}
           <a
             href={COURSE_URL}

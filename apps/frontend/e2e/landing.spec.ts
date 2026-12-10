@@ -131,9 +131,7 @@ for (const width of [320, 375, 390]) {
         expect(box && box.x + box.width).toBeLessThanOrEqual(width);
         const product = await page.locator('[data-demo="window"]').boundingBox();
         // The hero shows a substantial part of the product before visitors have to scroll.
-        // 520 leaves room for a six-line lede in the CI browser's wider fallback font
-        // (about 503); a seventh line (about 529) fails.
-        expect(product && product.y).toBeLessThan(520);
+        expect(product && product.y).toBeLessThan(500);
         // The header holds only the brand and the account links.
         await expect(page.locator('header').getByRole('button')).toHaveCount(0);
 
