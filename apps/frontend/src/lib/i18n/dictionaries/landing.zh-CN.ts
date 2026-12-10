@@ -131,6 +131,8 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.opening': '正在创建…',
   'landing.demo.prOpened': '草稿 PR #{number} 已创建',
   'landing.demo.placeholder': '发消息或运行任务，/ 命令，@ 文件或会话',
+  'landing.demo.rewriting': '正在改写…',
+  'landing.demo.rewriteApplied': '提示词已改写，请检查后再发送。',
   'landing.demo.review': '审查',
   'landing.demo.changes': '修改',
   'landing.demo.files': '文件',
@@ -162,11 +164,13 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.demo.memory.caption2': '它把规则存成记忆，并马上照做。',
   'landing.demo.memory.caption3': '审阅 diff，开草稿 PR。之后的任务也会遵守这条规则。',
   'landing.demo.agentability.title': '提取公共重试函数',
+  'landing.demo.agentability.draft': '把重复的重试逻辑抽成一个函数',
   'landing.demo.agentability.prompt':
-    '把重复的重试逻辑抽成一个公共辅助函数，行为保持不变，并测试 3 次尝试后会放弃。',
+    '目标：把重复的重试逻辑抽成一个公共辅助函数。\n要求：每个调用处的行为保持不变。\n成功标准：测试证明它在 3 次尝试后会放弃。',
   'landing.demo.agentability.answer':
     '三个调用处现在共用 `withRetry`，行为与之前一致。测试证明它在 3 次尝试后会放弃；按你的记忆，`make check` 也已通过。',
-  'landing.demo.agentability.caption1': '按画像的建议，这次请求写清了怎样算成功。',
-  'landing.demo.agentability.caption2': '这次没人提，它也会跑 make check，因为你的记忆要求这样做。',
-  'landing.demo.agentability.caption3': '测试验证的，正是你写下的成功标准。',
+  'landing.demo.agentability.caption1': '画像建议写清成功标准，「改写提示词」把它补进了草稿。',
+  'landing.demo.agentability.caption2':
+    '没人提醒，OpenCode 也会跑 make check：Claude Code 记下的规则对每个 Agent 都有效。',
+  'landing.demo.agentability.caption3': '测试验证的，正是改写后的提示词要求的成功标准。',
 };

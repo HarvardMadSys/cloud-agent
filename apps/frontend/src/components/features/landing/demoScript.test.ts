@@ -123,19 +123,48 @@ describe('the home page demo script', () => {
 
   it('shows auto-memory first, then agentability, one feature per example', () => {
     expect(EXAMPLES.map((example) => example.id)).toEqual(['memory', 'agentability']);
-    // Agentability is the example that follows the portrait's suggestion.
+    // Agentability is the example that follows the portrait's suggestion, with
+    // Rewrite prompt, as the page's Agentability section pairs them.
     expect(EXAMPLES.find((example) => example.followsSuggestion)?.id).toBe('agentability');
+    expect(EXAMPLES.filter((example) => example.draft).map((example) => example.id)).toEqual([
+      'agentability',
+    ]);
   });
 
-  it('types the prompt in full, then sends it', () => {
+  it('types a prompt with no draft in full, then sends it', () => {
     EXAMPLES.forEach((example, index) => {
+      if (example.draft) return;
       const frames = askingFrames(index);
       for (const frame of frames.slice(0, -1)) {
         expect(example.prompt.startsWith(frame.typed)).toBe(true);
         expect(frame.sendPressed).toBe(false);
       }
       expect(frames.at(-1)).toMatchObject({ typed: example.prompt, sendPressed: true });
+      expect(frames.every((frame) => frame.rewrite === 'idle')).toBe(true);
     });
+  });
+
+  it('rewrites a draft into the prompt before anything is sent', () => {
+    const index = EXAMPLES.findIndex((example) => example.draft);
+    const { draft, prompt } = EXAMPLES[index];
+    expect(draft && draft.length).toBeLessThan(prompt.length / 2);
+    // The draft leaves out the success check the portrait's tip asks for; the rewrite adds it.
+    expect(draft).not.toMatch(/success|test/i);
+    expect(prompt).toMatch(/^Success criteria: tests /m);
+    const frames = askingFrames(index);
+    const rewritten = frames.findIndex((frame) => frame.rewrite === 'done');
+    // Until the rewrite lands, only the draft is typed, and Send waits for it.
+    for (const frame of frames.slice(0, rewritten)) {
+      expect(draft?.startsWith(frame.typed)).toBe(true);
+      expect(frame.sendPressed).toBe(false);
+    }
+    expect(frames.map((frame) => frame.rewrite)).toEqual(
+      expect.arrayContaining(['pressed', 'busy', 'done']),
+    );
+    expect(frames[rewritten]).toMatchObject({ typed: prompt, suggestion: true });
+    expect(frames.at(-1)).toMatchObject({ typed: prompt, rewrite: 'done', sendPressed: true });
+    // Sent, the composer is ready for the next draft.
+    expect(frameAfter(EXAMPLES[index], 1, 'kilo').rewrite).toBe('idle');
   });
 
   it('saves a rule as a memory first, which every later example follows', () => {
@@ -145,8 +174,11 @@ describe('the home page demo script', () => {
     expect(MEMORY_RULE).toContain(RULE_COMMAND);
     for (const example of [first, ...later])
       expect(example.steps.at(-1)).toMatchObject({ kind: 'run', path: RULE_COMMAND, tone: 'ok' });
-    // A later prompt never repeats the rule: the memory carries it.
-    for (const example of later) expect(example.prompt).not.toContain(RULE_COMMAND);
+    // A later draft or prompt never repeats the rule: the memory carries it.
+    for (const example of later) {
+      expect(example.prompt).not.toContain(RULE_COMMAND);
+      expect(example.draft ?? '').not.toContain(RULE_COMMAND);
+    }
   });
 
   it('lights the suggestion only while the example that follows it is asked', () => {

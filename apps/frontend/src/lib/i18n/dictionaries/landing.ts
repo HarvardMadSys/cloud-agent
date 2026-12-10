@@ -137,6 +137,9 @@ export const landingEn = {
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
   'landing.demo.placeholder': 'Message or run a task, / commands, @ files or sessions',
+  // The app's own words for Rewrite prompt at work (`rewrite.generating`, `rewrite.applied`).
+  'landing.demo.rewriting': 'Rewriting…',
+  'landing.demo.rewriteApplied': 'Prompt rewritten. Review it before sending.',
   'landing.demo.review': 'Review',
   'landing.demo.changes': 'Changes',
   'landing.demo.files': 'Files',
@@ -169,13 +172,16 @@ export const landingEn = {
   'landing.demo.memory.caption3':
     'Review the diff and open a draft PR. Later tasks follow the rule too.',
   'landing.demo.agentability.title': 'Share one retry helper',
+  'landing.demo.agentability.draft': 'pull the duplicated retry logic into one helper',
   'landing.demo.agentability.prompt':
-    'Pull the duplicated retry logic into one helper. Same behavior; test that it gives up after 3 attempts.',
+    'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
   'landing.demo.agentability.answer':
     'Three callers now share `withRetry` and behave as before. Tests show it gives up after 3 attempts, and as your memory asks, `make check` passes.',
   'landing.demo.agentability.caption1':
-    'Following your portrait’s tip, this request says how to check success.',
+    'Your portrait’s tip asks for a success check. Rewrite prompt adds it to the draft.',
+  // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
-    'It runs make check without being asked, because your memory says to.',
-  'landing.demo.agentability.caption3': 'The tests prove the success check you added.',
+    'OpenCode runs make check unasked: the rule Claude Code saved applies to every agent.',
+  'landing.demo.agentability.caption3':
+    'The tests prove the success check the rewritten prompt asked for.',
 } as const;

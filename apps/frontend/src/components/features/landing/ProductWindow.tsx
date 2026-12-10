@@ -16,7 +16,7 @@ import {
   type DemoStep,
   type TermTone,
 } from './demoScript';
-import { NewTaskScreen, RewriteButton, useFollowLatest } from './ProductWindowParts';
+import { NewTaskScreen, PromptText, RewriteRow, useFollowLatest } from './ProductWindowParts';
 import styles from './ProductDemo.module.css';
 
 function localizeResult(result: string | undefined, t: Translator): string | undefined {
@@ -34,11 +34,18 @@ function localizeStep(step: DemoStep, t: Translator): DemoStep {
   return { ...step, path, note, result: localizeResult(step.result, t) };
 }
 
+/** The text of each example that starts from a draft. */
+const DRAFTS: Partial<Record<DemoExample['id'], TranslationKey>> = {
+  agentability: 'landing.demo.agentability.draft',
+};
+
 function localizeExample(example: DemoExample, t: Translator): DemoExample {
+  const draft = DRAFTS[example.id];
   return {
     ...example,
     title: t(`landing.demo.${example.id}.title`),
     prompt: t(`landing.demo.${example.id}.prompt`),
+    draft: example.draft !== undefined && draft ? t(draft) : undefined,
     answer: t(`landing.demo.${example.id}.answer`),
     steps: example.steps.map((step) => localizeStep(step, t)),
   };
@@ -49,6 +56,14 @@ function localizeTyped(rawPrompt: string, localizedPrompt: string, typed: string
   if (localizedPrompt === rawPrompt || !rawPrompt.length) return typed;
   const count = Math.max(1, Math.round((typed.length / rawPrompt.length) * localizedPrompt.length));
   return localizedPrompt.slice(0, count);
+}
+
+/** What the composer holds: part of the draft until Rewrite prompt replaces it, else the prompt. */
+function composerText(example: DemoExample, localized: DemoExample, frame: DemoFrame): string {
+  const drafting = example.draft !== undefined && frame.rewrite !== 'done';
+  return drafting
+    ? localizeTyped(example.draft ?? '', localized.draft ?? '', frame.typed)
+    : localizeTyped(example.prompt, localized.prompt, frame.typed);
 }
 
 /** Show `value`, fading the old one out first when it changes. */
@@ -199,7 +214,7 @@ function Thread({ frame, example }: WindowProps) {
         data-shown={frame.sent}
         data-demo="message"
       >
-        {example.prompt}
+        <PromptText text={example.prompt} sections={example.draft !== undefined} />
       </p>
       <span
         className={styles.worked}
@@ -263,18 +278,20 @@ function Composer({ frame, instant }: WindowProps) {
   const t = useT();
   const modelName = AGENT_MODELS[frame.agent].split(' · ')[0] ?? AGENT_MODELS[frame.agent];
   return (
-    <div className={styles.composer} data-focus={frame.focus}>
+    <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
       <p className={styles.composerText} data-demo="composer">
         {frame.focus ? (
           <>
-            <span className={styles.typed}>{frame.typed}</span>
+            <span className={styles.typed}>
+              <PromptText text={frame.typed} sections={frame.rewrite === 'done'} />
+            </span>
             <span className={styles.caret} />
           </>
         ) : (
           t('landing.demo.placeholder')
         )}
       </p>
-      <RewriteButton ready={frame.typed.length > 0} />
+      <RewriteRow state={frame.rewrite} ready={frame.typed.length > 0} />
       <div className={styles.composerBar}>
         <span className={`${styles.pill} ${styles.pillIcon}`}>
           <PlusIcon />
@@ -578,10 +595,7 @@ interface WindowProps {
 export function ProductWindow({ example, frame, instant }: WindowProps) {
   const t = useT();
   const localized = localizeExample(example, t);
-  const localizedFrame: DemoFrame = {
-    ...frame,
-    typed: localizeTyped(example.prompt, localized.prompt, frame.typed),
-  };
+  const localizedFrame: DemoFrame = { ...frame, typed: composerText(example, localized, frame) };
   const props = { example: localized, frame: localizedFrame, instant };
   const title = localizedFrame.sent ? localized.title : t('landing.demo.newTask');
   return (
