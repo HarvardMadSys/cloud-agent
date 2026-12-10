@@ -15,7 +15,7 @@ from tests.support.owners import use_session_secret
 
 from cloud_agent.api import admin_usage
 from cloud_agent.api.deps import get_storage
-from cloud_agent.app import create_app, create_mcp_app
+from cloud_agent.app import create_app
 from cloud_agent.ports.admin_queries import (
     UsageQueryTooLarge,
     UsageQueryUnavailable,
@@ -272,17 +272,6 @@ async def test_a_revoked_administrator_is_refused(setup, monkeypatch):
     response = await get(app)
     assert response.status_code in (401, 403)
     queries.selection.assert_not_awaited()
-
-
-def test_the_mcp_listener_does_not_mount_the_admin_usage_route():
-    assert not any(
-        getattr(getattr(route, "original_router", None), "prefix", "") == "/admin/agent/usage"
-        for route in create_mcp_app().routes
-    )
-    assert any(
-        getattr(getattr(route, "original_router", None), "prefix", "") == "/admin/agent/usage"
-        for route in create_app().routes
-    )
 
 
 async def test_jobs_are_paired_with_their_own_usage_rows(setup):

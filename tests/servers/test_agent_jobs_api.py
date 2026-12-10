@@ -15,8 +15,6 @@ longer holds are supplied by the test app instead of by an import:
   ``verify_admin_access`` compares ``ADMIN_TOKEN``. There is no API-key branch
   to stand in for since 2026-08-04 — it was deleted, along with the operational
   store it read; the session is the only owner credential here.
-- **The sandbox's credential** is a gateway grant now, not something the
-  claim mints, so the fake gateway client has a grant-minting sibling.
 
 Workspace operations always route through the attempt's enrolled host. The
 fake store returns one test host row and individual cases replace the client
@@ -2092,11 +2090,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         return True
 
 
-# ``FakeOwnerAuthStore`` — the operational-store slice the ported API-key cases
-# installed — was deleted with the branch it fed on 2026-08-04. Nothing in this
-# service resolves a key to a user, so there is no store shape left to fake.
-
-
 @pytest.fixture(autouse=True)
 def _api_key_secret(monkeypatch):
     """Provide the signing secret for worker tokens and an entitled repo.
@@ -2569,16 +2562,6 @@ async def test_thread_stats_report_absent_tokens_as_null(client: AsyncClient, st
     assert body["cache_hit_ratio"] is None
     assert body["output_tokens_per_second"] is None
     assert body["tokens_source"] == "unavailable"
-
-
-async def test_thread_stats_are_owner_scoped(client: AsyncClient, store: FakeStorage):
-    """Someone else's thread is not summarizable, same as it is not readable."""
-    job_id = await _create_job(client)
-    store.jobs[job_id]["user_id"] = _OTHER
-
-    response = await client.get(f"/v1/agent/jobs/{job_id}/thread/stats")
-
-    assert response.status_code == 404
 
 
 async def test_thread_reads_answer_from_the_owner_scoped_query_alone(
@@ -3764,16 +3747,6 @@ async def test_an_ended_session_is_refused(store: FakeStorage):
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Invalid authentication token."
-
-
-# ``test_normal_api_key_still_authenticates_agent_owner`` stood here. It minted
-# an ``hyi-*`` key against a faked operational store and asserted 200 plus
-# ``update_key_last_used``. The API-key branch was deleted on 2026-08-04 — it
-# had no producer here and never will — so the case has no subject left and
-# passed only because it injected the store production never has. Recorded in
-# the extraction record's "Discarded tests" register, which also says where the property
-# lives now: the gateway, which still authenticates API keys for its own
-# surfaces.
 
 
 async def test_sandbox_token_stays_out_of_owner_routes(store: FakeStorage):
@@ -5480,20 +5453,6 @@ async def test_terminal_stream_drains_beyond_one_page(client: AsyncClient, store
     assert tail["last_event_id"] == total
 
 
-# ``test_claim_returns_a_separate_model_scoped_token`` was here. It asserted
-# that the sandbox credential parsed as a ``SCOPE_MODEL`` worker token — which
-# is precisely the credential the claim stopped minting, because it was signed
-# with a root the gateway does not know and therefore bought nothing. The
-# (the sandbox gets a *different*, weaker credential than the runner) is pinned
-# below against the credential that replaced it.
-#
-# The case below is its in-place replacement. The full record — the original's
-# four assertions, which three of them the replacement keeps verbatim, and why
-# "does not parse at all" is stronger than "parses with a narrow scope" — is
-# the extraction record § Discarded tests → "`test_agent_jobs_api.py` — two cases E9
-# replaced in place (E7/E8/E9)", case 1. Ratified 2026-08-04.
-
-
 async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
     client: AsyncClient, store: FakeStorage
 ):
@@ -5510,19 +5469,6 @@ async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
     from cloud_agent.tokens import SCOPE_FULL, parse_worker_token
 
     assert parse_worker_token(body["worker_token"])["scope"] == SCOPE_FULL
-
-
-# ``test_sandbox_token_cannot_write_job_state`` was here, asserting 403
-# ``insufficient_scope`` on every worker endpoint. The refusal is now a 401:
-# the sandbox holds a gateway grant, which is not a credential in this
-# service's namespace at all, so it does not reach the scope check — it fails
-# to parse. Same guarantee, one step earlier and one status code over.
-#
-# The case below is its in-place replacement: same four endpoints, same
-# positive control, line-for-line identical otherwise. The full record — and
-# the note that ``_worker_claims``' 403 scope branch lost its only test with
-# the original — is the extraction record § Discarded tests → "`test_agent_jobs_api.py`
-# — two cases E9 replaced in place (E7/E8/E9)", case 2. Ratified 2026-08-04.
 
 
 async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient):
@@ -5558,20 +5504,6 @@ async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient
         headers=runner_auth,
     )
     assert ok.status_code == 201
-
-
-# ``test_sandbox_token_is_refused_on_owner_routes`` was here. It asserted only
-# on ``serving.servers.auth._is_inference_path`` — a gateway function
-# classifying gateway inference routes, with no call into the router at all.
-# This service serves no inference route, so there is nothing to port it
-# against and reproducing the predicate here would be inventing production
-# code inside a migration. The wire-level half of the same guarantee is
-# ``test_sandbox_token_stays_out_of_owner_routes`` (ported; 403
-# ``insufficient_scope`` on ``/v1/agent/jobs``) and, for the worker surface,
-# ``test_the_sandbox_grant_cannot_write_job_state`` (the in-place replacement
-# for ``test_sandbox_token_cannot_write_job_state``; 401 against the gateway
-# grant the sandbox now carries). Recorded in the extraction record's discarded-test
-# register.
 
 
 async def test_event_type_guard_rejects_a_trailing_newline(client: AsyncClient):

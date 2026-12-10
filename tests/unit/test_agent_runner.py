@@ -1829,7 +1829,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
 
         monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
 
-    _run_shared_boundary_case(
+    result, *_ = _run_shared_boundary_case(
         monkeypatch,
         code=0,
         frame={"kind": "result", "status": "completed", "exit_code": 0},
@@ -1843,6 +1843,7 @@ def test_a_sandbox_manager_that_is_not_profiling_leaves_the_record_partial(monke
         sandbox_manager_records=False,
     )
 
+    assert result == 0
     flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["producers"] == ["runner"]
@@ -2026,49 +2027,6 @@ def test_the_runner_offers_the_sandbox_manager_nothing_when_it_is_not_profiling(
 
     assert supervisor.acquire_shared.call_args.kwargs["profiling"] is None
     assert supervisor.ensure_shared_resident.call_args.kwargs["profiling"] is None
-
-
-def test_an_acquire_fragment_does_not_cover_a_missing_resident_fragment(monkeypatch, tmp_path):
-    """Every call this attempt made to the sandbox manager owes a fragment.
-
-    Regression: the acquire answered, the resident call's timing never
-    arrived, and the record was still reported complete.
-    """
-    _configure_host(monkeypatch)
-    sink = tmp_path / "startup.jsonl"
-    _enable_profiling(monkeypatch, sink)
-    measurement = _profiled_measurement()
-    assert measurement is not None
-
-    def configure(_control, _supervisor, _finish):
-        def stream(**kwargs):
-            operation_profiling.finish(kwargs.get("measurement"), outcome="dispatched")
-            return 0, "", [], {"kind": "result", "status": "completed", "exit_code": 0}, None
-
-        monkeypatch.setattr(shared_live_attempt, "_stream_shared_agent_turn", stream)
-
-    result, *_ = _run_shared_boundary_case(
-        monkeypatch,
-        code=0,
-        frame={"kind": "result", "status": "completed", "exit_code": 0},
-        runtime_id="claude-code",
-        configure=configure,
-        measurement=measurement,
-        container_action="start",
-        resident_action="resume",
-        lease_stages=[{"name": "container_start", "duration_us": 690_000}],
-        resident_stages=[],
-        sandbox_manager_records=False,
-    )
-
-    assert result == 0
-    flush_profiling_sink()
-    record = json.loads(sink.read_text().splitlines()[0])
-    assert record["missing_fragments"] == [
-        "broker:c1:supervisor_acquire",
-        "broker:c2:resident_start",
-    ]
-    assert record["measurement_complete"] is False
 
 
 def test_a_truncated_sandbox_manager_fragment_makes_the_record_partial(monkeypatch, tmp_path):

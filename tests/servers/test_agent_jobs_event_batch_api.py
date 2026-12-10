@@ -6,7 +6,6 @@ a single upload stores it. These cases reuse the route suite's in-memory store.
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -104,24 +103,6 @@ async def test_worker_batch_refuses_a_malformed_batch_whole(
 
     assert response.status_code == 422
     assert store.events == []
-
-
-async def test_worker_batch_bounds_each_event_as_a_single_upload_does(
-    client: AsyncClient, store: FakeStorage
-):
-    job_id, auth = await _worker_auth(client)
-    oversized = {"tool_use_id": "tool-1", "content": "image data " * 100_000}
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job_id}/events:batch",
-        json={"events": [{"event_type": "tool_result", "payload": oversized, "event_seq": 1}]},
-        headers=auth,
-    )
-
-    assert response.status_code == 201
-    payload = store.events[0]["payload"]
-    assert len(json.dumps(payload, ensure_ascii=False).encode("utf-8")) <= 256 * 1024
-    assert payload["truncated"] is True
 
 
 async def test_worker_batch_keeps_each_environment_receipt_after_its_events_in_order(

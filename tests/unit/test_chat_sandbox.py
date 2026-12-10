@@ -751,33 +751,15 @@ def test_retained_tool_hooks_are_installed_inside_docker_owned_state(monkeypatch
     assert marks.stat().st_mode & 0o777 == 0o660
 
 
-def test_foreign_namespace_is_not_inspected_during_sandbox_manager_startup(monkeypatch) -> None:
-    manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
-
-    def run(argv, **_kwargs):
-        if argv[1:3] == ["container", "ls"]:
-            return SimpleNamespace(
-                returncode=0,
-                stdout=json.dumps({"id": "foreign-container", "namespace": "sibling-stack"}),
-                stderr="",
-            )
-        if argv[1:3] == ["container", "inspect"]:
-            raise AssertionError("foreign inspect would hang on a wedged Kata shim")
-        raise AssertionError(argv)
-
-    monkeypatch.setattr(manager.exact, "run", run)
-
-    assert manager.list() == []
-
-
-@pytest.mark.parametrize("namespace", ["this-stack", ""])
+@pytest.mark.parametrize("namespace", ["this-stack", "sibling-stack", ""])
 @pytest.mark.parametrize("inspect_fails", [False, True])
-def test_listing_keeps_owned_containers_and_leaves_unlabelled_ones(
+def test_listing_keeps_owned_containers_and_leaves_foreign_and_unlabelled_ones(
     monkeypatch, namespace, inspect_fails
 ):
-    """Ownership is the namespace label; an unlabelled container is not adopted.
+    """Ownership is the namespace label; another stack's or no label is not adopted.
 
-    A container without one is left alone rather than inspected and claimed.
+    Such a container is left alone rather than inspected and claimed: a foreign
+    inspect would hang on a wedged Kata shim.
     """
     manager = ChatSandboxManager(ContainerBackend(image="img", sandbox_namespace="this-stack"))
     spec = _spec()
@@ -802,7 +784,7 @@ def test_listing_keeps_owned_containers_and_leaves_unlabelled_ones(
         )
 
     monkeypatch.setattr(manager.exact, "run", run)
-    if not namespace:
+    if namespace != "this-stack":
         assert manager.list() == []
     elif inspect_fails:
         with pytest.raises(SandboxError, match="owned inspection failed"):
@@ -838,43 +820,22 @@ def test_container_name_is_stable_but_does_not_embed_thread_or_sandbox_id():
     assert "asbx_01" not in first
 
 
-def test_unsafe_legacy_extra_args_cannot_add_a_host_mount():
-    manager = ChatSandboxManager(
-        ContainerBackend(
-            image="registry/agent:1",
-            extra_args=["--mount=type=bind,source=/host,target=/workspace"],
-        )
-    )
-
-    with pytest.raises(SandboxError, match="unsafe for retained chats"):
-        manager.build_create_command(_spec())
-
-
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["--cpus", "16"],
-        ["--cpu-quota=-1"],
-        ["--memory=32g"],
-        ["-m", "32g"],
-        ["-m32g"],
-        ["-c1024"],
-        ["--memory-swap=-1"],
-        ["--storage-opt", "size=100G"],
-        ["-eTOKEN=secret"],
-        ["-v/host:/workspace"],
-    ],
-)
-def test_extra_args_cannot_override_the_configured_resource_limits(args):
-    manager = ChatSandboxManager(ContainerBackend(image="img", extra_args=args))
-
-    with pytest.raises(SandboxError, match="unsafe for retained chats"):
-        manager.build_create_command(_spec())
-
-
 @pytest.mark.parametrize(
     ("args", "option"),
     [
+        # A host mount, in either spelling.
+        (["--mount=type=bind,source=/host,target=/workspace"], "--mount"),
+        (["-v/host:/workspace"], "--volume"),
+        # The configured resource limits, and the environment.
+        (["--cpus", "16"], "--cpus"),
+        (["--cpu-quota=-1"], "--cpu-quota"),
+        (["--memory=32g"], "--memory"),
+        (["-m", "32g"], "--memory"),
+        (["-m32g"], "--memory"),
+        (["-c1024"], "--cpu-shares"),
+        (["--memory-swap=-1"], "--memory-swap"),
+        (["--storage-opt", "size=100G"], "--storage-opt"),
+        (["-eTOKEN=secret"], "--env"),
         # Short and combined spellings of a refused long option.
         (["-u", "0"], "--user"),
         (["-u0"], "--user"),

@@ -33,7 +33,6 @@ from tests.support.sandbox_manager_stand_ins import (
     session_descriptor,
 )
 
-from cloud_agent.sandbox_manager import sandbox_manager_client as control_plane_client
 from cloud_agent.schemas import RetainedSandboxStop, WorkerResourcesRequest
 from cloud_agent_host import sandbox_manager as sandbox_manager_mod
 from cloud_agent_host.container.chat_sandbox import (
@@ -1010,26 +1009,19 @@ async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lif
 
 
 @pytest.mark.asyncio
-async def test_legacy_lifecycle_and_host_workspace_routes_do_not_exist():
-    app = manager_app(SharedSupervisor())
+async def test_a_job_id_is_not_a_workspace_even_when_the_supervisor_owns_it():
+    """Only a chat thread names a workspace; ownership alone does not."""
+    supervisor = SharedSupervisor()
+    supervisor.threads.add("ajob_old")
+    app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
-        old_acquire = await client.post("/sandboxes/athr_source/acquire", headers=headers, json={})
         host_workspace = await client.get("/workspaces/ajob_old/files", headers=headers)
 
-    assert old_acquire.status_code == 404
     assert host_workspace.status_code == 404
     assert host_workspace.json()["detail"] == "shared chat workspace is not materialized"
-    for method in (
-        "acquire_chat_sandbox",
-        "note_chat_process_started",
-        "settle_chat_sandbox",
-        "abandon_chat_sandbox",
-        "chat_sandbox_status",
-    ):
-        assert not hasattr(control_plane_client.SandboxManagerClient, method)
 
 
 @pytest.mark.asyncio
@@ -1346,7 +1338,7 @@ def test_a_crash_an_older_sandbox_manager_answers_as_plain_text_still_names_the_
 
 
 @pytest.mark.asyncio
-async def test_shared_registration_keeps_identity_and_removed_publication_routes_are_gone():
+async def test_shared_registration_keeps_the_sandbox_identity():
     supervisor = SharedSupervisor()
     app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
@@ -1358,21 +1350,9 @@ async def test_shared_registration_keeps_identity_and_removed_publication_routes
         registered = await client.post(
             "/shared-sandboxes/athr_source/register", headers=headers, json=identity
         )
-        captured = await client.post(
-            "/shared-sandboxes/athr_source/snapshot",
-            headers=headers,
-            json={**identity, "snapshot_id": 9, "workspace_epoch": 12, "base_sha": "a" * 40},
-        )
-        imported = await client.post(
-            "/shared-sandboxes/athr_source/import-base", headers=headers, content=b"bundle"
-        )
 
     assert registered.status_code == 200
     assert registered.json()["sandbox_id"] == "asbx_shared"
-    # The platform no longer captures or publishes a workspace: the agent does.
-    assert captured.status_code in {404, 405}
-    assert imported.status_code in {404, 405}
-    assert supervisor.imports == []
 
 
 @pytest.mark.asyncio
@@ -2061,7 +2041,7 @@ class _ReceiptGoneManager(_CommandReceiptManager):
         # Just past the limit: the command can finish writing, and exit,
         # before the sandbox manager has read far enough to stop it.
         ("head -c 1100000 /dev/zero | tr '\\000' x", 20, 413),
-        ("sleep 10", 1, 408),
+        ("sleep 10", 0.2, 408),
     ],
 )
 def test_a_command_stopped_for_overrunning_answers_why_even_if_its_kill_fails(

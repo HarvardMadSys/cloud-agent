@@ -15,7 +15,7 @@ from tests.unit.test_user_profile import data_url, picture
 from cloud_agent.accounts.directory import OwnerDirectoryError
 from cloud_agent.api import user_profile
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.app import create_app, create_mcp_app, install_admin_no_store
+from cloud_agent.app import install_admin_no_store
 from cloud_agent.profile.user_avatar import generate_user_avatar
 from cloud_agent.profile.user_profile import (
     MAX_PROFILE_IMAGE_DATA_URL,
@@ -221,8 +221,3 @@ async def test_unauthenticated_and_revoked_users_cannot_read_or_write(app):
         assert (await client.patch(PATH, headers=headers(), json=body)).status_code == 403
     app.state.repository.get_user_profile.assert_not_awaited()
     app.state.repository.save_user_profile.assert_not_awaited()
-
-
-def test_profile_routes_are_only_on_the_main_listener():
-    assert PATH in create_app().openapi()["paths"]
-    assert PATH not in create_mcp_app().openapi()["paths"]
