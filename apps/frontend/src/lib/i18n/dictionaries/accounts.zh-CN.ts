@@ -4,6 +4,7 @@
 import { accountAdminZh } from './accountAdmin.zh-CN';
 import { accountParityZh } from './accountParity.zh-CN';
 import { providerSignInZhCN } from './providerSignIn.zh-CN';
+import { sessionGateZh } from './sessionGate.zh-CN';
 import { termsReaderZh } from './termsReader.zh-CN';
 
 import type { accountsEn } from './accounts';
@@ -13,6 +14,7 @@ export const accountsZh: Record<keyof typeof accountsEn, string> = {
   ...termsReaderZh,
   ...providerSignInZhCN,
   ...accountAdminZh,
+  ...sessionGateZh,
   'common.loading': '加载中…',
   'common.retry': '重试',
   'common.refreshFailed': '刷新失败，正在显示上次成功读取的内容。',
