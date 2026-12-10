@@ -16,9 +16,8 @@ import {
   AgentStrip,
   ClosingSection,
   ContinuitySection,
+  FreeSection,
   LearnSection,
-  ReviewSection,
-  StackSection,
 } from './LandingSections';
 
 const PRIMARY =
@@ -119,11 +118,10 @@ export function LandingPage() {
           }
         />
         <AgentStrip />
-        {/* In the README's order: what the agents learn first, pull requests last. */}
+        {/* What the agents learn first, as the README leads with it; what is free last. */}
         <LearnSection />
         <ContinuitySection />
-        <StackSection />
-        <ReviewSection />
+        <FreeSection />
         <ClosingSection
           signupOpen={signupOpen}
           actions={<AccountActions signupOpen={signupOpen} loading={loading} onDark />}

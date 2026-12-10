@@ -134,7 +134,6 @@
     "docs/agents/specs/2026-11-28-model-provider-sign-in.md": 2
   },
   "provider-example": {
-    "apps/frontend/src/components/features/landing/LandingSections.tsx": 1,
     "apps/frontend/src/lib/i18n/dictionaries/modelSources.ts": 1,
     "apps/frontend/src/lib/i18n/dictionaries/modelSources.zh-CN.ts": 1,
     "tests/integration/servers/test_local_byok_acceptance.py": 5,
