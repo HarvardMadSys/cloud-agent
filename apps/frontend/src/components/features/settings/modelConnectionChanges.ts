@@ -132,17 +132,19 @@ export function newConnection(fields: ConnectionFields): ModelConnectionInput {
 
 /**
  * What the form can list model IDs with right now, or what it still needs:
- * `details` (a valid Base URL and key) or, for an edit at a changed Base URL,
- * `newKey` -- the saved key is only ever used at the URL it was saved with.
- * A typed key is always the one used, never swapped for the saved key.
+ * `details` (a valid Base URL and key), `url` (the Base URL typed is not a
+ * valid one, so asking for one would contradict the form) or, for an edit at
+ * a changed Base URL, `newKey` -- the saved key is only ever used at the URL
+ * it was saved with. A typed key is always the one used, never swapped for
+ * the saved key.
  */
-type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'newKey' };
+type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'url' | 'newKey' };
 
 export function modelListSource(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
 ): ModelListSource {
-  if (!validBaseUrl(fields.base_url)) return { missing: 'details' };
+  if (!validBaseUrl(fields.base_url)) return { missing: fields.base_url ? 'url' : 'details' };
   if (fields.key) {
     return validKey(fields.key)
       ? { request: { base_url: fields.base_url, api_key: fields.key } }
