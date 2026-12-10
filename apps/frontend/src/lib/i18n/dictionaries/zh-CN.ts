@@ -739,7 +739,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'attach.ssh': 'SSH 服务器',
   'attach.sshEmpty': '还没有 SSH 服务器。',
   'attach.sshManage': '管理 SSH 连接',
-  'attach.sshNotChecked': '未检测',
   'attach.sshRetry': '重试',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': '账户默认',

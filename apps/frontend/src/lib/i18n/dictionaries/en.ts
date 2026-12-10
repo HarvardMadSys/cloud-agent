@@ -782,7 +782,6 @@ export const en = {
   'attach.ssh': 'SSH servers',
   'attach.sshEmpty': 'No SSH servers yet.',
   'attach.sshManage': 'Manage SSH connections',
-  'attach.sshNotChecked': 'not checked',
   'attach.sshRetry': 'Try again',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': 'defaults',

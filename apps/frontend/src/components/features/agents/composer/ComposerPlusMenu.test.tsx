@@ -117,6 +117,7 @@ describe('ComposerPlusMenu', () => {
           login: 'ubuntu@gpu.example.org:22',
           selected: true,
           blocked: false,
+          checkFailed: false,
         },
       ],
       loading: false,
