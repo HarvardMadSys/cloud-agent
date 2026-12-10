@@ -337,19 +337,23 @@ checked again in that transaction (`actor_not_admin`).
   out there.
 - A link proves a mailbox, not that whoever follows it chose the account's
   password, so `POST /v1/auth/verify-email` redeems a link only for the
-  account's own: the browser that signed the account up (a verification link),
-  a browser signed in to the account, or whoever sends the account's
-  `password` with the token. Anyone else is refused with 403
-  `verification_needs_password`, which leaves the link usable, and the page asks
-  for the password. A password sent there counts against the sign-in limits,
-  and a wrong one is recorded as a failed sign-in.
+  account's own: the browser that signed the account up or gave its password
+  at a refused sign-in (a verification link), a browser signed in to the
+  account, or whoever sends the account's `password` with the token. Anyone
+  else is refused with 403 `verification_needs_password`, which leaves the link
+  usable, and the page asks for the password and offers a reset, whose link
+  works in any browser and verifies the address too. A password sent there
+  counts against the sign-in limits, and a wrong one is recorded as a failed
+  sign-in.
 - A sign-up that mails a verification link gives the browser the sign-up
   cookie, `__Host-cloud_agent_signup` (plain `cloud_agent_signup` where cookies
   are not `Secure`), `HttpOnly` and `SameSite=Lax`, for seven days. It keeps up
   to five entries, each the HMAC of a fixed label and the new account's id
   under a key derived from `AGENT_LOCAL_SESSION_SECRET`, or random bytes of the
   same form when the address already had an account, so the answer still tells
-  nothing. An entry grants nothing on its own.
+  nothing. A sign-in refused with `email_not_verified` proved the password, so
+  it adds the account's entry the same way, and the link the refusal sends the
+  owner to opens in that browser. An entry grants nothing on its own.
 - Passwords use HybridInference's Argon2id parameters and rules. Hashing runs
   on four threads with at most 64 waiting; beyond that a request gets 503.
 - A session value is `cals1.` plus 256 random bits, and the database keeps
@@ -392,7 +396,7 @@ repeating a password or token.
 |---|---|
 | `GET /v1/auth/config`, `GET /v1/auth/options` | Public. Whether sign-up is open (`{signup_enabled}`), and what the account pages offer: sign-up methods, mail, phone policy, Turnstile key, Terms, pending setup, the browser limit, and the sign-in provider's name |
 | `POST /v1/auth/signup` | `{email, password, user_name?, use_case?, accepted_tos, turnstile_token?}`. Always `{ok: true}`; a registered address gets a password-reset link instead of a second account. If that address is not yet proven, the verification links already sent to it stop working: whoever signed up first chose the password they would prove it for. Disposable and reserved domains are refused, and a `use_case` also submits the Agent application |
-| `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password |
+| `POST /v1/auth/login` | `{identifier, password}`; `identifier` is an email address or a login name. `invalid_credentials` for an unknown identifier and a wrong password alike; `account_deleted`, `account_suspended` and `email_not_verified` only after the right password. `email_not_verified` also gives the browser the account's [sign-up cookie](#sessions-and-credentials) entry |
 | `POST /v1/auth/phone/code`, `/phone/signup`, `/phone/login` | A six-digit code bound to its purpose, number and account, with the same answer for every number. Each code request carries its own Turnstile token when Turnstile is configured |
 | `POST /v1/auth/verify-email`, `/resend-verification`, `/forgot-password`, `/reset-password` | `{ok: true}`. Tokens are single-use and expire (24 hours to verify or bind, 1 hour to reset); a newer token replaces older ones. `verify-email` takes `{token, password?}` and redeems a link only for the account's own ([above](#sessions-and-credentials)), otherwise 403 `verification_needs_password`. A reset verifies the email and ends every session |
 | `GET /v1/auth/accounts`, `POST /v1/auth/switch`, `DELETE /v1/auth/accounts/{id}`, `POST /v1/auth/logout-all` | The browser's signed-in accounts: list, switch, sign one out, sign all out |
