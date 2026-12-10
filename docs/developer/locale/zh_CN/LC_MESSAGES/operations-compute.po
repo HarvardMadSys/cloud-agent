@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 22:37+0000\n"
+"POT-Creation-Date: 2026-12-10 02:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/operations-compute.md:1
 msgid "Compute resources and the global sandbox location"
@@ -650,23 +650,10 @@ msgstr ""
 " 从不预留节点。"
 
 #: ../developer/operations-compute.md:189
-msgid ""
-"Servers added by an earlier release may still hold a reservation and an "
-"experiment scheduled for it. Until CloudLab starts it, such a server "
-"shows **Reserved: the provider starts this server at …**, and the node's "
-"host-key registration stays open until it boots. Removing the server "
-"deletes its experiment and the reservation before the start: neither the "
-"release nor its checks wait for a machine that does not exist yet."
-msgstr ""
-"由较早版本添加的服务器可能仍持有一个预留，以及一个安排在该预留时段启动的实验。在 CloudLab 启动实验之前，这类服务器显示 "
-"**Reserved: the provider starts this server at "
-"…**，节点的主机密钥注册会一直保持开放，直到节点启动。移除服务器会在启动之前删除它的实验和预留：释放及其检查都不会等待一台尚不存在的机器。"
-
-#: ../developer/operations-compute.md:196
 msgid "Sandbox storage path"
 msgstr "沙箱存储路径"
 
-#: ../developer/operations-compute.md:198
+#: ../developer/operations-compute.md:191
 msgid ""
 "When you add or create a server, enter **Sandbox storage path**: a "
 "writable mount point on the server, usually a mounted data disk, for "
@@ -681,7 +668,7 @@ msgstr ""
 "existing-ssh-server)）。新的 CloudLab 服务器默认填 `/mydata`，`small-lan` 和 Cloud "
 "Agent 两个 profile 都把数据盘挂载在那里；如果你的模板把磁盘挂在别处，请修改。只观察的导入不需要填写路径。"
 
-#: ../developer/operations-compute.md:206
+#: ../developer/operations-compute.md:199
 msgid ""
 "Bootstrap keeps sandbox workspaces and native sessions in `<path>/docker`"
 " and `<path>/containerd`, bound onto the daemons' standard "
@@ -699,11 +686,11 @@ msgstr ""
 "in（见[主机上的保留 Docker 存储](operations.md#retained-docker-storage-"
 "on-a-host)）。这个路径随分配保存，重试和替换节点都会沿用，替换节点上必须有同样的挂载。部署在安装任何东西之前会先检查磁盘；出现以下情况时，设置会在改动任何东西之前停止："
 
-#: ../developer/operations-compute.md:215
+#: ../developer/operations-compute.md:208
 msgid "the mount is missing, read-only or a symlink;"
 msgstr "挂载点不存在、只读或是符号链接；"
 
-#: ../developer/operations-compute.md:216
+#: ../developer/operations-compute.md:209
 msgid ""
 "a nonempty Docker or containerd store exists outside the selected mount, "
 "or a new host's `docker` and `containerd` directories on the disk are not"
@@ -713,7 +700,7 @@ msgstr ""
 "所选挂载点之外存在非空的 Docker 或 containerd 存储，或者新主机磁盘上的 `docker` 和 `containerd` "
 "目录不为空（只有部署身份一致、且两个目录都已绑定到这里时，重试才能复用它们）；"
 
-#: ../developer/operations-compute.md:220
+#: ../developer/operations-compute.md:213
 msgid ""
 "`/etc/fstab` has conflicting or duplicate entries for either daemon "
 "directory, or native systemd mount units, masks or overrides exist for "
@@ -722,11 +709,11 @@ msgstr ""
 "`/etc/fstab` 中这两个守护进程目录的条目有冲突或重复，或者存在针对它们的原生 systemd mount unit、mask 或 "
 "override（由 `fstab` 生成的普通 unit 没有问题）；"
 
-#: ../developer/operations-compute.md:223
+#: ../developer/operations-compute.md:216
 msgid "Docker or containerd is configured with a custom data directory."
 msgstr "Docker 或 containerd 配置了自定义的数据目录。"
 
-#: ../developer/operations-compute.md:225
+#: ../developer/operations-compute.md:218
 msgid ""
 "Retained data with missing binds needs operator repair before a retry; "
 "bootstrap never deletes or moves sandbox data. After a reboot, the "
@@ -737,15 +724,15 @@ msgstr ""
 "永远不会删除或移动沙箱数据。重启后，只有磁盘和绑定挂载都就位，守护进程才会启动。请求省略 `sandbox_storage_path` 时，使用 "
 "profile 的 `data_mount`。"
 
-#: ../developer/operations-compute.md:230
+#: ../developer/operations-compute.md:223
 msgid "Prepare a trusted deployment profile"
 msgstr "准备一份受信任的部署配置"
 
-#: ../developer/operations-compute.md:232
+#: ../developer/operations-compute.md:225
 msgid "Automatic setup"
 msgstr "自动安装"
 
-#: ../developer/operations-compute.md:234
+#: ../developer/operations-compute.md:227
 msgid ""
 "Open **Admin → Servers → Server setup** and use **Automatic setup**. The "
 "control-plane image carries the Host source bundle for its own release. "
@@ -757,13 +744,13 @@ msgstr ""
 "setup**。控制平面镜像自带与本版本对应的 Host 源码包。应用会提供版本号、环境变量和 sandbox manager "
 "令牌，为每个设置槽位生成两把隧道密钥，并自动发现控制平面的监听端口和 Docker 网桥。下面这些只需提供一次："
 
-#: ../developer/operations-compute.md:240
+#: ../developer/operations-compute.md:233
 msgid ""
 "Add and validate a management SSH connection to the stable control-plane "
 "machine, with its independently verified host key."
 msgstr "添加并验证一个通往稳定控制平面机器的管理 SSH 连接，附上经过独立验证的主机密钥。"
 
-#: ../developer/operations-compute.md:242
+#: ../developer/operations-compute.md:235
 msgid ""
 "Select it and confirm the machine's SSH address and user. The supported "
 "control-plane deployer supplies the node's FQDN; override it with "
@@ -777,7 +764,7 @@ msgstr ""
 "Python 3、免密码 `sudo`、nftables（`/usr/sbin/nft`）和 systemd，并运行官方的 Docker "
 "Compose 部署。"
 
-#: ../developer/operations-compute.md:248
+#: ../developer/operations-compute.md:241
 msgid ""
 "Enter an approved private IPv4 pool for chat networks, a reachable DNS "
 "resolver outside it, and the protected infrastructure CIDRs. These depend"
@@ -786,13 +773,13 @@ msgstr ""
 "输入一个批准使用的私有 IPv4 地址池供对话网络使用，一个该地址池之外、可以访问的 DNS "
 "解析器，以及受保护的基础设施网段。这些取决于你的网络，需要管理员决定。"
 
-#: ../developer/operations-compute.md:251
+#: ../developer/operations-compute.md:244
 msgid ""
 "Choose the number of setup slots and prepare the setups. Two slots give a"
 " current node and its replacement separate sandbox manager routes."
 msgstr "选择设置槽位的数量并准备这些设置。两个槽位可以让当前节点和它的替换节点各自拥有独立的 sandbox manager 路由。"
 
-#: ../developer/operations-compute.md:254
+#: ../developer/operations-compute.md:247
 msgid ""
 "The application creates restricted SSH accounts on the control-plane "
 "machine: the MCP credential reaches only the MCP-only listener, and the "
@@ -803,7 +790,7 @@ msgstr ""
 "应用会在控制平面机器上创建权限受限的 SSH 账号：MCP 凭据只能访问仅 MCP 监听进程，控制凭据只能访问主 API 及分配给它的反向 "
 "sandbox manager 路由。如果现有的 SSH 策略不允许这些账号，设置会拒绝，而不是放宽策略。"
 
-#: ../developer/operations-compute.md:260
+#: ../developer/operations-compute.md:253
 msgid ""
 "Each reverse route listens on the control-plane Docker bridge gateway, on"
 " a port from 20000–49999. Linux accepts a packet for any of its addresses"
@@ -819,11 +806,10 @@ msgid ""
 "and keeps the gateway of every control plane that setup has run for on "
 "the machine. Setup writes it to `/etc/cloud-agent-tunnels.nft`, which the"
 " `cloud-agent-tunnels-firewall` systemd unit loads at every boot, after "
-"`nftables.service`. A machine whose setups all predate the table gets it "
-"from the next setup prepared there. A tool that flushes the whole ruleset"
-" removes it until the next boot or `sudo systemctl restart cloud-agent-"
-"tunnels-firewall`. `sudo nft list table ip cloud_agent_tunnels` shows it,"
-" with a counter of the packets it dropped."
+"`nftables.service`. A tool that flushes the whole ruleset removes it "
+"until the next boot or `sudo systemctl restart cloud-agent-tunnels-"
+"firewall`. `sudo nft list table ip cloud_agent_tunnels` shows it, with a "
+"counter of the packets it dropped."
 msgstr ""
 "每条反向路由都监听在控制平面的 Docker 网桥网关上，端口取自 20000–49999。Linux "
 "会在任何网卡上接受发往它任一地址的数据包，所以只靠绑定地址挡不住局域网里的邻居：邻居只要把网关地址路由到这台机器，就能连到这些端口，而每个 "
@@ -833,12 +819,11 @@ msgstr ""
 " sshd 监听的任何端口，不会改动 Docker "
 "的规则和你自己的规则。设置在这台机器上为哪些控制平面运行过，表里就保留哪些控制平面的网关。设置把这张表写入 `/etc/cloud-agent-"
 "tunnels.nft`，systemd 单元 `cloud-agent-tunnels-firewall` 每次开机都会在 "
-"`nftables.service` "
-"之后加载这个文件。如果一台机器上的设置都早于这张表，下一次在这台机器上准备设置时就会装上它。清空整个规则集的工具会把这张表一起删掉，要等下次开机或运行"
-" `sudo systemctl restart cloud-agent-tunnels-firewall` 才会恢复。用 `sudo nft "
-"list table ip cloud_agent_tunnels` 可以查看这张表，其中的计数器记录了它丢弃的数据包数。"
+"`nftables.service` 之后加载这个文件。清空整个规则集的工具会把这张表一起删掉，要等下次开机或运行 `sudo systemctl"
+" restart cloud-agent-tunnels-firewall` 才会恢复。用 `sudo nft list table ip "
+"cloud_agent_tunnels` 可以查看这张表，其中的计数器记录了它丢弃的数据包数。"
 
-#: ../developer/operations-compute.md:279
+#: ../developer/operations-compute.md:271
 msgid ""
 "Keys and configuration are encrypted in Postgres before remote "
 "authorization starts. A setup becomes selectable once all its slots "
@@ -852,7 +837,7 @@ msgstr ""
 "Server setup，重试那份待完成的设置；它会复用原来的凭据和路由。**Start new setup** "
 "保留基础设施输入，创建一个新请求，未完成的设置则不再可用。一份设置的隧道凭据、安装目录和注册信息都是固定的。"
 
-#: ../developer/operations-compute.md:286
+#: ../developer/operations-compute.md:278
 msgid ""
 "A control-plane release rolls forward every host it installed once it "
 "runs: managed servers, and attached SSH servers too, whose machine "
@@ -871,7 +856,7 @@ msgstr ""
 "和源码包相同的已保存部署配置，连同使用它们的分配和自动扩缩容预留，会一起前进，所以之后的替换节点或新的池成员看到的都是同一个版本。部署的就绪检查不会等待这些主机；它们报告新"
 " commit 之后，就会重新接收新对话。如果滚动升级停掉了正在运行的那一代之后失败，会恢复之前保存的源码包。基于文件的部署配置永远不会被改写。"
 
-#: ../developer/operations-compute.md:297
+#: ../developer/operations-compute.md:289
 msgid ""
 "A rollout waits while a Host carries a deployment drain fence. If the "
 "fence stays 30 minutes on a Host off the control plane's commit, "
@@ -883,7 +868,7 @@ msgstr ""
 " `compute_host_release_blocked` 告警。请由排空这台 Host 的那次部署释放栅栏，或者用 `POST "
 "/admin/agent/runner-hosts/<host>/undrain?force=true` 强制解除。"
 
-#: ../developer/operations-compute.md:303
+#: ../developer/operations-compute.md:295
 #, python-brace-format
 msgid ""
 "When the registry in `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` (default "
@@ -913,7 +898,7 @@ msgstr ""
 "`built`）。已保存的设置沿用创建时的环境变量：要让现有槽位改用已发布的镜像，请使用 **Start new "
 "setup**。使用拉取方式的设置，到了之后某个镜像从未发布、或没有经过证明的版本上会失败。"
 
-#: ../developer/operations-compute.md:316
+#: ../developer/operations-compute.md:308
 msgid ""
 "The tag says only where to look, because anyone who can write to the "
 "package can move it. Each deploy resolves it once, then verifies with "
@@ -943,27 +928,27 @@ msgstr ""
 "`workflow_run` 或手动触发（dispatch）则不是，所以那个版本没有经过证明的沙箱，它的 Host "
 "会一直被拒绝，直到之后某次推送到 `dev` 发布出新的沙箱。"
 
-#: ../developer/operations-compute.md:332
+#: ../developer/operations-compute.md:324
 msgid ""
 "To pull a published sandbox on a Host you configure by hand, write its "
 "digest into `AGENT_SANDBOX_IMAGE` after making the same check:"
 msgstr "要在手动配置的 Host 上拉取已发布的沙箱，先做同样的检查，再把它的 digest 写进 `AGENT_SANDBOX_IMAGE`："
 
-#: ../developer/operations-compute.md:342
+#: ../developer/operations-compute.md:334
 msgid ""
 "Automatic setup needs a control-plane image built with its full release "
 "revision, plus the compute encryption key and the sandbox manager token, "
 "which a new deployment generates. The form shows missing prerequisites; "
-"update older images or use manual setup."
+"deploy an image built with its release revision, or use manual setup."
 msgstr ""
 "自动设置要求控制平面镜像在构建时带有完整的版本号，还需要计算凭据加密密钥和 sandbox manager "
-"令牌，新部署会自动生成这两者。表单会显示缺少的前置条件；请更新旧镜像，或改用手动设置。"
+"令牌，新部署会自动生成这两者。表单会显示缺少的前置条件；请部署构建时带有版本号的镜像，或改用手动设置。"
 
-#: ../developer/operations-compute.md:347
+#: ../developer/operations-compute.md:339
 msgid "Manual setup"
 msgstr "手动安装"
 
-#: ../developer/operations-compute.md:349
+#: ../developer/operations-compute.md:341
 msgid ""
 "**Advanced manual setup** takes a reviewed source archive, its "
 "40-character revision and installation directory, the Host environment, "
@@ -977,7 +962,7 @@ msgstr ""
 "的环境变量、两把隧道密钥，以及经过验证的 known-hosts 文件。控制平面会校验归档，并把所有环境变量和凭据值加密保存在 Postgres "
 "中；读取部署配置的 API 只返回 ID、标签和状态，从不返回其中的设置。要更换隧道凭据、安装目录或 Host 环境变量，请创建新的部署配置。"
 
-#: ../developer/operations-compute.md:356
+#: ../developer/operations-compute.md:348
 msgid ""
 "Start the Host environment from [`compute-host.env.example`](../../deploy"
 "/control-plane/compute-host.env.example) and the [Host field "
@@ -994,13 +979,13 @@ msgstr ""
 "客户端可以指定部署配置 ID。请求不能提供脚本、源码路径、Docker 参数或环境变量值。加密保存的计算连接通过 ID "
 "引用，部署文件不能引用计算连接。"
 
-#: ../developer/operations-compute.md:365
+#: ../developer/operations-compute.md:357
 msgid ""
 "Build the archive from the reviewed commit the control plane lets Hosts "
 "advertise; every component uses the same revision:"
 msgstr "从控制平面允许 Host 声明的那个经过审查的 commit 构建归档；所有组件都使用同一个版本："
 
-#: ../developer/operations-compute.md:373
+#: ../developer/operations-compute.md:365
 msgid ""
 "The control plane records the archive's SHA-256 digest when the profile "
 "is saved. The digest is checked before upload. The archive must hold the "
@@ -1019,7 +1004,7 @@ msgstr ""
 "`deploy_root` 与它的分配、节点和 Host "
 "绑定。重试会复用这个标记和注册凭据；标记不同，或已有安装没有标记，都会被拒绝。bootstrap 不会接管手动注册的 Host 的文件。"
 
-#: ../developer/operations-compute.md:383
+#: ../developer/operations-compute.md:375
 msgid ""
 "Each live allocation reserves its profile, because the reverse sandbox "
 "manager endpoint is fixed. Overlapping old and new Hosts need separate "
@@ -1032,7 +1017,7 @@ msgstr ""
 "同时存在时，需要各自独立的部署配置，使用不同的反向端口、安装目录和隧道授权；只给部署配置改名并不能把它们分开。只有确认为 `terminated`"
 " 或 `absent` 的分配才会释放部署配置。重试被拒绝的添加操作之前，请先刷新可用情况。"
 
-#: ../developer/operations-compute.md:390
+#: ../developer/operations-compute.md:382
 #, python-brace-format
 msgid ""
 "Choose `AGENT_EGRESS_CHAT_NETWORK_POOL`, the resolver and the protected "
@@ -1046,11 +1031,11 @@ msgstr ""
 "nftables 策略。环境变量值是单行的 dotenv 数据，永远不会作为 shell 代码执行。支持的替换变量有 "
 "`{deploy_root}`、`{host}`、`{node_id}` 和 `{allocation_id}`。"
 
-#: ../developer/operations-compute.md:396
+#: ../developer/operations-compute.md:388
 msgid "Removing an unused setup or account"
 msgstr "移除不再使用的部署配置或账号"
 
-#: ../developer/operations-compute.md:398
+#: ../developer/operations-compute.md:390
 #, python-brace-format
 msgid ""
 "`GET /admin/agent/compute-deployment-profiles` lists every saved setup, "
@@ -1069,7 +1054,7 @@ msgstr ""
 "/admin/agent/compute-deployment-profiles/{profile_id}` 并附上 "
 "`{\"expected_revision\": N}` 即可移除。"
 
-#: ../developer/operations-compute.md:406
+#: ../developer/operations-compute.md:398
 msgid ""
 "A server's record names its setup; it does not hold the setup's bundle, "
 "inputs or keys, so nothing deploys from a removed setup again. A server "
@@ -1083,7 +1068,7 @@ msgid ""
 "setup removed meanwhile is refused (`deployment_profile_removed`)."
 msgstr "服务器的记录只引用它的部署配置，并不保存该配置的源码包、输入或密钥，因此被移除的部署配置再也不能用于部署。所以，服务器会一直保住它的部署配置，直到它已经结束，并且它的获取、升级或替换操作都不再进行中（`deployment_profile_has_server`）。自动扩缩容列出或预留它时也会保住它（`deployment_profile_reserved`）。已保存的自动设置请求仍在准备的部署配置也会被保住（`deployment_profile_pending`），直到该次运行完成或你开始新的设置；更早的请求遗留的未完成部署配置可以移除。如果服务器或自动扩缩容预留选中的部署配置在此期间被移除，该操作会被拒绝（`deployment_profile_removed`）。"
 
-#: ../developer/operations-compute.md:416
+#: ../developer/operations-compute.md:408
 msgid ""
 "Removing an automatic setup leaves the control-plane machine as it is. "
 "The answer's `control_plane` names the tunnel accounts the setup creates "
@@ -1108,7 +1093,7 @@ msgstr ""
 " table ip cloud_agent_tunnels` 删除它，然后删除 `/etc/cloud-agent-tunnels.nft` 和 "
 "`/etc/systemd/system/cloud-agent-tunnels-firewall.service`。"
 
-#: ../developer/operations-compute.md:430
+#: ../developer/operations-compute.md:422
 #, python-brace-format
 msgid ""
 "`DELETE /admin/agent/compute-connections/{connection_id}`, with the "
@@ -1126,11 +1111,11 @@ msgstr ""
 "密钥，以及它加密保存的凭据。只要还有服务器的记录引用它（即使该服务器已经结束），或者自动扩缩容策略引用它（即使已暂停），移除就会被拒绝（`connection_in_use`）：请先移除该服务器，或为自动扩缩容另选一个账号。已保存的自动设置请求可能仍引用一个已移除的"
 " SSH 密钥；在你另选一个之前，它的下一次运行会被拒绝（`ssh_configuration`）。两种移除都会按 ID 记入审计日志。"
 
-#: ../developer/operations-compute.md:439
+#: ../developer/operations-compute.md:431
 msgid "Two tunnels and the sandbox manager route"
 msgstr "两条隧道和 sandbox manager 路由"
 
-#: ../developer/operations-compute.md:441
+#: ../developer/operations-compute.md:433
 msgid ""
 "Authorize the tunnels on the stable control-plane machine before adding a"
 " server; bootstrap cannot grant that access. Use two distinct keys with "
@@ -1176,7 +1161,7 @@ msgstr "主 API，默认 `127.0.0.1:8000`"
 msgid "Trusted runner only"
 msgstr "只有受信任的 runner"
 
-#: ../developer/operations-compute.md:451
+#: ../developer/operations-compute.md:443
 msgid ""
 "The Host control connection also reverse-forwards from the control-plane "
 "machine to `sandbox-manager:8092`. Bind that listener to the control-"
@@ -1200,7 +1185,7 @@ msgstr ""
 " URL；启用了允许列表时，把它的主机加入 `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS`；同时部署的每台 "
 "Host 各用一个反向端口。"
 
-#: ../developer/operations-compute.md:464
+#: ../developer/operations-compute.md:456
 msgid ""
 "Verify server and tunnel host keys through a trusted source before adding"
 " them to `known_hosts`; `ssh-keyscan` finds a candidate key but does not "
@@ -1211,7 +1196,7 @@ msgstr ""
 "只能找到候选密钥，并不能证明它可信。这些连接都使用严格的主机密钥检查和独立的密钥，不读取环境中的 SSH 配置或 "
 "agent，也不采用首次使用即信任。"
 
-#: ../developer/operations-compute.md:469
+#: ../developer/operations-compute.md:461
 msgid ""
 "CloudLab VMs use the manifest's SSH port, and their host keys are checked"
 " like any other server's: setup sends the Host's enrollment token, "
@@ -1227,23 +1212,11 @@ msgstr ""
 "checking → Verified keys saved on the SSH key** 的新实验，会用保存在其 SSH "
 "密钥上的已验证主机密钥来校验。"
 
-#: ../developer/operations-compute.md:477
-msgid ""
-"A CloudLab server added by an earlier release without host-key checking "
-"is still observed and can be released, but installing or updating its "
-"Host is refused with `host_key_unverified` before anything is sent to it."
-" Its Host is therefore left on its commit and takes no new chat once the "
-"control plane runs a newer one: release the server and add it again."
-msgstr ""
-"早期版本在不校验主机密钥的情况下添加的 CloudLab 服务器仍会被观测，也可以释放，但安装或更新它的 Host 会在发送任何内容之前以 "
-"`host_key_unverified` 被拒绝。因此它的 Host "
-"会停留在原来的提交上，一旦控制平面运行更新的提交，它就不再接收新对话：请释放这台服务器，再重新添加。"
-
-#: ../developer/operations-compute.md:483
+#: ../developer/operations-compute.md:469
 msgid "CloudLab nodes that register their own host keys"
 msgstr "自己登记主机密钥的 CloudLab 节点"
 
-#: ../developer/operations-compute.md:485
+#: ../developer/operations-compute.md:471
 msgid ""
 "New CloudLab servers use **SSH host-key checking → Registered by the node"
 " at first boot**, the default in the server's advanced options, and "
@@ -1254,7 +1227,7 @@ msgstr ""
 "first boot**，这是服务器高级选项中的默认值，自动替换和自动扩缩容都需要它。它只适用于这个控制平面用 Cloud Agent "
 "profile 创建的实验："
 
-#: ../developer/operations-compute.md:490
+#: ../developer/operations-compute.md:476
 msgid ""
 "Publish [`deploy/cloudlab/cloud-agent-node.py`](../../deploy/cloudlab"
 "/cloud-agent-node.py) as a **project-private** CloudLab profile and set "
@@ -1267,7 +1240,7 @@ msgstr ""
 "profile，并把它的项目和名称设为服务器模板。它的节点、镜像和数据盘参数取代 `small-lan` 的 "
 "`phystype`、`osImage`、`dataMount` 和 `dataSize`。"
 
-#: ../developer/operations-compute.md:494
+#: ../developer/operations-compute.md:480
 msgid ""
 "Provide a public HTTPS control-plane address as **Public API URL** "
 "(**Admin → Settings → General**) or **Compute node registration URL** "
@@ -1279,7 +1252,7 @@ msgstr ""
 "CloudLab** 的 Advanced 下）；两者的初始值分别来自 `AGENT_PUBLIC_API_URL` 和 "
 "`AGENT_COMPUTE_REGISTRATION_URL`。"
 
-#: ../developer/operations-compute.md:498
+#: ../developer/operations-compute.md:484
 msgid ""
 "Each acquisition passes a one-time token in the experiment parameters; "
 "the control plane stores only its hash, and it expires after two hours. "
@@ -1290,7 +1263,7 @@ msgstr ""
 "每次获取都会在实验参数中传入一个一次性令牌；控制平面只保存它的哈希，两小时后过期。首次启动时，节点生成新的 SSH 主机密钥，并通过 HTTPS "
 "把公钥部分提交到 `/v1/compute/node-registrations`。控制平面固定其中最强的密钥，之后只严格校验这一把。"
 
-#: ../developer/operations-compute.md:504
+#: ../developer/operations-compute.md:490
 msgid ""
 "The token registers keys once; it cannot claim work, enroll or rename a "
 "Host. Repeating the same keys succeeds, different keys are refused, and a"
@@ -1303,7 +1276,7 @@ msgstr ""
 "Host。重复提交相同的密钥会成功，提交不同的密钥会被拒绝，重新提交的获取请求带来的新令牌会取代旧令牌。CloudLab "
 "项目成员能读到实验参数（包括令牌），而且本来就能管理项目中的所有节点，所以请让 profile 保持私有，并尽量减少项目成员。"
 
-#: ../developer/operations-compute.md:510
+#: ../developer/operations-compute.md:496
 msgid ""
 "If an operation stays at `waiting_for_registration` and ends with "
 "`registration_expired`, inspect `/var/lib/cloud-agent-node/registration` "
@@ -1321,11 +1294,11 @@ msgstr ""
 "中重启节点，让启动脚本重新提交；脚本在一小时后或被拒绝后就会停止尝试。也可以直接释放这台服务器：从未完成注册的节点上什么都没有运行过，释放时不需要"
 " SSH 清点。`registration_unavailable` 表示没有配置公开的 HTTPS 控制平面地址。"
 
-#: ../developer/operations-compute.md:520
+#: ../developer/operations-compute.md:506
 msgid "The CloudLab API endpoint"
 msgstr "CloudLab API 端点"
 
-#: ../developer/operations-compute.md:522
+#: ../developer/operations-compute.md:508
 msgid ""
 "The image includes `openssh-client`; the control plane gets no Docker "
 "socket or root. Existing-SSH deployments need no endpoint."
@@ -1333,7 +1306,7 @@ msgstr ""
 "镜像中包含 `openssh-client`；控制平面拿不到 Docker 套接字，也没有 root 权限。使用现有 SSH "
 "服务器的部署不需要配置端点。"
 
-#: ../developer/operations-compute.md:525
+#: ../developer/operations-compute.md:511
 msgid ""
 "CloudLab has no default endpoint. Set the **CloudLab API URL** setting "
 "(or `AGENT_CLOUDLAB_API_URL`) to the production HTTPS Portal API, "
@@ -1360,11 +1333,11 @@ msgstr ""
 "源文件](https://gitlab.flux.utah.edu/emulab/portal-"
 "api/-/blob/master/openapi.json)。"
 
-#: ../developer/operations-compute.md:538
+#: ../developer/operations-compute.md:524
 msgid "Day-to-day workflow"
 msgstr "日常操作流程"
 
-#: ../developer/operations-compute.md:540
+#: ../developer/operations-compute.md:526
 msgid ""
 "In **Admin → Settings → CloudLab**, set the project, initial duration, "
 "template project and name, SSH user, and the SSH public key installed for"
@@ -1375,13 +1348,13 @@ msgstr ""
 "在 **Admin → Settings → CloudLab** 中设置项目、初始时长、模板项目和名称、SSH 用户，以及为该用户安装的 SSH"
 " 公钥。这些是非 secret 的默认值，管理员可以针对单个分配修改；公钥留空则使用 CloudLab 账号上已有的密钥。"
 
-#: ../developer/operations-compute.md:545
+#: ../developer/operations-compute.md:531
 msgid ""
 "In **Admin → Servers**, choose **Add server**, then existing SSH or "
 "CloudLab."
 msgstr "在 **Admin → Servers** 中选择 **Add server**，再选择已有 SSH 机器或 CloudLab。"
 
-#: ../developer/operations-compute.md:547
+#: ../developer/operations-compute.md:533
 msgid ""
 "Create or select credentials. Existing SSH needs a private key and "
 "verified host keys. CloudLab needs an API token and a management SSH "
@@ -1397,7 +1370,7 @@ msgstr ""
 "](#cloudlab-nodes-that-register-their-own-host-keys)）。要接入已有实验，或在高级选项中选择 "
 "**Verified keys saved on the SSH key**，请把节点经过验证的主机密钥保存到 SSH 密钥上。"
 
-#: ../developer/operations-compute.md:555
+#: ../developer/operations-compute.md:541
 msgid ""
 "Enter the details: for existing SSH, an address, port and user; for "
 "CloudLab, an experiment UUID to attach, or a profile and project to "
@@ -1407,7 +1380,7 @@ msgstr ""
 "填写详细信息：已有 SSH 机器填地址、端口和用户；CloudLab 填要接入的实验 UUID，或者用于创建的 profile 和项目，再加上 "
 "SSH 用户。为该用户设置的公钥会加到新建的实验中。"
 
-#: ../developer/operations-compute.md:559
+#: ../developer/operations-compute.md:545
 msgid ""
 "Submit and follow the operation until it is ready. An existing SSH server"
 " is checked first and added only once it passes ([Preparing an existing "
@@ -1418,13 +1391,13 @@ msgstr ""
 "提交后跟踪操作，直到就绪。已有的 SSH 服务器会先接受检查，通过后才会添加（见[准备已有的 SSH 服务器](#preparing-an-"
 "existing-ssh-server)）。HTTP 202 只表示操作已记录；之后还有分配、安装、注册和就绪几个步骤。"
 
-#: ../developer/operations-compute.md:564
+#: ../developer/operations-compute.md:550
 msgid ""
 "Optionally select the ready Host as the **global sandbox location**. "
 "Readiness does not change the saved location."
 msgstr "需要的话，把就绪的 Host 选为**全局沙箱位置**。就绪本身不会改变已保存的位置。"
 
-#: ../developer/operations-compute.md:566
+#: ../developer/operations-compute.md:552
 msgid ""
 "Before enabling renewal, review the allocation's full scope. Attached or "
 "imported resources need explicit lifecycle adoption, a real reason and "
@@ -1432,7 +1405,7 @@ msgid ""
 "extensions from the observed expiry."
 msgstr "启用续期之前，先检查分配的完整范围。接入或导入的资源需要显式接管生命周期，并提供真实的理由和有序的提前量。保存策略并不会延长租期；请根据观察到的到期时间确认延期结果。"
 
-#: ../developer/operations-compute.md:571
+#: ../developer/operations-compute.md:557
 msgid ""
 "Observation-only imports record facts without installing anything. Once "
 "adopted they can support lease management, but observation does not prove"
@@ -1442,11 +1415,11 @@ msgstr ""
 "只观察的导入只记录事实，不安装任何东西。接管之后，它们可以参与租期管理，但观察并不能证明其中保留的状态可以丢弃：释放仍然需要活跃的 Host "
 "绑定和经过核实的清点。"
 
-#: ../developer/operations-compute.md:576
+#: ../developer/operations-compute.md:562
 msgid "Recovery and release boundaries"
 msgstr "恢复与释放的边界"
 
-#: ../developer/operations-compute.md:578
+#: ../developer/operations-compute.md:564
 msgid ""
 "An operation persists its request ID, parameters, step and resource ID, "
 "so retry the same operation after a browser disconnect or worker restart;"
@@ -1527,19 +1500,6 @@ msgid ""
 msgstr "修好机器或密钥，更新连接，然后重试同一个操作。主机密钥检查始终开启。"
 
 #: ../developer/operations-compute.md
-msgid "`host_key_unverified`"
-msgstr "`host_key_unverified`"
-
-#: ../developer/operations-compute.md
-msgid ""
-"The server was added by an earlier release without SSH host-key checking,"
-" so no Host credential is sent to it. Release it and add it again; a new "
-"experiment registers its host key at first boot."
-msgstr ""
-"这台服务器是早期版本在不校验 SSH 主机密钥的情况下添加的，所以不会向它发送任何 Host "
-"凭据。请释放它再重新添加；新实验会在首次启动时注册自己的主机密钥。"
-
-#: ../developer/operations-compute.md
 msgid "Cloud create outcome unknown, no UUID saved"
 msgstr "不知道云端创建成功没有，也没保存 UUID"
 
@@ -1613,7 +1573,7 @@ msgid ""
 "cannot undo a release."
 msgstr "保持准入关闭，确认确切的资源 ID；取消无法撤销已提交的释放。"
 
-#: ../developer/operations-compute.md:597
+#: ../developer/operations-compute.md:582
 msgid ""
 "A CloudLab DELETE answering `204` confirms deletion of that experiment "
 "UUID, and so does a terminal experiment object with the same UUID and "
@@ -1729,7 +1689,7 @@ msgstr ""
 "在资源已释放、从未创建，或者（接入但未释放的）Host 都已停用之后，删除服务器的记录；它不会调用服务商。仍在运行、仍在确认服务商调用或处于 "
 "`unknown` 状态的操作会保留这些记录（见[移除服务器](operations.md#removing-a-server)）。"
 
-#: ../developer/operations-compute.md:621
+#: ../developer/operations-compute.md:606
 msgid ""
 "A Host held by a deployment drain shows `updating`; one drained through "
 "the `/drain` API shows `paused` and offers `Resume new work`. There is no"
@@ -1738,7 +1698,7 @@ msgstr ""
 "被部署排空占用的 Host 显示为 `updating`；通过 `/drain` API 排空的 Host 显示为 `paused`，并提供 "
 "`Resume new work`。没有单独的暂停操作。"
 
-#: ../developer/operations-compute.md:625
+#: ../developer/operations-compute.md:610
 msgid ""
 "Release requires complete scope, no global placement reference, no "
 "running, in-flight or retained dependencies, and a fresh inventory of the"
@@ -1753,7 +1713,7 @@ msgstr ""
 "和机器清点结果；没有强制选项。已停止或无法识别的容器、孤立的网络或卷、离线的 sandbox manager，以及 Host "
 "状态目录下除注册凭据、检查点回执和已确认移除回执之外的任何文件，都会阻止释放。只有从未完成主机密钥注册的 CloudLab 节点不需要清点。"
 
-#: ../developer/operations-compute.md:633
+#: ../developer/operations-compute.md:618
 msgid ""
 "Before the inventory, release removes the stopped containers left by "
 "groups that moved away (handed over through a checkpoint, restored "
@@ -1769,11 +1729,11 @@ msgstr ""
 "遗留的自检沙箱，并把发现的情况记录在 `inventory` 下；sandbox manager 保持运行。只有在无法读取 Docker "
 "且没有发现其他东西时才会重试；只要有任何发现，就停下来等待处理。"
 
-#: ../developer/operations-compute.md:641
+#: ../developer/operations-compute.md:626
 msgid "Moving sandboxes out before a lease ends"
 msgstr "租期结束前把沙箱迁出去"
 
-#: ../developer/operations-compute.md:643
+#: ../developer/operations-compute.md:628
 msgid ""
 "A Host whose allocation does not use automatic replacement moves its "
 "sandbox groups to other Hosts before its lease ends, one at a time, "
@@ -1789,19 +1749,19 @@ msgstr ""
 "servers before expiry** 决定：默认 120 分钟，设为 0 关闭。启用续期时，会在窗口开启前 15 "
 "分钟尝试延期，所以只有无法延期的租期才会触发迁移；窗口在延期期限之前 25 分钟结束。"
 
-#: ../developer/operations-compute.md:652
+#: ../developer/operations-compute.md:637
 msgid ""
 "Inside the window the Host gets a `move_out` admission hold only when its"
 " groups can move:"
 msgstr "在窗口内，只有当它的组确实可以迁移时，Host 才会获得 `move_out` 准入暂停："
 
-#: ../developer/operations-compute.md:655
+#: ../developer/operations-compute.md:640
 msgid ""
 "lifecycle archives and checkpoints are on, and every Host of the "
 "allocation has applied the current archive revision;"
 msgstr "生命周期归档和检查点都已开启，并且该分配的每台 Host 都已应用当前的归档版本；"
 
-#: ../developer/operations-compute.md:657
+#: ../developer/operations-compute.md:642
 msgid ""
 "another online Host that restores and archives on that revision would "
 "pass admission for new groups now. A Host under a `new_groups` hold, in "
@@ -1813,14 +1773,14 @@ msgstr ""
 "暂停、自身也在租期窗口内，或观察数据已过期的 Host 不算；两台 Host 同时进入窗口时，只有一台迁出。`untrusted-kata-v1`"
 " 的组还要求目标 Host 运行 Kata。"
 
-#: ../developer/operations-compute.md:663
+#: ../developer/operations-compute.md:648
 msgid ""
 "Without a target nothing changes, and the Host serves until its lease "
 "ends. A started move continues if its target goes away, and stops if "
 "checkpoints do."
 msgstr "没有目标时什么都不变，Host 一直服务到租期结束。已经开始的迁移在目标消失后继续，在检查点关闭后停止。"
 
-#: ../developer/operations-compute.md:666
+#: ../developer/operations-compute.md:651
 msgid ""
 "During the hold the Host claims nothing. Every 15 seconds the control "
 "plane stops each idle group as an administrator would; a group with a "
@@ -1835,7 +1795,7 @@ msgstr ""
 "状态，它的下一个轮次会在另一台 Host "
 "上恢复；用户只会觉得这条消息比平时多等了一会儿。归档之前删除失败的沙箱照常迁移；删除待处理或已校验的沙箱则留给删除流程完成。"
 
-#: ../developer/operations-compute.md:674
+#: ../developer/operations-compute.md:659
 msgid ""
 "In an autoscaled CloudLab pool, a moving-out member stops counting toward"
 " `min_hosts`, so its replacement is acquired while it still serves. It "
@@ -1899,11 +1859,11 @@ msgstr ""
 "分钟、且没有进行中的轮次、认领或 Fork 后，这些组及其对话变为 LOST，排队的轮次失败。正在无归档删除的组会直接删除。Host 记录保留，供"
 " **Remove from pool** 使用。"
 
-#: ../developer/operations-compute.md:686
+#: ../developer/operations-compute.md:671
 msgid "Automatic CloudLab node replacement"
 msgstr "CloudLab 节点自动替换"
 
-#: ../developer/operations-compute.md:688
+#: ../developer/operations-compute.md:673
 msgid ""
 "Replacement moves one whole Host, stopped sandboxes and native sessions "
 "included, keeping the Host name and sandbox namespace and enrolling a "
@@ -1911,7 +1871,7 @@ msgid ""
 "enabling it:"
 msgstr "替换会迁移整台 Host，包括已停止的沙箱和原生会话，保留 Host 名称和沙箱命名空间，并注册新的凭据。它不会根据对话记录重建上下文。启用之前："
 
-#: ../developer/operations-compute.md:692
+#: ../developer/operations-compute.md:677
 msgid ""
 "Use a **provisioned, managed** single-Host CloudLab allocation with "
 "`host_key_source=registration` and the private Cloud Agent profile."
@@ -1919,7 +1879,7 @@ msgstr ""
 "使用一个**新建的、受托管的**单 Host CloudLab 分配，设置 "
 "`host_key_source=registration`，并使用私有的 Cloud Agent profile。"
 
-#: ../developer/operations-compute.md:694
+#: ../developer/operations-compute.md:679
 msgid ""
 "Prepare two alternating deployment profiles with distinct tunnel keys and"
 " reverse sandbox manager ports, pinning the same `deployment_sha` and "
@@ -1932,7 +1892,7 @@ msgstr ""
 "`source_sha256`。替换永远不会选用其他版本的部署配置，主机滚动升级会同时推进这两个。保持 Docker 和 containerd "
 "的版本兼容，并把 `data_mount` 设为本地磁盘，例如 `/mydata`。"
 
-#: ../developer/operations-compute.md:699
+#: ../developer/operations-compute.md:684
 msgid ""
 "Enable renewal and replacement in Servers → renewal settings, with the "
 "renewal reason and hardware types in order. The defaults are a "
@@ -1942,7 +1902,7 @@ msgstr ""
 "在 Servers → renewal settings 中启用续期和替换，并按偏好顺序填写续期理由和硬件类型。默认值为 **180 "
 "分钟的替换提前量**和 **7 天的节点最长寿命**。保存策略不会立即开始迁移。"
 
-#: ../developer/operations-compute.md:703
+#: ../developer/operations-compute.md:688
 msgid ""
 "Set **Alert webhook URL** under **Admin → Settings → Operations** "
 "(initially `AGENT_ALERT_WEBHOOK_URL`) for external alerts; without it, "
@@ -1951,7 +1911,7 @@ msgstr ""
 "要接收外部告警，在 **Admin → Settings → Operations** 中设置 **Alert webhook "
 "URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）；不设置的话，事件只留在日志和操作状态中。"
 
-#: ../developer/operations-compute.md:707
+#: ../developer/operations-compute.md:692
 msgid ""
 "In the renewal window, extension is tried first. A refused or unconfirmed"
 " extension starts replacement, and a node at maximum age moves instead of"
@@ -1965,7 +1925,7 @@ msgid ""
 " capacity refusals. Retry resumes the saved operation."
 msgstr "在续期窗口内，先尝试延期。延期被拒绝或无法确认时开始替换；达到最长寿命的节点只要迁移来得及，就迁移而不再延期。到了排空截止时间仍未完成的迁移，以及受阻、失败或被取消的迁移，会让旧节点继续延期。失败的候选节点会在尝试下一个类型之前释放。配置或凭据错误会立即停止，同一种失败在三个类型上出现时停止并告警。在命名任何资源之前就因容量不足被拒绝的创建，会立即释放候选，而不是等两小时的候选时限；限流和结果未知永远不算作容量拒绝。重试会从保存的步骤继续。"
 
-#: ../developer/operations-compute.md:718
+#: ../developer/operations-compute.md:703
 msgid ""
 "The candidate installs the host recipe and takes a live pre-copy without "
 "enrolling or claiming; the source then waits for an idle moment. At the "
@@ -1984,7 +1944,7 @@ msgstr ""
 " 先停止 runner，再停止 sandbox manager，最多等 10 "
 "分钟（它会干净地停止每个沙箱，开启了生命周期归档时还会保存最终归档），然后停止其余容器和守护进程。它复制最后的改动，转移数据库绑定，启动并验证替换节点。只有接管被记录下来之后，认领才会恢复。"
 
-#: ../developer/operations-compute.md:729
+#: ../developer/operations-compute.md:714
 msgid ""
 "Before the takeover, a failure restores the source. If the replacement "
 "cannot be confirmed stopped, claims stay paused and the operation blocks."
@@ -2001,24 +1961,24 @@ msgstr ""
 " "
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
-#: ../developer/operations-compute.md:738
+#: ../developer/operations-compute.md:723
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 
-#: ../developer/operations-compute.md:740
+#: ../developer/operations-compute.md:725
 msgid ""
 "Use disposable staging conversations and dedicated profiles. Record "
 "operation IDs, node identities, the release revision and the observed "
 "pause, without credentials."
 msgstr "使用一次性的预发布对话和专用的部署配置。记录操作 ID、节点身份、版本号和观察到的暂停时长，不要记录凭据。"
 
-#: ../developer/operations-compute.md:744
+#: ../developer/operations-compute.md:729
 msgid ""
 "Create a node through the deployed registration endpoint and check that "
 "SSH uses its pinned key."
 msgstr "通过已部署的注册端点创建一个节点，确认 SSH 使用的是它固定的密钥。"
 
-#: ../developer/operations-compute.md:746
+#: ../developer/operations-compute.md:731
 msgid ""
 "Run Claude Code, a Fork and Codex with files and distinct context "
 "markers, use **Replace node now**, and check native continuation, Fork "
@@ -2027,13 +1987,13 @@ msgstr ""
 "用带文件和不同上下文标记的 Claude Code、一个 Fork 和 Codex 运行，使用 **Replace node "
 "now**，然后检查原生续接、Fork 隔离、文件和容器 ID。在不同的 CloudLab 站点重复。"
 
-#: ../developer/operations-compute.md:749
+#: ../developer/operations-compute.md:734
 msgid ""
 "Send a message while claims are paused; it must queue and run once after "
 "takeover, and the source must no longer authenticate."
 msgstr "在认领暂停期间发送一条消息；它必须排队，并在接管后只运行一次，源节点也必须无法再通过认证。"
 
-#: ../developer/operations-compute.md:751
+#: ../developer/operations-compute.md:736
 msgid ""
 "Exercise refused renewal, an unavailable first hardware type, a failed "
 "final copy, a failed target start and a control-plane restart. Check "
@@ -2041,13 +2001,13 @@ msgid ""
 "and that no allocation or serving copy is duplicated."
 msgstr "演练续期被拒绝、首选硬件类型不可用、最终复制失败、目标启动失败和控制平面重启。检查已保存的步骤能回滚或继续、失败的候选节点会被释放，并且没有重复的分配或同时服务的副本。"
 
-#: ../developer/operations-compute.md:755
+#: ../developer/operations-compute.md:740
 msgid ""
 "Run the policy for **two weeks with at least two automatic moves**, "
 "checking alerts, cleanup and retained chats."
 msgstr "让这个策略运行**两周，期间至少自动迁移两次**，检查告警、清理和保留的对话。"
 
-#: ../developer/operations-compute.md:758
+#: ../developer/operations-compute.md:743
 msgid ""
 "Losing the only source disk, or having no replacement capacity before "
 "expiry, can still lose sessions; keep off-node backups where required. "

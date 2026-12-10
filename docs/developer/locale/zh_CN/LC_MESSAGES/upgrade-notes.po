@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 12:31+0000\n"
+"POT-Creation-Date: 2026-12-10 02:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/upgrade-notes.md:1
 msgid "Upgrade notes"
@@ -41,22 +41,21 @@ msgid ""
 " being replaced serves on the new schema until then. A migration it "
 "cannot serve on is listed below, and is applied with the writers stopped,"
 " as [applying migrations that are not backwards-compatible](operations.md"
-"#applying-migrations-that-are-not-backwards-compatible) describes. After "
-"migrating, start the main control-plane listener with its complete "
-"existing environment, so it imports newly registered settings once "
+"#applying-migrations-that-are-not-backwards-compatible) describes. The "
+"control plane imports no settings from its environment on an upgrade "
 "([Admin Settings](operations.md#admin-settings))."
 msgstr ""
 "启动本版本之前，运行 `alembic upgrade head`。受支持的部署脚本会在替换 API "
 "之前执行迁移，所以在替换完成之前，即将被替换的控制平面会在新的表结构上继续服务。它无法在其上服务的迁移列在下面，这类迁移要在停止写入后执行，步骤见[应用不向后兼容的迁移](operations.md"
 "#applying-migrations-that-are-not-backwards-"
-"compatible)。迁移完成后，用完整的现有环境启动控制平面的主监听器，让它把新注册的设置导入一次（[Admin "
-"Settings](operations.md#admin-settings)）。"
+"compatible)。升级时，控制平面不会从它的环境中导入任何设置（[Admin Settings](operations.md#admin-"
+"settings)）。"
 
-#: ../developer/upgrade-notes.md:20
+#: ../developer/upgrade-notes.md:19
 msgid "One baseline replaces the revisions before `0141_schema_baseline`"
 msgstr "一个基线取代 `0141_schema_baseline` 之前的迁移"
 
-#: ../developer/upgrade-notes.md:22
+#: ../developer/upgrade-notes.md:21
 msgid ""
 "`0141_schema_baseline` is now the first revision: the revisions before it"
 " are gone from the repository, and git history keeps them. It creates "
@@ -72,11 +71,11 @@ msgstr ""
 "或更新版本的数据库会从那里继续升级，不会重新执行任何内容。本版本无法升级处于更早版本的数据库，因为 Alembic "
 "找不到那个版本：请先用本版本之前的发布升级它，再用本版本升级。基线之下是空数据库，所以基线的降级会删除整个数据库结构。"
 
-#: ../developer/upgrade-notes.md:31
+#: ../developer/upgrade-notes.md:30
 msgid "What `0141_schema_baseline` kept is dropped"
 msgstr "删除 `0141_schema_baseline` 保留的内容"
 
-#: ../developer/upgrade-notes.md:33
+#: ../developer/upgrade-notes.md:32
 msgid ""
 "`0142_drop_retired_schema` drops what `0141_schema_baseline` kept for the"
 " control plane it replaced: `agent_runner_hosts.last_worker_id`, the "
@@ -91,7 +90,7 @@ msgstr ""
 "授权列、`agent_environment_bindings.overrides` 和两张身份命名空间表。自引入 `0141` "
 "的版本起，没有任何控制平面读取它们，所以运行该版本或更新版本的控制平面，在替换它的控制平面开始服务之前，可以在这个迁移之上照常服务。"
 
-#: ../developer/upgrade-notes.md:40
+#: ../developer/upgrade-notes.md:39
 msgid ""
 "A deployment that skipped that release runs a control plane that still "
 "reads them: stop its writers before applying this revision, as [applying "
@@ -104,11 +103,11 @@ msgstr ""
 "#applying-migrations-that-are-not-backwards-"
 "compatible)。每条语句只改动系统目录，并且每张表的锁最多等待五秒。降级会恢复每一列和每张表，内容为空。"
 
-#: ../developer/upgrade-notes.md:47
+#: ../developer/upgrade-notes.md:46
 msgid "`migration` is no longer a sandbox event source"
 msgstr "沙箱事件来源不再包括 `migration`"
 
-#: ../developer/upgrade-notes.md:49
+#: ../developer/upgrade-notes.md:48
 msgid ""
 "`0143_drop_migration_event_source` narrows the `CHECK` on "
 "`agent_sandbox_events.source` to `system`, `admin` and `host`, and fails "
@@ -125,11 +124,11 @@ msgstr ""
 "`migration`，这个迁移就会失败。只有一个被基线取代的迁移写过这种行：它为运行时数据库中已有的每个沙箱组记录一条，所以当时没有沙箱组的数据库现在也没有这种行。被替换的控制平面不写这种行，所以在替换它的控制平面开始服务之前，它可以在这个迁移之上照常服务。校验新的"
 " `CHECK` 约束时会在持有表锁期间读取整张表一次，而迁移最多等待五秒来获取这把锁。降级会重新接受 `migration`。"
 
-#: ../developer/upgrade-notes.md:59
+#: ../developer/upgrade-notes.md:58
 msgid "Hosts no longer hold an S3 credential"
 msgstr "主机不再持有 S3 凭据"
 
-#: ../developer/upgrade-notes.md:61
+#: ../developer/upgrade-notes.md:60
 msgid ""
 "The control plane now signs each archive request a host makes ([Archive "
 "requests](operations.md#archive-requests)). Each host stack gains the "
@@ -142,7 +141,7 @@ msgstr ""
 "`archive-relay` 服务，它由 runner 镜像构建，带上主机的凭据转发本机 Sandbox Manager "
 "的请求；`sandbox_host.sh up` 会启动它，本地服务栈也会运行它。已保存的访问密钥不再发给主机。"
 
-#: ../developer/upgrade-notes.md:68
+#: ../developer/upgrade-notes.md:67
 msgid ""
 "**Permissions.** Before deploying, grant the control plane's AWS "
 "identity, or the saved access key, the permissions listed under [Sandbox "
@@ -156,7 +155,7 @@ msgstr ""
 "archives)中列出的权限，包括 "
 "`s3:GetBucketVersioning`。等每台主机都运行这个版本，并且归档、检查点恢复和快照都已在这个版本上正常工作之后，再撤销主机自身身份对该存储桶的权限。在那之前请保留这些权限：回滚到上一个版本时还需要它们。"
 
-#: ../developer/upgrade-notes.md:75
+#: ../developer/upgrade-notes.md:74
 msgid ""
 "**Rollout.** Deploy hosts and the control plane together, as for every "
 "release. Until the control plane is replaced, a host of this release has "
@@ -173,7 +172,7 @@ msgstr ""
 "等待之后的尝试，干净停止则会像 S3 不可达时那样失败。上一版本中使用已保存访问密钥的主机，会从新的控制平面收到不含密钥的策略：它的 "
 "Sandbox Manager 拒绝这个已变化的策略，在重新部署之前该主机不会认领任何工作。"
 
-#: ../developer/upgrade-notes.md:84
+#: ../developer/upgrade-notes.md:83
 msgid ""
 "**Migration.** `0147_host_archive_namespace` adds the nullable "
 "`agent_runner_hosts.archive_namespace` column, where the control plane "
@@ -193,32 +192,231 @@ msgstr ""
 "项目名的 SHA-256 "
 "摘要，这个名称并不保密）；它不修改任何行。它最多等待五秒来获取该表的锁（心跳会争用这把锁），拿不到时不做任何修改就失败；再执行一次即可。被替换的控制平面从不读取这一列，所以在替换它的控制平面开始服务之前，它可以在这个修订版上照常服务。降级会删除这一列；下次升级之后，每台主机会在它的第一个生命周期归档时重新记录自己的命名空间。"
 
-#: ../developer/upgrade-notes.md:95
+#: ../developer/upgrade-notes.md:94
+msgid "Profiling records name the Sandbox Manager by its own ID"
+msgstr "性能剖析记录用 Sandbox Manager 自己的 ID 指称它"
+
+#: ../developer/upgrade-notes.md:96
+msgid ""
+"`0148_sandbox_manager_producer` rewrites the stored profiling records "
+"(`agent_operation_measurements.record`) that name the Sandbox Manager "
+"`broker`, the ID earlier builds gave its producer. Wherever a record "
+"names a producer, and in each stage, span or milestone name that begins "
+"with that ID, it reads `sandbox_manager` instead. Nothing else in a "
+"record changes: not its timings, and not its stored payload hash. The "
+"revision reads the table once and locks only the rows it rewrites, which "
+"no writer changes, because a record is stored once and never updated. The"
+" control plane being replaced serves on this revision unchanged. The "
+"records it stores until it is replaced keep `broker`, and the admin pages"
+" show that ID as it is. The downgrade leaves every record as it is."
+msgstr ""
+"早期构建把 Sandbox Manager 的生产者 ID 记为 `broker`。`0148_sandbox_manager_producer`"
+" 会改写已存储的、用这个 ID 指称 Sandbox Manager "
+"的性能剖析记录（`agent_operation_measurements.record`）：记录中凡是指明生产者的地方，以及每个以这个 ID "
+"开头的阶段、span 或里程碑名称，都改为 "
+"`sandbox_manager`。记录的其他内容都不变，计时和已存储的载荷哈希也不变。这个迁移只读取整张表一次，并且只锁定它改写的那些行；没有任何写入方会修改这些行，因为一条记录只存储一次，之后从不更新。被替换的控制平面不需要任何改动，就能在这个迁移之上照常服务。它在被替换之前存储的记录仍保留"
+" `broker`，管理页面会原样显示这个 ID。降级不改动任何记录。"
+
+#: ../developer/upgrade-notes.md:108
+msgid "Saved settings are read only under their own names"
+msgstr "已保存的设置只按自己的名称读取"
+
+#: ../developer/upgrade-notes.md:110
+msgid ""
+"An existing deployment's saved settings are no longer completed from its "
+"environment when the control plane starts: a setting they lack takes its "
+"default until it is saved in Admin → Settings. Review the settings page "
+"after upgrading."
+msgstr ""
+"控制平面启动时，不再用环境变量补全现有部署已保存的设置：已保存的设置中缺少的项取默认值，直到在 Admin → Settings "
+"中保存它为止。升级之后，请检查一遍设置页面。"
+
+#: ../developer/upgrade-notes.md:115
+msgid ""
+"The Sandbox Manager credential and its allowed hosts, which earlier "
+"releases saved as `workspace_broker_token` and "
+"`broker_url_allowed_hosts`, are now read only as `sandbox_manager_token` "
+"and `sandbox_manager_url_allowed_hosts`. Until they are saved under those"
+" names, the deployment's readiness check stops with `set the sandbox "
+"manager credential in Admin Settings`, and the control plane being "
+"replaced cannot save them under the new names. Before deploying, run the "
+"script below once with this release's control-plane image and the "
+"control-plane service's environment, with `SANDBOX_MANAGER_TOKEN` set to "
+"the credential the hosts hold (their `AGENT_SANDBOX_MANAGER_TOKEN`) and "
+"`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` to the saved allowlist, or empty to "
+"accept any hostname. The control plane being replaced ignores both new "
+"entries."
+msgstr ""
+"早期版本把 Sandbox Manager 的凭据及其允许的主机保存为 `workspace_broker_token` 和 "
+"`broker_url_allowed_hosts`，现在只按 `sandbox_manager_token` 和 "
+"`sandbox_manager_url_allowed_hosts` 读取。在用这两个名称保存之前，部署的就绪检查会停在 `set the "
+"sandbox manager credential in Admin "
+"Settings`，而被替换的控制平面无法用新名称保存它们。部署之前，用这个版本的控制平面镜像和控制平面服务的环境运行一次下面的脚本：把 "
+"`SANDBOX_MANAGER_TOKEN` 设为主机持有的凭据（即主机上的 `AGENT_SANDBOX_MANAGER_TOKEN`），把 "
+"`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` "
+"设为已保存的允许列表，留空则接受任何主机名。被替换的控制平面会忽略这两个新条目。"
+
+#: ../developer/upgrade-notes.md:157
+msgid "CloudLab servers without SSH host-key checking"
+msgstr "未检查 SSH 主机密钥的 CloudLab 服务器"
+
+#: ../developer/upgrade-notes.md:159
+msgid ""
+"The control plane now opens SSH to a server only with its host key "
+"checked. A CloudLab server that an earlier build added without host-key "
+"checking, whose Servers page says **SSH host-key checking is disabled for"
+" this CloudLab server**, keeps a reference that this release does not "
+"resolve: every step that reaches its node over SSH fails with "
+"`credential_unavailable` before it connects. Its Host can then be neither"
+" installed nor updated, so it stays on the commit it runs and takes no "
+"new chat."
+msgstr ""
+"现在，控制平面只在检查了服务器的主机密钥之后才通过 SSH 连接它。早期构建添加 CloudLab 服务器时如果没有开启主机密钥检查，这台服务器的"
+" Servers 页面会显示 **SSH host-key checking is disabled for this CloudLab "
+"server**。这样的服务器保存着一个本版本不再解析的引用：凡是要通过 SSH 访问它的节点的步骤，都会在连接之前以 "
+"`credential_unavailable` 失败。于是它上面的 Host 既不能安装也不能更新，会停留在当前运行的提交上，不再接收新对话。"
+
+#: ../developer/upgrade-notes.md:167
+msgid ""
+"Before deploying, add a replacement for each such server with **SSH host-"
+"key checking → Registered by the node at first boot** ([CloudLab nodes "
+"that register their own host keys](operations-compute.md#cloudlab-nodes-"
+"that-register-their-own-host-keys)), and release the old one while the "
+"earlier build still runs. This query lists the servers whose experiments "
+"are still there:"
+msgstr ""
+"部署之前，为每台这样的服务器添加一台替代服务器，选择 **SSH host-key checking → Registered by the "
+"node at first boot**（[自己登记主机密钥的 CloudLab 节点](operations-compute.md"
+"#cloudlab-nodes-that-register-their-own-host-"
+"keys)），并趁早期构建还在运行时释放旧服务器。下面的查询列出实验仍然存在的服务器："
+
+#: ../developer/upgrade-notes.md:181
+msgid ""
+"A release begun after the upgrade still checks first that nothing depends"
+" on the server. It then stops at the scan of the server's node with "
+"`credential_unavailable`, and deletes nothing while the experiment "
+"exists. Delete the experiment in the CloudLab portal, or let it expire, "
+"and retry the release: it finds the experiment gone and completes."
+msgstr ""
+"升级之后才开始的释放仍会先确认没有任何东西依赖这台服务器，然后在扫描服务器节点时以 `credential_unavailable` "
+"停下；只要实验还在，它就什么也不删除。请在 CloudLab 门户中删除这个实验，或者等它过期，然后重试释放：释放会发现实验已经不在，随即完成。"
+
+#: ../developer/upgrade-notes.md:187
+msgid "Requests that span the upgrade"
+msgstr "跨越升级的请求"
+
+#: ../developer/upgrade-notes.md:189
+msgid ""
+"The control plane no longer reads the forms of these requests that "
+"earlier releases sent or issued, so each is refused once around the "
+"upgrade. None of them changes stored data."
+msgstr "早期版本发出或签发的以下几种请求形式，控制平面不再读取，所以升级前后，每种请求都会被拒绝一次。它们都不会改动已存储的数据。"
+
+#: ../developer/upgrade-notes.md:193
+msgid ""
+"**Sign-in.** A browser tab that loaded the web app before the upgrade "
+"names the account in a field the control plane no longer reads, so its "
+"sign-in is refused with 422 until the page is reloaded."
+msgstr ""
+"**登录**。在升级之前加载了 Web 应用的浏览器标签页，会把账号填在控制平面不再读取的字段里，所以在重新加载页面之前，它的登录请求会以 422"
+" 被拒绝。"
+
+#: ../developer/upgrade-notes.md:196
+msgid ""
+"**Retries.** A new conversation or message retried with the same "
+"`Idempotency-Key` across the upgrade is refused with 409, the answer to a"
+" key reused for different content. The first send was accepted and "
+"stands."
+msgstr ""
+"**重试**。在升级前后用同一个 `Idempotency-Key` 重试的新对话或消息会以 409 "
+"被拒绝，这是同一个键被用于不同内容时的响应。第一次发送已被接受，仍然有效。"
+
+#: ../developer/upgrade-notes.md:199
+msgid ""
+"**Next pages.** A next-page cursor of the conversation list or of a "
+"conversation search issued before the upgrade is refused. Loading the "
+"list again starts from its first page."
+msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
+
+#: ../developer/upgrade-notes.md:202
+msgid ""
+"**Profiling samples.** While operation profiling collects, each record a "
+"host of the previous release delivers is refused with 422, and the host "
+"drops that sample. Stop collection for the rollout to keep the samples "
+"whole."
+msgstr ""
+"**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
+"被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
+
+#: ../developer/upgrade-notes.md:206
+msgid "The tunnel firewall on the control-plane machine"
+msgstr "控制平面机器上的隧道防火墙"
+
+#: ../developer/upgrade-notes.md:208
+msgid ""
+"Server setup installs the `ip cloud_agent_tunnels` firewall table on the "
+"control-plane machine before it authorizes any tunnel key ([Automatic "
+"setup](operations-compute.md#automatic-setup)). A machine whose setups "
+"were all prepared by earlier builds has no table until a setup is "
+"prepared there again. After upgrading, prepare one, then check that `sudo"
+" nft list table ip cloud_agent_tunnels` shows the table."
+msgstr ""
+"服务器设置在授权任何隧道密钥之前，会先在控制平面机器上安装防火墙表 `ip cloud_agent_tunnels`（[自动安装"
+"](operations-compute.md#automatic-"
+"setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
+"`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
+
+#: ../developer/upgrade-notes.md:215
+msgid "Records stored by earlier builds"
+msgstr "早期构建存储的记录"
+
+#: ../developer/upgrade-notes.md:217
+msgid ""
+"The web app reads only the forms of records that current builds store. "
+"Older records still open, with less detail:"
+msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
+
+#: ../developer/upgrade-notes.md:220
+msgid ""
+"**Trajectories.** A Codex event stored without the mark that names its "
+"protocol shows as a raw step, and a Claude progress counter that a run "
+"kept as a diagnostic shows as a step of its own."
+msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
+
+#: ../developer/upgrade-notes.md:223
+msgid ""
+"**Audit log.** A sandbox archive settings change recorded without the "
+"settings before and after it reads *Changed sandbox archive settings*."
+msgstr ""
+"**审计日志**。记录沙箱归档设置的变更时，如果没有记下变更前后的设置，这条记录会显示为 *Changed sandbox archive "
+"settings*。"
+
+#: ../developer/upgrade-notes.md:226
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:97
+#: ../developer/upgrade-notes.md:228
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:99
+#: ../developer/upgrade-notes.md:230
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:102
+#: ../developer/upgrade-notes.md:233
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:103
+#: ../developer/upgrade-notes.md:234
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:106
+#: ../developer/upgrade-notes.md:237
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
 
