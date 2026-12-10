@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type Ref, type SyntheticEvent } from 'react';
 
 import type {
   BlockedReason,
@@ -16,6 +16,19 @@ export const buttonClass = 'ui-button ui-button-secondary min-h-11';
 export const primaryClass = 'ui-button ui-button-primary min-h-11';
 export const dangerClass =
   'ui-button min-h-11 border border-status-error/25 bg-status-error/10 text-status-error hover:bg-status-error/20';
+
+/**
+ * A form's `onInvalid`: open each collapsed section around a control the
+ * browser refuses. A control inside a closed `<details>` cannot be focused, so
+ * the browser would show no message and the submit would silently do nothing.
+ */
+export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
+  let section = event.target instanceof Element ? event.target.closest('details') : null;
+  while (section) {
+    section.open = true;
+    section = section.parentElement?.closest('details') ?? null;
+  }
+}
 
 export function Panel({
   title,
