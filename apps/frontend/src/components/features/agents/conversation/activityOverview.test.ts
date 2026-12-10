@@ -106,7 +106,7 @@ describe('task overview', () => {
     ).toMatchObject([{ id: '9', subject: 'Run checks', status: undefined }]);
   });
 
-  it('prefers the recorded structured result over a legacy text acknowledgement', () => {
+  it('prefers the recorded structured result over the text acknowledgement', () => {
     expect(
       buildActivityOverview([
         tool(

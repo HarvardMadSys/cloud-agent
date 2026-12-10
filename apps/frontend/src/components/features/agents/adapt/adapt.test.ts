@@ -199,7 +199,8 @@ describe('toDisplayEvent', () => {
     expect(
       toDisplayEvent(
         event(1, 'raw', {
-          text: '{"type":"system","subtype":"thinking_tokens","estimated_tokens":1}',
+          text: '{"type":"system","subtype":"future_counter","count":1}',
+          reason: "unclassified system subtype 'future_counter'",
         }),
       ),
     ).toBeNull();
@@ -600,37 +601,6 @@ describe('recorded reasoning', () => {
     ]);
     expect(rows).toHaveLength(3);
   });
-
-  it('joins historical deltas only when the same attempt recorded their native owner', () => {
-    const historical = (id: number, attemptId: number) =>
-      event(
-        id,
-        'raw',
-        {
-          text: JSON.stringify({
-            method: 'item/reasoning/summaryTextDelta',
-            params: { itemId: 'r', delta: 'Partial ' },
-          }),
-        },
-        attemptId,
-      );
-    const rows = toDisplayJob(JOB, {
-      events: [
-        historical(1, 1),
-        historical(2, 2),
-        event(3, 'thinking', { native_item_id: 'r', text: 'Complete.' }, 2),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      {
-        kind: 'thinking',
-        text: 'Complete.',
-        reasoningBlocks: [{ channel: 'summary', text: 'Complete.' }],
-        sourceEventId: 2,
-        attemptNo: 2,
-      },
-    ]);
-  });
 });
 
 describe('toDisplayJob', () => {
@@ -718,10 +688,9 @@ describe('toDisplayJob', () => {
   });
 
   it('says nothing about a goal on a conversation that has none', () => {
-    // A deployment older than this feature, and every conversation nobody set
-    // a goal on: the transcript must not grow an empty band for either, and a
-    // turn must not carry a goal relationship it does not have. Written out
-    // inline, this object was on every job in the product.
+    // A conversation nobody set a goal on: the transcript must not grow an
+    // empty band, and a turn must not carry a goal relationship it does not
+    // have.
     const job = toDisplayJob(JOB);
     expect(job.goal).toBeUndefined();
     expect(job.goalTurn).toBeUndefined();
@@ -916,7 +885,7 @@ describe('toDisplayJob', () => {
     expect(job.attempts[1].telemetry).toBeUndefined();
   });
 
-  it('never uses top-level fallback when a modern server reports no summaries', () => {
+  it("takes attempt telemetry only from attempt summaries, never from the turn's totals", () => {
     const job = toDisplayJob(
       { ...JOB, attempt_telemetry: [], duration_ms: 3_000 },
       { events: [event(1, 'message')] },
@@ -1576,7 +1545,7 @@ describe('lifecycle noise', () => {
   };
 
   it('does not render an unknown phase as a completed milestone', () => {
-    // The staging run stored 408 of these; each one was drawn with a ✓.
+    // A runtime progress counter, which can arrive hundreds of times a turn.
     const { text, milestone } = lifecyclePhaseLabel('thinking_tokens');
     expect(milestone).toBe(false);
     expect(text).toBe('thinking tokens');

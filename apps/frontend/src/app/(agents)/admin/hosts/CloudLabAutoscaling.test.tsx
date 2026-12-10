@@ -342,7 +342,7 @@ describe('CloudLab auto-scaling panel', () => {
     });
   });
 
-  it('uses catalog preferences for older policies without marking the form edited', async () => {
+  it('uses catalog preferences for a policy without node types without marking the form edited', async () => {
     const current = autoscaling();
     delete current.policy.configuration.node_types;
     delete current.policy.configuration.node_type_binding;
@@ -583,7 +583,7 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByText(/Select at least 2 available deployment profiles/)).toBeInTheDocument();
   });
 
-  it('pauses a legacy enabled pool with degraded credentials without adding inherited defaults', async () => {
+  it('pauses an enabled pool without node types with degraded credentials without adding inherited defaults', async () => {
     const active = autoscaling();
     active.policy.enabled = true;
     delete active.policy.configuration.node_types;
@@ -622,7 +622,7 @@ describe('CloudLab auto-scaling panel', () => {
     );
   });
 
-  it('requires verified credentials when preferences are edited while pausing a legacy pool', async () => {
+  it('requires verified credentials when preferences are edited while pausing a pool without node types', async () => {
     const active = autoscaling();
     active.policy.enabled = true;
     delete active.policy.configuration.node_types;

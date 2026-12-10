@@ -144,8 +144,11 @@ export interface TurnCpuResourcesApi {
   status: ResourceMetricStatus;
   method: 'live_and_exit_task_counters';
   usec: number | null;
-  /** Sandbox CPU quota in cores captured for this window; absent when none was captured. */
-  capacity_cores?: number | null;
+  /**
+   * Sandbox CPU quota in cores captured for this window; null when the
+   * sandbox has no CPU quota or it could not be read.
+   */
+  capacity_cores: number | null;
   reason_codes: TurnResourceReasonCode[];
 }
 

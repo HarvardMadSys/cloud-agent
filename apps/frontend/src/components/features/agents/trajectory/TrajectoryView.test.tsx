@@ -96,7 +96,8 @@ describe('TrajectoryView', () => {
         id: 1,
         event_type: 'raw',
         payload: {
-          text: JSON.stringify({
+          protocol: 'codex-app-server',
+          notification: {
             method: 'item/completed',
             params: {
               item: {
@@ -105,7 +106,7 @@ describe('TrajectoryView', () => {
                 content: [{ type: 'text', text: 'Summarize this repo' }],
               },
             },
-          }),
+          },
         },
       }),
       event({
@@ -167,7 +168,8 @@ describe('TrajectoryView', () => {
         id: index + 10,
         event_type: 'raw',
         payload: {
-          text: JSON.stringify({ method: 'item/agentMessage/delta', params: { delta: 'x' } }),
+          protocol: 'codex-app-server',
+          notification: { method: 'item/agentMessage/delta', params: { delta: 'x' } },
         },
       }),
     );
@@ -180,27 +182,6 @@ describe('TrajectoryView', () => {
     ).toHaveLength(2);
     expect(screen.getByText('Bash')).toBeInTheDocument();
     expect(screen.getByText('the build passes')).toBeInTheDocument();
-  });
-
-  it('keeps Claude counters out of the Other lane and out of the step list', () => {
-    const counters = [10, 11].map((id) =>
-      event({
-        id,
-        event_type: 'raw',
-        payload: {
-          text: JSON.stringify({
-            type: 'system',
-            subtype: 'thinking_tokens',
-            estimated_tokens: id,
-          }),
-          reason: "unclassified system subtype 'thinking_tokens'",
-        },
-      }),
-    );
-    render(<Harness events={[...counters, ...EVENTS]} />);
-    expect(screen.getByText('2 steps')).toBeInTheDocument();
-    expect(screen.queryByText('Other')).not.toBeInTheDocument();
-    expect(screen.queryByText('runtime')).not.toBeInTheDocument();
   });
 
   it('lists every stored event as a step, including the one chat folds away', () => {

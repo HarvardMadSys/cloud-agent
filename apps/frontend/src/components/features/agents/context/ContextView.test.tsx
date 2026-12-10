@@ -186,8 +186,9 @@ function view(overrides: Partial<ThreadContextApi> = {}): ThreadContextApi {
       unparsed_raw: 0,
     },
     category_keys: [],
+    tokens: null,
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
     ...overrides,
@@ -525,7 +526,7 @@ describe('ContextView', () => {
         copied: false,
       },
     ];
-    data.event_counts = { compaction: 1 };
+    data.event_counts = { ...data.event_counts, compaction: 1 };
     vi.mocked(getAgentThreadContext).mockResolvedValue(data);
     show();
     const events = await vi.waitFor(() => card('Context events'));
@@ -551,7 +552,7 @@ describe('ContextView', () => {
     data.latest = { ...data.latest!, point: data.requests[259] };
     data.peak = data.requests[259];
     data.events = [];
-    data.event_counts = { compaction: 1 };
+    data.event_counts = { ...data.event_counts, compaction: 1 };
     data.compactions = [
       {
         job_id: 't3',

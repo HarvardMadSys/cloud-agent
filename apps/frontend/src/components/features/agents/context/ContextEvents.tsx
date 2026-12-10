@@ -88,11 +88,11 @@ export function ContextEvents({
   const counts = {
     ...view.event_counts,
     // A compaction no listed event carries is counted too.
-    compaction: Math.max(view.event_counts.compaction ?? 0, merged.compactions),
+    compaction: Math.max(view.event_counts.compaction, merged.compactions),
   };
   const shown = filterEvents(merged.items, kind);
   const drawn = all ? shown : shown.slice(-FIRST_EVENTS);
-  const total = CONTEXT_EVENT_KINDS.reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+  const total = CONTEXT_EVENT_KINDS.reduce((sum, key) => sum + counts[key], 0);
   return (
     <DashCard title={t('context.events')}>
       <p className="text-xs text-muted">{t('context.events.note')}</p>
@@ -110,7 +110,7 @@ export function ContextEvents({
               aria-hidden="true"
               className={`mr-1 inline-block h-2 w-2 rounded-full ${KIND_MARK[key]}`}
             />
-            {t(KIND_LABEL[key])} {(counts[key] ?? 0).toLocaleString(locale)}
+            {t(KIND_LABEL[key])} {counts[key].toLocaleString(locale)}
           </Chip>
         ))}
       </div>

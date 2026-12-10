@@ -427,7 +427,7 @@ describe('average CPU usage', () => {
       { state: 'interrupted' },
       { cpu: { ...turn.cpu, status: 'partial' } },
       { cpu: { ...turn.cpu, status: 'unavailable', usec: null } },
-      ...[undefined, null, 0, -1, Infinity, NaN].map((capacity_cores) => ({
+      ...[null, 0, -1, Infinity, NaN].map((capacity_cores) => ({
         cpu: { ...turn.cpu, capacity_cores },
       })),
       ...[null, -1, Infinity, NaN, 1_000_000_000].map((usec) => ({ cpu: { ...turn.cpu, usec } })),

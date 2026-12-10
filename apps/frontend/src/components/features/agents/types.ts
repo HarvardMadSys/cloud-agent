@@ -322,7 +322,7 @@ export interface AgentJob {
   pinnedAt?: string | null;
   archivedAt?: string | null;
   title: string;
-  /** Complete current-turn prompt. Older fixtures may only have `title`. */
+  /** Complete current-turn prompt; a fixture may set only `title`. */
   prompt?: string;
   state: AgentJobState;
   /** A cancelled live turn must no longer request an answer or approval. */

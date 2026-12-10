@@ -225,9 +225,10 @@ export interface ThreadContextApi {
   coverage: ContextCoverageApi;
   /** Order of every point's `categories`. */
   category_keys: string[];
-  tokens?: SessionTokensApi | null;
+  tokens: SessionTokensApi | null;
   events: ContextEventApi[];
-  event_counts: Partial<Record<ContextEventKind, number>>;
+  /** Every kind's count, zero included. */
+  event_counts: Record<ContextEventKind, number>;
   events_omitted: number;
   event_capabilities: EventCapabilityApi[];
 }

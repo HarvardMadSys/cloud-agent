@@ -315,8 +315,8 @@ const SENTENCES: Record<string, Sentence> = {
     return table ? `Queried database table ${table}` : 'Queried the database';
   },
   'agent.sandbox_archive_settings.set': (details) => {
-    const previous = flag(record(details.old_settings).enabled) ?? flag(details.old_enabled);
-    const next = flag(record(details.new_settings).enabled) ?? flag(details.new_enabled);
+    const previous = flag(record(details.old_settings).enabled);
+    const next = flag(record(details.new_settings).enabled);
     if (previous !== null && next !== null && previous !== next) {
       return next ? 'Enabled sandbox archives' : 'Disabled sandbox archives';
     }

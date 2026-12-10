@@ -304,7 +304,7 @@ describe('compactions in the events', () => {
     const unlisted = {
       ...view(),
       events: [],
-      event_counts: {},
+      event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
       events_omitted: 0,
       requests: REQUESTS,
       compactions: [

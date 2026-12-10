@@ -17,6 +17,11 @@ function event(
   } as AgentThreadEventApi;
 }
 
+/** The `raw` payload the host stores for a Codex app-server notification. */
+function codexPayload(notification: Record<string, unknown>) {
+  return { text: JSON.stringify(notification), protocol: 'codex-app-server', notification };
+}
+
 const idle = { isAttemptActive: () => false };
 
 describe('buildTrajectorySteps', () => {
@@ -808,7 +813,7 @@ describe('buildTrajectorySteps', () => {
     expect(steps.some((step) => step.streaming)).toBe(false);
   });
 
-  it('counts hundreds of Codex streaming notifications as one inspectable log', () => {
+  it('counts hundreds of Codex progress notifications as one inspectable log', () => {
     const notifications = Array.from({ length: 400 }, (_, index) =>
       event({
         id: index + 1,
@@ -816,9 +821,9 @@ describe('buildTrajectorySteps', () => {
         turn_no: 1,
         event_type: 'raw',
         payload: {
-          text: JSON.stringify({
-            method: 'item/agentMessage/delta',
-            params: { itemId: 'message-a', delta: `fragment ${index}` },
+          ...codexPayload({
+            method: 'item/mcpToolCall/progress',
+            params: { itemId: 'lookup', message: `progress ${index}` },
           }),
           ...(index === 399 ? { truncated: true } : {}),
         },
@@ -874,9 +879,10 @@ describe('buildTrajectorySteps', () => {
         attempt_id,
         turn_no: 1,
         event_type: 'raw',
-        payload: {
-          text: '{"method":"thread/status/changed","params":{"status":{"type":"active"}}}',
-        },
+        payload: codexPayload({
+          method: 'thread/status/changed',
+          params: { status: { type: 'active' } },
+        }),
       });
     const [before] = buildTrajectorySteps([notification(2)]);
     const steps = buildTrajectorySteps([
@@ -911,7 +917,7 @@ describe('buildTrajectorySteps', () => {
         job_id: 'a',
         turn_no: 1,
         event_type: 'raw',
-        payload: { text: JSON.stringify({ method, params }) },
+        payload: codexPayload({ method, params }),
       }),
     ]);
     expect(step.diagnostic).toBe(true);
@@ -919,19 +925,23 @@ describe('buildTrajectorySteps', () => {
   });
 
   it.each([
-    'plain output from a raw-only runtime',
-    '{"method":"item/agentMessage/delta","params":',
-    '{"method":"future/notification","params":{}}',
-    '{"method":"item/completed","params":{"item":{"type":"fileChange"}}}',
-    '{"method":"item/started","params":{"item":{"type":"futureTool"}}}',
-    '{"method":"item/agentMessage/delta","id":1,"params":{}}',
-    '{"method":"configWarning","params":{"summary":"Missing bubblewrap"}}',
-    '{"method":"warning","params":{"message":"Model metadata not found"}}',
-    '{"method":"error","params":{"error":{"message":"Disconnected"}}}',
-    '{"method":"thread/status/changed","params":{"status":{"type":"error"}}}',
-    '{"method":"item/updated","params":{"item":{"type":"mcpToolCall","error":"Failed"}}}',
-  ])('keeps warnings, errors and unrecognized raw records visible: %s', (text) => {
-    const source = event({ id: 1, job_id: 'a', turn_no: 1, event_type: 'raw', payload: { text } });
+    // Text another runtime stored is never read as a Codex notification.
+    ...['plain output from a raw-only runtime', '{"method":"thread/started","params":{}}'].map(
+      (text) => [text, { text }] as const,
+    ),
+    ...[
+      '{"method":"future/notification","params":{}}',
+      '{"method":"item/completed","params":{"item":{"type":"fileChange"}}}',
+      '{"method":"item/started","params":{"item":{"type":"futureTool"}}}',
+      '{"method":"item/agentMessage/delta","id":1,"params":{}}',
+      '{"method":"configWarning","params":{"summary":"Missing bubblewrap"}}',
+      '{"method":"warning","params":{"message":"Model metadata not found"}}',
+      '{"method":"error","params":{"error":{"message":"Disconnected"}}}',
+      '{"method":"thread/status/changed","params":{"status":{"type":"error"}}}',
+      '{"method":"item/updated","params":{"item":{"type":"mcpToolCall","error":"Failed"}}}',
+    ].map((line) => [line, codexPayload(JSON.parse(line) as Record<string, unknown>)] as const),
+  ])('keeps warnings, errors and unrecognized raw records visible: %s', (_, payload) => {
+    const source = event({ id: 1, job_id: 'a', turn_no: 1, event_type: 'raw', payload });
     const [step] = buildTrajectorySteps([source]);
     expect(step.diagnostic).toBeUndefined();
     expect(step.sourceEvents).toEqual([source]);
@@ -944,18 +954,17 @@ describe('buildTrajectorySteps', () => {
         job_id: 'a',
         turn_no: 1,
         event_type: 'raw',
-        payload: {
-          text: '{"method":"configWarning","params":{"summary":"Missing bubblewrap"}}',
-        },
+        payload: codexPayload({
+          method: 'configWarning',
+          params: { summary: 'Missing bubblewrap' },
+        }),
       }),
       event({
         id: 2,
         job_id: 'a',
         turn_no: 1,
         event_type: 'raw',
-        payload: {
-          text: '{"method":"error","params":{"message":"Disconnected"}}',
-        },
+        payload: codexPayload({ method: 'error', params: { message: 'Disconnected' } }),
       }),
     ]);
     expect(steps[0].label).toBe('configWarning');
