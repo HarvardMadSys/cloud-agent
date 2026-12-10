@@ -5,7 +5,8 @@ The first personal environment saved for a repository becomes its default, and
 the owner's remaining personal environments for the repository. With none left
 the repository has no default, and the next personal environment created for it
 becomes the default, as the first one did. Removing a team's environment clears
-the defaults that name it: the team never chooses for its members.
+the defaults that name it: the team never chooses for its members. A personal
+copy is saved for the first time too, and follows the same rule.
 """
 
 from __future__ import annotations
@@ -35,6 +36,12 @@ async def _default(store, owner="alice"):
 
 async def _remove(store, environment, owner="alice"):
     await store.environments.archive_environment(owner, environment["id"], environment["revision"])
+
+
+async def _copy(store, source, name, *, team_id=None):
+    return await store.environments.copy_environment(
+        "alice", source["id"], repo=REPO, name=name, revision=source["revision"], team_id=team_id
+    )
 
 
 async def test_removing_the_default_hands_it_to_the_first_remaining_environment(job_store):
@@ -96,3 +103,30 @@ async def test_removing_a_teams_environment_never_chooses_a_members_own(job_stor
     assert await _default(job_store, "bob") == ([], {3})
     await _save(job_store, owner="bob", name="Bob's next")
     assert await _default(job_store, "bob") == (["Bob's next"], {4})
+
+
+async def test_a_copy_becomes_the_default_of_a_repository_that_has_none(job_store):
+    elsewhere = await _save(job_store, repo="org/other", name="Elsewhere")
+    # A repository the owner never had an environment for.
+    copied = await _copy(job_store, elsewhere, "Copied")
+    assert await _default(job_store) == (["Copied"], {1})
+    # One that has a default keeps it.
+    again = await _copy(job_store, elsewhere, "Copied again")
+    assert await _default(job_store) == (["Copied"], {1})
+
+    # And one whose default was cleared, its environments all removed.
+    await _remove(job_store, copied)
+    await _remove(job_store, again)
+    assert await _default(job_store) == ([], set())
+    await _copy(job_store, elsewhere, "Copied last")
+    assert await _default(job_store) == (["Copied last"], {4})
+
+
+async def test_a_copy_for_a_team_chooses_no_ones_default(job_store):
+    team = await new_team(job_store)
+    await join(job_store, team.id, "bob")
+    elsewhere = await _save(job_store, repo="org/other", name="Elsewhere")
+
+    await _copy(job_store, elsewhere, "Team copy", team_id=team.id)
+    assert await _default(job_store) == ([], {0})
+    assert await _default(job_store, "bob") == ([], {0})

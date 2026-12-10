@@ -52,6 +52,30 @@ class EditsMixin(EnvironmentRepositoryBase):
             json.dumps({"name": row.get("name"), "repo": row.get("repo"), **details}),
         )
 
+    @staticmethod
+    async def _default_first_save(
+        conn: Any, user_id: str, repo: str, environment_id: str, *, created: bool
+    ) -> None:
+        """Make a personal environment's first save its repository's default, if it has none.
+
+        A new environment and a copy are first saves; an edit only fills a
+        repository that has no default row at all. A cleared default (its
+        environment removed) is none: its row stays, holding NULL and the
+        revision that a change of default is compared against. Only personal
+        environments come here: a team's never changes its members' choices.
+        """
+        await conn.execute(
+            "INSERT INTO agent_repository_environment_defaults AS d"
+            "(user_id,repo,environment_id) VALUES($1,$2,$3) "
+            "ON CONFLICT(user_id,repo) DO UPDATE SET "
+            "environment_id=EXCLUDED.environment_id,revision=d.revision+1 "
+            "WHERE d.environment_id IS NULL AND $4",
+            user_id,
+            repo,
+            environment_id,
+            created,
+        )
+
     async def _environment_check_merged(
         self,
         conn: Any,
@@ -258,21 +282,9 @@ class EditsMixin(EnvironmentRepositoryBase):
                 )
                 # A personal environment's first save becomes its repository's
                 # default when the repository has none; a team's never changes
-                # its members' own choices. A cleared default (its environment
-                # removed) is none: its row stays, holding NULL and the
-                # revision that a change of default is compared against.
+                # its members' own choices.
                 if repo is not None and row["team_id"] is None:
-                    await conn.execute(
-                        "INSERT INTO agent_repository_environment_defaults AS d"
-                        "(user_id,repo,environment_id) VALUES($1,$2,$3) "
-                        "ON CONFLICT(user_id,repo) DO UPDATE SET "
-                        "environment_id=EXCLUDED.environment_id,revision=d.revision+1 "
-                        "WHERE d.environment_id IS NULL AND $4",
-                        user_id,
-                        repo,
-                        row["id"],
-                        created,
-                    )
+                    await self._default_first_save(conn, user_id, repo, row["id"], created=created)
                 return await self._environment_publish(
                     conn, {**row, "name": name}, scripts, list(values.values()), changes
                 )
@@ -446,6 +458,10 @@ class EditsMixin(EnvironmentRepositoryBase):
             await self._team_environment_audit(
                 conn, row, user_id, "environment_created", copied_from=environment_id
             )
+            # A personal copy is a first save like any other: it becomes the
+            # repository's default when the repository has none.
+            if team_id is None:
+                await self._default_first_save(conn, user_id, repo, row["id"], created=True)
             return await self._environment_publish(
                 conn, row, _json(version["document"]), values, [{"operation": "copy"}]
             )
