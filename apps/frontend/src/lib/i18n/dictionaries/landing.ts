@@ -33,8 +33,9 @@ export const landingEn = {
   'landing.demoLabel':
     'The Cloud Agent workspace: a task list, a conversation with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
-  'landing.agentsTitle': 'Familiar agents. A new place to work.',
-  'landing.agentsDetail': 'Real CLIs, with their own tools and sessions.',
+  'landing.agentsTitle': 'Five agents. One memory.',
+  'landing.agentsDetail':
+    'Real CLIs, with their own tools and sessions. A rule one saves, all five follow.',
   'landing.continueEyebrow': 'Start from anywhere',
   'landing.continueTitleLead': 'Close the tab.',
   'landing.continueTitleTail': 'Keep the sandbox.',
@@ -60,14 +61,13 @@ export const landingEn = {
   'landing.sharedFiles': 'Shared files',
   'landing.sharedRepo': 'Shared Git repo',
   'landing.ownAgent': 'Its own agent',
-  'landing.learnEyebrow': 'Gets better with every task',
   'landing.learnTitleLead': 'Say it once.',
   'landing.learnTitleTail': 'It remembers.',
   'landing.learnLede':
-    'Agents carry your rules into every request. Drafts become full prompts, and your portrait shows how to prompt better.',
+    'Agents save your rules as memories and keep them current. Every later task starts with them, whichever of the five agents runs it.',
   'landing.learnMemory': 'Memory it manages itself',
   'landing.learnMemoryDetail':
-    'Claude Code, Codex, pi, OpenCode and Kilo Code save lasting rules as you work, and every later task follows them. You can edit, delete or restore any of them.',
+    'As you work, agents save lasting rules, update them instead of adding near-duplicates, and retire the least recently used when space runs out. You can edit, delete or restore any of them.',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnMemoryRule2': 'Reply in Chinese',
   'landing.learnMemoryRule3': 'Use pnpm, not npm',
@@ -85,9 +85,13 @@ export const landingEn = {
   'landing.learnPromptRewrite': 'Rewrite prompt',
   'landing.learnPromptObjective': 'Objective',
   'landing.learnPromptCriteria': 'Success criteria',
+  'landing.agentabilityTitleLead': 'Get better at',
+  'landing.agentabilityTitleTail': 'directing agents.',
+  'landing.agentabilityLede':
+    'Agents do their best work on complete requests. Drawing on lessons from Harvard CS2680, your portrait shows what yours leave out.',
   'landing.learnPortrait': 'A portrait to improve your agentability',
   'landing.learnPortraitDetail':
-    'Your homepage portrait shows the areas you work in. Automatic feedback on your recent requests says what to add next time, to help you get better at directing agents.',
+    'Your homepage portrait shows the areas you work in. Feedback on your recent requests says what to add next time, such as a success check or steps to reproduce a failure.',
   'landing.learnPortraitArea1': 'Testing',
   'landing.learnPortraitArea2': 'Backend and APIs',
   'landing.learnPortraitTip': 'Make success explicit',

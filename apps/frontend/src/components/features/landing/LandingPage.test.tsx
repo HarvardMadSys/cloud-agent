@@ -98,20 +98,24 @@ describe('the signed-out home page', () => {
     const agents = screen.getByRole('region', { name: 'Supported agents' });
     for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
       expect(within(agents).getByText(name)).toBeInTheDocument();
+    // What sets the list apart: the agents share one memory.
+    expect(agents).toHaveTextContent('Five agents. One memory.');
   });
 
-  it('shows what agents learn, the sandbox you come back to, and what is free', async () => {
+  it('gives each feature the hero names a section, then the sandbox and what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const learn = screen.getByRole('region', { name: /Say it once/ });
-    for (const name of [
-      'Memory it manages itself',
-      'Your memories, in every request',
-      'A draft becomes a full prompt',
-      'A portrait to improve your agentability',
-    ])
-      expect(within(learn).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    const memory = screen.getByRole('region', { name: /Say it once/ });
+    expect(memory).toHaveTextContent('01 / Auto-memory');
+    for (const name of ['Memory it manages itself', 'Your memories, in every request'])
+      expect(within(memory).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    const agentability = screen.getByRole('region', { name: /directing agents/ });
+    expect(agentability).toHaveTextContent('02 / Agentability');
+    for (const name of ['A portrait to improve your agentability', 'A draft becomes a full prompt'])
+      expect(within(agentability).getByRole('heading', { level: 3, name })).toBeInTheDocument();
+    // The portrait's lessons come from the course the hero credits.
+    expect(agentability).toHaveTextContent('Drawing on lessons from Harvard CS2680');
     expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
       'from any device',
     );
@@ -122,11 +126,11 @@ describe('the signed-out home page', () => {
     expect(free).toHaveTextContent('Where the deployment provides models');
   });
 
-  it('leads with what agents learn, then the sandbox, then what is free', async () => {
+  it('leads with what agents learn and how you get better, then the sandbox, then what is free', async () => {
     render(<LandingPage />);
     await advance(0);
 
-    const order = [/Say it once/, /Keep the sandbox/, /Free sandboxes/];
+    const order = [/Say it once/, /directing agents/, /Keep the sandbox/, /Free sandboxes/];
     const regions = screen.getAllByRole('region');
     const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
     expect(places.every((place) => place >= 0)).toBe(true);
@@ -222,6 +226,10 @@ describe('the signed-out home page', () => {
     );
     expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
+    expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
+    expect(screen.getByRole('region', { name: '支持的 Agent' })).toHaveTextContent(
+      '五个 Agent，共用一份记忆。',
+    );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
   });
 
