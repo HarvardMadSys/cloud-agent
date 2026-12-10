@@ -44,6 +44,7 @@ from cloud_agent.api._owner_auth import (
 )
 from cloud_agent.api._workspace_access import (
     _TERMINAL_ID_PATTERN,
+    _require_workspace_sandbox,
     _require_workspace_started,
     _sandbox_manager_for_job,
     _terminal_control_manager,
@@ -152,9 +153,7 @@ async def _require_mutable_workspace_ready(
     *, job: dict[str, Any], store: SandboxRepository
 ) -> None:
     """Fence retained mutations through the durable thread-wide barrier."""
-    _require_workspace_started(job)
-    if job.get("thread_sandbox") is None:
-        raise _workspace_not_ready()
+    _require_workspace_sandbox(job)
     thread_id = job.get("thread_id")
     if not thread_id or not await store.thread_workspace_ready(thread_id=str(thread_id)):
         raise _workspace_not_ready()
@@ -431,7 +430,7 @@ async def get_agent_job_workspace_file(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
 
-    _require_workspace_started(job)
+    _require_workspace_sandbox(job)
     candidates = frozenset(FILE_CANDIDATES if safe_path else (FILES_LIST,))
     scope = root_scope(FILES_LIST, job, service=ROUTE_FILES, candidates=candidates)
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
@@ -577,7 +576,7 @@ async def _workspace_sandbox_manager(
     await _require_workspace_entitlement(
         job=job, user=user, store=job_store, app_credentials=app_credentials
     )
-    _require_workspace_started(job)
+    _require_workspace_sandbox(job)
     sandbox_manager = await _sandbox_manager_for_job(job_store, job)
     if sandbox_manager is None:
         raise typed_error(409, "workspace_unavailable", "This chat has no owning sandbox manager.")

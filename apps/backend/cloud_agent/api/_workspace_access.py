@@ -169,3 +169,16 @@ def _require_workspace_started(job: dict[str, Any]) -> None:
             "This chat never started a workspace: none of its turns ran. "
             "Send a message to start one.",
         )
+
+
+def _require_workspace_sandbox(job: dict[str, Any]) -> None:
+    """Refuse a workspace request of a chat that has no sandbox yet.
+
+    One that never started a workspace is told so
+    (:func:`_require_workspace_started`). One whose turn is still waiting for
+    its sandbox is answered as its Terminal is, not ready yet, rather than
+    that it has no sandbox manager: no host has taken the turn so far.
+    """
+    _require_workspace_started(job)
+    if job.get("thread_sandbox") is None:
+        raise _workspace_not_ready()

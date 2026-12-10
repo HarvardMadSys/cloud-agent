@@ -5,7 +5,8 @@ while still queued, or refused before any host took it, a chat has none, and
 nothing will make one until a new message is sent. Every workspace request
 then answers that, not that the workspace is locked while the agent prepares
 it or that the chat has no sandbox manager. A chat whose turn is still queued
-is waiting for its sandbox, and keeps its answers.
+is waiting for its sandbox: its Terminal and Files tabs are both answered that
+the workspace is not ready yet.
 """
 
 from __future__ import annotations
@@ -107,3 +108,25 @@ async def test_a_queued_chat_is_still_waiting_for_its_workspace(store: FakeStora
     for response in waiting:
         assert response.status_code == 409
         assert response.json()["detail"]["error"]["type"] == "workspace_not_ready"
+
+
+async def test_a_queued_chat_files_tab_waits_as_its_terminal_does(store: FakeStorage, monkeypatch):
+    """Its Files tab is not told the chat has no sandbox manager: it is not ready yet."""
+    _no_host_took_it(store, monkeypatch)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
+    ) as client:
+        job_id = await _create_job(client)
+        answers = await _workspace_answers(client, job_id)
+
+    terminal = answers.pop("list terminals")
+    assert terminal == (
+        409,
+        {
+            "type": "workspace_not_ready",
+            "message": "The workspace is temporarily locked while the agent prepares or saves it.",
+        },
+    )
+    # The download answers that the chat has no retained workspace yet, as before.
+    assert answers.pop("download")[1]["type"] == "workspace_unavailable"
+    assert answers == dict.fromkeys(answers, terminal)
