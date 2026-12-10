@@ -27189,11 +27189,15 @@
         "type": "object"
       },
       "WorkSuggestion": {
-        "description": "An actionable improvement supported by recent requests.",
+        "description": "An actionable improvement supported by recent requests.\n\nThe text is English. ``count`` is the number its reason gives, so a client\ncan word a suggestion it knows by ``id`` in its reader's language.",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -27212,7 +27216,8 @@
           "id",
           "title",
           "reason",
-          "action"
+          "action",
+          "count"
         ],
         "title": "WorkSuggestion",
         "type": "object"

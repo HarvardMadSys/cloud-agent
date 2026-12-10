@@ -2,7 +2,34 @@
 
 import { useId } from 'react';
 import { useT } from '@/components/providers';
-import type { WorkInsights } from '@/lib/api/insights';
+import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
+import type { Translator } from '@/lib/i18n/translate';
+
+/** The suggestions the server makes, by id, and their keys in `homeSuggestions.ts`. */
+const SUGGESTIONS = new Map<
+  string,
+  'acceptanceChecks' | 'verification' | 'reproduction' | 'reviewScope'
+>([
+  ['acceptance-checks', 'acceptanceChecks'],
+  ['verification', 'verification'],
+  ['reproduction', 'reproduction'],
+  ['review-scope', 'reviewScope'],
+]);
+
+/**
+ * A suggestion in the reader's language. The server words it in English; one
+ * this page does not know yet keeps those words.
+ */
+function worded(suggestion: WorkSuggestion, t: Translator) {
+  const name = SUGGESTIONS.get(suggestion.id);
+  if (!name) return suggestion;
+  const number = suggestion.count === 1 ? 'one' : 'other';
+  return {
+    title: t(`home.suggestion.${name}.title`),
+    reason: t(`home.suggestion.${name}.reason.${number}`, { count: suggestion.count }),
+    action: t(`home.suggestion.${name}.action`),
+  };
+}
 
 const WORK_AREAS = [
   ['backend', 'bg-[#5268A0]', 'M8 5L3 12L8 19M16 5L21 12L16 19M14 4L10 20'],
@@ -82,22 +109,23 @@ export function UserHomeInsights({
         </div>
       ) : view?.suggestions.length ? (
         <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-          {view.suggestions.map((suggestion) => (
-            <li
-              key={suggestion.id}
-              className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs transition-[border-color,box-shadow] hover:border-border-control hover:shadow-sm"
-            >
-              <h3 className="break-words text-sm font-medium text-foreground">
-                {suggestion.title}
-              </h3>
-              <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted">
-                {suggestion.reason}
-              </p>
-              <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-                {suggestion.action}
-              </p>
-            </li>
-          ))}
+          {view.suggestions.map((suggestion) => {
+            const { title, reason, action } = worded(suggestion, t);
+            return (
+              <li
+                key={suggestion.id}
+                className="rounded-xl border border-border bg-surface-raised p-4 shadow-xs transition-[border-color,box-shadow] hover:border-border-control hover:shadow-sm"
+              >
+                <h3 className="break-words text-sm font-medium text-foreground">{title}</h3>
+                <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted">
+                  {reason}
+                </p>
+                <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+                  {action}
+                </p>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="mt-4 rounded-xl border border-dashed border-border-control bg-surface-muted/50 px-4 py-5 text-center text-sm leading-relaxed text-muted">

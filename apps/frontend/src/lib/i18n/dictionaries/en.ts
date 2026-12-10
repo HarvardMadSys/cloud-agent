@@ -6,6 +6,7 @@ import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
+import { homeSuggestionsEn } from './homeSuggestions';
 
 /**
  * The source dictionary.
@@ -356,13 +357,7 @@ export const en = {
   'sidebar.dateOtherYear': '{month}/{day}/{year}',
 
   // ── Homepage profile ────────────────────────────────────────────────────
-  'home.suggestions.title': 'Suggestions for your next request',
-  'home.suggestions.description':
-    'Practical ways to improve your requests, based on your recent activity across projects.',
-  'home.suggestions.loading': 'Loading your suggestions…',
-  'home.suggestions.error': 'Could not load your suggestions. You can still start a task.',
-  'home.suggestions.empty': 'Suggestions will appear when your activity provides enough context.',
-  'home.suggestions.retry': 'Retry suggestions',
+  ...homeSuggestionsEn,
   'home.avatar.title': 'How your avatar is generated',
   'home.avatar.choice':
     'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead. You can change or remove your image in My Settings.',

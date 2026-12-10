@@ -116,6 +116,7 @@ const insights: WorkInsights = {
       title: 'Include a validation command',
       reason: 'Recent tasks often require test fixes.',
       action: 'Add the expected test command to future requests.',
+      count: 2,
     },
   ],
 };
