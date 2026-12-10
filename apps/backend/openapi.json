@@ -35265,7 +35265,7 @@
     },
     "/admin/agent/servers/{allocation_id}": {
       "delete": {
-        "description": "Remove safe local inventory without orphaning provider resources or work.",
+        "description": "Remove safe local inventory without orphaning provider resources or work.\n\nA forced removal is audited as soon as the server ends, and a removal\nrefused after that answers ``server_ended_records_kept``: the server stays\nrecorded as gone, and an ordinary removal finishes once the reason clears.",
         "operationId": "remove_server_admin_agent_servers__allocation_id__delete",
         "parameters": [
           {
@@ -35275,6 +35275,18 @@
             "schema": {
               "title": "Allocation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+              "title": "Force",
+              "type": "boolean"
             }
           },
           {

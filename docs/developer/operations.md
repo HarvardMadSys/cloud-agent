@@ -1737,6 +1737,29 @@ hold the server. The API is `DELETE /admin/agent/servers/<allocation_id>` with
 `DELETE /admin/agent/runner-hosts/<host>` for a host without an allocation. Stop
 an unmanaged host agent first; removal does not touch its machine or files.
 
+A server whose provider cannot confirm its machine is gone, for example because
+the provider now refuses the account's credential, can never be released, so its
+records stay. When you know the machine is gone, use **Force removal**, offered
+under a removal refused for that reason: confirm that the machine is gone and
+choose **Force remove server** (the API adds `?force=true` to the same request).
+Nothing is asked of or released at the provider, so delete anything left there
+yourself.
+
+Cloud Agent records your statement and ends the server as the provider's own
+answer that the machine was terminated would: its waiting operations are
+cancelled, a stopped sandbox its checkpoint covers continues on another server,
+and the sandboxes only the machine held are marked `lost`, failing their chats'
+queued messages with a reason. The records are then removed with the checks
+above, and the Audit log shows the statement as an entry of its own.
+
+Force removal changes nothing while one of the server's hosts reported in the
+last 10 minutes, an operation is running, the server is moving to a replacement
+node, or the default placement pin, a running attempt or a deployment drain
+holds it. If something else still holds the records once the server has ended,
+such as a sandbox deletion still in progress, the server stays recorded as gone
+(_The server is now recorded as gone, but its records were kept_) and an
+ordinary removal finishes once that clears.
+
 #### Sandbox settings
 
 The **Sandbox** tab of **Admin → Settings** holds the sandbox and workspace limits

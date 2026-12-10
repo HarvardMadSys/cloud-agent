@@ -1750,7 +1750,7 @@ def test_a_rollout_fence_with_no_room_left_skips_the_attestation(tmp_path: Path)
 def test_a_hung_storage_probe_is_bounded_on_a_manual_check(tmp_path: Path) -> None:
     """`check` has no rollout fence to borrow, so the per-call bound is it."""
     env = _storage_host(tmp_path, storage_hang=True)
-    _cap_fake_timeout(tmp_path, 1)
+    _cap_fake_timeout(tmp_path, 0)
 
     result = _run(env, "check")
 

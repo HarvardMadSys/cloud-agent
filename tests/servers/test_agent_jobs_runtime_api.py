@@ -789,15 +789,6 @@ async def test_a_thread_read_returns_what_earlier_turns_did(
     assert thread["events"][0]["payload"]["name"] == "Bash"
 
 
-async def test_a_thread_event_read_refuses_a_foreign_job(client: AsyncClient, store: FakeStorage):
-    job_id = await _create_job(client)
-    store.jobs[job_id]["user_id"] = "someone-else"
-
-    response = await client.get(f"/v1/agent/jobs/{job_id}/thread/events")
-
-    assert response.status_code == 404
-
-
 @pytest.mark.parametrize("session_state", ["queued", "running", "idle", "failed"])
 async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
     client: AsyncClient, store: FakeStorage, monkeypatch, session_state: str

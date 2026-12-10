@@ -300,11 +300,40 @@ async def remove_server(
     allocation_id: str,
     request: Request,
     payload: RemoveComputeRequest,
+    force: bool = Query(
+        False,
+        description=(
+            "For a machine its provider cannot confirm gone: record the "
+            "administrator's statement that it is, without asking the provider, "
+            "then remove the server's records. Refused while one of its Hosts "
+            "reported in the last 10 minutes."
+        ),
+    ),
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, bool]:
-    """Remove safe local inventory without orphaning provider resources or work."""
-    await commands.remove_server(allocation_id, expected_revision=payload.expected_revision)
+    """Remove safe local inventory without orphaning provider resources or work.
+
+    A forced removal is audited as soon as the server ends, and a removal
+    refused after that answers ``server_ended_records_kept``: the server stays
+    recorded as gone, and an ordinary removal finishes once the reason clears.
+    """
+    if force:
+        kept_by = await commands.force_remove_server(
+            allocation_id,
+            expected_revision=payload.expected_revision,
+            on_ended=lambda: _audit(
+                request, actor, "server.force_remove", allocation_id=allocation_id
+            ),
+        )
+        if kept_by is not None:
+            raise ComputeRefusal(
+                "server_ended_records_kept",
+                "The server is now recorded as gone, but its records were kept. "
+                + compute_storage_error_message(kept_by),
+            )
+    else:
+        await commands.remove_server(allocation_id, expected_revision=payload.expected_revision)
     await _audit(request, actor, "server.remove", allocation_id=allocation_id)
     return {"removed": True}
 

@@ -18,6 +18,10 @@ configuration, address, credential or provider label.
     has run out (``ComputeReconciler._expired_absence``).
 ``never_created``
     No provider resource was ever named; nothing was read or deleted.
+``administrator_stated_gone``
+    An administrator forced the server's removal, stating its machine gone
+    when its provider could not confirm it (``record_allocation_gone``).
+    Nothing was read from or deleted at the provider.
 
 A not-found or unknown answer is none of these and never completes a release.
 """
@@ -27,6 +31,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
@@ -112,7 +117,7 @@ def recorded_evidence(
     if receipt is not None:
         return receipt
     provider_state = allocation.get("provider_state")
-    if provider_state in {EXPIRED_NOT_FOUND, "delete_acknowledged"}:
+    if provider_state in {EXPIRED_NOT_FOUND, "delete_acknowledged", ADMINISTRATOR_STATED_GONE}:
         source = provider_state
     elif allocation.get("observed_state") == "terminated":
         source = "provider_terminal"

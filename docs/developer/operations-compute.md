@@ -593,8 +593,9 @@ acknowledgement followed by `404` stays pending until the provider confirms.
 The one exception is an experiment its acquisition never saw with a node:
 CloudLab fails one it cannot place and removes it on its own, so after a DELETE
 a `404` lets the acquisition try the next type. Restore access and retry; never
-edit the database to infer deletion. A missing
-experiment counts as `expired_not_found` only ten minutes past a recorded lease
+edit the database to infer deletion. When the machine is gone and access cannot
+be restored, [force the server's removal](operations.md#removing-a-server)
+instead. A missing experiment counts as `expired_not_found` only ten minutes past a recorded lease
 deadline. Renewal continues while retirement waits on retained state, and does
 not clear a manual drain or resource-owned admission holds. The claim
 transaction enforces the last known lease cutoff even if the resource worker
@@ -607,7 +608,7 @@ stops.
 | `Remove now` | Revokes a `removing` Host at once. Its running turns are requeued once, or marked lost if they may already have run; unmoved sandboxes stay on it. |
 | `Forget` | Removes an eligible history record. A `cold` sandbox, waiting in its checkpoint for any Host, does not block it. |
 | `Retire/release` | Releases the whole allocation (for CloudLab, the experiment) and cancels any acquisition or queued upgrade still waiting on it. An autoscaled server's profile returns to the pool once the release is confirmed. Existing SSH has no cloud-destruction capability. |
-| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). |
+| `Remove server` | Deletes the server's records once its resource is released, was never created, or (attached without release) its Hosts are disabled; it calls no provider. An operation still running, confirming a provider call or `unknown` keeps them ([Removing a server](operations.md#removing-a-server)). For a machine its provider cannot confirm gone, force removal ends the server on the administrator's word, releasing nothing, then removes its records. |
 
 A Host held by a deployment drain shows `updating`; one drained through the
 `/drain` API shows `paused` and offers `Resume new work`. There is no separate

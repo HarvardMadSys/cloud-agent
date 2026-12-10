@@ -82,6 +82,11 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         409,
         "Release cloud resources or disable attached hosts before removing this server's records.",
     ),
+    ConflictCode.HOST_STILL_REPORTING: (
+        409,
+        "A Host on this server reported in the last 10 minutes, so its machine is not gone. "
+        "Release the server instead, or stop its host agent and try again later.",
+    ),
     ConflictCode.PLACEMENT_PINNED: (
         409,
         "Choose another default location for new sandboxes first.",
