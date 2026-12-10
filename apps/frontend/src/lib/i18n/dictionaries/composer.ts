@@ -1,7 +1,8 @@
 // A conversation's composer: its send, queue and steer actions, the options
 // that hold its secondary prompt controls, and the To-dos strip above it; and
 // the task page's frame around it: the view switcher, run controls, workspace
-// toggle and tabs, and the line a queued turn shows before it starts.
+// toggle and tabs, the line a queued turn shows before it starts, and what the
+// page says while a task loads or when it cannot.
 
 export const composerEn = {
   'composer.send': 'Send',
@@ -40,4 +41,9 @@ export const composerEn = {
   'jobPage.waitingToStart': 'Waiting to start',
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
+  'jobPage.loading': 'Loading job…',
+  'jobPage.loadFailed': 'Could not load this job',
+  'jobPage.notFound': 'Job not found',
+  'jobPage.notFoundBody': 'It may have been pruned, or the link is stale.',
+  'jobPage.backHome': 'Back to Agents',
 };
