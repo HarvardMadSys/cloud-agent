@@ -16,8 +16,10 @@ export const landingZh: Record<keyof typeof landingEn, string> = {
   'landing.kicker': '为编程 Agent 准备的云端工作空间',
   'landing.titleLead': 'Agent 会学习，',
   'landing.titleAccent': '你也会进步。',
-  'landing.lede':
-    '在云端沙箱里把任务交给编程 Agent。它们会把学到的东西存成记忆，你的画像则告诉你怎样更好地驾驭它们。',
+  'landing.ledeBefore':
+    '在云端沙箱里把任务交给编程 Agent。它们会把学到的东西存成记忆，你的画像则用',
+  'landing.ledeLink': '哈佛 CS2680',
+  'landing.ledeAfter': ' 课程的教学经验，教你更好地驾驭它们。',
   'landing.seeItWork': '看看它怎么工作',
   'landing.flowLabel': '一个任务，从想法到审阅',
   'landing.flow1': '交给它一个任务',

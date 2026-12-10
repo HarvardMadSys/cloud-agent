@@ -82,6 +82,13 @@ describe('the signed-out home page', () => {
     );
     // With no organization configured, the line above the headline says what the product is.
     expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
+    // The lede credits the course the portrait's lessons come from, in a new tab.
+    const course = within(hero).getByRole('link', { name: 'Harvard CS2680' });
+    expect(course).toHaveAttribute('href', 'https://cs2680.com');
+    expect(course).toHaveAttribute('target', '_blank');
+    expect(course.closest('p')).toHaveTextContent(
+      'your portrait teaches you to direct them better, with lessons from Harvard CS2680.',
+    );
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
     );

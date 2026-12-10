@@ -10,6 +10,9 @@ import { useDemoPlayer, type DemoView } from './useDemoPlayer';
 import { usePrefersReducedMotion, useStage } from './useStage';
 import styles from './ProductDemo.module.css';
 
+// The course whose teaching the agentability portrait draws on.
+const COURSE_URL = 'https://cs2680.com';
+
 const FLOW: TranslationKey[] = ['landing.flow1', 'landing.flow2', 'landing.flow3'];
 
 // What the hero leads with. Each example shows one feature, and its captions
@@ -231,7 +234,16 @@ export function LandingHero({
           <span className="text-accent">{t('landing.titleAccent')}</span>
         </h1>
         <p className="mt-4 max-w-[42ch] text-pretty text-base leading-relaxed text-muted">
-          {t('landing.lede')}
+          {t('landing.ledeBefore')}
+          <a
+            href={COURSE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ui-focus-ring whitespace-nowrap rounded-sm text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+          >
+            {t('landing.ledeLink')}
+          </a>
+          {t('landing.ledeAfter')}
         </p>
         <div className="mt-5 flex flex-wrap gap-2.5 sm:mt-6">
           {actions}
