@@ -14,6 +14,7 @@ import {
   type SessionUserApiLike,
 } from '@/lib/api/accounts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { safeReturnTo } from '@/lib/auth/signin';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { AccountField, AccountNotice } from './AccountFrame';
@@ -35,7 +36,33 @@ function useSignedIn() {
   };
 }
 
-function PhoneLogin({ countryCode, siteKey }: { countryCode: string; siteKey?: string | null }) {
+// The refusals a sign-in meets most, said in the page's language like the
+// rest of it; any other one in the server's own words.
+const REFUSALS: Readonly<Record<string, TranslationKey>> = {
+  invalid_credentials: 'login.refused.credentials',
+  rate_limited: 'login.refused.tooMany',
+  email_not_verified: 'login.refused.unverified',
+  account_deleted: 'login.refused.deleted',
+};
+
+function refusal(cause: unknown, t: Translator, maxAccounts?: number): string {
+  if (!(cause instanceof APIError)) return getErrorMessage(cause);
+  if (Object.hasOwn(REFUSALS, cause.code)) return t(REFUSALS[cause.code]);
+  if (cause.code === 'browser_full' && maxAccounts) {
+    return t('accounts.full', { count: maxAccounts });
+  }
+  return getErrorMessage(cause);
+}
+
+function PhoneLogin({
+  countryCode,
+  siteKey,
+  maxAccounts,
+}: {
+  countryCode: string;
+  siteKey?: string | null;
+  maxAccounts?: number;
+}) {
   const t = useT();
   const signedIn = useSignedIn();
   const [phone, setPhone] = useState('');
@@ -49,7 +76,7 @@ function PhoneLogin({ countryCode, siteKey }: { countryCode: string; siteKey?: s
     try {
       signedIn(await loginPhone(phone.trim(), code));
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setError(refusal(cause, t, maxAccounts));
       setBusy(false);
     }
   }
@@ -84,7 +111,13 @@ function ForgotPassword() {
   );
 }
 
-function PasswordLogin({ canResetPassword }: { canResetPassword: boolean }) {
+function PasswordLogin({
+  canResetPassword,
+  maxAccounts,
+}: {
+  canResetPassword: boolean;
+  maxAccounts?: number;
+}) {
   const t = useT();
   const signedIn = useSignedIn();
   const [email, setEmail] = useState('');
@@ -105,7 +138,7 @@ function PasswordLogin({ canResetPassword }: { canResetPassword: boolean }) {
       setPassword('');
       signedIn(user);
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setError(refusal(cause, t, maxAccounts));
       setUnverified(cause instanceof APIError && cause.code === 'email_not_verified');
     } finally {
       submitting.current = false;
@@ -272,11 +305,15 @@ export function LocalLogin({ signupEnabled }: { signupEnabled: boolean }) {
           <PhoneLogin
             countryCode={options?.phone.default_country_code ?? ''}
             siteKey={options?.turnstile_site_key}
+            maxAccounts={options?.max_accounts_per_browser}
           />
           {canResetPassword && <ForgotPassword />}
         </>
       ) : (
-        <PasswordLogin canResetPassword={canResetPassword} />
+        <PasswordLogin
+          canResetPassword={canResetPassword}
+          maxAccounts={options?.max_accounts_per_browser}
+        />
       )}
       {others > 0 && <AccountChooserLink count={others} />}
       {(signupEnabled || options?.phone_signup_enabled) && (
