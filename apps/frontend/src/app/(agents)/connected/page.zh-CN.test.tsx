@@ -133,7 +133,7 @@ it.each([
     vi.mocked(connectGitHub).mockResolvedValue({
       connections: alreadyReaches ? [{ installation_id: 77, account_login: 'acme' }] : [],
       repos: [],
-      install_url: 'https://github.com/apps/freeinference/installations/new?state=own',
+      install_url: 'https://github.com/apps/example-agent/installations/new?state=own',
     } as never);
 
     renderPage();
@@ -141,7 +141,7 @@ it.each([
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: install })).toHaveAttribute(
       'href',
-      'https://github.com/apps/freeinference/installations/new?state=own',
+      'https://github.com/apps/example-agent/installations/new?state=own',
     );
     expect(screen.getByRole('button', { name: '以后再说' })).toBeInTheDocument();
     expect(latinLeft(['GitHub', 'App', 'Agent'])).toEqual([]);
