@@ -2,13 +2,27 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_IDS,
   EXAMPLES,
+  MEMORY_RULE,
+  RULE_COMMAND,
   STAGES,
   frameAfter,
   initialFrame,
   stageBeats,
   stageDuration,
   visibleTerminal,
+  type DemoFrame,
 } from './demoScript';
+
+/** Every frame stage 0 of the example at `index` passes through, in order. */
+function askingFrames(index: number): DemoFrame[] {
+  const frames: DemoFrame[] = [];
+  let frame = frameAfter(EXAMPLES[index], -1, 'kilo');
+  for (const beat of stageBeats(EXAMPLES[index], 0)) {
+    frame = { ...frame, ...beat.patch };
+    frames.push(frame);
+  }
+  return frames;
+}
 
 describe('the home page demo script', () => {
   it.each(EXAMPLES.map((example) => [example.title, example] as const))(
@@ -105,6 +119,54 @@ describe('the home page demo script', () => {
         );
       }
     }
+  });
+
+  it('rewrites a draft into the prompt before anything is sent', () => {
+    const index = EXAMPLES.findIndex((example) => example.draft);
+    const { draft, prompt } = EXAMPLES[index];
+    expect(draft && draft.length).toBeLessThan(prompt.length / 2);
+    const frames = askingFrames(index);
+    const rewritten = frames.findIndex((frame) => frame.rewrite === 'done');
+    // Until the rewrite lands, only the draft is typed, and Send waits for it.
+    for (const frame of frames.slice(0, rewritten)) {
+      expect(draft?.startsWith(frame.typed)).toBe(true);
+      expect(frame.sendPressed).toBe(false);
+    }
+    expect(frames.map((frame) => frame.rewrite)).toEqual(
+      expect.arrayContaining(['pressed', 'busy', 'done']),
+    );
+    expect(frames[rewritten].typed).toBe(prompt);
+    expect(frames.at(-1)).toMatchObject({ typed: prompt, rewrite: 'done', sendPressed: true });
+    // Sent, the composer is ready for the next draft.
+    expect(frameAfter(EXAMPLES[index], 1, 'kilo').rewrite).toBe('idle');
+  });
+
+  it('never rewrites an example typed in full', () => {
+    EXAMPLES.forEach((example, index) => {
+      if (example.draft) return;
+      expect(askingFrames(index).every((frame) => frame.rewrite === 'idle')).toBe(true);
+    });
+  });
+
+  it('saves a rule as a memory first, which every later example follows', () => {
+    const [first, ...later] = EXAMPLES;
+    expect(first.prompt).toContain(RULE_COMMAND);
+    expect(first.steps[0]).toMatchObject({ kind: 'tool', path: 'memory_save', note: MEMORY_RULE });
+    expect(MEMORY_RULE).toContain(RULE_COMMAND);
+    for (const example of [first, ...later])
+      expect(example.steps.at(-1)).toMatchObject({ kind: 'run', path: RULE_COMMAND, tone: 'ok' });
+    // A later prompt never repeats the rule: the memory carries it.
+    for (const example of later) expect(example.prompt).not.toContain(RULE_COMMAND);
+  });
+
+  it('lights the suggestion only while the example that follows it is asked', () => {
+    EXAMPLES.forEach((example, index) => {
+      const frames = askingFrames(index);
+      const lit = frames.some((frame) => frame.suggestion);
+      expect(lit).toBe(example.followsSuggestion === true);
+      expect(frameAfter(example, 1, 'kilo').suggestion).toBe(false);
+    });
+    expect(EXAMPLES.filter((example) => example.followsSuggestion)).toHaveLength(1);
   });
 
   it('plays each example on a different agent the app runs', () => {

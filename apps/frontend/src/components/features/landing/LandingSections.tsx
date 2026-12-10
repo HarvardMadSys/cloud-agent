@@ -84,7 +84,7 @@ export function ContinuitySection() {
       className={`${SECTION} grid items-center gap-10 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1101px]:gap-[72px]`}
     >
       <div>
-        <Eyebrow number="03">{t('landing.continueEyebrow')}</Eyebrow>
+        <Eyebrow number="02">{t('landing.continueEyebrow')}</Eyebrow>
         <h2 id="landing-continue" className={HEADING}>
           {t('landing.continueTitleLead')}
           <br />
@@ -289,7 +289,7 @@ export function StackSection() {
     <section aria-labelledby="landing-stack" className={SECTION}>
       <div className="flex flex-col items-start gap-3.5 md:flex-row md:items-end md:justify-between md:gap-10">
         <div>
-          <Eyebrow number="04">{t('landing.stackEyebrow')}</Eyebrow>
+          <Eyebrow number="03">{t('landing.stackEyebrow')}</Eyebrow>
           <h2 id="landing-stack" className={HEADING}>
             {t('landing.stackTitle')}
           </h2>
@@ -403,7 +403,7 @@ export function LearnSection() {
     <section aria-labelledby="landing-learn" className={SECTION}>
       <div className="flex flex-col items-start gap-3.5 md:flex-row md:items-end md:justify-between md:gap-10">
         <div>
-          <Eyebrow number="02">{t('landing.learnEyebrow')}</Eyebrow>
+          <Eyebrow number="01">{t('landing.learnEyebrow')}</Eyebrow>
           <h2 id="landing-learn" className={HEADING}>
             {t('landing.learnTitleLead')}
             <br />
@@ -429,6 +429,7 @@ export function ReviewSection() {
     'landing.reviewChecks',
   ];
   const points: TranslationKey[] = [
+    'landing.reviewPointToken',
     'landing.reviewPoint1',
     'landing.reviewPoint2',
     'landing.reviewPoint3',
@@ -481,7 +482,7 @@ export function ReviewSection() {
         </p>
       </div>
       <div>
-        <Eyebrow number="01">{t('landing.reviewEyebrow')}</Eyebrow>
+        <Eyebrow number="04">{t('landing.reviewEyebrow')}</Eyebrow>
         <h2 id="landing-review" className={HEADING}>
           {t('landing.reviewTitleLead')}
           <br />

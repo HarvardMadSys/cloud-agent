@@ -6,7 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAuthOptions, type AuthOptions } from '@/lib/api/accounts';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LandingPage } from './LandingPage';
-import { EXAMPLES, STAGES, stageDuration } from './demoScript';
+import { EXAMPLES, STAGES, stageBeats, stageDuration, type DemoFrame } from './demoScript';
 import { HOLD_MS } from './useDemoPlayer';
 
 // Chinese loads on demand, and these tests read it synchronously.
@@ -38,6 +38,21 @@ function options(changes: Partial<AuthOptions> = {}): AuthOptions {
 const demo = () => screen.getByRole('group', { name: /Cloud Agent/ });
 const row = () => demo().querySelector('[data-demo="pr-row"]');
 const message = () => demo().querySelector('[data-demo="message"]');
+const composer = () => demo().querySelector('[data-demo="composer"]');
+const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
+const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
+/** A chosen example starts asking once the old one has faded out and the new one settled. */
+const CHOSEN_STARTS = 700;
+
+/** How long after its first stage starts the example at `index` lands the first matching beat. */
+function beatTime(index: number, matches: (patch: Partial<DemoFrame>) => boolean): number {
+  let time = 0;
+  for (const beat of stageBeats(EXAMPLES[index], 0)) {
+    time += beat.wait;
+    if (matches(beat.patch)) return time;
+  }
+  throw new Error('no such beat');
+}
 
 async function advance(ms: number) {
   await act(async () => {
@@ -95,6 +110,102 @@ describe('the signed-out home page', () => {
     );
   });
 
+  it('follows the README: what agents learn first, then the sandbox, the stack and pull requests', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const order = [/Say it once/, /Keep the sandbox/, 'Your stack comes with you.', /Changes you/];
+    const regions = screen.getAllByRole('region');
+    const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
+    expect(places.every((place) => place >= 0)).toBe(true);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(screen.getByRole('region', { name: /Changes you/ })).toHaveTextContent(
+      'The PR opens as you, with no GitHub token in the sandbox',
+    );
+  });
+
+  it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    expect(message()).toHaveAttribute('data-in', 'false');
+    expect(within(demo()).getByText('What should the agent do?')).toBeInTheDocument();
+    expect(suggestion()).toHaveTextContent('Suggestions for your next request');
+    expect(suggestion()).toHaveTextContent('Make success explicit');
+    // The first example states its rule; it is not the one that follows the suggestion.
+    expect(suggestion()).toHaveAttribute('data-lit', 'false');
+  });
+
+  it('saves the rule the first task states as a memory, then runs it', async () => {
+    render(<LandingPage />);
+    await advance(0);
+    const first = EXAMPLES[0];
+
+    // Every line is laid out from the start; what counts is that the steps ran.
+    const step = (text: string) => within(demo()).getByText(text).closest('li');
+    expect(step('memory_save')).toHaveAttribute('data-started', 'false');
+
+    await advance(1100 + stageDuration(first, 0) + stageDuration(first, 1) + 300);
+    expect(step('memory_save')).toHaveAttribute('data-done', 'true');
+    expect(step('memory_save')).toHaveTextContent('saved');
+    expect(step('Run make check before every commit')).toBe(step('memory_save'));
+    // The rule's command, run as the last step (the answer quotes it too).
+    const ran = within(demo())
+      .getAllByText('make check')
+      .map((element) => element.closest('li'));
+    expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
+    expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
+  });
+
+  it('rewrites a short draft into a full prompt, which is what is sent', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+    const second = EXAMPLES[1];
+    fireEvent.click(screen.getByRole('button', { name: 'Rewrite prompt' }));
+    const pressed = beatTime(1, (patch) => patch.rewrite === 'pressed');
+    const done = beatTime(1, (patch) => patch.rewrite === 'done');
+
+    // The draft is typed in full, and Rewrite prompt is not pressed yet.
+    await advance(CHOSEN_STARTS + pressed - 150);
+    expect(composer()).toHaveTextContent(second.draft ?? '');
+    expect(rewrite()).toHaveAttribute('data-state', 'idle');
+
+    await advance(150 + 170 + 100);
+    expect(rewrite()).toHaveAttribute('data-state', 'busy');
+    expect(rewrite()).toHaveTextContent('Rewriting…');
+
+    await advance(done - pressed - 170);
+    expect(rewrite()).toHaveAttribute('data-state', 'done');
+    expect(rewrite()).toHaveTextContent('Prompt rewritten. Review it before sending.');
+    expect(composer()).toHaveTextContent('Objective: after sign-in');
+    expect(composer()).toHaveTextContent('Success criteria: tests cover both cases.');
+    // Nothing is sent until the rewrite has been read.
+    expect(message()).toHaveAttribute('data-in', 'false');
+
+    await advance(stageDuration(second, 0) - done + 300);
+    expect(message()).toHaveAttribute('data-in', 'true');
+    expect(message()).toHaveTextContent(
+      'Objective: after sign-in, return people to the page they asked for. Requirements:',
+    );
+    expect(message()).not.toHaveTextContent(second.draft ?? '');
+    expect(rewrite()).toHaveAttribute('data-state', 'idle');
+  });
+
+  it('lights the suggestion while the example that follows it is typed', async () => {
+    render(<LandingPage />);
+    await advance(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
+    const focused = beatTime(2, (patch) => patch.focus === true);
+
+    await advance(CHOSEN_STARTS + focused + 600);
+    expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(composer()).toHaveTextContent('Pull');
+
+    await advance(stageDuration(EXAMPLES[2], 0) - focused);
+    expect(message()).toHaveTextContent('test that it gives up after 3 attempts');
+    expect(suggestion()).toHaveAttribute('data-lit', 'false');
+  });
+
   it('offers only sign-in when sign-up is closed', async () => {
     vi.mocked(getAuthOptions).mockResolvedValue(options({ signup_enabled: false }));
     render(<LandingPage />);
@@ -125,7 +236,10 @@ describe('the signed-out home page', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('云端跑任务，回来审代码。');
     expect(screen.getAllByRole('link', { name: '注册' })[0]).toHaveAttribute('href', '/signup');
-    expect(message()).toHaveTextContent('给 CSV 导出补上测试，包括空文件的情况。');
+    expect(message()).toHaveTextContent(
+      '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
+    );
+    expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('自己管理的记忆');
   });
 
@@ -155,10 +269,7 @@ describe('the signed-out home page', () => {
     const first = EXAMPLES[0];
 
     expect(message()).toHaveAttribute('data-in', 'false');
-    expect(screen.getByRole('button', { name: 'Add tests' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
 
     // The opening delay, then the task is asked and sent.
     await advance(1100 + stageDuration(first, 0) + 300);
@@ -174,7 +285,7 @@ describe('the signed-out home page', () => {
 
     // After the pause, the next example starts on its own.
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Fix a bug' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -190,14 +301,11 @@ describe('the signed-out home page', () => {
 
     fireEvent.pointerEnter(demo(), { pointerType: 'mouse' });
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Add tests' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
 
     fireEvent.pointerLeave(demo());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Fix a bug' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -218,10 +326,7 @@ describe('the signed-out home page', () => {
     // Chosen by hand, it does not move on by itself.
     await advance(HOLD_MS * 2);
     expect(row()).toHaveAttribute('data-state', 'opened');
-    expect(screen.getByRole('button', { name: 'Add tests' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('shows the task title again when a replay lands on it mid-fade', async () => {
@@ -296,14 +401,11 @@ describe('the signed-out home page', () => {
     const tab = within(demo()).getByRole('tab', { selected: true });
     act(() => tab.focus());
     await advance(HOLD_MS * 3);
-    expect(screen.getByRole('button', { name: 'Add tests' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Memory' })).toHaveAttribute('aria-pressed', 'true');
 
     act(() => tab.blur());
     await advance(HOLD_MS + 1000);
-    expect(screen.getByRole('button', { name: 'Fix a bug' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Rewrite prompt' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -313,9 +415,9 @@ describe('the signed-out home page', () => {
     render(<LandingPage />);
     await advance(2000);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refactor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Portrait and feedback' }));
     await advance(1000);
-    expect(screen.getByRole('button', { name: 'Refactor' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Portrait and feedback' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
