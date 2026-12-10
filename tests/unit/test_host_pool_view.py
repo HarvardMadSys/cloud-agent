@@ -17,7 +17,7 @@ from cloud_agent.domain.host_pool import HOST_ONLINE
         # The optional display fields may be absent from a hand-built row, but
         # the protocol generation never is: the column is NOT NULL.
         {
-            "host": "legacy",
+            "host": "hand-built",
             "first_seen_at": datetime.now(UTC),
             "last_seen_at": datetime.now(UTC),
             "is_active": False,

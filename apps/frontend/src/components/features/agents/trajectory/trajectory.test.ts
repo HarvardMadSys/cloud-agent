@@ -46,7 +46,7 @@ describe('toTrajectory', () => {
     // A Tier-2 runtime's whole output arrives this way. The chat view has no
     // row for it; here it is the point.
     const [row] = toTrajectory([
-      event({ id: 1, event_type: 'raw', payload: { line: '{"weird":true}' } }),
+      event({ id: 1, event_type: 'raw', payload: { text: '{"weird":true}' } }),
     ]);
 
     expect(row.eventType).toBe('raw');

@@ -44,7 +44,7 @@ services:
       TUNNEL_REMOTE_HOST: ${AGENT_MCP_TUNNEL_REMOTE_HOST:-127.0.0.1}
       # **8001, the MCP-only listener — never 8000.** A sandbox reaches the far
       # end of this tunnel; 8000 serves jobs, sessions, host registration and
-      # admin, and no longer the relay at all. Pointing here fails every tool
+      # admin, and not the relay at all. Pointing here fails every tool
       # call, and it would put the entire trusted control plane one
       # authorization bug away from untrusted code — a reachability decision
       # that should not rest on an authorization one.
@@ -276,7 +276,7 @@ services:
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
       # Sandbox Manager-only archival receipts and temporary exports survive service
       # replacement. No sandbox or runner mounts this directory.
-      AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/broker-archives
+      AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/sandbox-archives
       # The importer and deletion lifecycle share only this dedicated state;
       # the sandbox manager must not receive the sibling host credential.
       AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
@@ -318,7 +318,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
       - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
-      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/broker-archives
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/sandbox-archives
       # Mount the receipt child, never the credential-bearing parent.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
       # Read-only image blobs, named by digest. The Sandbox Manager already reaches the

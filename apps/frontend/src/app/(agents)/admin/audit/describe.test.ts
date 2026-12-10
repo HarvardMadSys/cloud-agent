@@ -59,7 +59,7 @@ function entry(
 }
 
 describe('describeAuditEntry', () => {
-  it('describes archive policy changes from snapshot and legacy audit details', () => {
+  it('describes archive policy changes from their settings snapshots', () => {
     expect(
       describeAuditEntry(
         entry('agent.sandbox_archive_settings.set', {
@@ -84,14 +84,6 @@ describe('describeAuditEntry', () => {
         }),
       ),
     ).toBe('Changed sandbox archive settings');
-    expect(
-      describeAuditEntry(
-        entry('agent.sandbox_archive_settings.set', {
-          old_enabled: false,
-          new_enabled: true,
-        }),
-      ),
-    ).toBe('Enabled sandbox archives');
   });
 
   it('describes a sandbox stop as a request, before the host confirms the result', () => {

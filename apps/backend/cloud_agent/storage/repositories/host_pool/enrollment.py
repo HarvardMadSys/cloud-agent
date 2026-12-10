@@ -63,10 +63,6 @@ class EnrollmentMixin(HostPoolBase):
         name therefore comes from the token an admin issued rather than from
         the machine presenting it. Because it is a predicate, a mismatch also
         does not *spend* the token: the typo is retried, not re-issued.
-
-        A row whose ``host`` is NULL — issued before the binding existed —
-        matches nothing, because ``NULL = $2`` is never true. That is the
-        fail-closed direction: such a token was redeemable under any name.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             locked = await conn.fetchval(

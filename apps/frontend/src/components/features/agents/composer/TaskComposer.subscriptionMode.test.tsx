@@ -229,6 +229,7 @@ describe('TaskComposer own-subscription mode', () => {
           chosenModelConnectionId: 'sub_grok',
           effort: '',
           branch: '',
+          plugins: [],
         }),
       }),
     );

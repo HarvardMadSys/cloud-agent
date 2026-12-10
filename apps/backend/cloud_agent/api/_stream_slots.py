@@ -43,7 +43,7 @@ def max_streams_per_user() -> int:
     """Return the saved ceiling (``streams.max_per_user``), read on every acquire.
 
     Before a process adopts its first settings snapshot the registry reads the
-    environment; a value it cannot use there is the default, as it always was.
+    environment; a value it cannot use there is the default.
     """
     from cloud_agent.settings import integer_setting
 

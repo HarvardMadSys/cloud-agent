@@ -124,18 +124,6 @@ def test_each_rfc1918_block_can_hold_the_pool(pool: str) -> None:
     assert _network(AGENT_EGRESS_CHAT_NETWORK_POOL=pool).pool == ipaddress.IPv4Network(pool)
 
 
-def test_there_is_no_mode_to_select() -> None:
-    """The retired tier variables change nothing, rather than being honoured."""
-    retired = {
-        "AGENT_EGRESS_SETUP_TIER": "full",
-        "AGENT_EGRESS_AGENT_TIER": "custom",
-        "AGENT_SANDBOX_ALLOW_OPEN_NETWORK": "1",
-        "AGENT_SANDBOX_NETWORK": "bridge",
-        "AGENT_EGRESS_ALLOWLIST": "example.com",
-    }
-    assert network_from_env({**_ENV, **retired}) == _network()
-
-
 def test_every_protected_block_is_outside_global_unicast() -> None:
     # The 6to4 relay anycast block is still "global" to Python, but RFC 7526
     # deprecated it and nothing legitimate should be reached there any more.

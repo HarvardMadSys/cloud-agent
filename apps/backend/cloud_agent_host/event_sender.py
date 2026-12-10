@@ -32,7 +32,7 @@ _EVENT_BATCH_MAX_BYTES = 256 * 1024
 _EVENT_BATCH_LINGER_S = 0.05
 #: How much the sender holds before a new event waits for room. That wait is the
 #: backpressure that stops a CLI whose events cannot be recorded: its output is
-#: no longer read, as when each event was posted before the next was read.
+#: not read until there is room.
 _EVENT_QUEUE_MAX_EVENTS = 1000
 _EVENT_QUEUE_MAX_BYTES = 4 * 1024 * 1024
 

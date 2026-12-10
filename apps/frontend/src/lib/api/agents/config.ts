@@ -95,21 +95,19 @@ export interface AgentConfigApi {
   /**
    * Agents the owner may run on their own vendor subscription. A model chosen
    * from one is submitted with the source's id as `model_connection_id`.
-   * Missing from a server that has none.
    */
-  subscription_sources?: SubscriptionModelSourceApi[];
+  subscription_sources: SubscriptionModelSourceApi[];
   /**
    * The agents among `runtimes` that run only on their owner's own vendor
-   * subscription (Grok Build): no connection can run them. Missing from an
-   * older server.
+   * subscription (Grok Build): no connection can run them.
    */
-  sign_in_only_runtimes?: string[];
+  sign_in_only_runtimes: string[];
   /**
    * The agents among `subscription_sources` whose owner sign-in this
    * deployment keeps across the owner's chats: signed in once, in any chat,
-   * the others start signed in. Missing from an older server.
+   * the others start signed in.
    */
-  kept_sign_in_runtimes?: string[];
+  kept_sign_in_runtimes: string[];
   /** Whether this deployment lets owners add and run on their own connections. */
   model_connections_enabled: boolean;
   /**
@@ -121,9 +119,8 @@ export interface AgentConfigApi {
    * Whether one of the owner's enabled connections is to the sign-in provider
    * while the deployment's secret is set, so the provider may keep models for
    * this service that it could add (`listKeptModels`). Asked only then.
-   * Optional in the API.
    */
-  kept_models?: boolean;
+  kept_models: boolean;
   /**
    * Neither an enabled connection of the owner's nor a provided one can run
    * anything yet; setup is gated separately.

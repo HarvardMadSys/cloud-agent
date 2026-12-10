@@ -41,6 +41,7 @@ from tests.servers.test_agent_jobs_mcp_api import _binding, _job_body
 from tests.support.owners import on_connection
 
 from cloud_agent.application.follow_ups import PreparedFollowUp
+from cloud_agent.application.sandbox_incidents import BROWSER_NOTE
 from cloud_agent.memory import memory_tool
 
 pytestmark = pytest.mark.asyncio
@@ -386,6 +387,7 @@ def _turn_resources_body(
             "status": "available",
             "method": "live_and_exit_task_counters",
             "usec": cpu_usec,
+            "capacity_cores": 2.0,
             "reason_codes": [],
         },
         "memory": {
@@ -613,7 +615,7 @@ async def test_job_detail_keeps_each_retry_s_telemetry_on_its_attempt(
             {
                 "attempt_id": 100,
                 "attempt_no": 1,
-                "continuity_mode": "replay",
+                "continuity_mode": None,
                 "context_status": "lost",
                 "started_at": started,
                 "finished_at": started + timedelta(seconds=3),
@@ -1286,19 +1288,17 @@ async def test_idle_guards_preserve_ordinary_message_fingerprints_and_bind_the_n
         )
         assert response.status_code == 409, response.text
     fingerprints = [call.kwargs["client_request_fingerprint"] for call in submitted.await_args_list]
-    legacy_payload = {
+    # An ordinary message hashes what it sets and nothing else.
+    ordinary_payload = {
         "kind": "thread_message",
         "thread_id": _thread_of(store, job_id),
         "prompt": "watch the PR",
-        "attachment_ids": None,
-        "model": None,
-        "reasoning_effort": None,
     }
-    legacy_hash = hashlib.sha256(
-        json.dumps(legacy_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ordinary_hash = hashlib.sha256(
+        json.dumps(ordinary_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
 
-    assert fingerprints[0] == fingerprints[1] == legacy_hash
+    assert fingerprints[0] == fingerprints[1] == ordinary_hash
     assert fingerprints[2] != fingerprints[0]
     assert fingerprints[3] != fingerprints[2]
     assert store.pending == {}
@@ -1710,4 +1710,5 @@ async def test_unavailable_durable_memory_never_blocks_a_claim(client, store, mo
     assert created.status_code == 201, created.text
     claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     assert claim.status_code == 200, claim.text
-    assert claim.json()["task_prompt"] == "fix it"
+    # A chat's first turn is told about the browser; no memory is added.
+    assert claim.json()["task_prompt"] == BROWSER_NOTE + "fix it"

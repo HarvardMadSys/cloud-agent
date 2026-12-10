@@ -33,7 +33,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
   const calls: string[] = [];
   const previews: string[] = [];
   const items: string[] = [];
-  const unnamed: string[] = [];
   const collab: string[] = [];
   const at = () => (chance(0.7) ? new Date(Date.UTC(2026, 0, 1, 0, 0, id)).toISOString() : null);
   const make = (
@@ -118,8 +117,8 @@ export function eventStream(seed: number, { plain = false } = {}) {
     [
       3,
       () => {
-        // Names an item: sometimes one an earlier raw record already used.
-        const item = unnamed.length && chance(0.4) ? unnamed.shift()! : known(items, 'item', 0.5);
+        // Names an item, often one a Codex notification also uses.
+        const item = known(items, 'item', 0.5);
         const blocks = [
           { channel: 'summary', text: `s ${id}`, parts: [`s ${id}`, 'more'] },
           { channel: 'reasoning', text: `r ${id}` },
@@ -151,7 +150,7 @@ export function eventStream(seed: number, { plain = false } = {}) {
           'thinking_tokens',
         ]);
         const payload: Record<string, unknown> = { phase };
-        if (phase === 'started') payload.sandbox_backend = pick(['kata', 'docker', 'process']);
+        if (phase === 'started') payload.sandbox_backend = pick(['container', 'process']);
         if (phase === 'checked_out') payload.reused = chance(0.5);
         if (phase === 'api_retry') Object.assign(payload, { retry_delay_ms: 2000, attempt: 1 });
         if (phase === 'rate_limit') payload.info = { status: pick(['rejected', 'allowed']) };
@@ -240,7 +239,11 @@ export function eventStream(seed: number, { plain = false } = {}) {
       1,
       () => {
         attempt += 1;
-        return make('lifecycle', { phase: 'started', sandbox_backend: 'kata' });
+        return make('lifecycle', {
+          phase: 'started',
+          sandbox_backend: 'container',
+          sandbox_runtime: 'io.containerd.kata.v2',
+        });
       },
     ],
   ];
@@ -262,28 +265,18 @@ export function eventStream(seed: number, { plain = false } = {}) {
       ],
       [
         2,
-        () => {
-          // Another runtime's raw record naming an item no record has named yet.
-          const item = `raw-${++serial}`;
-          unnamed.push(item);
-          return make('raw', {
-            line: JSON.stringify({
-              method: pick(['item/started', 'item/updated', 'item/completed']),
-              params: {
-                item: { type: pick(['reasoning', 'agentMessage']), id: item, text: `raw ${id}` },
-              },
-            }),
-          });
-        },
+        () =>
+          // Another runtime's unclassified line, kept as it came.
+          make('raw', {
+            text: JSON.stringify({ type: 'system', subtype: `future_${id}` }),
+            reason: 'unclassified system subtype',
+          }),
       ],
       [
         1,
         () =>
-          // Names an item for the protocol reading only.
-          make('message', {
-            text: `named ${id}`,
-            native_item_id: unnamed.length ? unnamed.shift()! : known(items, 'item', 0.5),
-          }),
+          // A Codex answer, which names its native item.
+          make('message', { text: `named ${id}`, native_item_id: known(items, 'item', 0.5) }),
       ],
       // An attempt numbered before every other: the log has to be read again.
       [0.3, () => make('lifecycle', { phase: 'init' }, 0)],

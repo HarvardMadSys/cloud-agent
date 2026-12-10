@@ -1923,7 +1923,7 @@ describe('resource dashboard', () => {
       connections: [cloudLabSshKey, connections[1]],
     });
     vi.mocked(api.getComputeServers).mockResolvedValue({
-      allocations: [allocation({ ssh_host_key_policy: 'unchecked' })],
+      allocations: [allocation({ ssh_host_key_policy: 'registration' })],
       hosts: [],
       active_host: null,
       observed_at: '2026-10-04T08:00:00Z',
@@ -1937,9 +1937,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Access settings' }));
 
     expect(
-      within(dialog).getByText(
-        'SSH host-key checking is off for this CloudLab server, so its Host cannot be installed or updated. Release the server and add it again.',
-      ),
+      within(dialog).getByText('This CloudLab server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByText('Validate this connection before deployment.'),

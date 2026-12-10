@@ -1093,33 +1093,6 @@ def test_agent_runtimes_are_pinned_not_floating():
         assert re.fullmatch(r"\d+\.\d+\.\d+", value), f"{name}={value} is not an exact version"
 
 
-_RETIRED_NETWORK_SETTINGS = (
-    "AGENT_EGRESS_SETUP_TIER",
-    "AGENT_EGRESS_AGENT_TIER",
-    "AGENT_EGRESS_NETWORK_",
-    "AGENT_EGRESS_PROXY",
-    "AGENT_EGRESS_ALLOWLIST",
-    "AGENT_EGRESS_STOP_GRACE",
-    "AGENT_SANDBOX_ALLOW_OPEN_NETWORK",
-    "AGENT_SANDBOX_NETWORK",
-)
-
-
-@pytest.mark.parametrize("path", [_COMPOSE, _LOCAL_COMPOSE, _CONTROL_PLANE_COMPOSE])
-def test_there_is_no_network_mode_to_select(path: Path):
-    """One network, so no setting may choose another one.
-
-    Each of these once picked a tier, a proxy or an open network. A deployment
-    file that still passes one along reads as a choice that no longer exists,
-    and one that the runner would silently ignore.
-    """
-    text = path.read_text()
-    for name in _RETIRED_NETWORK_SETTINGS:
-        assert name not in text, f"{path.name} still passes {name}"
-    services = yaml.safe_load(text)["services"]
-    assert not [name for name in services if "proxy" in name], "no proxy service remains"
-
-
 def test_runner_and_sandbox_manager_build_group_networks_from_the_same_settings(compose: dict):
     """Either process may create or wake a group, so they must agree exactly.
 
@@ -1958,8 +1931,8 @@ def test_deployment_builds_disable_provenance_attestations() -> None:
     host = (REPO_ROOT / "deploy/host/sandbox_host.sh").read_text()
     control = _CONTROL_PLANE_DEPLOY.read_text()
 
-    # `in`, not `startswith`: the host passes its image and replica count as a
-    # command prefix, so the line can legitimately read
+    # `in`, not `startswith`: the host passes its image as a command prefix,
+    # so the line can legitimately read
     # `AGENT_SANDBOX_IMAGE=… compose build …`. It happens to be a continuation
     # line today, which is the only reason `startswith` finds it — joining those
     # two lines, an ordinary tidy-up, would retire this assertion in silence.

@@ -94,11 +94,11 @@ export function useSideChatSession(
   source: SideChatSource,
   userId: string | undefined,
   active: boolean,
-  sourceJobs: AgentJobApi[] = [],
-  tab?: SideChatTab,
+  sourceJobs: AgentJobApi[],
+  tab: SideChatTab,
 ) {
   const t = useT();
-  const keys = userId ? sideChatKeys(userId, source.threadId, tab?.id) : null;
+  const keys = userId ? sideChatKeys(userId, source.threadId, tab.id) : null;
   const key = keys?.session ?? '';
   const [session, setSession] = useState<SideChatSession | null>(null);
   const [status, setStatus] = useState<Status>('preparing');
@@ -136,7 +136,7 @@ export function useSideChatSession(
         const result = await navigator.locks.request(key, async () => {
           if (!canStart()) return null;
           async function startReview(child: SideChatSession) {
-            if (!snapshot.tab?.reviewPrompt || child.reviewSent || !canStart()) return child;
+            if (!snapshot.tab.reviewPrompt || child.reviewSent || !canStart()) return child;
             if (!child.threadId) throw new Error('sideChat.invalidChild');
             // The fork's durable operation owns this send too. A lost response
             // or receipt write must replay the same message, even after reload.
@@ -163,7 +163,7 @@ export function useSideChatSession(
               source.archivedAt
             )
               throw new Error('sideChat.unavailable');
-            const anchor = snapshot.tab?.anchor ?? sideChatAnchor(source, sourceJobs);
+            const anchor = snapshot.tab.anchor ?? sideChatAnchor(source, sourceJobs);
             saved = {
               anchorJobId: anchor.jobId,
               sandboxId: anchor.sandboxId,

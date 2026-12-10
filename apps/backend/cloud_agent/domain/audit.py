@@ -8,11 +8,11 @@ knows — the action, its actor, the affected user and the details — and
 than a convention every writer has to repeat. The Audit log's filters, its
 sentences and its outcome all read the same entry.
 
-Who acted is not declared here. ``actor_id`` keeps the shape writers have
-always used (``admin:<account id>``, ``self:<account id>``, ``admin-token``,
-a worker's name), and the database derives the kind from it in the generated
-column ``actor_type``, so a row a previous release writes is classified the
-same way as one this release writes.
+Who acted is not declared here. ``actor_id`` has one shape for every writer
+(``admin:<account id>``, ``self:<account id>``, ``admin-token``, a worker's
+name), and the database derives the kind from it in the generated column
+``actor_type``, so every row is classified by one rule, whichever control
+plane wrote it.
 
 Operators read the trail as "Reading a task's recorded events" in
 ``docs/developer/operations.md`` describes.

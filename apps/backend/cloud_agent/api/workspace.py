@@ -292,8 +292,7 @@ def _member_sign_in(job: dict[str, Any]) -> dict[str, Any]:
         "runtime_version": sandbox.get("runtime_version") or None,
         "slot_id": int(slot),
         "thread_id": str(job["thread_id"]),
-        # Only where it is so: a host that predates kept sign-ins refuses the field.
-        **({"keep": True} if keeps_sign_in(runtime) else {}),
+        "keep": keeps_sign_in(runtime),
     }
 
 

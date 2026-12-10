@@ -133,6 +133,8 @@ let jobs: AgentJobApi[];
 let events: AgentThreadEventApi[];
 let waiting: PendingMessageApi[];
 const userId = 'side-test-user';
+/** The tab a test's side chat opens in, where the test names none of its own. */
+const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -230,7 +232,14 @@ afterEach(() => {
 });
 
 function props(active = true) {
-  return { sourceJob: toDisplayJob(anchor), sourceJobs: [anchor], userId, config, active };
+  return {
+    sourceJob: toDisplayJob(anchor),
+    sourceJobs: [anchor],
+    userId,
+    config,
+    active,
+    tab: sideTab,
+  };
 }
 async function ready() {
   await waitFor(() =>
@@ -528,7 +537,9 @@ describe('Side Chat', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Why keep the files?');
     expect(screen.queryByText('Later main question')).not.toBeInTheDocument();
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(localStorage.getItem(sideChatKeys(userId, 'main').session)!)).toMatchObject({
+    expect(
+      JSON.parse(localStorage.getItem(sideChatKeys(userId, 'main', sideTab.id).session)!),
+    ).toMatchObject({
       anchorJobId: 'main-2',
       jobId: 'side-copy',
     });

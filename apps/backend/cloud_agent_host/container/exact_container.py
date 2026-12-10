@@ -361,7 +361,7 @@ class ExactContainer:
             for key, value in expected.items()
             if inspection.labels.get(key) != value
         }
-        # Groups created before disk limits have no label and no quota. An
+        # A group without a disk limit has no label and no quota. An
         # unexpected positive quota is still an immutable policy mismatch.
         disk_limit = inspection.labels.get(CHAT_DISK_LIMIT_LABEL, "0")
         if disk_limit != str(spec.disk_limit_mib):

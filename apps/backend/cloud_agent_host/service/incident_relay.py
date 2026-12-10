@@ -9,9 +9,9 @@ the control plane stored them (``incidents: "accepted"``, :func:`settle`), the
 runner tells the sandbox manager to forget them at its next listing
 (:func:`confirm`), before it lists again.
 
-A control plane that does not store incidents never says so, and a failed
-confirmation is retried: either way the rows are carried again, and the
-control plane's unique index makes the replay a no-op.
+When an answer does not say so, because a row could not be stored, or a
+confirmation fails, the rows are carried again, and the control plane's unique
+index makes the replay a no-op.
 """
 
 from __future__ import annotations

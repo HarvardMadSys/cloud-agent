@@ -1105,19 +1105,19 @@ async def test_a_host_holding_more_versions_than_a_menu_may_list_is_still_heard(
     (``test_host_report_bounds.py``).
     """
     from cloud_agent.schemas import HOST_VERSION_MENU_MAX_ITEMS, WorkerClaimAttestation
-    from cloud_agent_host.container.sandbox import ContainerBackend
+    from cloud_agent_host.container.sandbox import RUNTIME_VERSION_LABEL_PREFIX, ContainerBackend
     from cloud_agent_host.runtime_images import repository
 
     async_client, store = client
     credential = await _enroll(async_client, store)
     repo = repository("default")
     downloaded = "\n".join(f"{repo}:claude-code_2.1.{n}_0123456789ab" for n in range(70))
-    inspected = json.dumps(
-        {
-            "Id": "sha256:local",
-            "Config": {"Labels": {"org.freeinference.runtime.claude-code.version": "2.1.220"}},
-        }
-    )
+    # The image labels its default and its menu.
+    labels = {
+        f"{RUNTIME_VERSION_LABEL_PREFIX}claude-code{suffix}": "2.1.220"
+        for suffix in (".version", ".versions")
+    }
+    inspected = json.dumps({"Id": "sha256:local", "Config": {"Labels": labels}})
 
     def docker(argv, **_kwargs):
         if argv[1:3] == ["image", "ls"] and "--quiet" not in argv:
@@ -3010,7 +3010,7 @@ def _enabled_archive(store: FakeHostPoolStore, **changes: Any) -> None:
 
 
 @pytest.mark.parametrize("opted_out", [True, False])
-async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client, opted_out):
+async def test_a_host_is_sent_the_resolved_checkpoint_setting(client, opted_out):
     async_client, store = client
     credential = await _enroll(async_client, store)
     _enabled_archive(store, checkpoints_enabled=not opted_out)
@@ -3022,11 +3022,8 @@ async def test_a_host_is_sent_a_checkpoint_opt_out_and_never_the_default(client,
     assert response.status_code == 200
     delivered = response.json()["sandbox_archive_settings"]
     assert delivered["revision"] == 5
-    # The default (checkpoints on) is the absent key.
-    if opted_out:
-        assert delivered["checkpoints_enabled"] is False
-    else:
-        assert "checkpoints_enabled" not in delivered
+    # The heartbeat states the setting either way, the default included.
+    assert delivered["checkpoints_enabled"] is (not opted_out)
 
 
 def _retained_with_checkpoint(checkpoint: Any) -> dict[str, Any]:

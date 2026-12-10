@@ -1,6 +1,6 @@
 """The host lifecycle, as a table you can read and a credential you cannot forge.
 
-These are the parts of phase G that need no database and no HTTP: which status
+These are the parts of the host pool that need no database and no HTTP: which status
 changes are legal, and whether a host credential is separable from a worker
 one. Both are the kind of thing that is cheap to test here and expensive to
 discover in an incident.

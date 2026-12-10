@@ -9,14 +9,13 @@ releases the provider resource.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_acquisition import registers_host_keys
 from cloud_agent.application.compute_release import recorded_evidence, release_evidence
 from cloud_agent.application.release_inventory import quiesce_and_scan
 from cloud_agent.application.superseded_removal import superseded_refusal
-from cloud_agent.domain.compute import provider_resource_absent, reserved_start_pending
+from cloud_agent.domain.compute import provider_resource_absent
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
@@ -92,12 +91,8 @@ class ComputeRetirement:
                 )
                 return
             # An empty node list cannot pass the inventory scan: that scan
-            # refuses to call zero nodes "empty". There is no machine to scan,
-            # neither for a create that returned no experiment nor for an
-            # experiment still waiting for its reserved start.
-            if not provider_resource_absent(allocation) and not reserved_start_pending(
-                allocation, now=datetime.now(UTC)
-            ):
+            # refuses to call zero nodes "empty". There is no machine to scan.
+            if not provider_resource_absent(allocation):
                 await self.verify_empty_inventory(operation, allocation)
             committed = await self.repository.commit_release(
                 allocation_id=allocation["id"], **self.reconciler._fence(operation)

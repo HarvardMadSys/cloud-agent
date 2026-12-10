@@ -46,7 +46,7 @@ export function providerValues(tokens: SessionTokensApi): Record<string, number>
   };
 }
 
-export function TokenStats({ tokens }: { tokens: SessionTokensApi | null | undefined }) {
+export function TokenStats({ tokens }: { tokens: SessionTokensApi | null }) {
   const { t, locale } = useLocale();
   const [basis, setBasis] = useState<Basis>('recorded');
   const [hover, setHover] = useState<string | null>(null);

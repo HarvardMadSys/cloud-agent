@@ -297,6 +297,7 @@ def test_a_sign_in_terminal_names_the_chats_member(offer) -> None:
         "runtime_version": "0.145.0",
         "slot_id": 2,
         "thread_id": "athr_1",
+        "keep": False,
     }
     # Where the deployment keeps the agent's sign-ins, the sign-in is one to keep.
     offer({enabled_key("codex"): True, keep_key("codex"): True})

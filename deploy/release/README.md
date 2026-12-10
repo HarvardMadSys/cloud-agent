@@ -205,9 +205,9 @@ first `prepare` phase starts the `keys` service, which generates its keys
 host's `.env` is the one server setup writes; a downstream deployer that
 manages hosts itself writes the same variables
 ([host configuration](../../docs/developer/operations.md#host-configuration-reference)).
-An existing installation keeps its configuration, Compose project name, host
-enrollment root and Docker data root. Generated Compose files stay under
-`DEPLOY_ROOT`, so relative mounts keep their data paths.
+Keep the deployment's configuration, Compose project name, host enrollment root
+and Docker data root the same across releases too. Generated Compose files stay
+under `DEPLOY_ROOT`, so relative mounts keep their data paths.
 `AGENT_WEB_VARIANT` may be omitted or `root`.
 
 Set the artifact environment on the control-plane machine, and the same on the
@@ -222,9 +222,9 @@ export AGENT_DEPLOY_PYTHON=/opt/cloud-agent/deployer/bin/python
 export DEPLOY_ROOT=/srv/cloud-agent-control
 ```
 
-The manifest supplies the commit and image references, so remove old image
-and commit overrides; a conflicting effective Compose value is refused before
-anything is pulled. The default `source` mode still deploys from a checkout.
+The manifest supplies the commit and image references: an image or commit that
+the deployment's `.env` or environment sets to another value is refused before
+anything is pulled. The default `source` mode deploys from a checkout.
 
 ### Rolling out both machines
 

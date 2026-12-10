@@ -11,13 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 # One OpenSSH public key: algorithm and base64 body, without a comment.
 HOST_KEY_PATTERN = r"^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$"
 
-# The trust reference of a CloudLab server saved while the form still offered
-# SSH without host-key checking. Nothing new stores it. A connection carrying it
-# skips the check, so the host bootstrap refuses to install or update a Host
-# over it; reads and the steps that release the server still run. The secret
-# store refuses to resolve it.
-UNCHECKED_CLOUDLAB_HOST_KEY_REF = "cloudlab:unchecked-host-key-v1"
-
 
 class ComputeValue(BaseModel):
     """Immutable, JSON-serializable value at the provider boundary."""
@@ -91,10 +84,7 @@ class SshConnection(ComputeValue):
 
     Host trust comes from an administrator-verified known_hosts reference, or
     from ``host_key``: one public key the node registered with a one-time
-    token at its first boot. Only a CloudLab server saved before host-key
-    checking became mandatory still carries the reserved known-hosts reference
-    that turns the check off, and no Host credential is sent over such a
-    connection. The marker is a reserved value of an existing field.
+    token at its first boot.
     """
 
     address: str = Field(min_length=1, max_length=253, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9.:-]*$")
@@ -103,11 +93,6 @@ class SshConnection(ComputeValue):
     credential_ref: str = Field(min_length=1)
     known_hosts_ref: str | None = Field(default=None, min_length=1)
     host_key: str | None = Field(default=None, max_length=8192, pattern=HOST_KEY_PATTERN)
-
-    @property
-    def verify_host_key(self) -> bool:
-        """Keep strict checking unless the exact legacy CloudLab marker is present."""
-        return self.host_key is not None or self.known_hosts_ref != UNCHECKED_CLOUDLAB_HOST_KEY_REF
 
 
 class NodeObservation(ComputeValue):
@@ -135,9 +120,6 @@ class ResourceObservation(ComputeValue):
     lease_known: bool = False
     nodes: tuple[NodeObservation, ...] = ()
     scope_complete: bool = False
-    # When the provider starts a resource it scheduled for later; None once it
-    # has started, or when it was never scheduled.
-    scheduled_start_at: datetime | None = None
 
 
 class ProviderReceipt(ComputeValue):

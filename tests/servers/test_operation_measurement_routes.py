@@ -537,12 +537,10 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     assert record["boundary_version"] == 1
     assert record["end_to_end_complete"] is False
     assert record["producer"] == "control-plane"
-    assert record["producers"] == ["control-plane", "broker"]
+    assert record["producers"] == ["control-plane", "sandbox_manager"]
     assert record["outcome"] == "completed"
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
     assert record["measurement_id"] == block["measurement_id"]
-    # v1's name is a claim about a startup, so a file read never makes it.
-    assert "startup_outcome" not in record
     assert record["facts"]["kind"] == "file"
     assert record["facts"]["job_id"]
     assert record["facts"]["sandbox_id"] == SANDBOX_ID
@@ -552,8 +550,8 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     children = {child["stage"]: child["source"] for child in read["children"]}
     assert children == {
         "sandbox_manager_call": "control-plane",
-        "admission": "broker",
-        "exec": "broker",
+        "admission": "sandbox_manager",
+        "exec": "sandbox_manager",
     }
 
 
@@ -665,7 +663,7 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
         # the same call -- at minimum its own admission of the operation.
         assert "sandbox_manager_call" in {child["stage"] for child in children}
         assert "admission" in {child["stage"] for child in children}
-        assert {child["source"] for child in children} == {"control-plane", "broker"}
+        assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
     assert emitted[0]["facts"]["terminal_count"] == 1
 
 
@@ -699,7 +697,7 @@ async def test_a_continuation_still_reports_its_own_time(
         listing = next(item for item in record["stages"] if item["stage"] == "terminal.list")
         children = listing["children"]
         assert {"sandbox_manager_call", "admission"} <= {child["stage"] for child in children}
-        assert {child["source"] for child in children} == {"control-plane", "broker"}
+        assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
 
 
 async def test_a_continuation_from_another_chat_is_refused(
@@ -750,9 +748,9 @@ async def test_a_sandbox_manager_that_never_answered_is_named_as_a_missing_fragm
     assert response.status_code == 503
     record = records()[0]
     assert record["outcome"] == "failed"
-    assert record["measurement_complete"] is False
-    assert record["missing_producers"] == ["broker"]
-    assert record["missing_fragments"] == ["broker:c1:read"]
+    assert record["collection_complete"] is False
+    assert record["missing_producers"] == ["sandbox_manager"]
+    assert record["missing_fragments"] == ["sandbox_manager:c1:read"]
 
 
 async def test_an_expired_run_collects_nothing_further(
@@ -1067,7 +1065,9 @@ async def test_overlapping_requests_each_get_their_own_measurement(
         assert not record.get("missing_fragments")
     # Each request's answer was recorded against the call that request made,
     # so every record names a fragment it actually received.
-    assert {tuple(record["producers"]) for record in emitted} == {("control-plane", "broker")}
+    assert {tuple(record["producers"]) for record in emitted} == {
+        ("control-plane", "sandbox_manager")
+    }
     # Each record accounts for exactly the one call its own request made.
     # Call ids are per measurement, so the ids coincide; what must not happen
     # is one request's answer landing in another request's record.
@@ -1079,7 +1079,7 @@ async def test_overlapping_requests_each_get_their_own_measurement(
             if child.get("call_id")
         }
         assert calls == {"c1"}
-        assert record["timing_sources"] == ["control-plane", "broker"]
+        assert record["timing_sources"] == ["control-plane", "sandbox_manager"]
 
 
 async def test_an_answer_is_recorded_against_the_call_that_made_it(
@@ -1125,7 +1125,7 @@ async def test_an_answer_is_recorded_against_the_call_that_made_it(
     assert block["fragment_recorded"] is True
     assert block["collection_complete"] is False
     record = records()[0]
-    assert sorted(record["missing_fragments"]) == [f"broker:{first_call}:first"]
+    assert sorted(record["missing_fragments"]) == [f"sandbox_manager:{first_call}:first"]
 
 
 # ---------------------------------------------------------------------------
@@ -1243,7 +1243,7 @@ async def test_a_truncated_fragment_is_reported_to_the_client(
     # The response and the record say the same thing about the same call.
     assert record["truncated"] is True
     assert record["collection_complete"] is False
-    assert record["truncated_fragments"] == ["broker:c1"]
+    assert record["truncated_fragments"] == ["sandbox_manager:c1"]
 
 
 async def test_an_empty_truncated_answer_is_not_a_complete_one(

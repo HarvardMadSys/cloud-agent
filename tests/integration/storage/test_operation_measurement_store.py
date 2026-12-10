@@ -228,11 +228,11 @@ async def test_the_record_round_trips_through_jsonb(store):
                 "stage": "create",
                 "start_offset_us": 12,
                 "duration_us": 40,
-                "children": [{"stage": "admission", "duration_us": 3, "source": "broker"}],
+                "children": [{"stage": "admission", "duration_us": 3, "source": "sandbox_manager"}],
             },
         ],
         "facts": {"terminal_count": 1, "kind": "directory"},
-        "missing_fragments": ["broker:c2:create"],
+        "missing_fragments": ["sandbox_manager:c2:create"],
     }
     await store.record_operation_measurement(
         measurement=_measurement(operation="terminal.open", record=record), run=_run()

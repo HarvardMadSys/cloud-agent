@@ -710,14 +710,14 @@ def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) ->
     assert "cannot start a turn process" in result.stderr
 
 
-def test_up_no_longer_takes_a_replica_count(tmp_path: Path) -> None:
+def test_up_refuses_a_replica_count(tmp_path: Path) -> None:
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
 
     result = _run(env, "up", "3")
 
     assert result.returncode != 0
-    assert "no longer takes a replica count" in result.stderr
+    assert "'up' takes no arguments" in result.stderr
 
 
 def test_shared_live_check_runs_the_real_sandbox_preflight_before_attesting() -> None:

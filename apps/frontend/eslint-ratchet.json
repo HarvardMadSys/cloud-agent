@@ -55,7 +55,8 @@
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
         "src/app/(agents)/admin/conversations/page.tsx",
-        "src/components/features/agents/conversation/conversationTurnNavigation.ts"
+        "src/components/features/agents/conversation/conversationTurnNavigation.ts",
+        "src/lib/pluginConfiguration.ts"
       ],
       "rules": {
         "complexity": ["error", 17]
@@ -68,7 +69,6 @@
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
         "src/components/features/teams/TeamDetails.tsx",
-        "src/lib/pluginConfiguration.ts",
         "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
       "rules": {
@@ -364,7 +364,7 @@
     {
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
-        "complexity": ["error", 115]
+        "complexity": ["error", 114]
       }
     },
     {
@@ -494,7 +494,7 @@
         "max-lines": [
           "error",
           {
-            "max": 965
+            "max": 963
           }
         ]
       }

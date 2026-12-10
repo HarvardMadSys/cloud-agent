@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-06 17:51+0000\n"
+"POT-Creation-Date: 2026-12-10 02:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/code-structure.md:1
 msgid "Code structure"
@@ -46,10 +46,10 @@ msgstr "术语"
 
 #: ../developer/code-structure.md:30
 msgid ""
-"The code and the wire keep their historical names; documentation and new "
-"code use the terms in the first column. A job is one turn of a "
+"The code and the wire use the names in the second column; documentation "
+"and new code use the terms in the first. A job is one turn of a "
 "conversation, not the user's whole task."
-msgstr "代码和线上协议沿用历史名称；文档和新代码一律用第一列的叫法。一个 job 是对话里的一轮，不是用户的整个任务。"
+msgstr "代码和线上协议用第二列的名称；文档和新代码用第一列的叫法。一个 job 是对话里的一轮，不是用户的整个任务。"
 
 #: ../developer/code-structure.md
 msgid "Term"

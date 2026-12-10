@@ -29,8 +29,8 @@ compose() {
 
 configure_browser_urls() {
   # Derive from the effective port on every invocation: explicit shell values
-  # still win, while stale values in an older .env.local cannot point a second
-  # stack back at the first one's port.
+  # win, while the URLs .env.local holds cannot point a second stack back at
+  # the first one's port.
   edge_port=$(local_edge_port)
   AGENT_WEB_BASE_URL=${AGENT_WEB_BASE_URL:-http://127.0.0.1:${edge_port}}
   AGENT_PUBLIC_API_URL=${AGENT_PUBLIC_API_URL:-http://127.0.0.1:${edge_port}/api}

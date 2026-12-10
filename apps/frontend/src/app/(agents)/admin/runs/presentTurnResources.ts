@@ -454,7 +454,7 @@ export function averageCpuUsage(summary: TurnResourceSummaryApi): number | null 
     cpu.usec === null ||
     !Number.isFinite(cpu.usec) ||
     cpu.usec < 0 ||
-    typeof cores !== 'number' ||
+    cores === null ||
     !Number.isFinite(cores) ||
     cores <= 0 ||
     typeof duration !== 'number' ||

@@ -209,11 +209,6 @@ class ComputeAcquisition:
                 diagnostics=diagnostics,
             )
         if observation.state != "ready":
-            if observation.scheduled_start_at is not None:
-                await self._wait_for_scheduled_start(
-                    operation, allocation, observation.scheduled_start_at
-                )
-                return
             await self.reconciler._finish(
                 operation,
                 "waiting",
@@ -416,33 +411,6 @@ class ComputeAcquisition:
             "ready",
             "Server is ready. It can now be selected as the global sandbox location.",
             result={"nodes_ready": 1, "external_pending": False, "blocked_reasons": []},
-        )
-
-    async def _wait_for_scheduled_start(
-        self, operation: dict[str, Any], allocation: dict[str, Any], start: datetime
-    ) -> None:
-        """Wait for a reserved slot, keeping the node's registration open until it boots."""
-        remaining = max((start - _now()).total_seconds(), 0.0)
-        if registers_host_keys(allocation):
-            # The node posts its host keys at first boot, which is the
-            # scheduled start: the one token it was created with must still
-            # be valid then, for the usual window.
-            await self.repository.reopen_node_registration(
-                allocation_id=allocation["id"],
-                ttl_seconds=remaining + _REGISTRATION_TTL_SECONDS,
-                **self.reconciler._fence(operation),
-            )
-        # Not external_pending: the create was confirmed and the resource is
-        # identified, and nothing is in flight until the start. A retirement
-        # may take over meanwhile (its release deletes the resource and its
-        # reservation); with the flag set it would wait days for the start.
-        await self.reconciler._finish(
-            operation,
-            "waiting",
-            "waiting_for_resource",
-            f"Reserved: the provider starts this server at {start:%Y-%m-%d %H:%M} UTC.",
-            result={"external_pending": False, "scheduled_start_at": start.isoformat()},
-            retry=int(min(max(remaining, 30.0), 900.0)),
         )
 
     async def open_registration(

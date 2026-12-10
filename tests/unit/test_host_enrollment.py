@@ -1,10 +1,9 @@
 """Joining the pool, staying in it, and being told to leave.
 
-The control plane has had `/v1/agent/host/register` and `/heartbeat` since
-phase G; nothing on the host side called either. Everything hanging off a host
-row was therefore inert — capacity unreported, `drain` unread, `offline`
-meaningless, and the `sandbox_manager_url` from which files and terminals are served
-never supplied.
+A host joins with `/v1/agent/host/register` and stays with `/heartbeat`.
+Everything hanging off a host row comes from these two calls: its capacity,
+whether it drains, whether it is offline, and the `sandbox_manager_url` from
+which files and terminals are served.
 
 What is checked here is the part that decides whether work is taken, because
 that is where a wrong answer costs an attempt:

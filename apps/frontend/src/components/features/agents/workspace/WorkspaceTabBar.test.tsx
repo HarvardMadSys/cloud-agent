@@ -23,9 +23,9 @@ function WorkspaceTabs({ initialChats = [] }: { initialChats?: SideChatTab[] }) 
         diffCount={3}
         onSelect={setSelected}
         onAdd={() => {
-          setChats([{ id: 'side-chat', number: 1 }]);
-          setSelected('side-chat');
-          return 'side-chat';
+          setChats([{ id: 'side-chat-1', number: 1 }]);
+          setSelected('side-chat-1');
+          return 'side-chat-1';
         }}
         onClose={(id) => {
           setChats((current) => current.filter((chat) => chat.id !== id));

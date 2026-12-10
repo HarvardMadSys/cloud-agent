@@ -32,8 +32,9 @@ if TYPE_CHECKING:
 # Single-object S3 PUT maximum. A larger sandbox needs a separate multipart
 # workflow; it must remain retained instead of silently creating a partial backup.
 MAX_ARCHIVE_BYTES = 5 * 1024**3
-# Preserve existing deletion receipts across the Sandbox Manager service rename.
-DEFAULT_ARCHIVE_STATE_DIR = "/var/lib/hybridinference/broker-archives"
+# The Sandbox Manager's durable archive state: deletion receipts and exports,
+# checkpoint receipts and their spool. Host Compose mounts a host directory here.
+DEFAULT_ARCHIVE_STATE_DIR = "/var/lib/hybridinference/sandbox-archives"
 _HASH_CHUNK_BYTES = 1024 * 1024
 # Archives prepared and not yet deleted or aborted, with the exports still
 # running: they bound the disk the host's archives take.

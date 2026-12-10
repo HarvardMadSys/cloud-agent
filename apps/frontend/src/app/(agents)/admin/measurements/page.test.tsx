@@ -159,7 +159,7 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
     producer: 'control-plane',
     producer_instance_id: 'cp-1',
     clock_domain_id: 'host-abc',
-    producers: ['control-plane', 'broker'],
+    producers: ['control-plane', 'sandbox_manager'],
     timing_sources: ['control-plane'],
     outcome: 'completed',
     duration_us: 2500,
@@ -174,7 +174,7 @@ function record(overrides: Partial<MeasurementRecord> = {}): MeasurementRecord {
         start_offset_us: 500,
         duration_us: 2000,
         children: [
-          { stage: 'sandbox_manager.fetch', duration_us: 1800, outcome: 'ok', source: 'broker' },
+          { stage: 'sandbox_manager.fetch', duration_us: 1800, source: 'sandbox_manager' },
         ],
       },
     ],
@@ -620,7 +620,7 @@ describe('admin measurements page', () => {
           outcome: 'failed',
           failure_stage: 'sandbox.start',
           missing_fragments: ['sandbox_manager:call-2:sandbox.start'],
-          missing_producers: ['broker'],
+          missing_producers: ['sandbox_manager'],
           truncated_fragments: ['sandbox_manager:call-1'],
           stages: [
             {
@@ -631,7 +631,7 @@ describe('admin measurements page', () => {
                 {
                   stage: 'sandbox_manager.wake',
                   duration_us: 900,
-                  source: 'broker',
+                  source: 'sandbox_manager',
                   call_id: 'call-1',
                   outcome: 'failed',
                   truncated: true,

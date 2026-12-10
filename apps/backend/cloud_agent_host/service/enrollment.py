@@ -848,7 +848,7 @@ def heartbeat(
         archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
     except SandboxArchivePolicyError as exc:
         raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
-    # Kept without an access key, should one still be sent: the host signs
+    # Kept without an access key, whatever the answer carries: the host signs
     # nothing, and the control plane signs its archive requests.
     archive_settings = archive_policy.as_dict()
     updated_at = raw_archive_settings.get("updated_at")

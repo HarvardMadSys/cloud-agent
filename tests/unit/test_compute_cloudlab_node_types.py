@@ -1,25 +1,22 @@
-"""CloudLab node type choice: preferences, types not placed, and older servers' reservations."""
+"""CloudLab node type choice: preferences and the types not placed."""
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from pydantic import ValidationError
 from tests.unit.test_compute_providers import (
-    CONFIG,
     EXPERIMENT,
     _profile_list,
     _provision,
     intent,
     provider,
-    resource,
 )
 
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError, ResourceRef
+from cloud_agent.ports.external.compute_provider import AcquireRequest, ProviderError
 from cloud_agent.schemas.compute import CloudLabDefaults, RenewalPolicy
 
 
@@ -171,18 +168,6 @@ async def test_cloudlab_empty_preferences_preserve_the_profiles_hardware_choice(
     assert receipt.resource.config["bindings"] == {}
 
 
-RESERVATION = "5d1c2a5e-0c4b-4f1e-9a63-3a4c1b2d9e70"
-
-
-def _later(hours: float) -> datetime:
-    """A reservation-search start that does not fit now (the portal plans in whole hours)."""
-    return (datetime.now(UTC) + timedelta(hours=hours)).replace(minute=0, second=0, microsecond=0)
-
-
-def _wire(moment: datetime) -> str:
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 def _portal(requests, *, experiment=None):
     """The profile list, an experiment create, and DELETEs. Nothing searches reservations."""
 
@@ -219,7 +204,6 @@ async def test_cloudlab_submits_the_most_preferred_type_without_searching_reserv
     assert "start_at" not in experiment
     assert [request.method for request in requests] == ["GET", "POST"]
     assert receipt.resource.config["bindings"]["phystype"] == "c6525-25g"
-    assert "reservation_id" not in receipt.resource.config
 
 
 @pytest.mark.asyncio
@@ -278,62 +262,6 @@ async def test_cloudlab_explicit_node_type_is_submitted_whatever_was_skipped():
     )
     assert [body["bindings"]["phystype"] for _, body in _posts(requests)] == ["r6525"]
     assert receipt.resource.config["bindings"]["phystype"] == "r6525"
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_release_deletes_the_reservation_after_the_experiment():
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(204)
-
-    ref = ResourceRef(
-        external_id=EXPERIMENT,
-        config={**CONFIG, "reservation_id": RESERVATION, "scheduled_start_at": _wire(_later(47))},
-    )
-    receipt = await provider(respond).release(ref, intent())
-    assert receipt.outcome == "confirmed"
-    assert [(request.method, request.url.path) for request in requests] == [
-        ("DELETE", f"/v1/experiments/{EXPERIMENT}"),
-        ("DELETE", f"/v1/resgroups/{RESERVATION}"),
-    ]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("status", "hours", "scheduled"),
-    [("scheduled", 47, True), ("scheduled", -2, False), ("ready", 47, False)],
-)
-async def test_cloudlab_scheduled_experiment_reports_when_it_starts(status, hours, scheduled):
-    start = _later(hours)
-
-    def respond(request):
-        return httpx.Response(200, json=resource(status=status, start_at=start.isoformat()))
-
-    observation = await provider(respond).inspect(
-        ResourceRef(external_id=EXPERIMENT, config=CONFIG)
-    )
-    assert observation.scheduled_start_at == (start if scheduled else None)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("portal_start", [None, "2026-01-01T00:00:00Z"])
-async def test_cloudlab_the_start_it_asked_for_wins_over_the_portals(portal_start):
-    """The node's registration window follows the start this adapter requested."""
-    start = _later(47)
-
-    def respond(request):
-        return httpx.Response(200, json=resource(status="created", start_at=portal_start))
-
-    observation = await provider(respond).inspect(
-        ResourceRef(
-            external_id=EXPERIMENT,
-            config={**CONFIG, "reservation_id": RESERVATION, "scheduled_start_at": _wire(start)},
-        )
-    )
-    assert observation.state == "pending"
-    assert observation.scheduled_start_at == start
 
 
 @pytest.mark.asyncio

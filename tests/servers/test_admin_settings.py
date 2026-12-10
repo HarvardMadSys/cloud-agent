@@ -95,11 +95,6 @@ async def settings_api(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
     monkeypatch.setattr(admin_settings.settings, "encode_changes", _encode)
     monkeypatch.setattr(admin_settings.settings, "settings_response", _view)
-    monkeypatch.setattr(
-        admin_settings.settings,
-        "SETTINGS_BY_STORAGE_KEY",
-        {key: SimpleNamespace(key=key) for key in ("limit", "credential", "name")},
-    )
     applied = []
     monkeypatch.setattr(
         admin_settings.settings,
@@ -513,10 +508,9 @@ async def test_a_saved_smtp_password_goes_to_a_new_host_only_when_entered_again(
     assert SECRET not in refused.text + entered.text + repr(audit.calls)
 
 
-@pytest.mark.parametrize("field", ["sandbox_manager_token", "workspace_broker_token"])
 @pytest.mark.parametrize("value", [SECRET, None])
-async def test_renamed_manager_credential_updates_preserve_storage_and_redact_audit(
-    monkeypatch, field, value
+async def test_a_manager_credential_update_is_stored_encrypted_and_redacted_in_the_audit(
+    monkeypatch, value
 ) -> None:
     settings = admin_settings.settings
     monkeypatch.setenv("ADMIN_TOKEN", "test-settings-admin")
@@ -525,7 +519,7 @@ async def test_renamed_manager_credential_updates_preserve_storage_and_redact_au
     monkeypatch.setattr(settings, "_revision", -1)
     repository, audit = FakeSettings(), FakeAudit()
     repository.values = settings.encode_changes({"sandbox_manager_token": "previous-" + SECRET})
-    previous_ciphertext = repository.values["workspace_broker_token"]["ciphertext"]
+    previous_ciphertext = repository.values["sandbox_manager_token"]["ciphertext"]
     app = FastAPI()
     app.state.storage = SimpleNamespace(
         settings=repository, audit=audit, subscription_logins=NoKeptLogins()
@@ -533,10 +527,12 @@ async def test_renamed_manager_credential_updates_preserve_storage_and_redact_au
     app.include_router(admin_settings.router)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.put(
-            "/admin/agent/settings", headers=ADMIN, json={"settings": {field: value}}
+            "/admin/agent/settings",
+            headers=ADMIN,
+            json={"settings": {"sandbox_manager_token": value}},
         )
     assert response.status_code == 200
-    assert set(repository.values) == {"workspace_broker_token"}
+    assert set(repository.values) == {"sandbox_manager_token"}
     assert settings.text_setting("sandbox_manager_token") == (value or "")
     assert response.json()["values"]["sandbox_manager_token"] is None
     assert response.json()["secret_configured"]["sandbox_manager_token"] is bool(value)

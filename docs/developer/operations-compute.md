@@ -192,13 +192,6 @@ type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
 fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
 policy's types one candidate at a time. Cloud Agent never reserves a node.
 
-Servers added by an earlier release may still hold a reservation and an
-experiment scheduled for it. Until CloudLab starts it, such a server shows
-**Reserved: the provider starts this server at …**, and the node's host-key
-registration stays open until it boots. Removing the server deletes its
-experiment and the reservation before the start: neither the release nor its
-checks wait for a machine that does not exist yet.
-
 ### Sandbox storage path
 
 When you add or create a server, enter **Sandbox storage path**: a writable
@@ -276,8 +269,7 @@ no port sshd listens on, leaves Docker's and your own rules alone, and keeps the
 gateway of every control plane that setup has run for on the machine. Setup
 writes it to `/etc/cloud-agent-tunnels.nft`, which the
 `cloud-agent-tunnels-firewall` systemd unit loads at every boot, after
-`nftables.service`. A machine whose setups all predate the table gets it from
-the next setup prepared there. A tool that flushes the whole ruleset removes it
+`nftables.service`. A tool that flushes the whole ruleset removes it
 until the next boot or `sudo systemctl restart cloud-agent-tunnels-firewall`.
 `sudo nft list table ip cloud_agent_tunnels` shows it, with a counter of the
 packets it dropped.
@@ -347,8 +339,8 @@ gh attestation verify oci://ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:<di
 
 Automatic setup needs a control-plane image built with its full release
 revision, plus the compute encryption key and the sandbox manager token, which a
-new deployment generates. The form shows missing prerequisites; update older
-images or use manual setup.
+new deployment generates. The form shows missing prerequisites; deploy an image
+built with its release revision, or use manual setup.
 
 ### Manual setup
 
@@ -480,12 +472,6 @@ attached experiment, or a new one with **SSH host-key checking → Verified keys
 saved on the SSH key**, is checked against the verified host keys saved on its
 SSH key.
 
-A CloudLab server added by an earlier release without host-key checking is
-still observed and can be released, but installing or updating its Host is
-refused with `host_key_unverified` before anything is sent to it. Its Host is
-therefore left on its commit and takes no new chat once the control plane runs
-a newer one: release the server and add it again.
-
 ### CloudLab nodes that register their own host keys
 
 New CloudLab servers use **SSH host-key checking → Registered by the node at
@@ -592,7 +578,6 @@ waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries every 30 seconds; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
-| `host_key_unverified` | The server was added by an earlier release without SSH host-key checking, so no Host credential is sent to it. Release it and add it again; a new experiment registers its host key at first boot. |
 | Cloud create outcome unknown, no UUID saved | Find the experiment in the account and project and resolve it explicitly; the worker never repeats the POST or adopts an experiment by name. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |

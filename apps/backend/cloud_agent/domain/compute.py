@@ -277,29 +277,6 @@ def provider_resource_absent(allocation: dict[str, Any] | None) -> bool:
     )
 
 
-def reserved_start_pending(allocation: dict[str, Any] | None, *, now: datetime) -> bool:
-    """Report whether the allocation's experiment waits for a reserved start still to come.
-
-    Servers made while acquisitions reserved a slot hold such an experiment.
-    CloudLab has made no machine for it yet, so, as for a create that never
-    returned an experiment, no Host of ours ran on it: there is no node scope
-    to complete and no machine to scan. Unlike that create, the experiment can
-    be observed, and its release must still delete it and its reservation.
-    """
-    if not allocation or not allocation.get("external_id"):
-        return False
-    if allocation.get("nodes") or allocation.get("hosts"):
-        return False
-    start = (allocation.get("configuration") or {}).get("scheduled_start_at")
-    if not isinstance(start, str):
-        return False
-    try:
-        moment = datetime.fromisoformat(start.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    return moment.tzinfo is not None and moment > now
-
-
 def acquisition_absence_confirmable(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:

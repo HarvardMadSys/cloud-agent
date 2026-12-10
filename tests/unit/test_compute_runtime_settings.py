@@ -11,9 +11,6 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-)
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import (
     ComputeConfiguration,
@@ -60,7 +57,6 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
     assert provisioned["ssh_credential_ref"] == "management-key"
     assert provisioned["host_key_source"] == "registration"
     assert "ssh_known_hosts_ref" not in provisioned
-    assert UNCHECKED_CLOUDLAB_HOST_KEY_REF not in provisioned.values()
 
     # An existing experiment cannot register, so its key is checked against
     # the verified keys saved on the SSH key.
@@ -128,7 +124,7 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
 @pytest.mark.parametrize("mode", ["provision", "attach"])
 @pytest.mark.parametrize("source", ["none", "", "unchecked"])
 def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
-    """A request from a form that still offered unchecked SSH names the fix."""
+    """A request to turn host-key checking off is refused and names the fix."""
     configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")
     registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
 

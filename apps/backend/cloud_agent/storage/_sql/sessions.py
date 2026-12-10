@@ -68,14 +68,8 @@ def session_cursor_scope(
     *,
     temporary: bool = False,
 ) -> str:
-    """Bind pagination to the same owner's filter selection.
-
-    The temporary-workspace filter joins the scope only when set, so the
-    cursors issued before it existed stay valid.
-    """
-    selection: list[object] = [user_id, archived, search, repo, state]
-    if temporary:
-        selection.append("temporary")
+    """Bind pagination to the same owner's filter selection."""
+    selection: list[object] = [user_id, archived, search, repo, state, temporary]
     return hashlib.sha256(json.dumps(selection).encode()).hexdigest()
 
 

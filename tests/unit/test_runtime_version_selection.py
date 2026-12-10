@@ -6,9 +6,9 @@ pinned here rather than left to the end-to-end run:
 * **Resolution order** decides which version an attempt is stamped with. Get it
   wrong in favour of the admin's selection and every in-flight thread may lose
   access to the native session files in its retained container.
-* **Label parsing** decides what the pool believes each host can run. Degrade a
-  missing menu to *empty* rather than to "just the default" and every stored
-  selection becomes unservable at once.
+* **Label parsing** decides what the pool believes each host can run. Leave
+  the default off a menu that omits it and the host refuses every job that
+  selects nothing.
 * **PATH selection** decides what the sandbox executes. This is the one that
   cannot be allowed to fall back: the binary name still resolves without the
   versioned directory — to the image default — so a job would run one version
@@ -150,16 +150,6 @@ def test_the_menu_and_the_default_come_from_different_labels() -> None:
     }
     assert _labelled(labels, ".version") == {"claude-code": "2.1.220"}
     assert _labelled(labels, ".versions") == {"claude-code": "2.1.220,2.1.235"}
-
-
-def test_an_image_with_no_menu_label_offers_its_default() -> None:
-    """Built before menus existed — it holds one version, and offers it.
-
-    Degrading to an empty list instead would read as "this host can run
-    nothing" and make every stored selection unservable at once.
-    """
-    assert _split_menu(None, "2.1.220") == ["2.1.220"]
-    assert _split_menu("", "2.1.220") == ["2.1.220"]
 
 
 def test_a_menu_missing_its_own_default_still_offers_it() -> None:

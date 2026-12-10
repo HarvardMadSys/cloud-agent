@@ -99,7 +99,7 @@ async def byok(monkeypatch):
         "AGENT_SESSION_COOKIE_SECURE": "true",
         "AGENT_WEB_BASE_URL": _WEB,
         "ADMIN_TOKEN": ADMIN_TOKEN,
-        # A legacy deployment default must confer no model access in local mode.
+        # A deployment-wide default model must confer no model access.
         "AGENT_DEFAULT_MODEL": _MODEL,
     }.items():
         monkeypatch.setenv(name, value)
@@ -148,14 +148,15 @@ async def byok(monkeypatch):
 
 async def _login(state, email: str = "byok-owner@example.edu", *, client=None) -> dict[str, Any]:
     client = client or state.client
-    credentials = {"email": email, "password": PASSWORD}
-    response = await client.post("/v1/auth/signup", json={**credentials, "accepted_tos": True})
+    response = await client.post(
+        "/v1/auth/signup", json={"email": email, "password": PASSWORD, "accepted_tos": True}
+    )
     assert response.status_code == 200, response.text
     assert state.mails[-1].to == email
     token = _mail_token(state.mails[-1])
     verified = await client.post("/v1/auth/verify-email", json={"token": token})
     assert verified.status_code == 200, verified.text
-    response = await client.post("/v1/auth/login", json=credentials)
+    response = await client.post("/v1/auth/login", json={"identifier": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
     # One account system: the session names no mode to choose between.
     assert "auth_mode" not in response.json()

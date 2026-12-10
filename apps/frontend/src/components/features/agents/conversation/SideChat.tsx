@@ -49,7 +49,7 @@ interface SideChatProps {
   userId?: string;
   config: AgentConfigApi | null;
   active: boolean;
-  tab?: SideChatTab;
+  tab: SideChatTab;
 }
 
 function sideChatBusy(submitting: boolean, active: boolean, status: string): boolean {
@@ -61,7 +61,7 @@ function SideChatBoundary(props: SideChatProps) {
   // or switching accounts cannot reuse its draft, stream, or pending request.
   return (
     <SideChatContent
-      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab?.id ?? 'side-chat'}`}
+      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab.id}`}
       {...props}
     />
   );
@@ -102,7 +102,7 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab?.id).draft : '';
+  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab.id).draft : '';
   const [draft, setDraft] = useState(() => {
     try {
       return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
@@ -224,7 +224,7 @@ function SideChatContent({
   }, [belongsToSide, job, session?.threadId, threadJobs]);
   const turnKeys = useMemo(() => turns.map((turn) => turn.key), [turns]);
   const completedReview = Boolean(
-    tab?.reviewPrompt &&
+    tab.reviewPrompt &&
     session?.reviewSent &&
     current?.prompt === tab.reviewPrompt &&
     (current?.state === 'done' || current?.state === 'needs_review') &&
@@ -372,9 +372,7 @@ function SideChatContent({
       const target = event.target instanceof Element ? event.target : null;
       const ownsFocus =
         target === document.body ||
-        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') ===
-          (tab?.id ?? 'side-chat') ||
-        (!tab && target?.closest('#workspace-tab-side-chat, #workspace-panel-side-chat'));
+        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') === tab.id;
       if (
         event.key !== 'Escape' ||
         event.repeat ||

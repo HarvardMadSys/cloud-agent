@@ -604,7 +604,9 @@ async def test_a_measurement_open_when_the_switch_flips_still_lands(
             context = measure.context(fragment)
             assert context is not None
             assert context["run"]["run_id"] == run_id
-            recorder = operation_profiling.start_stage_recording(context, producer="broker")
+            recorder = operation_profiling.start_stage_recording(
+                context, producer="sandbox_manager"
+            )
             assert recorder is not None, "a selected operation keeps its later stages"
             assert recorder.operation == "files.open"
             with recorder.stage("admission"):

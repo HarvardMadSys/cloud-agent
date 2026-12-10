@@ -543,9 +543,9 @@ def test_a_fact_stated_at_the_top_level_is_refused():
     "evidence",
     [
         {"truncated": True},
-        {"missing_fragments": ["broker:c1:read"]},
-        {"missing_producers": ["broker"]},
-        {"truncated_fragments": ["broker:c1"]},
+        {"missing_fragments": ["sandbox_manager:c1:read"]},
+        {"missing_producers": ["sandbox_manager"]},
+        {"truncated_fragments": ["sandbox_manager:c1"]},
         {"dropped_spans": 1},
         {
             "facts": {
@@ -554,7 +554,6 @@ def test_a_fact_stated_at_the_top_level_is_refused():
                 "profiling_stopped": "expired",
             }
         },
-        {"measurement_complete": False},
         {"boundary_frozen": False},
     ],
 )

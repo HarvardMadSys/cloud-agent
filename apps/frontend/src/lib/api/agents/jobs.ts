@@ -80,8 +80,8 @@ export interface AgentJobApi {
   archived_at?: string | null;
   /** Attempt whose continuity and resource telemetry is attached below. */
   telemetry_attempt_id?: number | null;
-  /** Which continuity rung this turn ran on. Null on turns that predate it. */
-  continuity_mode?: 'hot' | 'warm_native' | 'cold_native' | 'replay' | null;
+  /** Which continuity rung this turn ran on. Null when its attempt reported none. */
+  continuity_mode?: 'hot' | 'warm_native' | null;
   /** Canonical user-facing context state for restartable chat sandboxes. */
   context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
   /** Process state is independent from context correctness. */

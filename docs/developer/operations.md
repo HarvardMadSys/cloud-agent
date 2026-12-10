@@ -86,11 +86,11 @@ appearance it read, or neutral defaults before its first successful read.
 ### Settings during an upgrade
 
 Apply migrations first ([upgrade notes](upgrade-notes.md)), then start the main
-control-plane listener with its full environment. It imports the registered
-environment settings once, and settings a new release adds only when they are
-absent, never overwriting a saved value; the MCP-only listener waits for that
-import. After that, `.env` values no longer matter, and resetting a field never
-brings one back.
+control-plane listener. On a database without saved settings it imports the
+registered environment settings once; the MCP-only listener waits for that
+import. After that, `.env` values no longer matter: an upgrade imports nothing,
+a setting a new release adds starts at its default, and resetting a field never
+brings an environment value back.
 
 The import refuses an `AGENT_CONTROL_TOKEN_SECRET` or
 `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` shorter than 32 bytes, an
@@ -1032,8 +1032,7 @@ CDP WebSocket URL for Playwright (`connectOverCDP`, Playwright MCP
 
 To check a host, run `cloud-agent-browser status` and `cloud-agent-browser self-test`
 in a sandbox; the image build runs the self-test too. `/run/agent-browser/daemon.log`
-has the service's log. A container created from an image without the browser has
-none until it is recreated.
+has the service's log.
 
 ## Sandbox MCP servers
 
@@ -1240,8 +1239,8 @@ AGENT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/cloud-agent/github-app.pem
 to that mount, so the Compose deployment sets only
 `AGENT_GITHUB_APP_PRIVATE_KEY_FILE`. Put the file on the host, owned by the
 service user, with `chmod 600`. Alternatively, save an inline PEM in Admin
-Settings: it is encrypted and takes precedence over the mounted file. A legacy
-`AGENT_GITHUB_APP_PRIVATE_KEY` value is imported once.
+Settings: it is encrypted and takes precedence over the mounted file. An inline
+`AGENT_GITHUB_APP_PRIVATE_KEY` is imported once, like the other initial imports.
 
 **The saved GitHub App ID decides whether GitHub is configured.** It is imported
 once from `AGENT_GITHUB_APP_ID`. The key path always has a default, and
@@ -1847,8 +1846,9 @@ saved access key):
   `s3:DeleteObjectVersion` on `arn:aws:s3:::<bucket>/cloud-agent/sandbox/env/*`
   (see [Environment installation snapshots](#environment-installation-snapshots)).
 
-Hosts need none of these: once every host runs a release with the archive relay,
-remove whatever S3 and KMS access their own identities had to the bucket.
+Hosts need none of these: their S3 requests are signed by the control plane
+([Archive requests](#archive-requests)), so their own identities need no access
+to the bucket or its key.
 
 Configure lifecycle retention and access logging on the bucket, with an
 `AbortIncompleteMultipartUpload` rule for hosts that vanish mid-upload. The card
@@ -3081,8 +3081,8 @@ accepted risks.
 - **Turning it off.** `AGENT_MODEL_CONNECTIONS_ENABLED` is on unless set to `0`,
   `false` or `no`. Off, it stops new connections and new turns or messages on
   owners' connections and provided models alike; admitted turns still run. Set
-  it to `false` during a rollout to hold new turns until every host and replica
-  runs the new release. It does not stop running work.
+  it to `false` to hold new turns during maintenance, then unset it. It does
+  not stop running work.
 - **Key.** Keys are encrypted with `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` under
   their own `hybridinference/model-connection-key/v1` domain; without that key
   nothing can be saved. No owner route returns a key, and only the host's

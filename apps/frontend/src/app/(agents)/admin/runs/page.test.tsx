@@ -547,6 +547,7 @@ describe('admin run observation', () => {
             status: 'partial',
             method: 'live_and_exit_task_counters',
             usec: 80_000_000,
+            capacity_cores: 2,
             reason_codes: ['ring_loss'],
           },
           memory: {

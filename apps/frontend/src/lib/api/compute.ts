@@ -119,7 +119,7 @@ export interface ComputeAllocation {
   connection_id?: string | null;
   ssh_connection_id?: string | null;
   sandbox_storage_path?: string | null;
-  ssh_host_key_policy?: 'unchecked' | 'known_hosts' | 'registration' | null;
+  ssh_host_key_policy?: 'known_hosts' | 'registration' | null;
   name: string;
   provider_id: string;
   state: string;

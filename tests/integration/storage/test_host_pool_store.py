@@ -2094,7 +2094,7 @@ async def test_the_pin_and_the_pool_both_have_to_agree(
 ):
     """They compose: the pin says which host, the pool says whether it can.
 
-    #1158's switch is untouched by phase G, and a pinned host that has been
+    The pool lifecycle leaves the pin alone, and a pinned host that has been
     drained still claims nothing — otherwise draining would silently unpin.
     """
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)

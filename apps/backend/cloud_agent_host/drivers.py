@@ -273,10 +273,10 @@ class TurnInput:
 
     prompt: str
     model: str
-    #: ``None`` is Auto — no flag, whatever the CLI and model do by default,
-    #: which is what every turn did before this existed. A value has been
-    #: checked against both halves of the pair by the control plane; the
-    #: runtime refuses anything it cannot express rather than dropping it.
+    #: ``None`` is Auto — no flag, whatever the CLI and model do by default.
+    #: A value has been checked against both halves of the pair by the control
+    #: plane; the runtime refuses anything it cannot express rather than
+    #: dropping it.
     #: Fixed at spawn like the model is, so a resident session changing it
     #: restarts (see :class:`ClaudeCodeLiveSession`).
     reasoning_effort: str | None = None

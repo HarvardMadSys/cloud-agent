@@ -124,7 +124,7 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
     assert record["profiling_run_id"] == run_id
     assert record["schema_version"] == SCHEMA_VERSION
     assert record["operation"] == profiling.STARTUP_OPERATION
-    assert record["startup_outcome"] == "dispatched"
+    assert record["outcome"] == "dispatched"
     assert record["collection_complete"] is True
     assert record["boundary_frozen"] is True
     assert record["facts"]["job_id"] == "ajob_shutdown"

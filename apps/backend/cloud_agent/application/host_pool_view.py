@@ -54,10 +54,10 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         first_seen_at=row["first_seen_at"],
         last_seen_at=last_seen,
         seconds_since_seen=max(0.0, (read_at - last_seen).total_seconds()),
-        # Read with ``.get`` and defaulted, not indexed. A row predating the
-        # pool columns — and any caller that builds one by hand — must render,
-        # because the alternative is that the page an operator uses to fix a
-        # bad host is the page that 500s on it.
+        # Read with ``.get`` and defaulted, not indexed. A row missing a display
+        # field, as one a caller builds by hand can, must still render, because
+        # the alternative is that the page an operator uses to fix a bad host is
+        # the page that 500s on it.
         status=row.get("status") or HOST_ONLINE,
         enrolled=bool(row.get("enrolled")),
         labels=row.get("labels") or {},

@@ -3,9 +3,9 @@
 The event log is append-only and the stream resumable — a client reconnects
 with ``Last-Event-ID`` and continues from the global cursor — so the SSE
 constants travel with the writer that uses them. ``_sse_frame`` validates the
-stored event name before it reaches an ``event:`` field: rows written before
-the schema constraint existed, or by any future non-HTTP writer, must not be
-able to inject frames into an owner's stream.
+stored event name before it reaches an ``event:`` field: the column admits any
+non-empty text, and no row, whichever writer stored it, may inject frames into
+an owner's stream.
 
 A frame's data is the event's JSON with the stored payload's text spliced in,
 never decoded and encoded again: every open stream renders every frame, and a
@@ -237,9 +237,10 @@ async def get_agent_thread_stats(
 ) -> AgentThreadStatsResponse:
     """Summarize the thread containing a job: turns, timings, tokens.
 
-    Every number is derived from rows the platform already writes, so a
-    thread that predates this endpoint answers it in full. Measures the
-    thread's runtime does not report come back ``null`` rather than zero.
+    Every number is derived from the rows each turn writes anyway, with
+    nothing recorded for this endpoint alone, so every thread answers it in
+    full. Measures the thread's runtime does not report come back ``null``
+    rather than zero.
     """
     job_store = _require_store(store)
     # thread_stats is scoped to the caller's own, undeleted job and

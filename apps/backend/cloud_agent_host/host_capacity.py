@@ -974,7 +974,7 @@ class HostCapacityCollector:
             storage_probe: The declared storage probe, or ``None`` when this
                 deployment turned storage measurement off. ``None`` is
                 reported as ``disabled`` rather than omitted, so the page can
-                tell a switched-off metric from an old runner's silence.
+                tell a switched-off metric from a missing report.
             clock: Monotonic clock, for sample ages.
         """
         self._namespace = namespace

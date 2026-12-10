@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 22:54+0000\n"
+"POT-Creation-Date: 2026-12-10 02:18+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/operations.md:1
 msgid "Operations runbook"
@@ -353,15 +353,16 @@ msgstr "升级时的设置"
 #: ../developer/operations.md:88
 msgid ""
 "Apply migrations first ([upgrade notes](upgrade-notes.md)), then start "
-"the main control-plane listener with its full environment. It imports the"
-" registered environment settings once, and settings a new release adds "
-"only when they are absent, never overwriting a saved value; the MCP-only "
-"listener waits for that import. After that, `.env` values no longer "
-"matter, and resetting a field never brings one back."
+"the main control-plane listener. On a database without saved settings it "
+"imports the registered environment settings once; the MCP-only listener "
+"waits for that import. After that, `.env` values no longer matter: an "
+"upgrade imports nothing, a setting a new release adds starts at its "
+"default, and resetting a field never brings an environment value back."
 msgstr ""
 "先执行迁移（见[升级说明](upgrade-"
-"notes.md)），再用完整的环境启动主控制平面监听进程。它会把已注册的环境设置导入一次，新版本新增的设置也只在不存在时导入，绝不覆盖已保存的值；仅"
-" MCP 监听进程会等待导入完成。此后 `.env` 中的值不再起作用，重置字段也不会把旧值带回来。"
+"notes.md)），再启动主控制平面监听进程。数据库里还没有已保存的设置时，它会把已注册的环境设置导入一次；仅 MCP "
+"监听进程会等待这次导入。此后 `.env` "
+"中的值不再起作用：升级时不导入任何内容，新版本新增的设置从默认值开始，重置字段也绝不会把环境中的值带回来。"
 
 #: ../developer/operations.md:95
 msgid ""
@@ -2445,18 +2446,16 @@ msgstr ""
 msgid ""
 "To check a host, run `cloud-agent-browser status` and `cloud-agent-"
 "browser self-test` in a sandbox; the image build runs the self-test too. "
-"`/run/agent-browser/daemon.log` has the service's log. A container "
-"created from an image without the browser has none until it is recreated."
+"`/run/agent-browser/daemon.log` has the service's log."
 msgstr ""
 "要检查一台主机，在沙箱中运行 `cloud-agent-browser status` 和 `cloud-agent-browser self-"
-"test`；镜像构建时也会运行自检。`/run/agent-browser/daemon.log` "
-"是服务日志。由不含浏览器的镜像创建的容器，在重新创建之前都没有浏览器。"
+"test`；镜像构建时也会运行自检。`/run/agent-browser/daemon.log` 是服务日志。"
 
-#: ../developer/operations.md:1038
+#: ../developer/operations.md:1037
 msgid "Sandbox MCP servers"
 msgstr "沙箱 MCP 服务器"
 
-#: ../developer/operations.md:1040
+#: ../developer/operations.md:1039
 msgid ""
 "An MCP connection can run in each chat's sandbox (location `sandbox`), "
 "where it reaches the task's `localhost`, files and the sandbox browser; "
@@ -2465,7 +2464,7 @@ msgstr ""
 "MCP 连接可以运行在每个对话的沙箱中（位置为 `sandbox`），这样它能访问任务的 "
 "`localhost`、文件和沙箱浏览器；Playwright 和 Chrome DevTools 预设就是用来驱动这个浏览器的。"
 
-#: ../developer/operations.md:1044
+#: ../developer/operations.md:1043
 msgid ""
 "**What may run.** One exactly pinned package started by `npx` or `uvx`, "
 "with no mount or working directory. An import pins a bare name, or a tag "
@@ -2476,7 +2475,7 @@ msgstr ""
 "**可以运行什么**。由 `npx` 或 `uvx` 启动的、版本精确固定的单个软件包，不带挂载和工作目录。导入时，裸包名或 `latest` "
 "之类的标签会被固定为公共仓库当时给出的版本（`cloud_agent/mcp/package_pins.py`）；版本范围或找不到的软件包会被拒绝。"
 
-#: ../developer/operations.md:1048
+#: ../developer/operations.md:1047
 #, python-brace-format
 msgid ""
 "**Credentials.** Keys pasted with it are sealed at rest and named "
@@ -2493,7 +2492,7 @@ msgstr ""
 "slots/<slot>/secrets.json` 中。短于 8 个字符的加密密钥会被拒绝，因为 runner "
 "只会屏蔽更长的密钥。编辑时，只有命令和参数除软件包版本外保持不变，已存的密钥才会保留；其他任何修改都必须重新提交密钥。"
 
-#: ../developer/operations.md:1056
+#: ../developer/operations.md:1055
 msgid ""
 "**How it runs.** Before configuring a member's CLI, the host writes the "
 "slot's admission as root, starts the image's MCP gateway, `cloud-agent-"
@@ -2510,7 +2509,7 @@ msgstr ""
 "的 MCP "
 "服务器，并用自己的中继令牌访问它。一个服务器只能影响自己的槽位；任何一步失败时，对话没有这些工具，但该轮照常运行，主机会记录失败的那一步。"
 
-#: ../developer/operations.md:1064
+#: ../developer/operations.md:1063
 msgid ""
 "**The gateway's address.** The gateway starts at the first launch that "
 "names sandbox servers. Its start fails while another user listens where a"
@@ -2520,14 +2519,14 @@ msgstr ""
 "**网关的地址**。网关要到第一次带沙箱服务器的启动时才运行。如果有其他用户在发往网关地址的连接会到达的地方监听，网关就无法启动，主机日志会写明该用户的"
 " uid：谁占着这个地址，谁就能收到每个 CLI 的中继令牌。"
 
-#: ../developer/operations.md:1068
+#: ../developer/operations.md:1067
 msgid ""
 "**No approval step.** The relay's per-tool policies do not apply: a "
 "sandbox server can do what the agent's shell can. Changes take effect at "
 "the next turn."
 msgstr "**没有审批步骤**。中继的逐工具策略在这里不适用：沙箱服务器能做 agent 的 shell 能做的任何事。修改在下一轮生效。"
 
-#: ../developer/operations.md:1071
+#: ../developer/operations.md:1070
 msgid ""
 "**Where to look.** `/run/agent-mcp/gateway.log` records the methods each "
 "slot called (readable as `agent-mcp`); `/run/agent-mcp-"
@@ -2543,18 +2542,18 @@ msgstr ""
 "mcp-admissions` 中。CLI "
 "列出某个槽位的工具时，网关会把它们报告给中继（`cloud_agent/sandbox_tools`），连接卡片上会显示这些工具。"
 
-#: ../developer/operations.md:1078
+#: ../developer/operations.md:1077
 msgid "Sandbox incidents"
 msgstr "沙箱事件"
 
-#: ../developer/operations.md:1080
+#: ../developer/operations.md:1079
 msgid ""
 "The host records what goes wrong in each retained sandbox as "
 "**incidents** in the sandbox's event list, and the sandbox list shows the"
 " newest one within a day under the sandbox's name."
 msgstr "主机会把每个保留沙箱中出现的问题记录为**事件**，放在沙箱的事件列表里；沙箱列表会在沙箱名称下显示一天内最新的一条。"
 
-#: ../developer/operations.md:1084
+#: ../developer/operations.md:1083
 #, python-format
 msgid ""
 "**Kinds.** `out_of_memory` (the OOM killer killed a process), "
@@ -2568,7 +2567,7 @@ msgstr ""
 "`die`）、`memory_high` 和 `pids_high`（读数达到上限的 90%）、`browser_crashed`，以及 "
 "`mcp_server_failed`（某个沙箱 MCP 程序无法启动或自行退出；会写明对话和服务器）。平台自己执行的停止或删除不算事件。"
 
-#: ../developer/operations.md:1089
+#: ../developer/operations.md:1088
 msgid ""
 "**Repeats.** Repeats of a kind within a minute become one `.repeated` row"
 " with a count. A sandbox records at most 60 rows an hour, and one "
@@ -2577,7 +2576,7 @@ msgstr ""
 "**重复**。一分钟内同类事件的重复会合并为一行带计数的 `.repeated`。每个沙箱每小时最多记录 60 行，另有一行 `dropped` "
 "统计其余的事件。"
 
-#: ../developer/operations.md:1092
+#: ../developer/operations.md:1091
 msgid ""
 "**What people see.** A running chat shows a line for `out_of_memory`, "
 "`container_exited` and its own `mcp_server_failed`, and the agent's next "
@@ -2586,13 +2585,13 @@ msgstr ""
 "**用户能看到什么**。运行中的对话会为 `out_of_memory`、`container_exited` 以及与自己相关的 "
 "`mcp_server_failed` 显示一行提示，agent 的下一次提示词会列出上次告知之后发生的事件。"
 
-#: ../developer/operations.md:1095
+#: ../developer/operations.md:1094
 msgid ""
 "**Contents.** Kinds, times, exit codes, limits and MCP aliases only: no "
 "stderr, URL, command line or environment."
 msgstr "**内容**。只有类型、时间、退出码、限制值和 MCP 别名：不含 stderr、URL、命令行或环境变量。"
 
-#: ../developer/operations.md:1097
+#: ../developer/operations.md:1096
 msgid ""
 "**Where to look.** The browser service journals to `/run/agent-"
 "browser/events.jsonl`, and each slot's runner to `/run/agent-mcp-"
@@ -2604,21 +2603,21 @@ msgstr ""
 "`/run/agent-mcp-slots/<slot>/events.jsonl`。Sandbox Manager "
 "每分钟读取一次，并一直保留这些行，直到某次心跳应答返回 `incidents: \"accepted\"`。"
 
-#: ../developer/operations.md:1103
+#: ../developer/operations.md:1102
 msgid "Before a job can run for real"
 msgstr "任务真正跑起来之前"
 
-#: ../developer/operations.md:1105
+#: ../developer/operations.md:1104
 msgid ""
 "Provision each host, check its network, enroll it and set up the "
 "credentials before enabling job claims."
 msgstr "启用任务认领之前，先准备好每台主机，检查其网络，完成注册并配置好凭据。"
 
-#: ../developer/operations.md:1108
+#: ../developer/operations.md:1107
 msgid "0. The sandbox network needs its host rules, a resolver and its relay"
 msgstr "0\\. 沙箱网络需要主机防火墙规则、一个 DNS 解析器及其中继"
 
-#: ../developer/operations.md:1110
+#: ../developer/operations.md:1109
 msgid ""
 "Every sandbox group runs on its own routable bridge, the same for setup, "
 "the agent and each Fork sibling. This deployment's host nftables tables "
@@ -2635,11 +2634,11 @@ msgstr ""
 "服务器，除此之外一概不行。没有可选的模式，也没有能进一步放开的设置。[沙箱网络](#the-sandbox-"
 "network)一节给出完整的规则以及每种拒绝的含义。"
 
-#: ../developer/operations.md:1118
+#: ../developer/operations.md:1117
 msgid "Before it can run a job, a host needs:"
 msgstr "主机在运行任务之前需要："
 
-#: ../developer/operations.md:1120
+#: ../developer/operations.md:1119
 msgid ""
 "`AGENT_EGRESS_CHAT_NETWORK_POOL` and `AGENT_EGRESS_DNS_SERVER`. Neither "
 "has a default: the pool must be this deployment's own, and the resolver "
@@ -2648,7 +2647,7 @@ msgstr ""
 "`AGENT_EGRESS_CHAT_NETWORK_POOL` 和 "
 "`AGENT_EGRESS_DNS_SERVER`。两者都没有默认值：地址池必须是这个部署独有的，而解析器是沙箱唯一能用的 DNS。"
 
-#: ../developer/operations.md:1123
+#: ../developer/operations.md:1122
 msgid ""
 "The MCP relay on the relay network, `AGENT_RELAY_NETWORK` (the host "
 "compose derives `<COMPOSE_PROJECT>-agent-relays`), declared `internal: "
@@ -2663,11 +2662,11 @@ msgstr ""
 "隧道，并把它接入每个组的网桥；如果该别名没有正在运行的容器，或者不止一个，就在 Agent CLI 启动前拒绝创建组网络。让 Compose "
 "创建这个网络；手动创建的同名网络会因为标签不符而被拒绝。"
 
-#: ../developer/operations.md:1130
+#: ../developer/operations.md:1129
 msgid "A kernel with nftables, bridge family included."
 msgstr "支持 nftables（包括 bridge 族）的内核。"
 
-#: ../developer/operations.md:1131
+#: ../developer/operations.md:1130
 msgid ""
 "Docker 28 or newer, client and daemon. The relay joins each group bridge "
 "with gateway priority -1, so that a group bridge never becomes its "
@@ -2679,17 +2678,17 @@ msgstr ""
 "（`freeinference-chat-net-*` 的排序在 `<COMPOSE_PROJECT>_internal` "
 "之前）。如果用默认优先级，中继的 SSH 会话会撞上沙箱规则而断开，共用它的每个组都会受影响。"
 
-#: ../developer/operations.md:1137
+#: ../developer/operations.md:1136
 msgid "Checks run at four points:"
 msgstr "检查发生在四个时间点："
 
-#: ../developer/operations.md:1139
+#: ../developer/operations.md:1138
 msgid ""
 "`sandbox_host.sh prepare` validates the network settings with the "
 "candidate runner image's parser before draining any runner."
 msgstr "`sandbox_host.sh prepare` 在排空任何 runner 之前，用候选 runner 镜像中的解析器校验网络设置。"
 
-#: ../developer/operations.md:1141
+#: ../developer/operations.md:1140
 msgid ""
 "`sandbox_host.sh check` requires HTTP 200 from MCP `/healthz`, sent from "
 "containers on the relay network, before publishing the ready marker. Name"
@@ -2698,20 +2697,20 @@ msgstr ""
 "`sandbox_host.sh check` 在发布就绪标记之前，要求从中继网络上的容器访问 MCP `/healthz` 得到 HTTP "
 "200。仅能解析名称并不说明隧道的上游可用。"
 
-#: ../developer/operations.md:1144
+#: ../developer/operations.md:1143
 msgid ""
 "Each runner's preflight installs and reads back the host tables before it"
 " claims anything."
 msgstr "每个 runner 的预检在认领任何任务之前，都会安装并回读主机上的规则表。"
 
-#: ../developer/operations.md:1146
+#: ../developer/operations.md:1145
 msgid ""
 "Each group cold start checks inside the guest, as the sandbox user, for a"
 " default route, the configured resolver and the relay's TCP port. A "
 "failure stops the sandbox, keeps its workspace and fails the turn."
 msgstr "每次组冷启动时，都会以沙箱用户身份在客户机内部检查默认路由、所配置的解析器和中继的 TCP 端口。检查失败会停止沙箱、保留其工作区，并让该轮失败。"
 
-#: ../developer/operations.md:1150
+#: ../developer/operations.md:1149
 msgid ""
 "For a runner on another machine, the MCP relay is an SSH tunnel to the "
 "MCP-only listener; see [Running runners on another machine](#running-"
@@ -2720,7 +2719,7 @@ msgstr ""
 "对于另一台机器上的 runner，MCP 中继是一条通往仅 MCP 监听进程的 SSH 隧道；见[在另一台机器上运行 runner"
 "](#running-runners-on-another-machine)。"
 
-#: ../developer/operations.md:1153
+#: ../developer/operations.md:1152
 msgid ""
 "Lifecycle code creates the `freeinference-chat-net-*` group networks "
 "through the Docker API: one `/29` from the pool each, named from the "
@@ -2740,11 +2739,11 @@ msgstr ""
 "的对账会在五分钟宽限期之后删除创建中途被打断而遗留的带标签网桥。环境测试或预构建仍在使用的网桥由该次运行自己删除；对账无法删除的网桥（例如接有未知容器）会记录为"
 " `chat_network_prune_failed`，在下一轮再试。"
 
-#: ../developer/operations.md:1163
+#: ../developer/operations.md:1162
 msgid "1. Only enrolled sandbox hosts run jobs"
 msgstr "1\\. 只有已注册的沙箱主机才会运行任务"
 
-#: ../developer/operations.md:1165
+#: ../developer/operations.md:1164
 msgid ""
 "Jobs run only on enrolled hosts. Deploy at least one host through "
 "`deploy/host/deploy.sh` and enroll it; its runner then polls "
@@ -2756,7 +2755,7 @@ msgstr ""
 "`/v1/agent/worker/claim`，但在其副本证明保留协议、镜像与运行时固定版本、Sandbox Manager "
 "配置、执行配置和主机容量之前，不会认领任何任务。"
 
-#: ../developer/operations.md:1171
+#: ../developer/operations.md:1170
 msgid ""
 "**Admin → Servers → Add server** writes the host's `.env` ([Compute "
 "resources](operations-compute.md)), and you write none of it by hand. "
@@ -2775,15 +2774,15 @@ msgstr ""
 "插值，任何一个未设置都会让渲染中止）、`AGENT_SANDBOX_MANAGER_TOKEN`、两条隧道的目标及各自的密钥和 known-"
 "hosts 文件，以及三项 Sandbox Manager 反向转发设置。"
 
-#: ../developer/operations.md:1180
+#: ../developer/operations.md:1179
 msgid "2. Credentials"
 msgstr "2\\. 凭据"
 
-#: ../developer/operations.md:1182
+#: ../developer/operations.md:1181
 msgid "**Host credential.** Mint a short-lived enrollment token for a named host:"
 msgstr "**主机凭据**。为一台指定名称的主机签发一个短期有效的注册令牌："
 
-#: ../developer/operations.md:1189
+#: ../developer/operations.md:1188
 msgid ""
 "Put it in `AGENT_ENROLL_TOKEN` for the first start. Registration replaces"
 " it with a long-lived credential bound to that host, stored under "
@@ -2793,7 +2792,7 @@ msgstr ""
 "首次启动时把它放进 `AGENT_ENROLL_TOKEN`。注册会把它换成绑定该主机的长期凭据，保存在 "
 "`AGENT_HOST_STATE_ROOT` 下，此后每次心跳和认领都用它认证。请求中的主机名本身永远不能作为身份。"
 
-#: ../developer/operations.md:1194
+#: ../developer/operations.md:1193
 msgid ""
 "**Sandbox manager credential.** One `AGENT_SANDBOX_MANAGER_TOKEN` per "
 "environment, with the same value on the control plane and every host's "
@@ -2806,7 +2805,7 @@ msgstr ""
 "Sandbox Manager 使用同一个值。全新安装会自动生成它，服务器配置流程会把它写入所配置的主机。它授权文件、终端、Git "
 "和会话生命周期调用，不是认领凭据，也从不进入对话容器。"
 
-#: ../developer/operations.md:1200
+#: ../developer/operations.md:1199
 #, python-brace-format
 msgid ""
 "**Creating the GitHub App from the dashboard.** On github.com, an "
@@ -2848,7 +2847,7 @@ msgstr ""
 "上删除的 App。只有这个页面的安全策略允许表单提交到 "
 "`https://github.com`，并且它通过完整的页面加载打开。下文的所有内容仍然适用于手动注册的 App。"
 
-#: ../developer/operations.md:1223
+#: ../developer/operations.md:1222
 msgid ""
 "**GitHub credential.** Install a GitHub App and give the _control plane_ "
 "its private key. The platform signs a nine-minute App JWT "
@@ -2862,21 +2861,22 @@ msgstr ""
 "JWT（`github_app.py`；GitHub 拒绝超过十分钟的 JWT），并换取一小时有效的安装令牌，供 runner "
 "的克隆凭据、分支查询和仓库读取使用，因此不需要手动签发或轮换任何东西。私钥通过只读绑定挂载放在固定路径上，涉及两个不同的变量："
 
-#: ../developer/operations.md:1239
+#: ../developer/operations.md:1238
 msgid ""
 "`AGENT_GITHUB_APP_PRIVATE_KEY_PATH`, the path **inside** the container, "
 "defaults to that mount, so the Compose deployment sets only "
 "`AGENT_GITHUB_APP_PRIVATE_KEY_FILE`. Put the file on the host, owned by "
 "the service user, with `chmod 600`. Alternatively, save an inline PEM in "
 "Admin Settings: it is encrypted and takes precedence over the mounted "
-"file. A legacy `AGENT_GITHUB_APP_PRIVATE_KEY` value is imported once."
+"file. An inline `AGENT_GITHUB_APP_PRIVATE_KEY` is imported once, like the"
+" other initial imports."
 msgstr ""
 "`AGENT_GITHUB_APP_PRIVATE_KEY_PATH` 是**容器内**的路径，默认就是那个挂载点，所以 Compose "
 "部署只需设置 `AGENT_GITHUB_APP_PRIVATE_KEY_FILE`。把文件放在主机上，属主为服务用户，并执行 `chmod "
-"600`。也可以在 Admin Settings 中保存内联的 PEM：它会被加密，并优先于挂载的文件。旧的 "
-"`AGENT_GITHUB_APP_PRIVATE_KEY` 值只会导入一次。"
+"600`。也可以在 Admin Settings 中保存内联的 PEM：它会被加密，并优先于挂载的文件。内联的 "
+"`AGENT_GITHUB_APP_PRIVATE_KEY` 和其他首次导入的设置一样，只导入一次。"
 
-#: ../developer/operations.md:1246
+#: ../developer/operations.md:1245
 msgid ""
 "**The saved GitHub App ID decides whether GitHub is configured.** It is "
 "imported once from `AGENT_GITHUB_APP_ID`. The key path always has a "
@@ -2888,7 +2888,7 @@ msgstr ""
 "导入一次。私钥路径总有默认值，没有 App 时那里挂载的是 `/dev/null`。设置了 App ID "
 "后，无法加载的私钥（缺失、为空、不可读或无效）不会让控制平面停止（issue #47）："
 
-#: ../developer/operations.md:1252
+#: ../developer/operations.md:1251
 msgid ""
 "Integrations and the composer say GitHub is temporarily unavailable. "
 "Creating a job (temporary workspaces included), a runner's claim or a "
@@ -2898,7 +2898,7 @@ msgstr ""
 "Integrations 和输入框会提示 GitHub 暂时不可用。创建任务（包括临时工作区）、runner 认领或分支查询会返回 `503 "
 "source_control_unavailable` 和 `Retry-After: 30`，排队的任务和目标唤醒会等待，不消耗重试次数。"
 
-#: ../developer/operations.md:1256
+#: ../developer/operations.md:1255
 msgid ""
 "The log has one `ERROR` event, `source_control_load_failed`, with a "
 "`reason` (`key_file_unreadable`, `key_missing`, `key_invalid`, "
@@ -2914,7 +2914,7 @@ msgstr ""
 " 表示 GitHub API URL 不是 `https://` 地址，或带有用户名、密码、查询参数或片段：每个 App "
 "请求都带有凭据，所以在替换这个 URL 之前，一个请求也不会发出。排队的任务无法启动时，还会触发 `queue_not_starting` 告警。"
 
-#: ../developer/operations.md:1263
+#: ../developer/operations.md:1262
 msgid ""
 "The key is read again every 30 seconds, so fixing the file in place "
 "recovers within a minute (`source_control_load_recovered`). Changing the "
@@ -2923,7 +2923,7 @@ msgstr ""
 "私钥每 30 "
 "秒重新读取一次，所以原地修好文件后一分钟内即可恢复（`source_control_load_recovered`）。修改绑定挂载在主机上的路径则需要重新创建容器。"
 
-#: ../developer/operations.md:1267
+#: ../developer/operations.md:1266
 msgid ""
 "**App permissions.** Checkout, pushes and pull requests need `contents: "
 "write` and `pull_requests: write`; an owner's user token holds only what "
@@ -2967,13 +2967,13 @@ msgstr ""
 "README。它不会添加本地授权，因此如果安装只覆盖选定的仓库，所有者需要通过 **Configure repository access** "
 "授予访问权限。要撤销全部访问，卸载 App 即可。"
 
-#: ../developer/operations.md:1290
+#: ../developer/operations.md:1289
 msgid ""
 "**Connect flow.** For users to authorize their own repositories, the App "
 "also needs its OAuth half:"
 msgstr "**连接流程**。要让用户授权自己的仓库，App 还需要配置 OAuth 部分："
 
-#: ../developer/operations.md:1301
+#: ../developer/operations.md:1300
 msgid ""
 "Set the App's Callback URL to the **agent web's own origin**, where the "
 "callback page and session cookie live. The authorize link sends no "
@@ -3004,18 +3004,18 @@ msgstr ""
 " **Configure repositories** 中提供。两者要分开：GitHub 会把已安装 App "
 "的安装链接带到它的设置页面，而不调用回调；如果把安装 URL 指向 OAuth 端点，没有安装的用户会在授权流程里来回打转。"
 
-#: ../developer/operations.md:1317
+#: ../developer/operations.md:1316
 msgid ""
 "The runner's clone token is a separate installation token, requested as "
 "`contents: read` on the one repository being worked on, so checkout does "
 "not inherit the App's broader permissions."
 msgstr "runner 的克隆令牌是另一个安装令牌，只申请当前处理的那个仓库上的 `contents: read`，因此检出不会继承 App 更大的权限。"
 
-#: ../developer/operations.md:1321
+#: ../developer/operations.md:1320
 msgid "The GitHub relay"
 msgstr "GitHub 中继"
 
-#: ../developer/operations.md:1323
+#: ../developer/operations.md:1322
 msgid ""
 "No GitHub token reaches a sandbox. Each member's residency carries a "
 "placeholder (`agh.`) that git and `gh` present to GitHub, and commits "
@@ -3035,7 +3035,7 @@ msgstr ""
 "CA，以及镜像根证书加上该 CA 的证书包，写入 `/etc/freeinference/`，属主为 root 且只读。隧道把 TLS "
 "原样转发给控制平面的 GitHub 中继，后者是一个独立的监听进程，持有证书。"
 
-#: ../developer/operations.md:1334
+#: ../developer/operations.md:1333
 msgid ""
 "The relay accepts the placeholder only while its residency serves a "
 "running, leased, unstopped turn on an enrolled host. It then sends a "
@@ -3053,19 +3053,19 @@ msgstr ""
 "用户令牌发送；其他请求不附带任何凭据。中继拒绝 GraphQL，因为 GraphQL 请求可以指向任何仓库；也拒绝 GitHub "
 "的路由可能与中继的解读不一致的路径，即含有点号路径段、片段或控制字符的路径，以及在指明仓库的路径段中带有转义字符的路径。对于对话的仓库，中继还会拒绝："
 
-#: ../developer/operations.md:1344
+#: ../developer/operations.md:1343
 msgid ""
 "deleting a branch or a tag, and pushing or creating any ref that is not a"
 " branch;"
 msgstr "删除分支或标签，以及推送或创建任何不是分支的引用；"
 
-#: ../developer/operations.md:1346
+#: ../developer/operations.md:1345
 msgid ""
 "a push whose ref updates are not whole within a minute, or within 1 MiB "
 "inflated and 2 MiB as sent: the relay holds what arrives until they are;"
 msgstr "引用更新在一分钟内、或在解压后 1 MiB 和发送时 2 MiB 以内仍不完整的推送：引用更新完整之前，中继会一直暂存收到的数据；"
 
-#: ../developer/operations.md:1348
+#: ../developer/operations.md:1347
 msgid ""
 "any other API write that is not on its allowlist, which holds the work of"
 " opening, updating, reviewing, checking and merging a pull request, and "
@@ -3075,7 +3075,7 @@ msgstr ""
 "其他不在允许列表上的 API 写操作（允许列表涵盖创建、更新、审查、检查和合并拉取请求，以及处理相关 issue "
 "所需的操作：重新运行或取消工作流运行在列表上，触发工作流则不在）；"
 
-#: ../developer/operations.md:1352
+#: ../developer/operations.md:1351
 msgid ""
 "a query string on a write whose JSON body it checks (creating a ref or a "
 "pull request), and such a body sent as another type or naming a key "
@@ -3084,7 +3084,7 @@ msgstr ""
 "带查询字符串的、中继会检查其 JSON 请求体的写操作（创建引用或拉取请求），以及以其他类型发送、或同一个键出现两次的此类请求体。GitHub "
 "收到的是中继检查过的那份文档，重新序列化之后的版本；"
 
-#: ../developer/operations.md:1355
+#: ../developer/operations.md:1354
 msgid ""
 "reads of the repository's administration, its secrets, variables and "
 "secret-scanning alerts, and its unpublished vulnerability data: security "
@@ -3094,11 +3094,11 @@ msgstr ""
 "读取仓库的管理设置、secrets、变量和 secret scanning 告警，以及尚未公开的漏洞数据（安全公告、代码扫描、Dependabot"
 " 和漏洞告警），名称旁边带有空白字符或 `;` 参数时也一样；"
 
-#: ../developer/operations.md:1359
+#: ../developer/operations.md:1358
 msgid "comparing with a branch of another repository (`main...user:branch`);"
 msgstr "与另一个仓库的分支进行比较（`main...user:branch`）；"
 
-#: ../developer/operations.md:1360
+#: ../developer/operations.md:1359
 msgid ""
 "an API path with an empty or a dot segment, also when whitespace or a `;`"
 " parameter sits beside it, or with a backslash, and anything but git's "
@@ -3107,7 +3107,7 @@ msgstr ""
 "含有空路径段或点路径段（旁边带有空白或 `;` 参数时也算）、或含有反斜杠的 API 路径，以及发往仓库 Git 地址、但不属于 git 智能 "
 "HTTP 协议的任何请求。"
 
-#: ../developer/operations.md:1364
+#: ../developer/operations.md:1363
 msgid ""
 "Reviewing a pull request is on the allowlist, approving and dismissing "
 "reviews included. Accepted: an agent can therefore approve, or dismiss a "
@@ -3119,7 +3119,7 @@ msgstr ""
 "因此可以以所有者的身份批准对话仓库中的任何拉取请求，或驳回对它的审查，其他人的拉取请求也不例外；凡是所有者的批准算数的地方，这都能满足必需的批准（[AGENTS.md"
 " §7](../../AGENTS.md#github)）。"
 
-#: ../developer/operations.md:1370
+#: ../developer/operations.md:1369
 msgid ""
 "Two requests about the repository still reach the rest of its fork "
 "network as the owner: reading a commit by its SHA, since a network's "
@@ -3132,7 +3132,7 @@ msgstr ""
 "fork 中的提交读起来也像是该仓库的提交；二是更新拉取请求的分支，它写入的是 head 分支所在的仓库：如果拉取请求来自 "
 "fork，且所有者可以推送到那个 fork，写入的就是那个 fork。"
 
-#: ../developer/operations.md:1377
+#: ../developer/operations.md:1376
 msgid ""
 "A pull request it sees created is recorded for the conversation when "
 "GitHub answers with that pull request's page in the conversation's "
@@ -3142,7 +3142,7 @@ msgstr ""
 "中继看到创建的拉取请求，在 GitHub "
 "的响应给出的是对话仓库中该拉取请求的页面时，会记录在该对话下。控制平面会续期所有者的令牌，所以长时间的轮次也不会超过令牌的有效期。"
 
-#: ../developer/operations.md:1381
+#: ../developer/operations.md:1380
 msgid ""
 "The relay keeps 1,000 connections to GitHub, and a request holds one "
 "until its answer has been relayed. Each chat may have 32 requests at "
@@ -3157,11 +3157,11 @@ msgstr ""
 "个，因为无法区分它们来自哪个沙箱。超过其中任一上限，或超过 1,000 个连接的请求，会立即收到 `429` 和 `Retry-After: "
 "5`。"
 
-#: ../developer/operations.md:1388
+#: ../developer/operations.md:1387
 msgid "To turn it on:"
 msgstr "启用步骤："
 
-#: ../developer/operations.md:1390
+#: ../developer/operations.md:1389
 msgid ""
 "Run `deploy/control-plane/github-relay-certs.sh <dir>`. Keep `ca.key` "
 "offline, or delete it: nothing at runtime needs it, and rotating makes a "
@@ -3179,7 +3179,7 @@ msgstr ""
 "交给控制平面（`AGENT_GITHUB_RELAY_TLS_DIR`），把 `ca.pem` "
 "交给每台主机（`AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`）。"
 
-#: ../developer/operations.md:1397
+#: ../developer/operations.md:1396
 msgid ""
 "Give `relay.key` to the relay's user. The `github-relay` container runs "
 "as uid 10001 and reads the directory through a read-only bind mount, "
@@ -3193,7 +3193,7 @@ msgstr ""
 "`PermissionError`。以 root 运行脚本（它会把密钥设为 `10001:10001`、`0400`），或者按脚本提示运行 "
 "`sudo chown 10001:10001 <dir>/relay.key`。挂载 `<dir>` 之前，把 `ca.key` 移出这个目录。"
 
-#: ../developer/operations.md:1403
+#: ../developer/operations.md:1402
 msgid ""
 "Enable the `github-relay` Compose profile on the control plane and on "
 "each host. Give each host's `github-tunnel` (`AGENT_GITHUB_TUNNEL_*`) its"
@@ -3207,7 +3207,7 @@ msgstr ""
 "密钥，并在控制平面机器上为它建一个独立账号；自动安装不会创建这个账号。这个账号的 `authorized_keys` "
 "只有一行，只允许转发到中继的端口（默认是 8443，可以用 `AGENT_GITHUB_RELAY_PORT` 修改）："
 
-#: ../developer/operations.md:1414
+#: ../developer/operations.md:1413
 msgid ""
 "Give the account the GitHub relay's `Match User` block from [`deploy/host"
 "/sshd-tunnels.conf.example`](../../deploy/host/sshd-tunnels.conf.example)"
@@ -3219,7 +3219,7 @@ msgstr ""
 "tunnels.conf.example) 中 GitHub 中继的 `Match User` 块配给这个账号。`permitopen` "
 "只限制本地 TCP 转发：没有这个块，这把密钥仍然可以访问那台机器上的 Unix 套接字，并在它的回环地址上监听。"
 
-#: ../developer/operations.md:1419
+#: ../developer/operations.md:1418
 msgid ""
 "Set **Agent commit co-author** under **Admin → Settings → Source "
 "control** (initially `AGENT_GITHUB_COAUTHOR`) to the App bot's noreply "
@@ -3228,7 +3228,7 @@ msgstr ""
 "在 **Admin → Settings → Source control** 中把 **Agent commit co-"
 "author**（初始值来自 `AGENT_GITHUB_COAUTHOR`）设为 App bot 的 noreply 地址。"
 
-#: ../developer/operations.md:1422
+#: ../developer/operations.md:1421
 msgid ""
 "Nothing on the platform scans what goes through the relay; branch "
 "protection, GitHub's push protection and the repository's CI still apply."
@@ -3241,7 +3241,7 @@ msgstr ""
 "仍然生效。推送会让仓库现有的工作流在推送的代码上运行，并带着这些工作流赋予它的 secrets "
 "和令牌权限，所以请把部署凭据放在受保护的环境中（[AGENTS.md §7](../../AGENTS.md#github)）。"
 
-#: ../developer/operations.md:1428
+#: ../developer/operations.md:1427
 msgid ""
 "Without an App, the runner clones anonymously, which works for public "
 "repositories only. Without the App and the relay, agents cannot push or "
@@ -3256,11 +3256,11 @@ msgstr ""
 "无法推送或创建拉取请求：任务照常运行，改动留在保留工作区中，可以在 Git "
 "面板查看或下载。没有静态令牌作为后备，没有中继的主机也不会给沙箱提供占位符。工作区是固定提交及其父提交的浅克隆，基础分支是指向该提交的本地分支，所以审查时无需抓取就能比较差异。"
 
-#: ../developer/operations.md:1436
+#: ../developer/operations.md:1435
 msgid "Running self-hosted"
 msgstr "自行部署运行"
 
-#: ../developer/operations.md:1438
+#: ../developer/operations.md:1437
 msgid ""
 "Administrators can also attach an SSH server or provision a CloudLab "
 "experiment from **Admin → Servers**, and select the ready host as the "
@@ -3272,7 +3272,7 @@ msgstr ""
 "实验，并把就绪的主机选为新沙箱的位置（[计算资源运维手册](operations-"
 "compute.md)）。已有的保留沙箱留在原来的主机上，Remove 和 Forget 都不会销毁机器。"
 
-#: ../developer/operations.md:1443
+#: ../developer/operations.md:1442
 msgid ""
 "Run the host agent as a **standing service**, so queued jobs are claimed "
 "after crashes and reboots. **Add server** writes the host's `.env` and "
@@ -3289,7 +3289,7 @@ msgstr ""
 " Manager 令牌。下面的示例包含面向受信任内部仓库的共享内核设置；不受信任的仓库需要默认的 `kata` 后端和 [Kata 准备"
 "](#provisioning-kata-on-a-runner-host)。"
 
-#: ../developer/operations.md:1458
+#: ../developer/operations.md:1457
 msgid ""
 "`AGENT_SANDBOX_BACKEND=container` is an **explicit downgrade**: sandbox "
 "groups share the host kernel. Compose uses `restart: unless-stopped`, so "
@@ -3298,7 +3298,7 @@ msgstr ""
 "`AGENT_SANDBOX_BACKEND=container` 是一种**明确的降级**：沙箱组共享主机内核。Compose 使用 "
 "`restart: unless-stopped`，所以要让主机的 Docker 守护进程开机自启。主机生命周期命令如下："
 
-#: ../developer/operations.md:1475
+#: ../developer/operations.md:1474
 msgid ""
 "Use the standalone host stack even on the control plane's machine, with "
 "tunnel destinations pointing to its local listeners. `preflight` checks "
@@ -3308,11 +3308,11 @@ msgstr ""
 "即使在控制平面所在的机器上，也使用独立的主机服务组，并把隧道目标指向本机的监听进程。`preflight` 检查 "
 "Docker、保留会话配置、主机隔离和所配置的镜像，`up` 会针对它部署的镜像重复这些检查。"
 
-#: ../developer/operations.md:1480
+#: ../developer/operations.md:1479
 msgid "Host configuration reference"
 msgstr "主机配置参考"
 
-#: ../developer/operations.md:1482
+#: ../developer/operations.md:1481
 msgid ""
 "`sandbox_host.sh` validates the required environment before starting and "
 "prints the runner's preflight verdict: control plane reachable, retained "
@@ -3323,7 +3323,7 @@ msgstr ""
 "`sandbox_host.sh` 在启动前校验必需的环境变量，并输出 runner 的预检结论：控制平面可达、保留镜像和运行时可用、Docker"
 " 数据根目录正确、中继网络存在且没有路由、主机网络规则已安装并回读。手动执行的等价命令："
 
-#: ../developer/operations.md:1500
+#: ../developer/operations.md:1499
 msgid ""
 "`AGENT_SANDBOX_IMAGE` has no default: the runner and the Sandbox Manager "
 "both interpolate it with `:?`. Tag it per environment (`…-job:staging`, "
@@ -3610,7 +3610,7 @@ msgid ""
 "hosts; see `ENVIRONMENT.md`"
 msgstr "仅 MCP 监听进程的目标地址，以及它自己的受限 SSH 密钥和 known-hosts；见 `ENVIRONMENT.md`"
 
-#: ../developer/operations.md:1526
+#: ../developer/operations.md:1525
 msgid ""
 "Start either OAuth flow only from the signed-in `/settings/integrations` "
 "page. The OAuth state is bound to that user and provider, expires after "
@@ -3626,11 +3626,11 @@ msgstr ""
 "令牌加密存储，刷新时轮换，从不返回给浏览器，断开连接时尽力撤销。GitLab 只支持身份验证和项目发现：控制平面验证 GitLab "
 "用户并列出其项目，但 GitLab 项目不会出现在任务输入框中，它既不读取项目源码，也不创建合并请求。"
 
-#: ../developer/operations.md:1535
+#: ../developer/operations.md:1534
 msgid "Provisioning Kata on a runner host"
 msgstr "在 runner 主机上配置 Kata"
 
-#: ../developer/operations.md:1537
+#: ../developer/operations.md:1536
 msgid ""
 "Kata gives each sandbox group a lightweight VM with its own kernel. Use "
 "it for untrusted repositories, whose build and test scripts run arbitrary"
@@ -3645,7 +3645,7 @@ msgstr ""
 " 需要支持 KVM 的 x86_64 Linux 主机，可以是物理机，也可以是开启了嵌套虚拟化的虚拟机。在**主机**上安装运行时（runner "
 "镜像里只有 Docker 客户端，主机的守护进程必须能解析 `io.containerd.kata.v2`），以 root 执行一次："
 
-#: ../developer/operations.md:1549
+#: ../developer/operations.md:1548
 msgid ""
 "The script is idempotent. It checks for `/dev/kvm` and CPU virtualization"
 " before downloading, verifies the release against a pinned SHA-256, and "
@@ -3655,11 +3655,11 @@ msgstr ""
 "这个脚本是幂等的。它在下载前检查 `/dev/kvm` 和 CPU 虚拟化支持，按固定的 SHA-256 校验发布包，并把 shim 链接到 "
 "`/usr/local/bin`。脚本中的固定版本更新后，所有仍是旧版本的主机上 `--check` 都会失败。"
 
-#: ../developer/operations.md:1554
+#: ../developer/operations.md:1553
 msgid "Guest tracing and member isolation"
 msgstr "Guest 内的进程追踪与成员隔离"
 
-#: ../developer/operations.md:1556
+#: ../developer/operations.md:1555
 msgid ""
 "The setup selects the release's `vmlinuz-debug.container` kernel, which "
 "carries the eBPF/BTF support the process observer needs, and sets "
@@ -3679,7 +3679,7 @@ msgstr ""
 "的[调试内核构建约定](https://github.com/kata-containers/kata-"
 "containers/blob/main/tools/packaging/kernel/README.md#debug-kernel)。"
 
-#: ../developer/operations.md:1565
+#: ../developer/operations.md:1564
 msgid ""
 "Only the fixed observer and lifecycle helpers run as guest root. Agent "
 "CLIs and repository code run under per-member UIDs with all capabilities "
@@ -3699,7 +3699,7 @@ msgstr ""
 " 1 的这项设置。预检要求以非 root 运行、有效和许可能力集为空、`NoNewPrivs=1` 和 "
 "`Seccomp=2`。特权辅助程序会先校验所检查容器的 Kata 运行时，因此旧的 runc 容器永远不可能成为客户机 root 的目标。"
 
-#: ../developer/operations.md:1576
+#: ../developer/operations.md:1575
 msgid ""
 "Per-tool attribution is diagnostic only, never a security or billing "
 "authority. Member turns report aggregate CPU, memory, I/O and network as "
@@ -3713,11 +3713,11 @@ msgstr ""
 "统计的是整个共享容器；按调用的数字来自 eBPF "
 "进程普查，它把一个进程计入唯一一个时间窗口包含其启动时刻的工具调用，有歧义的调用则标记为部分数据。"
 
-#: ../developer/operations.md:1583
+#: ../developer/operations.md:1582
 msgid "Faster VM boot settings (opt-in)"
 msgstr "加快虚拟机启动的设置（需显式开启）"
 
-#: ../developer/operations.md:1585
+#: ../developer/operations.md:1584
 msgid ""
 "Two installer settings may shorten the VM boot that every new or resumed "
 "group waits for. Both stay off until they are qualified "
@@ -3727,7 +3727,7 @@ msgstr ""
 "两项安装设置可能缩短每个新建或恢复的组都要等待的虚拟机启动时间。在通过验证之前两者都保持关闭（[#1054](https://github.com/HarvardMadSys"
 "/cloud-agent/issues/1054)）。要在一台主机上试用："
 
-#: ../developer/operations.md:1595
+#: ../developer/operations.md:1594
 msgid ""
 "`KATA_STATIC_SANDBOX_RESOURCES=true` sets "
 "`runtime.static_sandbox_resource_mgmt`: each VM boots with its "
@@ -3739,7 +3739,7 @@ msgstr ""
 "`runtime.static_sandbox_resource_mgmt`：每个虚拟机启动时就已加上其容器的 `--cpus` 和 "
 "`--memory`，而不是启动后再热插拔。虚拟机之后无法扩容，而平台也从不需要扩容；大于主机内存加 1 GiB 的虚拟机无法启动。"
 
-#: ../developer/operations.md:1600
+#: ../developer/operations.md:1599
 msgid ""
 "`KATA_DEFAULT_MEMORY_MIB` sets `hypervisor.qemu.default_memory` (Kata's "
 "default is 2048 MiB), added to every VM on top of its container's limit "
@@ -3749,7 +3749,7 @@ msgstr ""
 "`KATA_DEFAULT_MEMORY_MIB` 设置 `hypervisor.qemu.default_memory`（Kata 默认为 "
 "2048 MiB），在容器内存限制之外额外分给每个虚拟机，用于客户机内核、其页表和 Kata agent。安装脚本拒绝低于 256 MiB 的值。"
 
-#: ../developer/operations.md:1605
+#: ../developer/operations.md:1604
 msgid ""
 "They go into one drop-in, `config.d/cloud-agent-vm-boot.toml`, which "
 "`--check` reads back; it refuses any other file there and any change to "
@@ -3765,11 +3765,11 @@ msgstr ""
 "in。控制平面对受管主机的自动部署默认会安装前置组件，所以除非再次传入，否则会还原这些设置。虚拟机模板保持关闭，因为它会在租户之间共享内核内存和 "
 "RNG/KASLR 状态；未压缩的调试内核也不提供，因为它会让每个客户机的内核都加载在相同的地址上。"
 
-#: ../developer/operations.md:1613
+#: ../developer/operations.md:1612
 msgid "Guest networking"
 msgstr "Guest 的网络"
 
-#: ../developer/operations.md:1615
+#: ../developer/operations.md:1614
 msgid ""
 "Docker's embedded DNS resolver (`127.0.0.11`) is outside the guest, so "
 "after each Kata activation a guest-root helper writes the relays' bridge "
@@ -3784,11 +3784,11 @@ msgstr ""
 "`/etc/resolv.conf`；runc 下则改为在创建容器时传入 `--dns`。Kata 3.32 "
 "不会把网络的实时变化应用到运行中的客户机，所以不在其组网桥上的运行中沙箱会被拒绝，直到它停止。"
 
-#: ../developer/operations.md:1622
+#: ../developer/operations.md:1621
 msgid "Existing runc groups and activation checks"
 msgstr "已有的 runc 沙箱组与激活时的检查"
 
-#: ../developer/operations.md:1624
+#: ../developer/operations.md:1623
 msgid ""
 "A backend change does not change an existing container's runtime, and the"
 " privileged helpers refuse old runc containers. When switching a host "
@@ -3801,7 +3801,7 @@ msgstr ""
 " Sandbox Manager 上，或单独迁移；不要删除它们的工作区。装好 shim "
 "并不能证明沙箱能访问其中继，所以切换前要在主机的检出目录中，用它的 `.env` 检查："
 
-#: ../developer/operations.md:1636
+#: ../developer/operations.md:1635
 msgid ""
 "`preflight` verifies the image and guest kernel. `check` starts relay "
 "probes under Kata on the relay network, requires HTTP 200 from MCP "
@@ -3822,11 +3822,11 @@ msgstr ""
 " 要求装好 shim，**并且**由沙箱镜像启动的真实容器报告的内核不同于主机内核。不会自动退回共享内核；那需要设置 "
 "`AGENT_SANDBOX_BACKEND=container`，每次部署都会发出警告。"
 
-#: ../developer/operations.md:1646
+#: ../developer/operations.md:1645
 msgid "Scheduling and runtime attestation"
 msgstr "调度与运行时证明"
 
-#: ../developer/operations.md:1648
+#: ../developer/operations.md:1647
 msgid ""
 "`AGENT_DEFAULT_EXECUTION_PROFILE` is `untrusted-kata-v1` in `deploy"
 "/control-plane/docker-compose.yml`, so **a deployment whose hosts have "
@@ -3850,22 +3850,22 @@ msgstr ""
 "的运行时、镜像摘要、CLI 版本和内核标记由认领提供，而不是来自主机的心跳记录。`trusted-v1` "
 "选择面向受信任内部仓库的共享内核边界。后续消息和 Fork 继承线程的执行配置，保留对话的镜像摘要固定在其容器标签中。"
 
-#: ../developer/operations.md:1661
+#: ../developer/operations.md:1660
 msgid "How many runners"
 msgstr "需要多少 runner"
 
-#: ../developer/operations.md:1663
+#: ../developer/operations.md:1662
 msgid ""
 "Each chat runs in a group that shares one retained container and "
 "workspace; Fork adds a member with its own native session and CLI "
 "process, and members run turns concurrently."
 msgstr "每个对话运行在一个共享同一个保留容器和工作区的组里；Fork 会增加一个成员，它有自己的原生会话和 CLI 进程，各成员可以同时运行轮次。"
 
-#: ../developer/operations.md:1667
+#: ../developer/operations.md:1666
 msgid "Execution slots"
 msgstr "执行槽位"
 
-#: ../developer/operations.md:1669
+#: ../developer/operations.md:1668
 #, python-brace-format
 msgid ""
 "Set a host's concurrency on the admin Servers page (**Execution slots**),"
@@ -3883,7 +3883,7 @@ msgstr ""
 "128。这个限制就是主机同时运行的轮次数，其余的在队列中等待。沙箱默认分配 2 个 vCPU 和 4 GiB "
 "内存，所以每个槽位大致按此预留。主机从下一次心跳应答中读取新的限制，不需要重启任何东西。"
 
-#: ../developer/operations.md:1677
+#: ../developer/operations.md:1676
 msgid ""
 "Saving is not applying, and the page shows the difference. Claims admit "
 "against the lower of the saved number and the host's reported "
@@ -3896,11 +3896,11 @@ msgstr ""
 "中较小的一个来准入，所以调低立即生效（正在运行的轮次显示为 _finishing_ 直至结束），调高则要等主机确认（显示 _applying "
 "N_）。离线主机显示 _N not applied_。页面上没有重置操作；只有在 API 中传入 `null`，才能把主机恢复为环境变量中的值。"
 
-#: ../developer/operations.md:1684
+#: ../developer/operations.md:1683
 msgid "Member process cleanup"
 msgstr "清理成员进程"
 
-#: ../developer/operations.md:1686
+#: ../developer/operations.md:1685
 msgid ""
 "Each member has its own UID. Before handing over a turn, the host records"
 " that UID's processes with the root-owned `member-process-reaper`; "
@@ -3913,11 +3913,11 @@ msgstr ""
 "的进程；清理时把这份基线通过 stdin 交给一个新的辅助进程，在发送每个信号前重新核对进程身份，从 TERM 升级到 "
 "KILL，只要有进程残留就判定失败。基线从不放在成员可写的文件中，所以仓库代码无法篡改它来让某个进程存活。"
 
-#: ../developer/operations.md:1693
+#: ../developer/operations.md:1692
 msgid "Fork compatibility and turn ordering"
 msgstr "Fork 的兼容性与轮次顺序"
 
-#: ../developer/operations.md:1695
+#: ../developer/operations.md:1694
 msgid ""
 "The claiming process must advertise `shared-sandbox-v1`. Forking from an "
 "earlier point also needs the host's current image to be the group's own, "
@@ -3932,7 +3932,7 @@ msgstr ""
 "辅助程序（`agent_sandboxes.fork_helper_version`）是经过审查的版本、且主机镜像仍附带容器所运行的 CLI "
 "版本。辅助程序较旧或未知的组需要完全相同的镜像。向运行中的轮次发送消息也遵循同样的 CLI 版本规则。"
 
-#: ../developer/operations.md:1703
+#: ../developer/operations.md:1702
 msgid ""
 "The Docker socket (or a reviewed mTLS Engine endpoint) is the host's only"
 " interface to chat state; nothing is mapped from the host. Every turn "
@@ -3943,11 +3943,11 @@ msgstr ""
 "端点）是主机访问对话状态的唯一接口；不会从主机映射任何东西。所有尚未开始的轮次都处于 "
 "`queued`，只有同一对话中更早的轮次全部结束后，runner 才会认领它。"
 
-#: ../developer/operations.md:1708
+#: ../developer/operations.md:1707
 msgid "Removing a server"
 msgstr "移除服务器"
 
-#: ../developer/operations.md:1710
+#: ../developer/operations.md:1709
 msgid ""
 "Open the server's details on the admin Servers page and choose **Remove "
 "server**. Confirming deletes its allocation, nodes, hosts, host settings,"
@@ -3958,24 +3958,24 @@ msgstr ""
 "在管理端 Servers 页面打开服务器详情，选择 **Remove "
 "server**。确认后会删除它的分配、节点、主机、主机设置、容量历史、注册令牌、准入保留和计算活动；共享连接、部署配置、对话、运行记录和已删除沙箱的审计记录都会保留。先完成："
 
-#: ../developer/operations.md:1716
+#: ../developer/operations.md:1715
 msgid ""
 "Release its cloud resources (an attached server without release support "
 "can be removed once its hosts are disabled)."
 msgstr "释放它的云资源（不支持释放的接入服务器，在其主机停用后即可移除）。"
 
-#: ../developer/operations.md:1718
+#: ../developer/operations.md:1717
 msgid ""
 "Delete its retained sandboxes and wait for cleanup to finish. Once the "
 "provider confirms the machine is gone, a `lost` sandbox no longer holds "
 "the server: it lost its only copy, and its chats never run again."
 msgstr "删除它的保留沙箱，并等待清理完成。服务商确认机器已不存在后，`lost` 状态的沙箱不再阻止移除服务器：它已失去唯一的副本，其对话也不会再运行。"
 
-#: ../developer/operations.md:1721
+#: ../developer/operations.md:1720
 msgid "Clear the default placement pin, running attempts and deployment drains."
 msgstr "清除默认放置固定、正在运行的 attempt 和部署排空。"
 
-#: ../developer/operations.md:1723
+#: ../developer/operations.md:1722
 msgid ""
 "Removal also refuses with _The external operation is unresolved_ while "
 "the server's **Activity** tab shows:"
@@ -3983,27 +3983,27 @@ msgstr ""
 "当服务器的 **Activity** 标签页出现以下情况时，移除也会被拒绝，提示 _The external operation is "
 "unresolved_："
 
-#: ../developer/operations.md:1726
+#: ../developer/operations.md:1725
 msgid ""
 "an operation still running, or waiting to confirm a provider call: wait "
 "for it, or stop it;"
 msgstr "有操作仍在运行，或在等待确认某次服务商调用：等它结束，或停止它；"
 
-#: ../developer/operations.md:1728
+#: ../developer/operations.md:1727
 msgid ""
 "an operation whose outcome is `unknown`, such as an acquisition whose "
 "create request timed out: retry it or, for an acquisition, adopt the "
 "experiment it created;"
 msgstr "有操作的结果为 `unknown`，例如创建请求超时的申请：重试它，如果是申请，则认定它创建的实验；"
 
-#: ../developer/operations.md:1731
+#: ../developer/operations.md:1730
 msgid ""
 "on a server that never recorded its provider resource, an operation "
 "suggesting the provider has one: release the server, after checking the "
 "provider for a resource the request created."
 msgstr "服务器从未记录其服务商资源，但某个操作表明服务商那边有资源：先到服务商处检查请求是否创建了资源，然后释放该服务器。"
 
-#: ../developer/operations.md:1735
+#: ../developer/operations.md:1734
 #, python-brace-format
 msgid ""
 "Once the provider confirms the machine is gone, stopped operations no "
@@ -4067,7 +4067,7 @@ msgstr ""
 msgid "Sandbox settings"
 msgstr "沙箱设置"
 
-#: ../developer/operations.md:1743
+#: ../developer/operations.md:1742
 #, python-brace-format
 msgid ""
 "The **Sandbox** tab of **Admin → Settings** holds the sandbox and "
@@ -4092,7 +4092,7 @@ msgstr ""
 "清除某个键。服务器自己的值优先于全局值，两者都没有时使用内置默认值。`ENVIRONMENT.md` §_Sandbox settings "
 "from the admin pages_ 列出了优先级和初始变量；导入之后再修改 `.env` 不会生效。"
 
-#: ../developer/operations.md:1755
+#: ../developer/operations.md:1754
 msgid ""
 "Settings travel in the heartbeat answer, so the page shows _applying_ "
 "until the host's report matches. Nothing running is cut short: a turn "
@@ -4103,7 +4103,7 @@ msgstr ""
 "设置随心跳应答下发，所以页面会一直显示 "
 "_applying_，直到主机的报告一致。正在运行的任务不会被中途截断：一轮保持它开始时的时间上限，已有沙箱保持其大小和容量，缩短的终端寿命会在下一次清扫时关闭已超时的终端。"
 
-#: ../developer/operations.md:1760
+#: ../developer/operations.md:1759
 msgid ""
 "Container size applies to each new group (default 2 vCPU, 4 GiB, disk 0, "
 "meaning no quota) and stays with it through follow-ups, restarts, "
@@ -4119,7 +4119,7 @@ msgstr ""
 "Docker 在这台服务器上统计到的数量。正的磁盘限制通过 `--storage-opt size=` 限制可写层，这需要 `overlay2` "
 "位于以项目配额（`pquota` 或 `prjquota`）挂载的 XFS 上；在其他主机上 Docker 会拒绝创建容器。"
 
-#: ../developer/operations.md:1768
+#: ../developer/operations.md:1767
 msgid ""
 "**Set a disk limit on servers that run untrusted work.** A Kata sandbox's"
 " writable layer, workspace and installed files included, shares one disk "
@@ -4137,11 +4137,11 @@ msgstr ""
 "`agent_untrusted_sandbox_without_disk_quota`，Servers 页面也会显示 **No "
 "container disk quota**。"
 
-#: ../developer/operations.md:1776
+#: ../developer/operations.md:1775
 msgid "Sandbox archives"
 msgstr "沙箱归档"
 
-#: ../developer/operations.md:1778
+#: ../developer/operations.md:1777
 msgid ""
 "The **Sandbox archives** card under **Admin → Settings → Sandbox** stores"
 " the deployment-wide archive policy. When enabled, it captures an initial"
@@ -4155,7 +4155,7 @@ msgstr ""
 "下为每个沙箱保存一份初始和一份最终生命周期归档，**Archive to S3 and delete** 也使用同一个存储桶（[沙箱归档存储"
 "](#sandbox-archive-storage)）。前缀是固定的；存储桶默认为 `freeinference`。"
 
-#: ../developer/operations.md:1785
+#: ../developer/operations.md:1784
 msgid ""
 "The card saves, as one revision, the bucket, enabled state, AWS region, "
 "the credentials, and (under Advanced) the maximum compressed archive "
@@ -4183,18 +4183,18 @@ msgstr ""
 " 是仅限管理员的 `GET` 和 `PUT` `/admin/agent/sandbox-archive-"
 "settings`。不要把策略或访问密钥写进 `.env`。要在 Postgres 中查看策略及其下发情况："
 
-#: ../developer/operations.md:1813
+#: ../developer/operations.md:1812
 msgid ""
 "The bucket must have versioning enabled; the control plane checks it "
 "before it signs a write. Grant the control plane's AWS identity (its "
 "workload role, or the saved access key):"
 msgstr "存储桶必须启用版本控制；控制平面在为写入签名之前会检查这一点。为控制平面的 AWS 身份（它的工作负载角色，或已保存的访问密钥）授予："
 
-#: ../developer/operations.md:1817
+#: ../developer/operations.md:1816
 msgid "`s3:GetBucketVersioning` on `arn:aws:s3:::<bucket>`;"
 msgstr "`arn:aws:s3:::<bucket>` 上的 `s3:GetBucketVersioning`；"
 
-#: ../developer/operations.md:1818
+#: ../developer/operations.md:1817
 msgid ""
 "`s3:ListBucket` on the bucket, limited to the `cloud-agent/sandbox/*` "
 "prefix, so an exact-key `HeadObject` can tell a missing object from a "
@@ -4203,7 +4203,7 @@ msgstr ""
 "存储桶上的 `s3:ListBucket`，限定在 `cloud-agent/sandbox/*` 前缀下，这样按精确键的 "
 "`HeadObject` 才能区分对象不存在和被拒绝访问；"
 
-#: ../developer/operations.md:1820
+#: ../developer/operations.md:1819
 msgid ""
 "`s3:GetObject`, `s3:GetObjectVersion`, `s3:PutObject` and "
 "`s3:AbortMultipartUpload` on `arn:aws:s3:::<bucket>/cloud-"
@@ -4213,13 +4213,13 @@ msgstr ""
 "`s3:GetObject`、`s3:GetObjectVersion`、`s3:PutObject` 和 "
 "`s3:AbortMultipartUpload`；"
 
-#: ../developer/operations.md:1822
+#: ../developer/operations.md:1821
 msgid ""
 "for SSE-KMS, `kms:GenerateDataKey` and `kms:Decrypt` on the configured "
 "key;"
 msgstr "使用 SSE-KMS 时，所配置密钥上的 `kms:GenerateDataKey` 和 `kms:Decrypt`；"
 
-#: ../developer/operations.md:1823
+#: ../developer/operations.md:1822
 msgid ""
 "optionally, for snapshot cleanup, `s3:DeleteObject` and "
 "`s3:DeleteObjectVersion` on `arn:aws:s3:::<bucket>/cloud-"
@@ -4230,12 +4230,14 @@ msgstr ""
 "`s3:DeleteObject` 和 `s3:DeleteObjectVersion`（见[环境安装快照](#environment-"
 "installation-snapshots)）。"
 
-#: ../developer/operations.md:1827
+#: ../developer/operations.md:1826
 msgid ""
-"Hosts need none of these: once every host runs a release with the archive"
-" relay, remove whatever S3 and KMS access their own identities had to the"
-" bucket."
-msgstr "主机不需要其中任何一项：等每台主机都运行带归档中继的版本之后，撤销主机自身身份对该存储桶原有的全部 S3 和 KMS 访问权限。"
+"Hosts need none of these: their S3 requests are signed by the control "
+"plane ([Archive requests](#archive-requests)), so their own identities "
+"need no access to the bucket or its key."
+msgstr ""
+"主机不需要其中任何一项：它们的 S3 请求由控制平面签名（[归档请求](#archive-"
+"requests)），所以主机自身的身份不需要访问这个存储桶或它的密钥。"
 
 #: ../developer/operations.md:1830
 msgid ""
@@ -6642,13 +6644,12 @@ msgid ""
 "**Turning it off.** `AGENT_MODEL_CONNECTIONS_ENABLED` is on unless set to"
 " `0`, `false` or `no`. Off, it stops new connections and new turns or "
 "messages on owners' connections and provided models alike; admitted turns"
-" still run. Set it to `false` during a rollout to hold new turns until "
-"every host and replica runs the new release. It does not stop running "
-"work."
+" still run. Set it to `false` to hold new turns during maintenance, then "
+"unset it. It does not stop running work."
 msgstr ""
 "**关闭它**。除非设为 `0`、`false` 或 `no`，`AGENT_MODEL_CONNECTIONS_ENABLED` "
-"都是开启的。关闭后，既不能新建连接，也不能在所有者的连接或部署提供的模型上开始新的轮次或发送消息；已准入的轮次照常运行。在发布期间把它设为 "
-"`false`，可以在每台主机和每个副本都运行新版本之前暂停新轮次。它不会停止正在运行的工作。"
+"都是开启的。关闭后，既不能新建连接，也不能在所有者的连接或部署提供的模型上开始新的轮次或发送消息；已准入的轮次照常运行。维护期间可以把它设为 "
+"`false` 暂停新轮次，之后再取消设置。它不会停止正在运行的工作。"
 
 #: ../developer/operations.md:3063
 msgid ""
@@ -8266,17 +8267,4 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-
-#~ msgid ""
-#~ "Enable the `github-relay` Compose "
-#~ "profile on the control plane and "
-#~ "on each host, and give each host's"
-#~ " `github-tunnel` its own SSH key, "
-#~ "limited by `permitopen` to the relay's"
-#~ " port (`AGENT_GITHUB_TUNNEL_*`)."
-#~ msgstr ""
-#~ "在控制平面和每台主机上启用 `github-relay` Compose "
-#~ "profile，并给每台主机的 `github-tunnel` 配一把它自己的 SSH"
-#~ " 密钥，用 `permitopen` "
-#~ "限定只能访问中继的端口（`AGENT_GITHUB_TUNNEL_*`）。"
 

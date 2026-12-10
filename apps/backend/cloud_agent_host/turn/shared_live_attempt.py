@@ -70,8 +70,8 @@ from cloud_agent_host.turn.source_preparation import (
 from cloud_agent_host.turn.turn_stream import _reportable_turn_resources, _stream_shared_agent_turn
 from cloud_agent_host.upload_import import import_uploads as _import_uploads
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
 from cloud_agent_shared.subscriptions import subscription_vendor

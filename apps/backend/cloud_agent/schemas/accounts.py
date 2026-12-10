@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.accounts import (
     MAX_PURPOSE_CHARS,
@@ -85,22 +85,10 @@ class AuthOptionsResponse(BaseModel):
 
 
 class LoginRequest(_Request):
-    """Sign-in with an email or a login name. ``email`` is the older name of the field."""
+    """Sign-in with an email or a login name, which ``identifier`` holds."""
 
-    identifier: str | None = Field(default=None, min_length=1, max_length=_EMAIL_MAX_CHARS)
-    email: str | None = Field(default=None, min_length=1, max_length=_EMAIL_MAX_CHARS)
+    identifier: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
     password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
-
-    @model_validator(mode="after")
-    def _names_someone(self) -> LoginRequest:
-        if not (self.identifier or self.email):
-            raise ValueError("Give identifier (or email).")
-        return self
-
-    @property
-    def name(self) -> str:
-        """What the client signs in with."""
-        return self.identifier or self.email or ""
 
 
 class SignupRequest(_Request):

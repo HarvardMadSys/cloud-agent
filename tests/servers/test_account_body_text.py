@@ -52,7 +52,7 @@ _BODIES: list[tuple[str, str, dict[str, Any]]] = [
             "turnstile_token": "token-from-the-widget",
         },
     ),
-    ("POST", "/v1/auth/login", {"identifier": _EMAIL, "email": _EMAIL, "password": _PASSWORD}),
+    ("POST", "/v1/auth/login", {"identifier": _EMAIL, "password": _PASSWORD}),
     ("POST", "/v1/auth/verify-email", {"token": "T" * 43, "password": _PASSWORD}),
     ("POST", "/v1/auth/resend-verification", {"email": _EMAIL}),
     ("POST", "/v1/auth/forgot-password", {"email": _EMAIL}),

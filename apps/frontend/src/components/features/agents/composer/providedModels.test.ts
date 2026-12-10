@@ -185,7 +185,7 @@ describe('agents on the owner’s own subscriptions', () => {
     expect(isSubscriptionId(undefined)).toBe(false);
   });
 
-  it('are offered only where model connections are on, and missing from older servers', () => {
+  it('are offered only where model connections are on', () => {
     expect(subscriptionSources(config({ subscription_sources: [claude] }))).toEqual([claude]);
     expect(
       subscriptionSources(
@@ -265,7 +265,7 @@ describe('the new-task composer’s own-subscription mode', () => {
     // A connection runs none of the sign-in-only agents.
     expect(modeRuntimes(both, 'models')).toEqual(['claude-code', 'codex']);
     expect(modeRuntimes(both, 'subscription')).toEqual(['claude-code', 'grok']);
-    // An older server names no sign-in-only agent; nothing is hidden.
+    // Where no agent runs only on a subscription, nothing is hidden.
     expect(modeRuntimes(config({ runtimes: ['codex'] }), 'models')).toEqual(['codex']);
     expect(modeRuntimes(config({ runtimes: ['codex'] }), 'subscription')).toEqual([]);
     expect(modeRuntimes(null, 'models')).toEqual([]);

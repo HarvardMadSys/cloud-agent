@@ -79,7 +79,7 @@ async def _login(http, address: str, password: str = PASSWORD, email: str = _EMA
     http.cookies.clear()
     response = await http.post(
         "/v1/auth/login",
-        json={"email": email, "password": password},
+        json={"identifier": email, "password": password},
         headers={"x-forwarded-for": address},
     )
     return response.status_code

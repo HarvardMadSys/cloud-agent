@@ -409,8 +409,8 @@ class RuntimeDownloads:
         with self._lock:
             idle = not self._targets and not self._cleanup_due
         if idle:
-            # Target changes wake the thread. Keep the bounded wait so stop
-            # and old callers that omit targets retain their prior behavior.
+            # Target changes and stop wake the thread early; otherwise it
+            # looks again after the usual interval.
             return _POLL_S
 
         base_id = image_id(self._docker, self._image)

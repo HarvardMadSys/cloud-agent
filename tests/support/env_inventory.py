@@ -137,9 +137,8 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Built-in web search (MIGRATED_SETTINGS since they were registered without an "
-        "import). The supported control-plane Compose file does not pass them, so an "
-        "environment value only arrives through an override.",
+        "Built-in web search. The supported control-plane Compose file does not pass "
+        "them, so an environment value only arrives through an override.",
         names=(
             "WEB_SEARCH_PROVIDER",
             "SERPER_API_KEY",
@@ -154,7 +153,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Database tools (MIGRATED_SETTINGS). A saved pgAdmin URL is "
+        "Database tools. A saved pgAdmin URL is "
         "proxied only when the deployment also names that service "
         "(AGENT_PGADMIN_URL/AGENT_PGADMIN_BOOTSTRAP_URL, read raw as the allowlist).",
         names=(
@@ -164,7 +163,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Execution policy (MIGRATED_SETTINGS). Hosts hold their own copy of "
+        "Execution policy. Hosts hold their own copy of "
         "AGENT_SANDBOX_MANAGER_TOKEN; managed hosts get the value saved when they were set "
         "up, so a change is coordinated with every host.",
         names=(
@@ -175,14 +174,13 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Control-plane request limits and developer surfaces (MIGRATED_SETTINGS), read on "
-        "every stream acquire and every documentation request; an unusable environment "
-        "value imports the default, as the readers they replaced did.",
+        "Control-plane request limits and developer surfaces, read on every stream "
+        "acquire and every documentation request.",
         names=("AGENT_MAX_STREAMS_PER_USER", "AGENT_API_DOCS"),
     ),
     Family(
         "admin",
-        "The npm registry for agent versions (MIGRATED_SETTINGS). The control plane lists "
+        "The npm registry for agent versions. The control plane lists "
         "versions from the saved value and sends it on every heartbeat answer; each host "
         "reports the registry its next download uses, and an update is refused until every "
         "online host reports the saved one. A host's environment value applies only "
@@ -245,7 +243,7 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "admin",
         "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha "
-        "(cloud_agent.accounts.settings_registry), imported once like MIGRATED_SETTINGS.",
+        "(cloud_agent.accounts.settings_registry).",
         names=(
             "AGENT_LOCAL_ADMIN_EMAILS",
             "AGENT_LOCAL_EMAIL_PROVIDER",
@@ -718,8 +716,7 @@ FAMILIES: tuple[Family, ...] = (
 RESOLVER_MODULES: dict[str, str] = {
     "apps/backend/cloud_agent/settings.py": (
         "the settings registry: imports each registered variable into the first settings "
-        "row (and missing MIGRATED_SETTINGS later), and serves setting_env and "
-        "settings_environment from the adopted snapshot"
+        "row, and serves setting_env and settings_environment from the adopted snapshot"
     ),
 }
 
@@ -875,43 +872,6 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
         "git, with the repository's fixed Git environment on top"
     ),
 }
-
-#: Admin settings with an environment name that are not in MIGRATED_SETTINGS.
-#: An existing settings row imports only the MIGRATED_SETTINGS it lacks
-#: (``initialize_settings``), so a setting outside that list reads its
-#: environment only when a database's row is first created. Most of these were
-#: in the row's first release (#392). The four web search names,
-#: AGENT_MCP_GITHUB_CLIENT_ID/SECRET, AGENT_WEB_DOCS_URL and
-#: AGENT_WEB_CONTACT_URL were registered afterwards, so a database created
-#: before them never imported their environment value. Frozen: a new
-#: registration with an environment name goes into MIGRATED_SETTINGS.
-UNMIGRATED_ENV_SETTINGS: frozenset[str] = frozenset(
-    {
-        "AGENT_ALERT_WEBHOOK_URL",
-        "AGENT_CLOUDLAB_API_URL",
-        "AGENT_COMPUTE_REGISTRATION_URL",
-        "AGENT_GITHUB_API",
-        "AGENT_GITHUB_APP_CLIENT_ID",
-        "AGENT_GITHUB_APP_CLIENT_SECRET",
-        "AGENT_GITHUB_APP_ID",
-        "AGENT_GITHUB_APP_INSTALL_URL",
-        "AGENT_GITHUB_APP_PRIVATE_KEY",
-        "AGENT_GITLAB_OAUTH_CLIENT_ID",
-        "AGENT_GITLAB_OAUTH_CLIENT_SECRET",
-        "AGENT_GITLAB_OAUTH_REDIRECT_URI",
-        "AGENT_LOG_FORMAT",
-        "AGENT_LOG_LEVEL",
-        "AGENT_MCP_PUBLIC_BASE_URL",
-        "AGENT_REPO_ALLOWLIST",
-        "AGENT_RESIDENCY_TTL_S",
-        "AGENT_WEB_APP_NAME",
-        "AGENT_WEB_BASE_URL",
-        "AGENT_WEB_ORG_NAME",
-        "AGENT_WEB_ORG_URL",
-        "AGENT_WEB_STATUS_URL",
-    }
-)
-
 
 #: Shell functions that read the configuration value their first argument
 #: names in a way the shell scan's patterns cannot see, by function name (the

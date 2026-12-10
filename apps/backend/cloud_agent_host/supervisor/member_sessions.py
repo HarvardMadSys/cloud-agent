@@ -1284,11 +1284,12 @@ class MemberSessions:
         never rotates the residency grant, so it borrows the live process or
         nothing: the existing process is kept until the caller explicitly
         obtains a replacement grant, and a process opened for a probe would run
-        without the residency's credentials. A launch on a key with none could
-        not replace the live process either (an older runner's unmarked probe).
-        A launch on its owner's own sign-in carries no key by design: the grant
-        it holds is the residency generation it was opened under. Each message
-        names what differs, never its value.
+        without the residency's credentials. A launch that carries neither a
+        key nor its owner's own sign-in cannot open a process either (the
+        transport refuses it), so it is refused here, before the live process
+        is closed. A launch on its owner's sign-in carries no key by design: the
+        grant it holds is the residency generation it was opened under. Each
+        message names what differs, never its value.
         """
         if current is None or not current.alive:
             if borrow_only:

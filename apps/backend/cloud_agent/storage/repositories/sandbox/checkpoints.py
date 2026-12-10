@@ -62,9 +62,9 @@ class CheckpointMixin(SandboxRepositoryBase):
         path that may start the container advances the sequence and clears the
         restore point first, so a receipt repeated by a later beat, or first
         delivered after such a start, never covers the group again. A receipt
-        without a sequence (an older sandbox manager) never covers it. The
-        object is not verified here: the restoring host checks size and digest
-        against this receipt.
+        without a sequence, from a run that a request without a fence joined,
+        never covers it. The object is not verified here: the restoring host
+        checks size and digest against this receipt.
         """
         captured_at = checkpoint["created_at"]
         if isinstance(captured_at, str):

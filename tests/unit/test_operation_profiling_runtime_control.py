@@ -766,7 +766,7 @@ def test_a_selected_operation_keeps_its_later_stages_after_a_stop(monkeypatch):
     # The switch goes off, in the sandbox manager's own store.
     profiling.policy_store().publish(_stopped(revision=2))
 
-    recorder = profiling.start_stage_recording(context, producer="broker")
+    recorder = profiling.start_stage_recording(context, producer="sandbox_manager")
     assert recorder is not None, "the continuation must outlive the switch"
     assert recorder.operation == "attempt.startup"
     with recorder.stage("container_start"):
@@ -797,9 +797,9 @@ def test_a_continuation_cannot_widen_the_operations_it_was_given(monkeypatch):
     widened = dict(context)
     widened["operations"] = ["files.open"]
 
-    assert profiling.start_stage_recording(widened, producer="broker") is None
+    assert profiling.start_stage_recording(widened, producer="sandbox_manager") is None
     # And the operation it *was* selected for still continues.
-    assert profiling.start_stage_recording(context, producer="broker") is not None
+    assert profiling.start_stage_recording(context, producer="sandbox_manager") is not None
 
 
 @pytest.mark.parametrize(
@@ -818,7 +818,7 @@ def test_a_malformed_inherited_manifest_fails_softly(monkeypatch, change):
     malformed["run"].update(change)
 
     assert profiling.attach_selection(malformed) is None
-    assert profiling.start_stage_recording(malformed, producer="broker") is None
+    assert profiling.start_stage_recording(malformed, producer="sandbox_manager") is None
 
 
 @pytest.mark.parametrize(
@@ -921,7 +921,7 @@ def test_a_disabled_deployment_refuses_a_continuation(monkeypatch):
 
     assert profiling.profile_mode() == profiling.MODE_DISABLED
     assert profiling.attach_selection(context) is None
-    assert profiling.start_stage_recording(context, producer="broker") is None
+    assert profiling.start_stage_recording(context, producer="sandbox_manager") is None
     # And through the real parser a sandbox manager route uses, not just the helpers.
     from cloud_agent_host.operation_call import open_call
 
@@ -943,7 +943,7 @@ def test_default_admin_control_continues_selected_work_without_selecting_new_wor
     assert profiling.active_run() is None
     assert profiling.start_operation(operation="attempt.startup", host="host-a") is None
     assert profiling.attach_selection(context) is not None
-    assert profiling.start_stage_recording(context, producer="broker") is not None
+    assert profiling.start_stage_recording(context, producer="sandbox_manager") is not None
 
 
 def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
@@ -954,7 +954,7 @@ def test_environment_mode_still_follows_its_own_descriptor(monkeypatch):
     monkeypatch.setenv(profiling.ENV_PROFILING_MODE, profiling.MODE_ENVIRONMENT)
     forget_profiling()
     assert profiling.attach_selection(context) is None
-    assert profiling.start_stage_recording(context, producer="broker") is None
+    assert profiling.start_stage_recording(context, producer="sandbox_manager") is None
 
     # A matching static descriptor: the ordinary inherited-environment path,
     # where the local run is the authority rather than the carried manifest.
@@ -976,7 +976,7 @@ def test_an_inherited_manifest_that_has_expired_is_refused(monkeypatch):
     stale = _retime(context, run_expires_in=-60, transport_expires_in=300)
 
     assert profiling.attach_selection(stale) is None
-    assert profiling.start_stage_recording(stale, producer="broker") is None
+    assert profiling.start_stage_recording(stale, producer="sandbox_manager") is None
     from cloud_agent_host.operation_call import open_call
 
     assert open_call(json.dumps(stale), operations=("attempt.startup",)).recorder is None
@@ -993,7 +993,7 @@ def test_the_earlier_of_the_two_deadlines_wins(monkeypatch):
 
     child = profiling.attach_selection(soon)
     assert child is not None
-    recorder = profiling.start_stage_recording(soon, producer="broker")
+    recorder = profiling.start_stage_recording(soon, producer="sandbox_manager")
     assert recorder is not None
     for deadline in (child.deadline_mono, recorder.deadline_mono):
         remaining = deadline - time.monotonic()
@@ -1021,7 +1021,20 @@ def test_a_context_without_a_manifest_still_needs_the_local_configuration(monkey
         "expires_at": time.time() + 60,
         "call_id": "c1",
     }
-    assert profiling.start_stage_recording(without_manifest, producer="broker") is None
+    assert profiling.start_stage_recording(without_manifest, producer="sandbox_manager") is None
+
+
+def test_an_admin_child_continues_only_a_selection_that_carries_its_manifest(monkeypatch):
+    """Under Admin control the carried manifest is a child's only authority.
+
+    A context that names the run this process holds, but carries no manifest,
+    continues nothing: the local run is not consulted in its place.
+    """
+    _measurement, context = _admin_context(monkeypatch)
+    without_manifest = {key: value for key, value in context.items() if key != "run"}
+
+    assert profiling.attach_selection(context) is not None
+    assert profiling.attach_selection(without_manifest) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1373,7 +1386,7 @@ def test_continuous_collection_survives_time_and_old_sample_limit_until_disable(
     provider.state = _stopped()
     refresh_policy()
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
-    recorder = profiling.start_stage_recording(context, producer="broker")
+    recorder = profiling.start_stage_recording(context, producer="sandbox_manager")
     assert recorder is not None
     with recorder.stage("admission"):
         pass

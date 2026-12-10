@@ -114,7 +114,7 @@ function detailOf(eventType: string, payload: Record<string, unknown>): string {
   }
   if (eventType === 'raw') {
     // The whole point of a raw row is that nobody parsed it. Show the line.
-    return preview(payload.line ?? payload.text ?? payload);
+    return preview(payload.text ?? payload);
   }
   return preview(payload.text ?? payload.detail ?? payload);
 }

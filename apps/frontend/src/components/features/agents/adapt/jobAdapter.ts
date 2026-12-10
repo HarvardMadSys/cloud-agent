@@ -53,19 +53,13 @@ function sandboxLabel(started: AgentJobEventApi | undefined): string {
 
   const backend = asText(started.payload, 'sandbox_backend');
   const runtime = asText(started.payload, 'sandbox_runtime');
-  return sandboxDisplayLabel(backend || runtime, runtime);
+  return sandboxDisplayLabel(backend, runtime);
 }
 
-/** Keep older runtime identifiers readable when they reach the display model. */
-function sandboxDisplayLabel(backend: string, runtime?: string): string {
-  if (
-    backend === 'kata' ||
-    backend === 'io.containerd.kata.v2' ||
-    runtime === 'io.containerd.kata.v2'
-  ) {
-    return 'Isolated VM';
-  }
-  if (backend === 'container' || backend === 'docker') return 'Container';
+/** Kata reports itself as a container whose runtime is a VM. */
+function sandboxDisplayLabel(backend: string, runtime: string): string {
+  if (runtime === 'io.containerd.kata.v2') return 'Isolated VM';
+  if (backend === 'container') return 'Container';
   if (backend === 'process') return 'Host process';
   return backend;
 }

@@ -361,13 +361,7 @@ class PostgresConversationQueries:
         q = q.strip()
         if not 1 <= limit <= 200 or len(q) > 200 or "\x00" in q:
             raise ValueError("Invalid conversation search parameters")
-        scope_filters: list[Any] = [user_id, q, repo, include_archived]
-        # Preserve issued cursors for searches that do not filter pin state.
-        if pinned is not None:
-            scope_filters.append(pinned)
-        # Likewise for the temporary-workspace filter, which older cursors lack.
-        if temporary:
-            scope_filters.append("temporary")
+        scope_filters: list[Any] = [user_id, q, repo, include_archived, pinned, temporary]
         scope = hashlib.sha256(json.dumps(scope_filters).encode()).hexdigest()
         boundary = (
             decode_conversation_cursor(cursor, scope)

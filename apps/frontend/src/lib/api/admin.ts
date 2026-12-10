@@ -158,16 +158,14 @@ export interface AgentRunnerHost {
   first_seen_at: string;
   last_seen_at: string;
   /**
-   * Age of the last claim poll. A runner polls only *between* jobs, so a busy
-   * machine can look quiet for as long as its longest job — which is why the UI
-   * says "last polled" and never "offline".
+   * Age of the host's last heartbeat, by the server's clock, or of its row
+   * while it has not sent one.
    */
   seconds_since_seen: number;
   /**
-   * Everything from here down arrived with the dynamic pool, and a host that
-   * joined by polling has none of it. Optional in the same way the server
-   * defaults it: the page an operator opens to fix a bad host must render that
-   * host, not fail on it.
+   * The fields from here down are optional in the same way the server defaults
+   * them: the page an operator opens to fix a bad host must render that host,
+   * not fail on it.
    */
   status: AgentHostStatus;
   /** Opaque automated-drain owner or its released idempotency receipt. */

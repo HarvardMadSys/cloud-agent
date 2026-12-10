@@ -13,9 +13,8 @@ deployment scripts migrate before replacing the API, so the control plane being
 replaced serves on the new schema until then. A migration it cannot serve on is
 listed below, and is applied with the writers stopped, as
 [applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
-describes. After migrating, start the main control-plane listener with its
-complete existing environment, so it imports newly registered settings once
-([Admin Settings](operations.md#admin-settings)).
+describes. The control plane imports no settings from its environment on an
+upgrade ([Admin Settings](operations.md#admin-settings)).
 
 ### One baseline replaces the revisions before `0141_schema_baseline`
 
@@ -91,6 +90,138 @@ hosts.
   the column, so it serves on this revision until its replacement does. The
   downgrade drops the column; after the next upgrade, each host records its
   namespace again with its first lifecycle archive.
+
+### Profiling records name the Sandbox Manager by its own ID
+
+`0148_sandbox_manager_producer` rewrites the stored profiling records
+(`agent_operation_measurements.record`) that name the Sandbox Manager `broker`,
+the ID earlier builds gave its producer. Wherever a record names a producer, and
+in each stage, span or milestone name that begins with that ID, it reads
+`sandbox_manager` instead. Nothing else in a record changes: not its timings,
+and not its stored payload hash. The revision reads the table once and locks
+only the rows it rewrites, which no writer changes, because a record is stored
+once and never updated. The control plane being replaced serves on this
+revision unchanged. The records it stores until it is replaced keep `broker`,
+and the admin pages show that ID as it is. The downgrade leaves every record as
+it is.
+
+### Saved settings are read only under their own names
+
+An existing deployment's saved settings are no longer completed from its
+environment when the control plane starts: a setting they lack takes its
+default until it is saved in Admin → Settings. Review the settings page after
+upgrading.
+
+The Sandbox Manager credential and its allowed hosts, which earlier releases
+saved as `workspace_broker_token` and `broker_url_allowed_hosts`, are now read
+only as `sandbox_manager_token` and `sandbox_manager_url_allowed_hosts`. Until
+they are saved under those names, the deployment's readiness check stops with
+`set the sandbox manager credential in Admin Settings`, and the control plane
+being replaced cannot save them under the new names. Before deploying, run the
+script below once with this release's control-plane image and the
+control-plane service's environment, with `SANDBOX_MANAGER_TOKEN` set to the
+credential the hosts hold (their `AGENT_SANDBOX_MANAGER_TOKEN`) and
+`SANDBOX_MANAGER_URL_ALLOWED_HOSTS` to the saved allowlist, or empty to accept
+any hostname. The control plane being replaced ignores both new entries.
+
+```python
+import asyncio
+import os
+
+import asyncpg
+
+from cloud_agent import settings
+from cloud_agent.storage.repositories.settings import PostgresSettingsRepository
+
+
+async def main() -> None:
+    pool = await asyncpg.create_pool(os.environ["AGENT_DATABASE_URL"], min_size=1, max_size=1)
+    try:
+        await PostgresSettingsRepository(pool).update_settings(
+            settings.encode_changes(
+                {
+                    "sandbox_manager_token": os.environ["SANDBOX_MANAGER_TOKEN"],
+                    "sandbox_manager_url_allowed_hosts": os.environ.get(
+                        "SANDBOX_MANAGER_URL_ALLOWED_HOSTS", ""
+                    ),
+                }
+            )
+        )
+    finally:
+        await pool.close()
+
+
+asyncio.run(main())
+```
+
+### CloudLab servers without SSH host-key checking
+
+The control plane now opens SSH to a server only with its host key checked. A
+CloudLab server that an earlier build added without host-key checking, whose
+Servers page says **SSH host-key checking is disabled for this CloudLab
+server**, keeps a reference that this release does not resolve: every step that
+reaches its node over SSH fails with `credential_unavailable` before it
+connects. Its Host can then be neither installed nor updated, so it stays on the
+commit it runs and takes no new chat.
+
+Before deploying, add a replacement for each such server with **SSH host-key
+checking → Registered by the node at first boot**
+([CloudLab nodes that register their own host keys](operations-compute.md#cloudlab-nodes-that-register-their-own-host-keys)),
+and release the old one while the earlier build still runs. This query lists
+the servers whose experiments are still there:
+
+```sql
+SELECT id, name
+FROM agent_compute_allocations
+WHERE provider_id = 'cloudlab'
+  AND observed_state NOT IN ('terminated', 'absent')
+  AND configuration->>'ssh_known_hosts_ref' = 'cloudlab:unchecked-host-key-v1';
+```
+
+A release begun after the upgrade still checks first that nothing depends on
+the server. It then stops at the scan of the server's node with
+`credential_unavailable`, and deletes nothing while the experiment exists.
+Delete the experiment in the CloudLab portal, or let it expire, and retry the
+release: it finds the experiment gone and completes.
+
+### Requests that span the upgrade
+
+The control plane no longer reads the forms of these requests that earlier
+releases sent or issued, so each is refused once around the upgrade. None of
+them changes stored data.
+
+- **Sign-in.** A browser tab that loaded the web app before the upgrade names
+  the account in a field the control plane no longer reads, so its sign-in is
+  refused with 422 until the page is reloaded.
+- **Retries.** A new conversation or message retried with the same
+  `Idempotency-Key` across the upgrade is refused with 409, the answer to a key
+  reused for different content. The first send was accepted and stands.
+- **Next pages.** A next-page cursor of the conversation list or of a
+  conversation search issued before the upgrade is refused. Loading the list
+  again starts from its first page.
+- **Profiling samples.** While operation profiling collects, each record a host
+  of the previous release delivers is refused with 422, and the host drops that
+  sample. Stop collection for the rollout to keep the samples whole.
+
+### The tunnel firewall on the control-plane machine
+
+Server setup installs the `ip cloud_agent_tunnels` firewall table on the
+control-plane machine before it authorizes any tunnel key
+([Automatic setup](operations-compute.md#automatic-setup)). A machine whose
+setups were all prepared by earlier builds has no table until a setup is
+prepared there again. After upgrading, prepare one, then check that
+`sudo nft list table ip cloud_agent_tunnels` shows the table.
+
+### Records stored by earlier builds
+
+The web app reads only the forms of records that current builds store. Older
+records still open, with less detail:
+
+- **Trajectories.** A Codex event stored without the mark that names its
+  protocol shows as a raw step, and a Claude progress counter that a run kept
+  as a diagnostic shows as a step of its own.
+- **Audit log.** A sandbox archive settings change recorded without the
+  settings before and after it reads *Changed sandbox archive settings*.
 
 ## When a change needs a note here
 
