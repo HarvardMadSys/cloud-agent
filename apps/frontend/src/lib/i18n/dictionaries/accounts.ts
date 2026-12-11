@@ -15,6 +15,13 @@ export const accountsEn = {
   'common.failed': 'Something went wrong. Try again.',
   // A request that got no answer at all: the reader can check their connection.
   'common.networkError': 'Network error. Please check your connection.',
+  // What a response that is not JSON says, by its status (`ERROR_MESSAGES`),
+  // and a failure with no words at all where a page has none of its own.
+  'common.tooManyRequests': 'Too many requests. Please try again later',
+  'common.timedOut': 'Request timeout. Please try again',
+  'common.unavailable': 'Service temporarily unavailable. Please try again shortly',
+  'common.serverError': 'Server error. Please try again in a moment',
+  'common.unknownError': 'An unknown error occurred. Please try again',
 
   'account.login': 'Sign in',
   'signup.stepAccount': 'Account',
