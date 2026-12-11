@@ -142,6 +142,11 @@ async def test_an_equivalent_offset_selects_the_same_instant(setup):
         "since=2026-09-11T00:00:00Z&until=2026-09-09T00:00:00Z",
         "since=2026-09-09T00:00:00Z&until=2026-09-09T00:00:00Z",
         "since=2026-01-01T00:00:00Z&until=2026-09-09T00:00:00Z",
+        # Past the calendar's edges in UTC: no default week before the year
+        # 1, no UTC instant for a boundary whose offset crosses it.
+        "until=0001-01-03T00:00:00Z",
+        "since=0001-01-01T00:00:00%2B01:00&until=0001-01-02T00:00:00Z",
+        "since=9999-12-31T00:00:00Z&until=9999-12-31T23:00:00-05:00",
         "user_id=",
         "model=",
         "runtime=",
@@ -153,6 +158,14 @@ async def test_an_unusable_filter_is_rejected_before_any_query(setup, query):
     response = await get(app, f"{PATH}?{query}")
     assert response.status_code == 422
     queries.selection.assert_not_awaited()
+
+
+async def test_a_window_ending_on_the_calendars_last_day_is_read(setup):
+    app, queries = setup
+    queries.selection.return_value = ([], [])
+    response = await get(app, f"{PATH}?since=9999-12-30T00:00:00Z&until=9999-12-31T23:59:59Z")
+    assert response.status_code == 200
+    assert [day["date"] for day in response.json()["days"]] == ["9999-12-30", "9999-12-31"]
 
 
 async def test_a_naive_or_unknown_bound_is_rejected_before_any_query(setup):
