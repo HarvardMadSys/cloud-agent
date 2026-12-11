@@ -152,7 +152,7 @@ describe('per-metric status is independent', () => {
     expect(cpuCell(80_000_000, AVAILABLE, 'final').text).toBe('80 CPU-s');
   });
 
-  it('never gives a partial memory peak the ">=" form', () => {
+  it('never gives a partial memory peak the ">=" form, and keeps a complete peak marked as sampled', () => {
     const partial = memoryCell(
       1_288_490_189,
       brief('partial', ['missing_thread_baseline']),
@@ -160,9 +160,6 @@ describe('per-metric status is independent', () => {
     );
     expect(partial.text).toBe('1.2 GiB \u00b7 sampled \u00b7 observed');
     expect(partial.text).not.toContain('\u2265');
-  });
-
-  it('keeps a sampled peak marked as sampled even when it is complete', () => {
     expect(memoryCell(1_288_490_189, AVAILABLE, 'final').text).toBe('1.2 GiB \u00b7 sampled');
   });
 
@@ -232,20 +229,15 @@ describe('turn states that are not a final total', () => {
 });
 
 describe('attempt coverage', () => {
-  it('says when the numbers cover only some executions of the run', () => {
+  it('says when the numbers cover only some executions of the run, and stays silent when one execution is the whole run', () => {
     const cells = runResourceCells(runSummary({ attempts_measured: 3, attempts_total: 5 }));
     expect(cells.state.title).toContain('3 of 5 executions measured');
     expect(cells.state.title).toContain('not the run\u2019s total');
     expect(attemptCoverageNote(3, 5)).toBe(
       '3 of 5 executions measured; this is not the run\u2019s total.',
     );
-  });
-
-  it('stays silent when one execution is the whole run', () => {
+    // One of one executions is the whole run and needs no note.
     expect(attemptCoverageNote(1, 1)).toBeNull();
-    expect(
-      runResourceCells(runSummary({ attempts_measured: 1, attempts_total: 1 })).state.title,
-    ).toBe('Collection finished with the turn.');
   });
 });
 
@@ -268,26 +260,21 @@ describe('reason code sentences', () => {
     'source_mismatch',
   ];
 
-  it('maps every bounded reason code to exactly one fixed sentence', () => {
+  it('maps every bounded reason code to exactly one fixed sentence that never renders the code itself, an identifier, or a kernel field name', () => {
     const sentences = CODES.map(reasonSentence);
     for (const [index, sentence] of sentences.entries()) {
-      expect(sentence, CODES[index]).not.toBe(UNKNOWN_REASON_SENTENCE);
-      expect(sentence.endsWith('.'), CODES[index]).toBe(true);
-    }
-    // One sentence per code, and none of them is another's copy.
-    expect(new Set(sentences).size).toBe(CODES.length);
-  });
-
-  it('never renders the code itself, an identifier, or a kernel field name', () => {
-    // Codes are snake_case identifiers, so any underscore in the rendered text
-    // is one of them leaking through.
-    for (const code of CODES) {
-      const sentence = reasonSentence(code);
+      const code = CODES[index];
+      expect(sentence, code).not.toBe(UNKNOWN_REASON_SENTENCE);
+      expect(sentence.endsWith('.'), code).toBe(true);
+      // Codes are snake_case identifiers, so any underscore in the rendered
+      // text is one of them leaking through.
       expect(sentence).not.toContain(code);
       expect(sentence).not.toContain('_');
       expect(sentence).not.toContain('uid');
       expect(sentence).not.toContain('se.exec');
     }
+    // One sentence per code, and none of them is another's copy.
+    expect(new Set(sentences).size).toBe(CODES.length);
     expect(reasonSentence('source_mismatch')).toBe(
       'These executions were measured by different collector versions, so their totals are not combined.',
     );

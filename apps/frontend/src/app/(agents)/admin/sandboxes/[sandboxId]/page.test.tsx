@@ -186,7 +186,13 @@ describe('admin sandbox trajectory', () => {
     expect(getAdminSandboxTrajectory).not.toHaveBeenCalled();
   });
 
-  it('renders lifecycle events chronologically with states, sources, timestamps, and details', async () => {
+  it('renders lifecycle events chronologically with states, sources, timestamps, and details, and the bounded member history', async () => {
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
+      trajectory({
+        member_history_count: 300,
+        member_history_truncated: true,
+      }),
+    );
     render(<AdminSandboxTrajectoryPage />);
 
     expect(await screen.findByRole('heading', { name: 'Fix login' })).toBeInTheDocument();
@@ -198,6 +204,10 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByRole('link', { name: 'Main session' })).toHaveAttribute(
       'href',
       '/admin/sessions/thread%2Fone',
+    );
+    expect(screen.getByRole('heading', { name: 'Member sessions (300)' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Showing 1 of 300 historical member sessions',
     );
 
     const list = screen.getByRole('list', { name: 'Sandbox trajectory' });
@@ -241,24 +251,6 @@ describe('admin sandbox trajectory', () => {
     render(<AdminSandboxTrajectoryPage />);
     expect((await screen.findByText('Latest checkpoint')).nextElementSibling).toHaveTextContent(
       'None',
-    );
-  });
-
-  it('shows when the bounded member history omits older rows', async () => {
-    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
-      trajectory({
-        member_history_count: 300,
-        member_history_truncated: true,
-      }),
-    );
-
-    render(<AdminSandboxTrajectoryPage />);
-
-    expect(
-      await screen.findByRole('heading', { name: 'Member sessions (300)' }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Showing 1 of 300 historical member sessions',
     );
   });
 
