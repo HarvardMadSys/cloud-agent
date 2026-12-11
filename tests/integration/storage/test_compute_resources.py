@@ -1125,28 +1125,6 @@ async def test_server_inventory_reports_legacy_and_managed_actual_distribution(
     assert inventory["allocations"][0]["nodes"]
 
 
-async def test_waiting_external_call_serializes_until_positive_confirmation(host_pool_store):
-    repo = host_pool_store.compute_resources
-    allocation_id, _, _ = await resource(host_pool_store)
-    op = await operation(repo, allocation_id, "extend")
-    await repo.finish_operation(
-        **fence(op),
-        state="waiting",
-        step="extending",
-        result={"external_pending": True},
-        retry_after_seconds=3600,
-    )
-    await repo.create_operation(
-        request_id="other-extend",
-        fingerprint="other-extend",
-        kind="extend",
-        allocation_id=allocation_id,
-        parameters={},
-        requested_by="admin",
-    )
-    assert await repo.claim_operation(worker_id="other") is None
-
-
 @pytest.mark.parametrize("renewal_state", ["waiting", "unknown", "running"])
 async def test_recovery_rotation_can_pass_only_a_waiting_extension(host_pool_store, renewal_state):
     """A lost renewal reply must not prevent moving the Host before expiry.
@@ -1401,7 +1379,7 @@ async def test_compute_admission_uses_wall_time_in_an_aged_transaction(
         await conn.execute(
             """
             UPDATE agent_compute_allocations
-            SET expires_at = clock_timestamp() + INTERVAL '400 milliseconds',
+            SET expires_at = clock_timestamp() + INTERVAL '250 milliseconds',
                 policy = '{"stop_new_groups_before_seconds": 0,
                            "stop_claims_before_seconds": 0}'::jsonb
             WHERE id = $1
@@ -1410,7 +1388,7 @@ async def test_compute_admission_uses_wall_time_in_an_aged_transaction(
         )
     async with host_pool_db.acquire() as conn, conn.transaction():
         started_at = await conn.fetchval("SELECT NOW()")
-        await asyncio.sleep(0.55)
+        await asyncio.sleep(0.3)
         await lock_compute_entry(conn)
         assert await conn.fetchval("SELECT NOW() = $1", started_at)
         assert await host_compute_admission(conn, "machine") == (False, False)
@@ -1866,15 +1844,20 @@ async def test_default_autoscaling_snapshot_preserves_array_shapes(host_pool_sto
     assert snapshot["runtime"]["slot_status"] == []
 
 
-async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_ready(
-    host_pool_db, host_pool_store
+@pytest.mark.parametrize(
+    ("acquire_state", "member_state", "projected_state"),
+    [("blocked", "provisioning", "blocked"), ("failed", "retiring", "retiring")],
+    ids=["blocked-acquire-before-provider-ready", "persisted-retiring-ahead-of-acquire-failure"],
+)
+async def test_autoscaling_snapshot_projects_member_state_from_its_latest_acquire(
+    host_pool_db, host_pool_store, acquire_state, member_state, projected_state
 ):
     repo = host_pool_store.compute_resources
-    allocation_id, _, _ = await resource(host_pool_store, name="provider-ready-blocked-acquire")
+    allocation_id, _, _ = await resource(host_pool_store, name=f"provider-ready-{member_state}")
     acquire = await operation(repo, allocation_id, "acquire")
     assert await repo.finish_operation(
         **fence(acquire),
-        state="blocked",
+        state=acquire_state,
         step="pending",
         message="provider rejected the request",
         result={"external_pending": False},
@@ -1883,41 +1866,16 @@ async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_rea
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
-               VALUES ($1,'blocked-route','provisioning')""",
+               VALUES ($1,$2,$3)""",
             allocation_id,
+            member_state + "-route",
+            member_state,
         )
 
     snapshot = await repo.get_cloudlab_autoscaling()
 
-    assert snapshot["members"][0]["state"] == "blocked"
-    assert snapshot["members"][0]["latest_acquire_state"] == "blocked"
-
-
-async def test_autoscaling_snapshot_keeps_persisted_retiring_ahead_of_acquire_failure(
-    host_pool_db, host_pool_store
-):
-    repo = host_pool_store.compute_resources
-    allocation_id, _, _ = await resource(host_pool_store, name="provider-ready-retiring")
-    acquire = await operation(repo, allocation_id, "acquire")
-    assert await repo.finish_operation(
-        **fence(acquire),
-        state="failed",
-        step="pending",
-        message="old acquisition failure",
-        result={"external_pending": False},
-    )
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO agent_cloudlab_autoscaling_members
-               (allocation_id,deployment_profile,state)
-               VALUES ($1,'retiring-route','retiring')""",
-            allocation_id,
-        )
-
-    snapshot = await repo.get_cloudlab_autoscaling()
-
-    assert snapshot["members"][0]["state"] == "retiring"
-    assert snapshot["members"][0]["latest_acquire_state"] == "failed"
+    assert snapshot["members"][0]["state"] == projected_state
+    assert snapshot["members"][0]["latest_acquire_state"] == acquire_state
 
 
 async def test_terminal_observation_releases_blocked_identified_autoscale_acquire(

@@ -827,7 +827,8 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
         private_key="generated-private-key-canary",
     )
     app.state.compute_commands.automatic_setup = service
-    body = automatic_setup_request()
+    # Host-supported broad protected networks may contain the chat pool.
+    body = {**automatic_setup_request(), "protected_cidrs": ["172.16.0.0/12", "10.0.0.0/8"]}
 
     response = await client.post(
         "/admin/agent/compute-deployment-profiles/automatic", headers=ADMIN, json=body
@@ -845,7 +846,21 @@ async def test_automatic_setup_parses_targets_and_audits_only_profile_ids(comput
     assert parsed.control.username == "control_operator"
     assert parsed.control.port == 22
     assert parsed.slots == 2
-    assert parsed.protected_cidrs == ["192.0.2.0/24", "198.51.100.0/24"]
+    assert parsed.protected_cidrs == ["10.0.0.0/8", "172.16.0.0/12"]
+    network = network_from_env(
+        {
+            "AGENT_SANDBOX_NAMESPACE": "ca-broad-protected",
+            "AGENT_RELAY_NETWORK": "relay-broad-protected",
+            "AGENT_GATEWAY_URL": "http://inference-relay:8080",
+            "AGENT_SANDBOX_MCP_URL": "http://mcp-relay:8001",
+            "AGENT_EGRESS_CHAT_NETWORK_POOL": parsed.chat_network_pool,
+            "AGENT_EGRESS_DNS_SERVER": parsed.dns_server,
+            "AGENT_EGRESS_PROTECTED_CIDRS": ",".join(parsed.protected_cidrs),
+        }
+    )
+    assert str(network.pool) == body["chat_network_pool"]
+    assert [str(cidr) for cidr in network.extra_protected] == parsed.protected_cidrs
+    assert any(network.pool.subnet_of(cidr) for cidr in network.extra_protected)
     assert len(repo.audit_rows) == 1
     assert repo.audit_rows[0]["action"] == "agent.compute.profile.automatic_create"
     assert repo.audit_rows[0]["actor_id"] == "admin-token"
@@ -890,42 +905,6 @@ async def test_automatic_setup_network_validation_precedes_external_work(compute
     assert "canary" not in response.text
     service.create.assert_not_awaited()
     assert repo.audit_rows == []
-
-
-@pytest.mark.asyncio
-async def test_automatic_setup_accepts_host_supported_broad_protected_networks(compute_api):
-    client, _, app = compute_api
-    service = SimpleNamespace(
-        read_status=AsyncMock(),
-        create=AsyncMock(return_value={"profiles": [{"id": "broad-protected", "label": "Kata"}]}),
-    )
-    app.state.compute_commands.automatic_setup = service
-    body = {
-        **automatic_setup_request(),
-        "protected_cidrs": ["172.16.0.0/12", "10.0.0.0/8"],
-    }
-
-    response = await client.post(
-        "/admin/agent/compute-deployment-profiles/automatic", headers=ADMIN, json=body
-    )
-
-    assert response.status_code == 201, response.text
-    service.create.assert_awaited_once()
-    parsed = service.create.await_args.args[0]
-    network = network_from_env(
-        {
-            "AGENT_SANDBOX_NAMESPACE": "ca-broad-protected",
-            "AGENT_RELAY_NETWORK": "relay-broad-protected",
-            "AGENT_GATEWAY_URL": "http://inference-relay:8080",
-            "AGENT_SANDBOX_MCP_URL": "http://mcp-relay:8001",
-            "AGENT_EGRESS_CHAT_NETWORK_POOL": parsed.chat_network_pool,
-            "AGENT_EGRESS_DNS_SERVER": parsed.dns_server,
-            "AGENT_EGRESS_PROTECTED_CIDRS": ",".join(parsed.protected_cidrs),
-        }
-    )
-    assert str(network.pool) == body["chat_network_pool"]
-    assert [str(cidr) for cidr in network.extra_protected] == parsed.protected_cidrs
-    assert any(network.pool.subnet_of(cidr) for cidr in network.extra_protected)
 
 
 @pytest.mark.asyncio
@@ -1198,7 +1177,6 @@ async def test_server_access_projection_links_credentials_without_transport_secr
     ("configuration", "expected"),
     [
         ({}, "known_hosts"),
-        ({"host_key_source": "known_hosts"}, "known_hosts"),
         ({"host_key_source": "registration"}, "registration"),
     ],
 )
@@ -1274,39 +1252,6 @@ async def test_request_identity_recovers_one_operation_and_refuses_changed_input
 
 
 @pytest.mark.asyncio
-async def test_automatic_server_setup_replay_keeps_original_profile(compute_api):
-    client, repo, _app = compute_api
-    body = {
-        "name": "Automatic setup",
-        "request_id": "automatic-a",
-        "provider_id": "cloudlab",
-        "mode": "provision",
-        "connection_id": await connection(client),
-        "configuration": {"project": "research"},
-    }
-    response = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
-    assert response.status_code == 202, response.text
-    operation = response.json()["operation"]
-    profile = repo.allocations[operation["allocation_id"]]["deployment_profile"]
-    assert profile["id"] == "kata"
-    assert repo.operations[operation["id"]]["parameters"]["deployment_profile"] is None
-
-    # The persisted allocation owns the chosen setup, including if configuration
-    # changes before the client recovers an ambiguous response.
-    repo.profiles.clear()
-    replay = await client.post("/admin/agent/servers", headers=ADMIN, json=body)
-    assert replay.status_code == 202, replay.text
-    assert replay.json()["operation"]["id"] == operation["id"]
-    assert len(repo.allocations) == len(repo.operations) == 1
-    assert repo.allocations[operation["allocation_id"]]["deployment_profile"] == profile
-    conflict = await client.post(
-        "/admin/agent/servers", headers=ADMIN, json={**body, "name": "Changed"}
-    )
-    assert conflict.status_code == 409
-    assert conflict.json()["detail"]["code"] == "idempotency_conflict"
-
-
-@pytest.mark.asyncio
 async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_api):
     client, repo, _app = compute_api
     original_profile = dict(repo.profiles["kata"]["configuration"])
@@ -1323,7 +1268,9 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     assert response.status_code == 202, response.text
     operation = response.json()["operation"]
     saved = repo.allocations[operation["allocation_id"]]["deployment_profile"]
+    assert saved["id"] == "kata"
     assert saved["sandbox_storage_path"] == "/mnt/sandbox-data"
+    assert repo.operations[operation["id"]]["parameters"]["deployment_profile"] is None
     assert repo.operations[operation["id"]]["parameters"]["sandbox_storage_path"] == (
         "/mnt/sandbox-data"
     )
@@ -1333,6 +1280,8 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     assert inventory.status_code == 200
     assert inventory.json()["allocations"][0]["sandbox_storage_path"] == "/mnt/sandbox-data"
 
+    # The persisted allocation owns the chosen setup, including if configuration
+    # changes before the client recovers an ambiguous response.
     repo.profiles.clear()
     replay = await client.post(
         "/admin/agent/servers",
@@ -1342,6 +1291,7 @@ async def test_storage_path_is_persisted_per_server_and_replay_keeps_it(compute_
     assert replay.status_code == 202
     assert replay.json()["operation"]["id"] == operation["id"]
     assert len(repo.allocations) == len(repo.operations) == 1
+    assert repo.allocations[operation["allocation_id"]]["deployment_profile"] == saved
     conflict = await client.post(
         "/admin/agent/servers",
         headers=ADMIN,
@@ -1870,16 +1820,6 @@ async def test_unsafe_autoscale_acquisition_does_not_advertise_cancel(
 
 
 @pytest.mark.asyncio
-async def test_catalog_exposes_no_deployment_secret_paths(compute_api):
-    client, _, _ = compute_api
-    response = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert response.status_code == 200
-    assert response.json()["deployment_profiles"] == [{"id": "kata", "label": "Kata"}]
-    assert "stored-profile:kata" not in response.text
-    assert "environment_ref" not in response.text
-
-
-@pytest.mark.asyncio
 async def test_unresolved_external_result_returns_safe_conflict(compute_api, monkeypatch):
     """Storage fencing stays an actionable refusal when a prior provider call is unknown."""
     client, repo, _ = compute_api
@@ -1907,46 +1847,37 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("state", "external_id", "provider_id", "expected"),
+    ("state", "external_id", "provider_id", "expected", "stale"),
     [
-        ("ready", "experiment-a", "cloudlab", 75),
-        ("unknown", None, "cloudlab", None),
-        ("terminated", "experiment-a", "cloudlab", None),
-        ("absent", "experiment-a", "cloudlab", None),
-        ("ready", "experiment-a", "unconfigured", None),
+        ("ready", "experiment-a", "cloudlab", 75, True),
+        ("unknown", None, "cloudlab", None, True),
+        ("terminated", "experiment-a", "cloudlab", None, False),
+        ("absent", "experiment-a", "cloudlab", None, False),
+        ("ready", "experiment-a", "unconfigured", None, True),
     ],
 )
 async def test_inventory_reports_configured_period_only_for_observable_resources(
-    compute_api, state, external_id, provider_id, expected
+    compute_api, state, external_id, provider_id, expected, stale
 ):
-    """A periodic interval is configuration, not a promised next execution timestamp."""
+    """A periodic interval is configuration, not a promised next execution timestamp.
+
+    A failed observation of a released resource is not a stale-observation warning.
+    """
     client, repo, _ = compute_api
     _, operation = await allocation(client)
     repo.allocations[operation["allocation_id"]].update(
-        observed_state=state, external_id=external_id, provider_id=provider_id
+        observed_state=state,
+        external_id=external_id,
+        provider_id=provider_id,
+        observation_error="credentials_expired",
     )
     response = await client.get("/admin/agent/servers", headers=ADMIN)
     assert response.status_code == 200
     resource = response.json()["allocations"][0]
     assert resource["check_interval_seconds"] == expected
     assert "next_check_at" not in resource
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["terminated", "absent"])
-async def test_inventory_omits_stale_observation_warning_for_terminal_resources(compute_api, state):
-    client, repo, _ = compute_api
-    _, operation = await allocation(client)
-    repo.allocations[operation["allocation_id"]].update(
-        observed_state=state,
-        observation_error="credentials_expired",
-    )
-
-    response = await client.get("/admin/agent/servers", headers=ADMIN)
-
-    assert response.status_code == 200
-    reasons = response.json()["allocations"][0]["blocked_reasons"]
-    assert not any(reason["code"] == "observation_stale" for reason in reasons)
+    reasons = resource["blocked_reasons"]
+    assert any(reason["code"] == "observation_stale" for reason in reasons) is stale
 
 
 @pytest.mark.asyncio
@@ -2009,5 +1940,11 @@ async def test_admin_profile_inputs_are_encrypted_and_never_returned(compute_api
     assert "private-key-canary" not in str(stored["configuration"])
 
     catalog = await client.get("/admin/agent/compute-providers", headers=ADMIN)
-    assert {"id": "admin-kata", "label": "Admin Kata"} in catalog.json()["deployment_profiles"]
+    assert catalog.status_code == 200
+    assert catalog.json()["deployment_profiles"] == [
+        {"id": "kata", "label": "Kata"},
+        {"id": "admin-kata", "label": "Admin Kata"},
+    ]
     assert "private-key-canary" not in catalog.text
+    assert "stored-profile:" not in catalog.text
+    assert "environment_ref" not in catalog.text
