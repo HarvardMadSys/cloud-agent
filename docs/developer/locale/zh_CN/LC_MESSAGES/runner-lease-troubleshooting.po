@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-30 01:30+0000\n"
+"POT-Creation-Date: 2026-12-11 03:42+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/runner-lease-troubleshooting.md:1
 msgid "Runner lease failures"
@@ -216,7 +216,42 @@ msgstr ""
 msgid "Renewal succeeded after failures."
 msgstr "失败几次之后，续期又成功了。"
 
-#: ../developer/runner-lease-troubleshooting.md:53
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`supervisor_acquire_conflict`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"The sandbox manager refused the turn's sandbox request with a conflict: "
+"job ID, the kind it named (`transition` for an operation in progress, "
+"`changed`, `busy` for one that lasts, `lease_lost`, or `unknown` when it "
+"named none), whether the runner asked again, whether a Stop or a lost "
+"lease cut the pause before asking short, and seconds since its first "
+"request. Only `transition` and `changed` are asked again, for up to 10 "
+"seconds from the first conflict. The sandbox manager's own "
+"`shared_acquire_conflict` record names the refusal."
+msgstr ""
+"Sandbox Manager 以冲突为由拒绝了这一轮的沙箱请求：任务 ID、它给出的冲突类型（`transition` "
+"表示有操作正在进行，`changed`，`busy` 表示冲突会持续，`lease_lost`；没给出类型时记为 "
+"`unknown`）、runner 是否再请求了一次、再请求之前的等待是否被 Stop 或租约丢失提前打断，以及距第一次请求过了多少秒。只有 "
+"`transition` 和 `changed` 会再请求，从第一次冲突算起最多 10 秒。具体被什么拒绝，记在 Sandbox Manager "
+"自己的 `shared_acquire_conflict` 记录里。"
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid "`supervisor_acquire_repeat_failed`"
+msgstr ""
+
+#: ../developer/runner-lease-troubleshooting.md
+msgid ""
+"A repeated sandbox request failed with HTTP 503 (the sandbox manager was "
+"unreachable, or the request failed there): job ID, status and seconds "
+"since the first request. The turn goes back to the queue, as the conflict"
+" before it would have sent it."
+msgstr ""
+"再次发出的沙箱请求以 HTTP 503 失败（连不上 Sandbox Manager，或请求在那里失败）：任务 "
+"ID、状态码，以及距第一次请求过了多少秒。这一轮会回到队列，和它之前那次冲突本来的结果一样。"
+
+#: ../developer/runner-lease-troubleshooting.md:55
 msgid ""
 "They carry no request URLs, tokens, response bodies or exception "
 "messages, and the exception class and status are logged once per outage. "
@@ -228,7 +263,7 @@ msgstr ""
 "`lease_owner`、`lease_expires_at` 和事件时间戳对照。请在容器之外收集 runner "
 "和控制平面的日志：替换容器可能会删除它的 Docker 日志。"
 
-#: ../developer/runner-lease-troubleshooting.md:59
+#: ../developer/runner-lease-troubleshooting.md:61
 msgid ""
 "An `attempt_superseded` event does not mean another attempt ran. A "
 "retained session can become lost without a replacement, for example when "
@@ -238,18 +273,18 @@ msgstr ""
 "`attempt_superseded` 事件并不表示另一个 attempt "
 "运行过。保留会话可能在没有替代者的情况下丢失，例如准备阶段激活的归属不确定时。只有另一个 attempt 的事件确实存在时，界面才会显示它。"
 
-#: ../developer/runner-lease-troubleshooting.md:64
+#: ../developer/runner-lease-troubleshooting.md:66
 msgid "Reporting and acknowledgement failures"
 msgstr "上报和确认失败"
 
-#: ../developer/runner-lease-troubleshooting.md:66
+#: ../developer/runner-lease-troubleshooting.md:68
 msgid ""
 "Event upload and the terminal `finish` request are independent: the "
 "runner attempts `finish` even if uploads fail, and the reaper is the last"
 " backstop."
 msgstr "事件上传与终结性的 `finish` 请求相互独立：即使上传失败，runner 也会尝试 `finish`，回收器是最后一道保障。"
 
-#: ../developer/runner-lease-troubleshooting.md:69
+#: ../developer/runner-lease-troubleshooting.md:71
 msgid ""
 "The turn loop numbers, redacts and queues each event, and one sender "
 "thread posts the queue in order to `POST "
@@ -270,7 +305,7 @@ msgstr ""
 "会停止被读取。409 "
 "会像被拒绝的心跳那样结束轮次；发送线程放弃时，轮次在结算前失败。`finish`、释放以及终端的挂起和恢复，都会等待排在它们前面的事件。"
 
-#: ../developer/runner-lease-troubleshooting.md:80
+#: ../developer/runner-lease-troubleshooting.md:82
 msgid ""
 "A failure in post-claim preparation, such as image inspection or manifest"
 " validation, still attempts a terminal failure before heartbeat renewal "
@@ -281,7 +316,7 @@ msgstr ""
 "认领之后的准备工作（例如检查镜像或校验清单）失败时，除非租约已被拒绝，仍会在停止心跳续租之前尝试提交终结性的失败。最后的 "
 "`shared_workspace_settled` 通知上传失败，不会让 supervisor 和控制平面都已结算的轮次失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:86
+#: ../developer/runner-lease-troubleshooting.md:88
 msgid ""
 "The control plane's admission and settlement receipts are retried **for "
 "as long as the lease holds**, with ten-second timeouts and delays "
@@ -301,7 +336,7 @@ msgstr ""
 "已经结算的会话。supervisor 结算最多尝试三次，间隔五秒。只有传输失败和 HTTP 408、502、503、504 会重试；409 和 "
 "410 是最终结果。提示词只发送一次，在收到准入确认之后。"
 
-#: ../developer/runner-lease-troubleshooting.md:97
+#: ../developer/runner-lease-troubleshooting.md:99
 msgid ""
 "Repeating a settlement returns the recorded boundary for the same live "
 "attempt and activation, without moving the workspace epoch or the native "
@@ -311,11 +346,11 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:102
+#: ../developer/runner-lease-troubleshooting.md:104
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"
 
-#: ../developer/runner-lease-troubleshooting.md:104
+#: ../developer/runner-lease-troubleshooting.md:106
 msgid ""
 "A reported preparation failure **before admission** leaves the "
 "conversation usable: the runner abandons the activation and reports a "
@@ -326,7 +361,7 @@ msgstr ""
 "**准入之前**已上报的准备失败不会影响对话的使用：runner "
 "放弃这次激活，报告轮次失败，下一条消息会恢复保留的原生会话。前提是已知保留容器是哪一个；在记录容器身份之前发生的失败无法提供这样的证明。"
 
-#: ../developer/runner-lease-troubleshooting.md:109
+#: ../developer/runner-lease-troubleshooting.md:111
 msgid ""
 "An admission request with no acknowledgement is different. The database "
 "may have committed it although the prompt was never sent, so the "
@@ -339,7 +374,7 @@ msgstr ""
 "只释放准入之前的轮次（`admitted_job_id IS NULL`），所以终结状态转换会把那个上下文标记为 LOST。runner "
 "永远不会重放未经确认的已准入提示词。"
 
-#: ../developer/runner-lease-troubleshooting.md:115
+#: ../developer/runner-lease-troubleshooting.md:117
 msgid ""
 "Recovering after an expired activation or a killed runner would need a "
 "further protocol: quarantine the member, fence the old runner's "
@@ -355,18 +390,18 @@ msgstr ""
 "还不够，因为工作区设置命令不经过它的 agent "
 "轮次通道。绝不要仅仅因为准入字段为空就把轮次重新排队，也不要清除丢失标记或重放已准入的提示词来修正界面上的显示。"
 
-#: ../developer/runner-lease-troubleshooting.md:123
+#: ../developer/runner-lease-troubleshooting.md:125
 msgid ""
 "Owners see plain-language messages for interrupted responses and "
 "unavailable conversations; infrastructure details stay in API records and"
 " operator logs. LOST memberships stay disabled."
 msgstr "对于被打断的回复和不可用的对话，所有者看到的是通俗易懂的提示；基础设施细节只留在 API 记录和运维日志中。处于 LOST 的成员保持禁用。"
 
-#: ../developer/runner-lease-troubleshooting.md:127
+#: ../developer/runner-lease-troubleshooting.md:129
 msgid "The safe release case: a child never accepted its turn"
 msgstr "可以安全释放的情况：子进程从没接下这个轮次"
 
-#: ../developer/runner-lease-troubleshooting.md:129
+#: ../developer/runner-lease-troubleshooting.md:131
 msgid ""
 "The host runs each turn in a child process. It releases a claim back to "
 "the queue only when it can prove that the child never accepted the turn: "
@@ -381,7 +416,7 @@ msgstr ""
 " Docker "
 "或网络预检失败之后）。仍然存活但没有回应的子进程永远不会被释放。接受之后，崩溃、被杀和确认丢失都归租约协议处理，对话可能会丢失，而不是重复这个轮次。"
 
-#: ../developer/runner-lease-troubleshooting.md:138
+#: ../developer/runner-lease-troubleshooting.md:140
 msgid ""
 "The release is `POST /v1/agent/worker/jobs/<job>/release` with the turn's"
 " worker token. The control plane requires the same running attempt and "
@@ -393,7 +428,7 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:143
+#: ../developer/runner-lease-troubleshooting.md:145
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
 "Heartbeats report `launch_error`, which appears beside the host on Admin "

@@ -49,7 +49,8 @@ block error reporting too. Use these log records:
 | `agent_control_failure` | Failed operation/stage, job ID, exception class and HTTP status when available. |
 | `agent_heartbeat_retry` | Consecutive failures, time since the last acknowledgement (or heartbeat start), and next retry delay. |
 | `agent_heartbeat_recovered` | Renewal succeeded after failures. |
-| `supervisor_acquire_conflict` | The sandbox manager refused the turn's sandbox request with a conflict: job ID, the kind it named (`busy`, `changed`, `lease_lost`, or `unknown` from an older sandbox manager), whether the runner asks again, and seconds since its first request. The sandbox manager's own `shared_acquire_conflict` record names the refusal. |
+| `supervisor_acquire_conflict` | The sandbox manager refused the turn's sandbox request with a conflict: job ID, the kind it named (`transition` for an operation in progress, `changed`, `busy` for one that lasts, `lease_lost`, or `unknown` when it named none), whether the runner asked again, whether a Stop or a lost lease cut the pause before asking short, and seconds since its first request. Only `transition` and `changed` are asked again, for up to 10 seconds from the first conflict. The sandbox manager's own `shared_acquire_conflict` record names the refusal. |
+| `supervisor_acquire_repeat_failed` | A repeated sandbox request failed with HTTP 503 (the sandbox manager was unreachable, or the request failed there): job ID, status and seconds since the first request. The turn goes back to the queue, as the conflict before it would have sent it. |
 
 They carry no request URLs, tokens, response bodies or exception messages, and
 the exception class and status are logged once per outage. Correlate them with
