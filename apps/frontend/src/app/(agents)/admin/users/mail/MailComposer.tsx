@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { AccountNotice } from '@/components/features/auth/AccountFrame';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { WaitlistStatus } from '@/lib/api/accounts';
 import {
   createMail,
@@ -224,8 +224,9 @@ function SendConfirmation({
   onConfirm: () => void;
   onBack: () => void;
 }) {
-  const t = useT();
-  const when = scheduledAt?.toLocaleString();
+  const { locale, t } = useLocale();
+  // In the administrator's language, as the question around it is.
+  const when = scheduledAt?.toLocaleString(locale);
   const one = count === 1;
   const schedule = one
     ? 'adminAccounts.mail.confirmScheduleTextOne'
