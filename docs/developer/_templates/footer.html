@@ -1,0 +1,13 @@
+{% extends "!footer.html" %}
+
+{# Where Cloud Agent is built, ahead of the copyright, as the web app's footer
+   says it. The names stay as written in every language; conf.py sets the words
+   before them (`doc_credit_lead`) for the language being built. Plain text
+   rather than a `trans` block: the gettext build would otherwise extract it into
+   a catalog of its own, which the translation check then reports as missing. #}
+{% block contentinfo %}
+    <p>{{ doc_credit_lead }}
+      <a href="https://seas.harvard.edu/">Harvard SEAS</a> ·
+      <a href="https://madsys.seas.harvard.edu/">MaDSys</a></p>
+  {{ super() }}
+{% endblock %}

@@ -99,6 +99,24 @@ describe('the signed-out home page', () => {
     );
   });
 
+  it('credits Harvard SEAS and MaDSys beside the product name, each linked in a new tab', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const header = screen.getByRole('banner');
+    // What the names are there for is read out, not shown: the header is short of room.
+    expect(header).toHaveTextContent('Built at Harvard SEAS · MaDSys');
+    const credits = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      MaDSys: 'https://madsys.seas.harvard.edu/',
+    };
+    for (const [name, href] of Object.entries(credits)) {
+      const link = within(header).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+  });
+
   it('thanks the organizations that support the project by logo, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
