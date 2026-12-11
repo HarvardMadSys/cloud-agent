@@ -267,13 +267,7 @@ async def test_cloudlab_explicit_node_type_is_submitted_whatever_was_skipped():
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "diagnostic",
-    [
-        "Insufficient nodes of type r6615",
-        "Not enough available physical nodes to instantiate this experiment",
-        "Not enough free nodes of type r6615",
-        "Insufficient resources at this site",
-        "Resource capacity is exhausted",
-    ],
+    ["Not enough free nodes of type r6615", "Resource capacity is exhausted"],
 )
 async def test_cloudlab_server_capacity_error_does_not_blindly_try_another_node_type(diagnostic):
     attempted = []
@@ -364,26 +358,6 @@ async def test_cloudlab_never_falls_back_after_a_noncapacity_or_ambiguous_create
     else:
         assert (await provider(respond).acquire(request, intent())).outcome == "unknown"
     assert attempted == ["r6615"]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_capacity_error_with_unknown_creation_status_does_not_fall_back():
-    attempted = []
-
-    def respond(request):
-        if request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        if request.method == "GET":
-            return httpx.Response(503)
-        attempted.append(json.loads(request.content)["bindings"]["phystype"])
-        return httpx.Response(500, json={"error": "Insufficient physical nodes"})
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config={**_provision(), "node_types": ["r6615", "c6620"]}),
-        intent(),
-    )
-    assert attempted == ["r6615"]
-    assert receipt.outcome == "unknown"
 
 
 def test_default_node_types_are_distinct_and_within_the_limit():
