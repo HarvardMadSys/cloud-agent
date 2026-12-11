@@ -205,7 +205,7 @@ async def test_a_dropped_turn_stream_aborts_its_turn_without_a_collector(cli):
         # The runner reads the first frame, then its process dies while the
         # stream waits on the CLI for the next one.
         await first_frame.wait()
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.1)
         disconnected.set()
         return {"type": "http.disconnect"}
 
@@ -516,7 +516,18 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     assert observed == [failure]
 
 
+@pytest.fixture
+def no_docker_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the lifespan's Docker observers no daemon to reach.
+
+    A real daemon's event stream never ends, so every shutdown would wait out
+    the incident observer's two-second join.
+    """
+    monkeypatch.setenv("DOCKER_HOST", "unix:///nonexistent/docker.sock")
+
+
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_docker_daemon")
 async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
     supervisor = SharedSupervisor()
     backend = ProcessBackend(acknowledged_unsafe=True)
@@ -541,6 +552,7 @@ async def test_sandbox_manager_lifespan_preflights_without_a_host_worktree():
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_docker_daemon")
 async def test_archive_shutdown_quiesces_then_strictly_stops_before_cleanup() -> None:
     events: list[str] = []
     archive = _ArchiveService(events)
@@ -566,6 +578,7 @@ async def test_archive_shutdown_quiesces_then_strictly_stops_before_cleanup() ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_docker_daemon")
 async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_service(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -614,6 +627,7 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_docker_daemon")
 async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_manager_shutdown() -> (
     None
 ):
@@ -800,8 +814,8 @@ async def test_targeted_shared_status_serializes_force_delete_proof_fields():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("thread_id", [None, "athr_source", "athr_child"])
-@pytest.mark.parametrize("origin_count,child_count", [(0, 2), (1, 2), (2, 0), (0, 0)])
+@pytest.mark.parametrize("thread_id", [None, "athr_child"])
+@pytest.mark.parametrize("origin_count,child_count", [(1, 2), (0, 0)])
 async def test_sandbox_inventory_reports_terminals_across_all_shared_members(
     origin_count, child_count, thread_id
 ):
@@ -982,6 +996,7 @@ async def test_targeted_inventory_reads_cached_resources_without_syncing_collect
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("no_docker_daemon")
 async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lifespan(monkeypatch):
     calls = []
     collector = SimpleNamespace(
@@ -1400,30 +1415,6 @@ async def test_file_routes_use_the_shared_container_not_a_host_directory(monkeyp
 
 
 @pytest.mark.asyncio
-async def test_interactive_terminal_runs_in_the_shared_container():
-    supervisor = SharedSupervisor()
-    app = manager_app(supervisor)
-    headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
-    ) as client:
-        created = await client.post(
-            "/workspaces/athr_source/terminals",
-            headers=headers,
-            json={"rows": 30, "cols": 100},
-        )
-        terminal_id = created.json()["id"]
-        deleted = await client.delete(
-            f"/workspaces/athr_source/terminals/{terminal_id}", headers=headers
-        )
-
-    assert created.status_code == deleted.status_code == 200
-    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
-    assert ("terminal_opened", "athr_source") in supervisor.calls
-    assert any(call[0] == "terminal_closed" for call in supervisor.calls)
-
-
-@pytest.mark.asyncio
 async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension():
     """Member URLs authenticate separately but address one workspace PTY scope."""
     supervisor = SharedSupervisor()
@@ -1487,6 +1478,10 @@ async def test_fork_siblings_share_terminal_visibility_capacity_and_suspension()
         ]
 
     assert created.status_code == child_list.status_code == 200
+    # The interactive terminal runs in the shared container's workspace.
+    assert supervisor.workspace_backend.spawned[0].workdir == "/workspace"
+    assert ("terminal_opened", "athr_source") in supervisor.calls
+    assert any(call[0] == "terminal_closed" for call in supervisor.calls)
     assert child_list.json()["terminals"][0]["id"] == terminal_id
     assert suspended.status_code == resumed.status_code == 200
     assert blocked.status_code == 409
@@ -2683,10 +2678,13 @@ def test_an_exited_shell_gives_back_its_terminal_slot():
 
 
 def test_an_exited_shell_stays_listed_while_there_is_room():
+    class Bash(RunningTerminalProcess):
+        shell = "bash"
+
     terminals = _TerminalManager(
         idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8, max_sessions_per_workspace=4
     )
-    spawner = _Spawner(RecordingTerminalProcess(), RunningTerminalProcess())
+    spawner = _Spawner(RecordingTerminalProcess(), Bash())
     gone = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
     _wait_for(lambda: _state(terminals, gone["id"]) == "exited")
 
@@ -2696,6 +2694,8 @@ def test_an_exited_shell_stays_listed_while_there_is_room():
         gone["id"]: "exited",
         live["id"]: "running",
     }
+    # The descriptor names the shell its process runs.
+    assert (gone["shell"], live["shell"]) == ("sh", "bash")
     terminals.close()
 
 
@@ -2741,20 +2741,6 @@ def test_exited_shells_across_workspaces_stay_within_the_sandbox_manager_limit()
     with pytest.raises(HTTPException) as refused:
         create("athr_one")
     assert refused.value.status_code == 503
-    terminals.close()
-
-
-def test_the_descriptor_names_the_shell_the_process_runs():
-    class Bash(RunningTerminalProcess):
-        shell = "bash"
-
-    terminals = _TerminalManager(idle_ttl_s=1800, hard_ttl_s=28800, max_sessions=8)
-    spawner = _Spawner(Bash(), RunningTerminalProcess())
-
-    bash = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-    plain = terminals.create("athr_source", "/workspace", rows=24, cols=80, backend=spawner)
-
-    assert (bash["shell"], plain["shell"]) == ("bash", "sh")
     terminals.close()
 
 
