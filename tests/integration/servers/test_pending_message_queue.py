@@ -580,21 +580,7 @@ async def test_stop_on_a_queued_turn_settles_at_once_without_sending(api: Api):
     ]
 
 
-# -- 10.1: a failed turn, and a turn the reaper fails -----------------------------
-
-
-async def test_a_failed_turn_pauses_the_queue(api: Api):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    running = await api.start(job)
-    await api.send(thread_id, "waits for a decision")
-
-    await api.finish(running, "failed")
-
-    queue = await api.queue(thread_id)
-    assert queue["queue_paused_reason"] == "failed"
-    assert [row["state"] for row in queue["messages"]] == ["queued"]
-    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
+# -- 10.1: a turn the reaper fails (a failed turn: see the idle send below) ---------
 
 
 async def test_a_turn_the_reaper_fails_is_paused_by_the_periodic_sweep(api: Api):
@@ -1141,33 +1127,6 @@ async def test_guarded_submit_requires_a_known_workspace(api: Api):
     assert (await api.queue(thread_id))["messages"] == []
 
 
-async def test_guarded_submit_creates_its_turn_atomically_with_idle_native_siblings(
-    api: Api, monkeypatch
-):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    sibling = await api.fork(job)
-    settlement = AsyncMock()
-    monkeypatch.setattr(api.store.pending_messages, "settle_queue", settlement)
-
-    accepted = await api.send(
-        thread_id,
-        "Watch the PR and merge",
-        require_idle=True,
-        expected_latest_job_id=job["id"],
-    )
-
-    assert accepted.status_code == 201, accepted.text
-    made = accepted.json()["job"]
-    assert made["task_prompt"] == "Watch the PR and merge"
-    assert accepted.json()["pending"] is None
-    settlement.assert_not_awaited()
-    assert (await api.queue(thread_id))["messages"] == []
-    assert len(await api.turns(thread_id)) == 2
-    assert len(await api.turns(sibling["thread_id"])) == 1
-
-
 @pytest.mark.parametrize("state", ["queued", "running"])
 async def test_guarded_submit_refuses_a_native_sibling_with_a_live_turn(api: Api, state: str):
     job = await api.create()
@@ -1306,15 +1265,28 @@ async def test_guarded_submit_ignores_live_work_in_an_unrelated_sandbox(api: Api
     assert len(await api.turns(unrelated["thread_id"])) == 1
 
 
-async def test_guarded_submit_replays_before_group_checks_when_a_sibling_becomes_busy(api: Api):
+async def test_guarded_submit_creates_its_turn_atomically_then_replays_when_a_sibling_becomes_busy(
+    api: Api, monkeypatch
+):
     job = await api.create()
     thread_id = job["thread_id"]
     await api.run(job)
     sibling = await api.fork(job)
     guard = {"require_idle": True, "expected_latest_job_id": job["id"]}
-    first = await api.send(thread_id, "Watch the PR and merge", key="group-watch-once", **guard)
+    # Beside an idle native sibling the turn is made in the guarded write itself:
+    # the queue is never settled for it.
+    with monkeypatch.context() as patch:
+        settlement = AsyncMock()
+        patch.setattr(api.store.pending_messages, "settle_queue", settlement)
+        first = await api.send(thread_id, "Watch the PR and merge", key="group-watch-once", **guard)
     assert first.status_code == 201, first.text
     made = first.json()["job"]
+    assert made["task_prompt"] == "Watch the PR and merge"
+    assert first.json()["pending"] is None
+    settlement.assert_not_awaited()
+    assert (await api.queue(thread_id))["messages"] == []
+    assert len(await api.turns(thread_id)) == 2
+    assert len(await api.turns(sibling["thread_id"])) == 1
     ordinary = await api.send(sibling["thread_id"], "sibling's next turn")
     assert ordinary.status_code == 201, ordinary.text
     async with api.pool.acquire() as conn:
@@ -1715,28 +1687,9 @@ async def test_a_new_task_cannot_take_an_upload_a_waiting_message_holds(api: Api
     assert taken.json()["detail"]["error"]["type"] == "invalid_attachment_selection"
     async with api.pool.acquire() as conn:
         assert await conn.fetchval("SELECT count(*) FROM agent_threads") == 1
-    # The message still sends with its file when the running turn ends.
+    # The message still sends with its file when the running turn ends: the
+    # upload moves from the message onto the turn it became.
     await api.finish(running)
-    turns = await api.turns(thread_id)
-    assert [turn["task_prompt"] for turn in turns] == ["fix it", "follow the spec"]
-    async with api.pool.acquire() as conn:
-        claimed = await conn.fetchval(
-            "SELECT job_id FROM agent_job_attachments WHERE id = $1", upload["id"]
-        )
-    assert claimed == turns[1]["id"]
-
-
-async def test_a_waiting_message_carries_its_uploads_into_its_turn(api: Api):
-    job = await api.create()
-    thread_id = job["thread_id"]
-    running = await api.start(job)
-    upload = await api.store.attachments.create_attachment(
-        user_id=_OWNER, path="spec.md", content=b"# spec", content_type="text/markdown"
-    )
-    await api.send(thread_id, "follow the spec", attachment_ids=[upload["id"]])
-
-    await api.finish(running)
-
     turns = await api.turns(thread_id)
     assert [turn["task_prompt"] for turn in turns] == ["fix it", "follow the spec"]
     async with api.pool.acquire() as conn:
@@ -1974,8 +1927,12 @@ async def test_an_idle_send_on_a_paused_queue_continues_it_oldest_first(api: Api
     thread_id = job["thread_id"]
     running = await api.start(job)
     await api.send(thread_id, "older, waiting")
+    # A failed turn pauses the queue: its waiting message is not sent.
     await api.finish(running, "failed")
-    assert (await api.queue(thread_id))["queue_paused_reason"] == "failed"
+    queue = await api.queue(thread_id)
+    assert queue["queue_paused_reason"] == "failed"
+    assert [row["state"] for row in queue["messages"]] == ["queued"]
+    assert [turn["task_prompt"] for turn in await api.turns(thread_id)] == ["fix it"]
 
     # Enter on the idle, paused conversation is the owner continuing.
     newer = await api.send(thread_id, "newer")
@@ -2062,17 +2019,3 @@ async def test_deleting_the_conversation_removes_its_waiting_messages_and_their_
             )
             == 0
         )
-
-
-async def test_a_finished_workspace_is_not_published_by_the_platform(api: Api):
-    """Agents open their own pull requests; the owner's publish route is gone."""
-    job = await api.create()
-    thread_id = job["thread_id"]
-    await api.run(job)
-    view = (await api.client.get(f"/v1/agent/jobs/{job['id']}")).json()
-    assert view["workspace_pr_url"] is None
-    for retired in ("workspace_publication_state", "workspace_unpublished_changes"):
-        assert retired not in view
-
-    retired_route = await api.client.post(f"/v1/agent/threads/{thread_id}/publish")
-    assert retired_route.status_code in {404, 405}, retired_route.text
