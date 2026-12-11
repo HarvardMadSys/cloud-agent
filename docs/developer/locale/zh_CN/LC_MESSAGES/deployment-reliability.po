@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-09 22:37+0000\n"
+"POT-Creation-Date: 2026-12-11 02:45+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/deployment-reliability.md:1
 msgid "Deployment failure checks and queue monitoring"
@@ -272,26 +272,30 @@ msgstr ""
 
 #: ../developer/deployment-reliability.md:134
 msgid ""
-"CI runs the candidate check on the real Kata host for reviewed `dev` "
-"commits before `CI Gate` permits a release, using uniquely tagged images "
-"and never the deployed stack. The workflow sends no pull request to that "
-"machine, but a pull request can edit the workflow; until the runner "
-"groups are restricted, the machine's job-started hook is what refuses one"
-" from a fork ([Runners and forks](development.md#runners-and-forks)). A "
-"local Docker test is not evidence that the Kata-host check passed: use "
-"the named CI job's result."
+"For reviewed `dev` commits that change the runner or sandbox image, the "
+"host deployment or CI since the newest release, CI runs the candidate "
+"check on the real Kata host before `CI Gate` permits a release, using "
+"uniquely tagged images and never the deployed stack. Any other commit "
+"builds both images from the inputs of a release that passed it. The "
+"workflow sends no pull request to that machine, but a pull request can "
+"edit the workflow; until the runner groups are restricted, the machine's "
+"job-started hook is what refuses one from a fork ([Runners and "
+"forks](development.md#runners-and-forks)). A local Docker test is not "
+"evidence that the Kata-host check passed: use the named CI job's result."
 msgstr ""
-"对于经过审查的 `dev` commit，CI 会在 `CI Gate` 放行发布之前，在真实的 Kata "
-"主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务。工作流不会把拉取请求派到那台机器上，但拉取请求可以修改工作流；在 runner "
+"对于经过审查、自最新一次发布以来改动了 runner 或沙箱镜像、主机部署或 CI 的 `dev` commit，CI 会在 `CI Gate` "
+"放行发布之前，在真实的 Kata "
+"主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务。其他 commit 构建这两个镜像所用的输入，与某个已通过该检查的发布完全相同。"
+"工作流不会把拉取请求派到那台机器上，但拉取请求可以修改工作流；在 runner "
 "组受到限制之前，挡住来自 fork 的拉取请求的，就是那台机器的 job-started hook（见 [runner 与 "
 "fork](development.md#runners-and-forks)）。本地 Docker 测试不能证明 Kata "
 "主机上的检查已通过：请以那个 CI 任务的结果为准。"
 
-#: ../developer/deployment-reliability.md:142
+#: ../developer/deployment-reliability.md:144
 msgid "Detection after deployment"
 msgstr "部署之后的检测"
 
-#: ../developer/deployment-reliability.md:144
+#: ../developer/deployment-reliability.md:146
 msgid ""
 "The main API runs one queue monitor; the MCP listener runs none. After "
 "two consecutive observations a minute apart, it reports queue heads at "
@@ -346,7 +350,7 @@ msgstr ""
 msgid "A reported problem cleared."
 msgstr "之前报告的问题已经消失。"
 
-#: ../developer/deployment-reliability.md:155
+#: ../developer/deployment-reliability.md:157
 msgid ""
 "Follow-ups waiting behind an earlier turn are excluded, and occupied "
 "slots with running work are normal backpressure. The monitor only "
@@ -357,7 +361,7 @@ msgstr ""
 "排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
 "API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
 
-#: ../developer/deployment-reliability.md:160
+#: ../developer/deployment-reliability.md:162
 msgid ""
 "Events are always logged. For notifications, set **Alert webhook URL** in"
 " Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
@@ -383,11 +387,11 @@ msgstr ""
 "中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
 "URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
 
-#: ../developer/deployment-reliability.md:174
+#: ../developer/deployment-reliability.md:176
 msgid "Recovery boundaries"
 msgstr "恢复的边界"
 
-#: ../developer/deployment-reliability.md:176
+#: ../developer/deployment-reliability.md:178
 msgid ""
 "The [backup and recovery runbook](disaster-recovery.md) covers retention "
 "and recovery targets, coordinated database and host recovery sets, "
@@ -397,7 +401,7 @@ msgstr ""
 "[备份与恢复手册](disaster-"
 "recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
 
-#: ../developer/deployment-reliability.md:180
+#: ../developer/deployment-reliability.md:182
 msgid ""
 "After a failed deployment, inspect both machines' deployment markers and "
 "the failure reason, then retry the same verified target. A failed host "
@@ -416,11 +420,11 @@ msgstr ""
 "的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
 " 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
 
-#: ../developer/deployment-reliability.md:191
+#: ../developer/deployment-reliability.md:193
 msgid "Push and pull-request failures"
 msgstr "推送和 pull request 失败"
 
-#: ../developer/deployment-reliability.md:193
+#: ../developer/deployment-reliability.md:195
 msgid ""
 "The platform does not publish workspaces, so there is no publication to "
 "retry. A push or pull request the agent could not make is part of its "

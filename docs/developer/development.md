@@ -253,7 +253,8 @@ Depending on the paths, CI adds Ruff and mypy, the PostgreSQL tier, frontend
 checks, Compose rendering, image builds and smoke tests, and selected real CLI,
 session and MCP flows. Pull-request image jobs build and smoke-test without
 publishing. Real-Kata qualification runs only for trusted `dev` events, after
-review. [Releases](releases.md) cover publication.
+review, and only when the runner or sandbox image, the host deployment or CI
+changed since the newest release. [Releases](releases.md) cover publication.
 
 Every run splits the default tier, the PostgreSQL tier and the frontend unit
 tests over two hosted VMs each (`Tests (1/2)` and so on).

@@ -97,6 +97,64 @@ def test_each_copied_or_embedded_input_selects_the_image_that_ships_it(
     assert name in {cell["name"] for cell in image_matrix(selected["image_scope"])}
 
 
+KATA_DOCKERFILES = ("deploy/host/Dockerfile.agent-runner", "deploy/sandbox/Dockerfile.agent-sandbox")
+
+
+def _kata_inputs() -> list[str]:
+    """What the two images the real-Kata check starts are built from."""
+    sources = {".dockerignore", *KATA_DOCKERFILES}
+    for dockerfile in KATA_DOCKERFILES:
+        sources |= _copied_paths(REPO_ROOT / dockerfile)
+    return [
+        f"{source}/module.py" if (REPO_ROOT / source).is_dir() else source
+        for source in sorted(sources)
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        *_kata_inputs(),
+        "deploy/host/sandbox_host.sh",
+        "deploy/host/setup_kata_runtime.sh",
+        "deploy/host/docker-compose.sandbox.yml",
+        ".github/workflows/ci.yml",
+        "scripts/ci_image_matrix.py",
+    ],
+)
+def test_a_change_to_what_the_kata_check_starts_runs_it(path: str) -> None:
+    """Every input of the runner and the sandbox, the host deployment, and CI."""
+    assert _classify_paths([path])["kata"] == "true"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "apps/backend/cloud_agent/api/jobs.py",
+        "apps/backend/migrations/versions/next.py",
+        "apps/backend/openapi.json",
+        "apps/frontend/src/app/page.tsx",
+        "deploy/control-plane/Dockerfile",
+        "deploy/release/smoke.py",
+        "deploy/ci-runner/provision.sh",
+        "tests/external/test_new_container_integration.py",
+        "tests/unit/test_ui.py",
+        "docs/feature.md",
+        "LICENSE",
+        "Makefile",
+    ],
+)
+def test_a_change_the_kata_check_never_starts_leaves_it_out(path: str) -> None:
+    """Neither image the check starts is built from these."""
+    assert _classify_paths([path])["kata"] == "false"
+
+
+def test_the_kata_job_runs_on_its_own_classification() -> None:
+    jobs = workflow()["jobs"]
+    assert jobs["changes"]["outputs"]["kata"] == "${{ steps.classify.outputs.kata }}"
+    assert "needs.changes.outputs.kata == 'true'" in jobs["kata"]["if"]
+
+
 @pytest.mark.parametrize("scope", ["all", "", "unknown"])
 def test_unresolved_scopes_fail_open_to_all_images(scope: str) -> None:
     assert image_matrix(scope) == cells()

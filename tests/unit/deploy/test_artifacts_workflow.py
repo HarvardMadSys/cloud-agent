@@ -554,6 +554,7 @@ SELECTS_NOTHING = {
     "web": "false",
     "docker": "false",
     "docs": "false",
+    "kata": "false",
     "image_scope": "all",
 }
 SELECTS_EVERYTHING = {
@@ -561,6 +562,7 @@ SELECTS_EVERYTHING = {
     "web": "true",
     "docker": "true",
     "docs": "true",
+    "kata": "true",
     "image_scope": "all",
 }
 
@@ -582,6 +584,22 @@ def test_a_push_is_checked_against_the_newest_release_not_the_previous_push(
     selected = _classify_push(history, docs, before=unreleased)
     assert selected["backend"] == "true"
     assert selected["docker"] == "true"
+
+
+def test_the_real_kata_check_runs_for_an_unreleased_runner_change(history: Path) -> None:
+    """It is skipped only while the runner and the sandbox stay as released.
+
+    A runner change whose own run was cancelled or failed still reaches the
+    check on the next push, whatever that push changed; a control-plane change
+    does not, since the images the check starts are the release's own.
+    """
+    released = _commit(history, "README.md")
+    _release(history, released)
+    control = _commit(history, "apps/backend/cloud_agent/feature.py")
+    assert _classify_push(history, control, before=released)["kata"] == "false"
+    runner = _commit(history, "apps/backend/cloud_agent_host/feature.py")
+    docs = _commit(history, "docs/feature.md")
+    assert _classify_push(history, docs, before=runner)["kata"] == "true"
 
 
 def test_a_push_right_after_a_release_keeps_the_path_filter(history: Path) -> None:
