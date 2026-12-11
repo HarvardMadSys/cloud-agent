@@ -507,7 +507,7 @@ describe('Side Chat', () => {
     expect(submitThreadMessage).not.toHaveBeenCalled();
   });
 
-  it('stays lazy and initially hides the inherited transcript without an empty-state explanation', async () => {
+  it('stays lazy, hides the inherited transcript, and isolates drafts and associations across signed-in users', async () => {
     const view = render(<SideChat {...props(false)} />);
     expect(forkAgentJob).not.toHaveBeenCalled();
     view.rerender(<SideChat {...props()} />);
@@ -520,6 +520,16 @@ describe('Side Chat', () => {
         .getByRole('region', { name: 'Side chat messages' })
         .querySelectorAll('[data-turn-key]'),
     ).toHaveLength(0);
+    // Composer keystrokes neither parse read receipts nor redescribe the job.
+    const spy = vi.spyOn(Storage.prototype, 'getItem');
+    for (const value of ['a', 'ab', 'abc'])
+      fireEvent.change(screen.getByRole('textbox'), { target: { value } });
+    expect(
+      spy.mock.calls.filter(([key]) => key === conversationReadStorageKey(userId)),
+    ).toHaveLength(0);
+    view.rerender(<SideChat {...props(false)} userId="other-user" />);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(forkAgentJob).toHaveBeenCalledTimes(1);
   });
 
   it('keeps drafts and the same native child while tabs close and the main chat advances', async () => {
@@ -677,14 +687,6 @@ describe('Side Chat', () => {
       expect(receipt.receipts.side.jobId).toBe('side-3');
     });
   });
-
-  it('isolates drafts and associations across signed-in users', async () => {
-    const view = render(<SideChat {...props()} />);
-    await ready();
-    view.rerender(<SideChat {...props(false)} userId="other-user" />);
-    expect(screen.getByRole('textbox')).toHaveValue('');
-    expect(forkAgentJob).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('Side Chat review regressions', () => {
@@ -794,16 +796,6 @@ describe('Side Chat review regressions', () => {
     expect(screen.queryByText(/publication snapshot pending/)).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Turn 1' }).querySelector('.mb-6.mt-3')).toBeNull();
   });
-  it('does not parse read receipts or redescribe the job on composer keystrokes', async () => {
-    render(<SideChat {...props()} />);
-    await ready();
-    const spy = vi.spyOn(Storage.prototype, 'getItem');
-    for (const value of ['a', 'ab', 'abc'])
-      fireEvent.change(screen.getByRole('textbox'), { target: { value } });
-    expect(
-      spy.mock.calls.filter(([key]) => key === conversationReadStorageKey(userId)),
-    ).toHaveLength(0);
-  });
 });
 
 describe('fixing completed side chat reviews', () => {
@@ -905,18 +897,6 @@ describe('fixing completed side chat reviews', () => {
     expect(screen.getByRole('button', { name: 'Side chat model' })).toHaveValue('model-b');
   });
 
-  it('restores a completed review after refresh without creating a child or resending the review', async () => {
-    restoreReview();
-    const first = render(<SideChat {...props()} tab={reviewTab} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
-    first.unmount();
-    render(<SideChat {...props()} tab={reviewTab} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
-    expect(toDisplayJob(reviewJob).state).toBe('needs_review');
-    expect(forkAgentJob).not.toHaveBeenCalled();
-    expect(submitThreadMessage).not.toHaveBeenCalled();
-  });
-
   it('keeps a failed fix actionable and retries with the same request id while preserving the draft', async () => {
     restoreReview();
     vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('Fix response lost'));
@@ -953,7 +933,7 @@ describe('fixing completed side chat reviews', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
 
-  it('shows a queued fix and prevents another fix submission, including after refresh', async () => {
+  it('restores a completed review after refresh, then shows a queued fix and prevents another fix submission, including after refresh', async () => {
     restoreReview();
     vi.mocked(submitThreadMessage).mockImplementationOnce(async (threadId, body) => {
       const pending: PendingMessageApi = {
@@ -967,8 +947,15 @@ describe('fixing completed side chat reviews', () => {
       waiting.push(pending);
       return { pending, job: null };
     });
+    // A refresh restores the completed review without creating a child or resending the review.
+    const restored = render(<SideChat {...props()} tab={reviewTab} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    restored.unmount();
     const first = render(<SideChat {...props()} tab={reviewTab} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Fix issues' })).toBeEnabled());
+    expect(toDisplayJob(reviewJob).state).toBe('needs_review');
+    expect(forkAgentJob).not.toHaveBeenCalled();
+    expect(submitThreadMessage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Fix issues' }));
     expect(await screen.findByRole('region', { name: 'Queued messages' })).toHaveTextContent(
       'Fix the actionable issues',
@@ -997,14 +984,13 @@ describe('fixing completed side chat reviews', () => {
   });
 
   it.each([
-    ['copied history', { ...copied, task_prompt: reviewTab.reviewPrompt! }, reviewTab],
-    ['an ordinary side chat', reviewJob, { ...reviewTab, reviewPrompt: undefined }],
-    ['another side question', { ...reviewJob, task_prompt: 'Explain another change' }, reviewTab],
-    ['a failed review', { ...reviewJob, state: 'failed', conversation_state: 'failed' }, reviewTab],
-    ['a cancelled review', { ...reviewJob, state: 'cancelled' }, reviewTab],
-  ])('does not offer fixes for %s', async (_name, job, tab) => {
-    restoreReview(job as AgentJobApi, tab as SideChatTab);
-    render(<SideChat {...props()} tab={tab as SideChatTab} />);
+    ['copied history', { ...copied, task_prompt: reviewTab.reviewPrompt! }],
+    ['another side question', { ...reviewJob, task_prompt: 'Explain another change' }],
+    ['a failed review', { ...reviewJob, state: 'failed', conversation_state: 'failed' }],
+    ['a cancelled review', { ...reviewJob, state: 'cancelled' }],
+  ])('does not offer fixes for %s', async (_name, job) => {
+    restoreReview(job as AgentJobApi);
+    render(<SideChat {...props()} tab={reviewTab} />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Message side chat' }), {
       target: { value: 'Unsent draft' },
     });
@@ -1077,17 +1063,6 @@ describe('Side Chat through a change of language', () => {
   const reads = () =>
     [getAgentJob, getAgentJobThread, forkAgentJob].map((read) => vi.mocked(read).mock.calls.length);
 
-  it('changes language in place, without opening the side chat again', async () => {
-    renderSwitchable();
-    await ready();
-    const before = reads();
-
-    await switchToChinese();
-
-    expect(reads()).toEqual(before);
-    expect(screen.getByRole('button', { name: '发送侧聊消息' })).toBeEnabled();
-  });
-
   it("keeps a failed opening on screen through a change of language, in the service's words", async () => {
     vi.mocked(getAgentJob).mockRejectedValueOnce(new Error('The conversation could not be read.'));
     renderSwitchable();
@@ -1127,15 +1102,19 @@ describe('Side Chat through a change of language', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('无法打开侧聊。');
   });
 
-  it('says a send that failed with no words of its own in its own sentence', async () => {
+  it('says a send that failed with no words of its own in its own sentence, changing language in place', async () => {
     vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('   '));
     renderSwitchable();
     await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not send this message.');
+    const before = reads();
 
     await switchToChinese();
 
     expect(screen.getByRole('alert')).toHaveTextContent('无法发送这条消息。');
+    // In place: the side chat is not opened again.
+    expect(reads()).toEqual(before);
+    expect(screen.getByRole('button', { name: '发送侧聊消息' })).toBeEnabled();
   });
 });

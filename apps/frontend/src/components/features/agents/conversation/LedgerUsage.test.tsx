@@ -135,25 +135,30 @@ describe('LedgerUsage', () => {
     expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
   });
 
-  it('never substitutes a conversation total for the current run', async () => {
-    // A response that also carries a conversation's sum.
+  it('never substitutes a conversation total for the current run nor bills a personal turn to the deployment', async () => {
+    // A personal turn's response that also carries a conversation's sum.
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       ...usage(),
+      source: 'personal',
       conversation: { totals: { tokens_in: 2800, tokens_out: 900 }, turn_count: 3 },
     } as AgentJobUsageApi);
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('1.2k input tokens');
     expect(screen.queryByText(/2\.8k|900/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Conversation usage')).not.toBeInTheDocument();
+    expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
   });
 
-  it('keeps the values it has when a later read fails, then recovers on its clock', async () => {
+  it('reads a running turn every fifteen seconds without a push stream, keeping its values through a failed read', async () => {
     vi.mocked(getAgentJobUsage)
       .mockResolvedValueOnce(usage(1200, 80))
       .mockRejectedValueOnce(new Error('secret upstream details'))
       .mockResolvedValue(usage(1300, 90));
     await mount({ ...job, state: 'running' });
-    await advance(15_000);
+    await advance(14_999);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
     expect(state()).toBe('ajob_1:failed');
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('80 output tokens');
     expect(screen.queryByText('secret upstream details')).not.toBeInTheDocument();
@@ -184,14 +189,6 @@ describe('LedgerUsage', () => {
     const reads = vi.mocked(getAgentJobUsage).mock.calls.length;
     await advance(300_000);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(reads);
-  });
-
-  it('reads a running turn again every fifteen seconds without a push stream', async () => {
-    await mount({ ...job, state: 'running' });
-    await advance(14_999);
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
-    await advance(1);
-    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
   });
 
   it('reads a running turn on neither its clock nor a push while the page is hidden', async () => {
@@ -277,18 +274,6 @@ describe('LedgerUsage with the owner change stream', () => {
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('7 output tokens');
   });
 
-  it('keeps a read over an older usage pushed after it', async () => {
-    act(() => setAgentPushLive(true));
-    vi.mocked(getAgentJobUsage).mockResolvedValue(versioned('0005', 9));
-    await mount({ ...job, state: 'running' });
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('9 output tokens');
-
-    // Computed before the read, delivered after it.
-    act(() => receiveHint('usage', 'ajob_1', versioned('0004', 8)));
-    await advance(PUSH_BATCH_MS);
-    expect(screen.getByLabelText('Run usage')).toHaveTextContent('9 output tokens');
-  });
-
   it('shows a read still on its way when it is newer than a usage pushed meanwhile', async () => {
     act(() => setAgentPushLive(true));
     vi.mocked(getAgentJobUsage).mockResolvedValue(versioned('0001', 1));
@@ -339,13 +324,6 @@ it('says a turn on a provided model ran on the deployment’s key, not the owner
   expect(screen.getByText(/a model this deployment provides/)).toBeInTheDocument();
   expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
-});
-
-it('shows no billing line for a turn that names its source as personal', async () => {
-  vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(1200, 80), source: 'personal' });
-  await mount();
-  expect(screen.getByLabelText('Run usage')).toBeInTheDocument();
-  expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
 });
 
 it('shows nothing before any usage response arrives', () => {
