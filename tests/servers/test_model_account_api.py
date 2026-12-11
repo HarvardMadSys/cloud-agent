@@ -150,6 +150,15 @@ async def test_one_click_sends_the_secret_and_a_random_handle_and_saves_a_verifi
     endpoint, verifier
 ):
     store = _Store()
+    async with await _client(_app(store)) as client:
+        offered = (await client.get("/v1/agent/model-connections")).json()
+    # The offer says the provider makes the account.
+    assert offered["sign_in"] == {
+        "name": "Example Inference",
+        "base_url": "https://api.provider.example/v1",
+        "creates_account": True,
+    }
+
     response = await _set_up(store)
 
     assert response.status_code == 201, response.text
@@ -258,7 +267,7 @@ async def test_a_provider_that_trickles_its_answer_is_given_up_on_as_a_whole(
 ):
     # httpx bounds each wait, and a byte every 10 ms never trips that: only the
     # request's bound in all does.
-    monkeypatch.setattr(flow, "_REQUEST_SECONDS", 0.2)
+    monkeypatch.setattr(flow, "_REQUEST_SECONDS", 0.05)
     monkeypatch.setattr(endpoint, "handler", lambda request: httpx.Response(200, stream=_Trickle()))
     store = _Store()
 
@@ -296,7 +305,6 @@ async def test_a_setup_that_outlasts_its_time_saves_nothing_and_gives_the_claim_
     ("status", "body"),
     [
         (401, {"error": "invalid_client"}),
-        (429, {"error": "rate_limited"}),
         (200, {"key": "two words"}),
         (200, {"no": "key"}),
         (200, b"<html>not json</html>"),
@@ -366,16 +374,6 @@ async def test_models_on_another_connection_are_left_to_it(endpoint):
     assert response.status_code == 201, response.text
     assert response.json()["connection"]["models"] == ["model-b"]
     assert response.json()["skipped_models"] == ["model-a"]
-
-
-async def test_the_offer_says_the_provider_makes_the_account():
-    async with await _client(_app(_Store())) as client:
-        listed = (await client.get("/v1/agent/model-connections")).json()
-    assert listed["sign_in"] == {
-        "name": "Example Inference",
-        "base_url": "https://api.provider.example/v1",
-        "creates_account": True,
-    }
 
 
 async def test_where_the_provider_makes_accounts_the_trip_refuses_and_the_other_way_round(

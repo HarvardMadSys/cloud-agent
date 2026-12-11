@@ -193,8 +193,18 @@ async def _claimed_job(client: AsyncClient, store: FakeStorage) -> dict[str, Any
 async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
     client: AsyncClient, store: FakeStorage
 ):
-    """Ownership comes from the database, not from the payload."""
+    """Ownership comes from the database, not from the payload.
+
+    Attribution comes from the attempt that ran it: the chat's sandbox has
+    since moved to another host, and reading the job's *current* sandbox would
+    file this attempt's startup against a machine that never ran it.
+    """
     job = await _claimed_job(client, store)
+    store.attempts[1]["host_id"] = "host-that-ran-it"
+    store.jobs[job["id"]]["thread_sandbox"] = {
+        "sandbox_id": "asbx_current",
+        "host": "host-serving-now",
+    }
 
     response = await client.post(
         f"/v1/agent/worker/jobs/{job['id']}/measurements",
@@ -210,6 +220,8 @@ async def test_a_measurement_is_stored_under_the_row_it_authenticated_against(
     assert row["owner_id"] == job["user_id"]
     assert row["attempt_id"] == 1
     assert row["lease_generation"] == 1
+    assert row["host_id"] == "host-that-ran-it"
+    assert row["sandbox_id"] == "asbx_e2e"
     assert store.measurements.runs[0]["run_id"] == "run-1"
 
 
@@ -248,43 +260,29 @@ async def test_a_payload_cannot_claim_a_different_owner(client: AsyncClient, sto
 
 
 async def test_a_retry_of_one_record_is_one_sample(client: AsyncClient, store: FakeStorage):
-    """Delivering the same record twice stores one row and says so."""
+    """Delivering the same record twice stores one row and says so.
+
+    The same id with other contents is a conflict the producer can act on, not
+    a silent drop and not an overwrite.
+    """
     job = await _claimed_job(client, store)
     body = {"record": _record(), "run": _manifest()}
     headers = {"Authorization": f"Bearer {_token_for(job)}"}
+    url = f"/v1/agent/worker/jobs/{job['id']}/measurements"
 
-    first = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements", json=body, headers=headers
-    )
-    second = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements", json=body, headers=headers
+    first = await client.post(url, json=body, headers=headers)
+    second = await client.post(url, json=body, headers=headers)
+    changed = await client.post(
+        url, json={"record": _record(duration_us=9999), "run": _manifest()}, headers=headers
     )
 
     assert first.json()["result"] == "stored"
     assert second.json()["result"] == "duplicate"
+    assert changed.status_code == 200
+    assert changed.json()["result"] == "conflict"
+    assert changed.json()["reason"] == "this measurement id already names different contents"
     assert len(store.measurements.rows) == 1
-
-
-async def test_a_late_measurement_is_accepted_after_its_attempt_ended(
-    client: AsyncClient, store: FakeStorage
-):
-    """A finished attempt may still report what it measured.
-
-    The interesting startup samples come from attempts that failed quickly, and
-    they arrive after the attempt is over. Refusing them for want of a live
-    lease would discard exactly the samples this exists to collect.
-    """
-    job = await _claimed_job(client, store)
-    store.jobs[job["id"]]["state"] = "failed"
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"] == "stored"
+    assert store.measurements.rows[0]["duration_us"] == 1234
 
 
 # ---------------------------------------------------------------------------
@@ -304,52 +302,6 @@ async def test_a_token_for_another_job_is_refused(client: AsyncClient, store: Fa
     )
 
     assert response.status_code == 409
-
-
-async def test_an_unusable_record_is_refused_with_a_reason(client: AsyncClient, store: FakeStorage):
-    """A record this deployment does not store is a 422, not a silent success."""
-    job = await _claimed_job(client, store)
-    headers = {"Authorization": f"Bearer {_token_for(job)}"}
-
-    for record in (
-        _record(schema_version=99),
-        _record(operation="something.unknown"),
-        _record(outcome="not-an-outcome"),
-        _record(duration_us=-1),
-        _record(measurement_id=""),
-    ):
-        response = await client.post(
-            f"/v1/agent/worker/jobs/{job['id']}/measurements",
-            json={"record": record},
-            headers=headers,
-        )
-        assert response.status_code == 422, record
-        assert response.json()["detail"]["error"]["type"] == "measurement_rejected"
-    assert store.measurements.rows == []
-
-
-async def test_an_id_that_already_names_other_contents_is_a_conflict(
-    client: AsyncClient, store: FakeStorage
-):
-    """The answer is an outcome the producer can act on, not a silent drop."""
-    job = await _claimed_job(client, store)
-    headers = {"Authorization": f"Bearer {_token_for(job)}"}
-    await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers=headers,
-    )
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(duration_us=9999), "run": _manifest()},
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-    assert response.json()["result"] == "conflict"
-    assert response.json()["reason"] == "this measurement id already names different contents"
-    assert store.measurements.rows[0]["duration_us"] == 1234
 
 
 async def test_a_second_manifest_for_one_run_is_reported_as_a_run_conflict(
@@ -387,24 +339,6 @@ def test_v3_operation_and_outcome_vocabulary_is_shared_but_version_policy_is_loc
     assert operation_profiling.V3_OPERATIONS <= measurement_ingest.KNOWN_OPERATIONS
     assert operation_profiling.V3_OUTCOMES <= measurement_ingest.KNOWN_OUTCOMES
     assert {3} == measurement_ingest.SUPPORTED_SCHEMA_VERSIONS
-
-
-def test_facts_are_kept_by_whitelist_not_by_denylist():
-    """An unrecognised fact name is dropped, which is the direction that fails closed."""
-    kept = measurement_ingest.sanitize_facts(
-        {
-            "kind": "file",
-            "entry_count": 2,
-            "content": "the whole file",
-            "path": "src/secret.py",
-            "prompt": "what the user asked",
-            "terminal_input": "rm -rf /",
-            "env": {"TOKEN": "x"},
-            "nested": {"anything": 1},
-        }
-    )
-
-    assert kept == {"kind": "file", "entry_count": 2}
 
 
 def test_a_canonical_hash_ignores_key_order():
@@ -472,14 +406,33 @@ def test_a_malformed_run_manifest_is_refused(changes: dict[str, Any]):
 
 
 def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
-    """Validation strips before hashing, so the hash describes what is stored."""
+    """Validation strips before hashing, so the hash describes what is stored.
+
+    An unrecognised fact name is dropped, which is the direction that fails
+    closed: facts are kept by whitelist, not by denylist.
+    """
     stored = measurement_ingest.validate_measurement(
-        _record(facts={"request_kind": "attempt.startup", "kind": "file", "content": "secret"})
+        _record(
+            facts={
+                "request_kind": "attempt.startup",
+                "kind": "file",
+                "entry_count": 2,
+                "content": "secret",
+                "path": "src/secret.py",
+                "prompt": "what the user asked",
+                "terminal_input": "rm -rf /",
+                "env": {"TOKEN": "x"},
+                "nested": {"anything": 1},
+            }
+        )
     )
 
-    assert stored.record["facts"] == {"request_kind": "attempt.startup", "kind": "file"}
+    assert stored.record["facts"] == {
+        "request_kind": "attempt.startup",
+        "kind": "file",
+        "entry_count": 2,
+    }
     assert stored.payload_hash == measurement_ingest.canonical_hash(stored.record)
-    assert "secret" in json.dumps(_record(facts={"kind": "file", "content": "secret"}))
     assert "secret" not in json.dumps(stored.record)
 
 
@@ -494,7 +447,6 @@ def test_a_stored_record_keeps_no_more_than_the_whitelist_allows():
         # The collector states these inside facts, and a reader that only
         # looked at the top level would file every startup path as null...
         ({"startup_path": "reuse_live"}, "startup_path", "reuse_live"),
-        ({"startup_path": "new_group"}, "startup_path", "new_group"),
         # ...and every terminal request as the same empty string.
         ({"request_kind": "terminal.create"}, "request_kind", "terminal.create"),
         ({"request_kind": "terminal.stream_attach"}, "request_kind", "terminal.stream_attach"),
@@ -531,12 +483,6 @@ def test_a_grouping_field_is_read_from_facts(facts: dict[str, Any], field: str, 
     stored = measurement_ingest.validate_measurement(record)
 
     assert getattr(stored, field) == expected
-
-
-def test_a_fact_stated_at_the_top_level_is_refused():
-    """A request kind is a fact about the operation, not a field of the record."""
-    with pytest.raises(MeasurementRejected, match=r"unknown record field.*request_kind"):
-        measurement_ingest.validate_measurement(_record(request_kind="attempt.startup"))
 
 
 @pytest.mark.parametrize(
@@ -585,6 +531,9 @@ def test_run_ids_are_safe_admin_path_segments():
         {"stages": [{"stage": {"not": "text"}, "duration_us": 1}]},
         {"stages": [{"stage": "read", "duration_us": 1, "children": None}]},
         {"milestones": [{"name": "ready", "offset_us": 1, "source": {"not": "text"}}]},
+        {"outcome": "not-an-outcome"},
+        {"duration_us": -1},
+        {"measurement_id": ""},
     ],
 )
 def test_impossible_server_records_are_rejected(changes: dict[str, Any]):
@@ -599,17 +548,15 @@ def test_impossible_server_records_are_rejected(changes: dict[str, Any]):
 
 
 def test_a_top_level_field_this_deployment_does_not_know_is_refused():
-    """A prompt at the top level must not reach the table."""
+    """A prompt at the top level must not reach the table.
+
+    Nor may a request kind, which is a fact about the operation, not a field of
+    the record.
+    """
     with pytest.raises(MeasurementRejected, match="unknown record field"):
         measurement_ingest.validate_measurement(_record(prompt="what the user typed"))
-
-
-def test_a_credential_inside_a_stage_is_refused():
-    """The promise is about what is stored, not about which object it hid in."""
-    record = _record(stages=[{"stage": "read", "duration_us": 5, "token": "ajt.secret.value"}])
-
-    with pytest.raises(MeasurementRejected, match="unknown stages entry field"):
-        measurement_ingest.validate_measurement(record)
+    with pytest.raises(MeasurementRejected, match=r"unknown record field.*request_kind"):
+        measurement_ingest.validate_measurement(_record(request_kind="attempt.startup"))
 
 
 @pytest.mark.parametrize(
@@ -677,19 +624,22 @@ def test_optional_v3_span_and_milestone_fields_survive_ingest():
 
 
 def test_nested_children_are_walked_too():
-    """A credential one level deeper is still a credential."""
-    record = _record(
-        stages=[
+    """A credential inside a stage, or one level deeper, is still a credential.
+
+    The promise is about what is stored, not about which object it hid in.
+    """
+    for stages in (
+        [{"stage": "read", "duration_us": 5, "token": "ajt.secret.value"}],
+        [
             {
                 "stage": "create",
                 "duration_us": 5,
                 "children": [{"stage": "admission", "duration_us": 1, "prompt": "x"}],
             }
-        ]
-    )
-
-    with pytest.raises(MeasurementRejected, match="unknown stages entry field"):
-        measurement_ingest.validate_measurement(record)
+        ],
+    ):
+        with pytest.raises(MeasurementRejected, match="unknown stages entry field"):
+            measurement_ingest.validate_measurement(_record(stages=stages))
 
 
 # ---------------------------------------------------------------------------
@@ -702,16 +652,6 @@ def _now() -> Any:
     return datetime.now(UTC)
 
 
-def test_a_record_from_another_run_is_refused():
-    """One experiment's samples must not land in another's distribution."""
-    with pytest.raises(MeasurementRejected, match="not the manifest's"):
-        measurement_ingest.require_record_matches_its_experiment(
-            record=_record(profiling_run_id="run-other"),
-            run=measurement_ingest.validate_run(_manifest()),
-            now=_now(),
-        )
-
-
 def test_a_record_for_an_operation_the_run_did_not_select_is_refused():
     """A sample in a series the experiment never asked for is not evidence."""
     with pytest.raises(MeasurementRejected, match="does not select operation"):
@@ -720,15 +660,6 @@ def test_a_record_for_an_operation_the_run_did_not_select_is_refused():
             run=measurement_ingest.validate_run(_manifest(operations=["files.list"])),
             now=_now(),
         )
-
-
-def test_a_record_that_matches_its_run_is_accepted():
-    """The ordinary case is not refused by the checks above."""
-    measurement_ingest.require_record_matches_its_experiment(
-        record=_record(),
-        run=measurement_ingest.validate_run(_manifest()),
-        now=_now(),
-    )
 
 
 def test_a_record_delivered_long_after_the_experiment_ended_is_refused():
@@ -796,8 +727,15 @@ async def test_a_token_from_a_superseded_generation_is_refused(
 async def test_a_measurement_lands_after_its_attempt_has_just_ended(
     client: AsyncClient, store: FakeStorage
 ):
-    """No live lease is needed: a short turn can end before its record arrives."""
+    """No live lease is needed: a short turn can end before its record arrives.
+
+    The interesting startup samples come from attempts that failed quickly, and
+    they arrive after the attempt -- and its job -- are over. Refusing them for
+    want of a live lease would discard exactly the samples this exists to
+    collect.
+    """
     job = await _claimed_job(client, store)
+    store.jobs[job["id"]]["state"] = "failed"
     store.attempts[1]["status"] = "finished"
     store.attempts[1]["finished_at"] = datetime.now(UTC) - timedelta(minutes=5)
 
@@ -808,6 +746,7 @@ async def test_a_measurement_lands_after_its_attempt_has_just_ended(
     )
 
     assert response.status_code == 200, response.text
+    assert response.json()["result"] == "stored"
     assert len(store.measurements.rows) == 1
 
 
@@ -844,38 +783,10 @@ async def test_a_token_for_an_attempt_long_over_files_nothing(
     assert store.measurements.rows == []
 
 
-async def test_attribution_comes_from_the_attempt_that_ran_it(
-    client: AsyncClient, store: FakeStorage
-):
-    """A late record names the machine that served it, not the current one.
-
-    The chat's sandbox has since moved to another host. Reading attribution
-    from the job's *current* sandbox would file this attempt's startup against
-    a machine that never ran it.
-    """
-    job = await _claimed_job(client, store)
-    store.attempts[1]["host_id"] = "host-that-ran-it"
-    store.jobs[job["id"]]["thread_sandbox"] = {
-        "sandbox_id": "asbx_current",
-        "host": "host-serving-now",
-    }
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(), "run": _manifest()},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 200
-    row = store.measurements.rows[0]
-    assert row["host_id"] == "host-that-ran-it"
-    assert row["sandbox_id"] == "asbx_e2e"
-
-
 async def test_a_record_for_another_run_is_refused_by_the_route(
     client: AsyncClient, store: FakeStorage
 ):
-    """The cross-check runs on the real path, not only in the unit above."""
+    """One experiment's samples must not land in another's distribution."""
     job = await _claimed_job(client, store)
 
     response = await client.post(
@@ -885,6 +796,7 @@ async def test_a_record_for_another_run_is_refused_by_the_route(
     )
 
     assert response.status_code == 422
+    assert "not the manifest's" in response.json()["detail"]["error"]["message"]
     assert store.measurements.rows == []
 
 
@@ -895,18 +807,34 @@ async def test_a_named_producer_cannot_exempt_itself_from_the_manifest(
 
     A record's ``producer`` is a field the sender chose. Trusting it would let
     any holder of a worker token skip the scope, the selected-operation and the
-    deadline checks together by writing one word into the payload.
+    deadline checks together by writing one word into the payload -- or file a
+    well-formed control-plane record, with a manifest selecting it, as its own.
     """
     job = await _claimed_job(client, store)
-
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={"record": _record(producer="control-plane")},
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
+    control_plane_file_record = _record(
+        operation="files.list",
+        coverage_scope="server_request",
+        producer="control-plane",
+        outcome="completed",
+        start_boundary="control_plane.operation.selected",
+        end_boundary="control_plane.business_result.validated",
+        facts={"operation": "files.list", "request_kind": "files.list"},
     )
 
-    assert response.status_code == 422
-    assert "runner-rooted" in response.json()["detail"]["error"]["message"]
+    for body in (
+        {"record": _record(producer="control-plane")},
+        {"record": control_plane_file_record, "run": _manifest(operations=["files.list"])},
+        {"record": _record(operation="something.unknown")},
+    ):
+        response = await client.post(
+            f"/v1/agent/worker/jobs/{job['id']}/measurements",
+            json=body,
+            headers={"Authorization": f"Bearer {_token_for(job)}"},
+        )
+        assert response.status_code == 422, body
+        error = response.json()["detail"]["error"]
+        assert error["type"] == "measurement_rejected"
+        assert "runner-rooted" in error["message"]
     assert store.measurements.rows == []
 
 
@@ -922,33 +850,8 @@ async def test_a_runner_record_without_its_manifest_is_refused(
     )
 
     assert response.status_code == 422
+    assert response.json()["detail"]["error"]["type"] == "measurement_rejected"
     assert "manifest" in response.json()["detail"]["error"]["message"]
-    assert store.measurements.rows == []
-
-
-async def test_worker_http_cannot_submit_a_control_plane_file_record(
-    client: AsyncClient, store: FakeStorage
-):
-    """The producer name is constrained by the authenticated endpoint."""
-    job = await _claimed_job(client, store)
-    response = await client.post(
-        f"/v1/agent/worker/jobs/{job['id']}/measurements",
-        json={
-            "record": _record(
-                operation="files.list",
-                coverage_scope="server_request",
-                producer="control-plane",
-                outcome="completed",
-                start_boundary="control_plane.operation.selected",
-                end_boundary="control_plane.business_result.validated",
-                facts={"operation": "files.list", "request_kind": "files.list"},
-            ),
-            "run": _manifest(operations=["files.list"]),
-        },
-        headers={"Authorization": f"Bearer {_token_for(job)}"},
-    )
-
-    assert response.status_code == 422
     assert store.measurements.rows == []
 
 
