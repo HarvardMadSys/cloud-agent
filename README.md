@@ -212,6 +212,13 @@ Report bugs and ask questions in
 [GitHub issues](https://github.com/HarvardMadSys/cloud-agent/issues); report
 vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
+## Acknowledgements
+
+We thank the [Harvard John A. Paulson School of Engineering and Applied
+Sciences (SEAS)](https://seas.harvard.edu), [NVIDIA](https://www.nvidia.com),
+[Google](https://about.google), and [Lambda](https://lambda.ai) for their
+support of this project.
+
 ## License
 
 [MIT](LICENSE). Cloud Agent was split out of HybridInference in August 2026
