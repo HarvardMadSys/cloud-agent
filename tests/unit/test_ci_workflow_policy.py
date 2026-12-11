@@ -319,7 +319,9 @@ def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bo
     """
     concurrency = _document()["concurrency"]
     assert concurrency["group"] == "ci-${{ github.event_name }}-${{ github.ref }}"
-    assert _expression(concurrency["cancel-in-progress"], event, {}) is cancels
+    decides = concurrency["cancel-in-progress"]
+    assert isinstance(decides, str), "a fixed value cannot treat the events differently"
+    assert _expression(decides, event, {}) is cancels
 
 
 def test_every_ci_job_stops_within_an_hour() -> None:
@@ -332,6 +334,21 @@ def test_every_ci_job_stops_within_an_hour() -> None:
     for name, job in _document()["jobs"].items():
         limit = job.get("timeout-minutes")
         assert isinstance(limit, int) and 0 < limit <= 60, (name, limit)
+
+
+def test_the_release_waits_for_a_queued_ci_run_and_the_one_ahead_of_it() -> None:
+    """A push's CI run can wait for the whole run ahead of it, then take its own.
+
+    So the publish job's wait covers two runs at CI's largest job limit. A commit
+    that outlasts it is published by `workflow_run` instead, which attests no
+    sandbox once dev has moved past the commit, and Hosts refuse that release.
+    """
+    longest = max(job["timeout-minutes"] for job in _document()["jobs"].values())
+    wait = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]["ci"]
+    (verdict,) = [step for step in wait["steps"] if step.get("id") == "verdict"]
+    (deadline,) = re.findall(r"Date\.now\(\) \+ (\d+) \* 60 \* 1000", verdict["with"]["script"])
+    assert int(deadline) >= 2 * longest
+    assert wait["timeout-minutes"] > int(deadline)
 
 
 def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:

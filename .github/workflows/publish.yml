@@ -15,8 +15,9 @@ name: Publish
 #   built but never published. Waiting for CI before building cost every
 #   release the two minutes the images and the acceptance take.
 # - `workflow_run` is CI finishing green on a dev push. It publishes a commit
-#   whose CI passed only on a re-run; for any other it finds the release the
-#   push already published, and does nothing.
+#   whose CI passed only on a re-run, or after the push stopped waiting for it;
+#   for any other it finds the release the push already published, and does
+#   nothing.
 # - `workflow_dispatch` names a commit by hand, one whose own push run passed:
 #   for a commit both paths above failed to publish.
 #
@@ -731,12 +732,17 @@ jobs:
   # it started -- is never published: `green` stays false and `publish` is
   # skipped. CI passing on a re-run later reaches this file again through
   # `workflow_run`.
+  #
+  # A push's CI run may first wait for the whole run ahead of it (ci.yml's
+  # concurrency), so the wait covers two runs at CI's largest job limit. A
+  # commit that outlasts it is published by `workflow_run` once CI passes, and
+  # that attests the sandbox only while the commit is still dev's head.
   ci:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
     if: needs.commit.outputs.existing == ''
     runs-on: [ubuntu-24.04]
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       actions: read
     outputs:
@@ -750,7 +756,7 @@ jobs:
         with:
           script: |
             const sha = process.env.SHA;
-            const deadline = Date.now() + 55 * 60 * 1000;
+            const deadline = Date.now() + 115 * 60 * 1000;
             for (;;) {
               // The newest run CI started for this commit on a push. A re-run
               // is another attempt of the same run, and reports its last one.
