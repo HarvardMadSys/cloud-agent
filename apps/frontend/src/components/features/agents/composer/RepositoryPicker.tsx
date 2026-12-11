@@ -434,6 +434,10 @@ export function RepositoryPicker({
               >
                 <GitHubMark className="h-4 w-4 shrink-0" />
                 <span className="truncate">{t('composer.repositoryCreate')}</span>
+                <span aria-hidden="true" className="shrink-0">
+                  ↗
+                </span>{' '}
+                <span className="sr-only">{t('common.opensInNewTab')}</span>
               </a>
               {onConfigure ? (
                 <button

@@ -10,6 +10,8 @@ export const accountsEn = {
   ...providerSignInEn,
   'common.loading': 'Loading…',
   'common.retry': 'Retry',
+  // Read after the name of a link that opens in a new tab, which its arrow shows.
+  'common.opensInNewTab': '(opens in a new tab)',
   'common.refreshFailed': 'Refresh failed — showing the last successful read.',
   // A failure that came with no words of its own, where nothing more is known.
   'common.failed': 'Something went wrong. Try again.',
