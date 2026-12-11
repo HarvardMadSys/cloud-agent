@@ -95,6 +95,13 @@ describe('settings search', () => {
     const address = catalog.find((item) => item.applicationKey === 'web_base_url');
     expect(searchSettingsItems(catalog, 'general sign in public addresses')).toEqual([address]);
     expect(address).toMatchObject({ tab: 'application-General', section: 'General' });
+    // A new definition stays searchable, on the tab of its own new category.
+    expect(searchSettingsItems(catalog, 'newly introduced')).toEqual([
+      expect.objectContaining({
+        applicationKey: 'future.setting',
+        tab: 'application-Future%20%2F%20category%20%E2%9C%93',
+      }),
+    ]);
   });
 
   it('says which results sit under a collapsed Advanced section, and finds them all by it', () => {
@@ -128,26 +135,6 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, '__...--')).toEqual([]);
   });
 
-  it('routes the agent package registry to the Agent versions tab', () => {
-    expect(searchSettingsItems(items(), 'npm registry')).toEqual([
-      expect.objectContaining({
-        applicationKey: 'runtime_registry_url',
-        tab: 'versions',
-        section: 'Agent versions',
-      }),
-    ]);
-  });
-
-  it('keeps new definitions searchable', () => {
-    const catalog = items();
-    expect(searchSettingsItems(catalog, 'newly introduced')).toEqual([
-      expect.objectContaining({
-        applicationKey: 'future.setting',
-        tab: 'application-Future%20%2F%20category%20%E2%9C%93',
-      }),
-    ]);
-  });
-
   it('routes host, agent version, archive, and CloudLab metadata to their controls', () => {
     const catalog = items();
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
@@ -158,6 +145,14 @@ describe('settings search', () => {
     ]);
     expect(searchSettingsItems(catalog, 'future agent')).toEqual([
       expect.objectContaining({ tab: 'versions', targetId: 'agent-version-future-agent' }),
+    ]);
+    // The agent package registry is an application setting shown on Agent versions.
+    expect(searchSettingsItems(catalog, 'npm registry')).toEqual([
+      expect.objectContaining({
+        applicationKey: 'runtime_registry_url',
+        tab: 'versions',
+        section: 'Agent versions',
+      }),
     ]);
     expect(searchSettingsItems(catalog, 'multipart_part_bytes uploaded')).toEqual([
       expect.objectContaining({ tab: 'sandbox', targetId: 'archive-setting-multipart_part_bytes' }),

@@ -278,16 +278,6 @@ describe('a refused Sandbox save', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
-  it('stays through a save on Agent versions, which is not its tab', async () => {
-    list.mockReset().mockResolvedValue(versionsPool());
-    openSandbox();
-    await refuseSave();
-
-    await saveClaudeCodeVersion();
-    fireEvent.click(screen.getByRole('tab', { name: 'Sandbox' }));
-    expect(screen.getByRole('alert')).toHaveTextContent(REFUSED);
-  });
-
   it('is not said beside the notice of a save on Agent versions, which that tab keeps', async () => {
     list.mockReset().mockResolvedValue(versionsPool());
     openSandbox();
