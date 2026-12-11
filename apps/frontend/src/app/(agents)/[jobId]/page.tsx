@@ -39,7 +39,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   if (loading && !job) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-gray-500 dark:text-gray-400">Loading job…</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.loading')}</p>
       </div>
     );
   }
@@ -48,7 +48,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Could not load this job
+          {t('jobPage.loadFailed')}
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">{error}</p>
         <button type="button" onClick={reload} className="text-sm underline">
@@ -58,7 +58,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
           href="/"
           className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
         >
-          Back to Agents
+          {t('jobPage.backHome')}
         </Link>
       </div>
     );
@@ -67,15 +67,15 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   if (!job) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">Job not found</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          It may have been pruned, or the link is stale.
-        </p>
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
+          {t('jobPage.notFound')}
+        </h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.notFoundBody')}</p>
         <Link
           href="/"
           className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
         >
-          Back to Agents
+          {t('jobPage.backHome')}
         </Link>
       </div>
     );

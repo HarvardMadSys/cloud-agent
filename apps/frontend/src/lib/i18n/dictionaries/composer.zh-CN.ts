@@ -38,4 +38,9 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.waitingToStart': '等待开始',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
+  'jobPage.loading': '正在加载任务…',
+  'jobPage.loadFailed': '无法加载此任务',
+  'jobPage.notFound': '未找到此任务',
+  'jobPage.notFoundBody': '它可能已被清理，或者链接已过期。',
+  'jobPage.backHome': '返回 Agents',
 };
