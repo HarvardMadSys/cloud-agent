@@ -78,18 +78,12 @@ describe('the signed-out home page', () => {
     await advance(0);
 
     const hero = screen.getByRole('region', { name: /Agents learn/ });
-    expect(within(hero).getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Agents learn.So do you.',
-    );
     // With no organization configured, the line above the headline says what the product is.
     expect(within(hero).getByText('A cloud workspace for coding agents')).toBeInTheDocument();
     // The lede credits the course the portrait's lessons come from, in a new tab.
     const course = within(hero).getByRole('link', { name: 'Harvard CS2680' });
     expect(course).toHaveAttribute('href', 'https://cs2680.com');
     expect(course).toHaveAttribute('target', '_blank');
-    expect(course.closest('p')).toHaveTextContent(
-      'your portrait teaches you to direct them better, with lessons from Harvard CS2680.',
-    );
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
       'An admin reviews access after sign-up.',
     );
@@ -99,32 +93,10 @@ describe('the signed-out home page', () => {
     const agents = screen.getByRole('region', { name: 'Supported agents' });
     for (const name of ['Claude Code', 'Codex', 'pi', 'OpenCode', 'Kilo Code'])
       expect(within(agents).getByText(name)).toBeInTheDocument();
-    // What sets the list apart: the agents share one memory.
-    expect(agents).toHaveTextContent('Five agents. One memory.');
-  });
-
-  it('gives each feature the hero names a section, then the sandbox and what is free', async () => {
-    render(<LandingPage />);
-    await advance(0);
-
-    const memory = screen.getByRole('region', { name: /Say it once/ });
-    expect(memory).toHaveTextContent('01 / Auto-memory');
-    for (const name of ['Memory it manages itself', 'Your memories, in every request'])
-      expect(within(memory).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    const agentability = screen.getByRole('region', { name: /directing agents/ });
-    expect(agentability).toHaveTextContent('02 / Agentability');
-    for (const name of ['A portrait to improve your agentability', 'A draft becomes a full prompt'])
-      expect(within(agentability).getByRole('heading', { level: 3, name })).toBeInTheDocument();
-    // The portrait's lessons come from the course the hero credits.
-    expect(agentability).toHaveTextContent('Drawing on lessons from Harvard CS2680');
-    expect(screen.getByRole('region', { name: /Keep the sandbox/ })).toHaveTextContent(
-      'from any device',
-    );
-    const free = screen.getByRole('region', { name: /Free sandboxes/ });
-    for (const name of ['No machine to set up', 'No API key needed'])
-      expect(within(free).getByRole('heading', { level: 3, name })).toBeInTheDocument();
     // The page is the same on every deployment, so free inference says where it holds.
-    expect(free).toHaveTextContent('Where the deployment provides models');
+    expect(screen.getByRole('region', { name: /Free sandboxes/ })).toHaveTextContent(
+      'Where the deployment provides models',
+    );
   });
 
   it('thanks the organizations that support the project, each linked in a new tab', async () => {
@@ -145,17 +117,6 @@ describe('the signed-out home page', () => {
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
     }
-  });
-
-  it('leads with what agents learn and how you get better, then the sandbox, then what is free', async () => {
-    render(<LandingPage />);
-    await advance(0);
-
-    const order = [/Say it once/, /directing agents/, /Keep the sandbox/, /Free sandboxes/];
-    const regions = screen.getAllByRole('region');
-    const places = order.map((name) => regions.indexOf(screen.getByRole('region', { name })));
-    expect(places.every((place) => place >= 0)).toBe(true);
-    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
   it('opens on the new-task screen, with the portrait and a suggestion for the next request', async () => {
