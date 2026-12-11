@@ -137,7 +137,7 @@ export const landingEn = {
   'landing.demo.viewPr': 'View PR',
   'landing.demo.opening': 'Opening…',
   'landing.demo.prOpened': 'Draft PR #{number} opened',
-  'landing.demo.placeholder': 'Message or run a task, / commands, @ files or sessions',
+  'landing.demo.placeholder': 'Message or run a task, / commands',
   // The app's own words for Rewrite prompt at work (`rewrite.generating`, `rewrite.applied`).
   'landing.demo.rewriting': 'Rewriting…',
   'landing.demo.rewriteApplied': 'Prompt rewritten. Review it before sending.',

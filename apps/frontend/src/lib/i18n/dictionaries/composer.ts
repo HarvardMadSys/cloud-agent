@@ -13,7 +13,7 @@ export const composerEn = {
   'composer.steerHint': 'Send into the current turn — {keys}',
   'composer.options': 'Prompt options',
   'composer.followUp': 'Add a follow-up',
-  'composer.followUpPlaceholder': 'Message or run a task, / commands, @ files or sessions',
+  'composer.followUpPlaceholder': 'Message or run a task, / commands',
   'composer.contextLost': 'Unable to reconnect this chat',
   'composer.runtimeNew': 'Start a new chat · {runtime}',
   'composer.runtimeRestores': 'Restores any saved changes · {runtime}',
