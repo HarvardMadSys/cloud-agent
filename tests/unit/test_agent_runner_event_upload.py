@@ -11,6 +11,7 @@ autouse profiling-cache fixture.
 from __future__ import annotations
 
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -28,7 +29,7 @@ from tests.unit.test_agent_runner import (  # noqa: F401 - the autouse pytest fi
 )
 from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
-from cloud_agent_host import control_plane_client, runtimes
+from cloud_agent_host import control_plane_client, question_change_signals, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
@@ -70,6 +71,175 @@ def test_a_lease_an_event_upload_lost_ends_the_turn_at_once():
         ("lifecycle", {"phase": "turn_started"}),
         ("assistant", {"text": "one"}),
     ]
+
+
+def test_question_hint_is_best_effort_but_409_still_loses_the_lease():
+    outcomes = []
+
+    def endpoint(request):
+        outcomes.append(request)
+        if len(outcomes) == 1:
+            return httpx.Response(503, json={"detail": "busy"})
+        if len(outcomes) == 2:
+            raise httpx.ConnectTimeout("no route", request=request)
+        return httpx.Response(409, json={"detail": "lease expired"})
+
+    control = control_plane_client.ControlPlane("https://control.test", "token")
+    control.close()
+    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    try:
+        control.report_question_change("ajob_questions")
+        control.report_question_change("ajob_questions")
+        with pytest.raises(LeaseLost):
+            control.report_question_change("ajob_questions")
+    finally:
+        control.close()
+
+    assert len(outcomes) == 3
+    assert outcomes[0].url.path == "/v1/agent/worker/jobs/ajob_questions/questions:changed"
+    assert outcomes[0].extensions["timeout"] == dict.fromkeys(
+        ("connect", "read", "write", "pool"), 2.0
+    )
+
+
+def test_question_change_frame_only_reports_the_claimed_job():
+    class _QuestionControl(_Control):
+        def __init__(self):
+            super().__init__()
+            self.question_hints = []
+            self.hinted = threading.Event()
+
+        def report_question_change(self, job_id):
+            self.question_hints.append(job_id)
+            self.hinted.set()
+
+    control = _QuestionControl()
+    supervisor = _Supervisor(
+        [
+            {"kind": "question_changed"},
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+    result = turn_stream._stream_shared_agent_turn(
+        supervisor=supervisor,
+        job=_JOB,
+        control=control,
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+        lease_token="lease",
+        timeout_s=30,
+    )
+
+    assert result[0] == 0
+    assert control.hinted.wait(2)
+    assert control.question_hints == ["ajob_1"]
+    assert control.events == [("lifecycle", {"phase": "turn_started"})]
+
+
+def test_question_hint_thread_start_failure_does_not_fail_the_shared_turn(monkeypatch, caplog):
+    """A failed best-effort worker start is contained and the next hint recovers."""
+    reported = threading.Event()
+
+    class _QuestionControl(_Control):
+        def __init__(self):
+            super().__init__()
+            self.question_hints = []
+
+        def report_question_change(self, job_id):
+            self.question_hints.append(job_id)
+            reported.set()
+
+    control = _QuestionControl()
+    relay_type = question_change_signals.QuestionHintRelay
+    relays = []
+
+    def capture_relay(*args):
+        relay = relay_type(*args)
+        relays.append(relay)
+        return relay
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", capture_relay)
+    original_start = threading.Thread.start
+    starts = 0
+
+    def fail_first_hint_start(thread):
+        nonlocal starts
+        if thread.name == "question-hint":
+            starts += 1
+            if starts == 1:
+                raise RuntimeError("can't start new thread")
+        return original_start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail_first_hint_start)
+    supervisor = _Supervisor(
+        [
+            {"kind": "question_changed"},
+            {"kind": "question_changed"},
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+
+    result = turn_stream._stream_shared_agent_turn(
+        supervisor=supervisor,
+        job=_JOB,
+        control=control,
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+        lease_token="lease",
+        timeout_s=30,
+    )
+
+    assert result[0] == 0
+    assert reported.wait(2)
+    assert starts == 2
+    assert control.question_hints == ["ajob_1"]
+    assert [
+        (getattr(record, "event", None), getattr(record, "error_type", None))
+        for record in caplog.records
+        if getattr(record, "event", None) == "question_hint_worker_start_failed"
+    ] == [("question_hint_worker_start_failed", "RuntimeError")]
+    assert supervisor.interrupted is False
+    assert control.events == [("lifecycle", {"phase": "turn_started"})]
+    assert len(relays) == 1
+    relay = relays[0]
+    deadline = threading.Event()
+    for _ in range(200):
+        with relay._lock:
+            if not relay._in_flight and not relay._pending:
+                break
+        deadline.wait(0.005)
+    with relay._lock:
+        assert relay._in_flight is False
+        assert relay._pending is False
+
+
+def test_a_fenced_question_hint_stops_the_shared_turn(monkeypatch):
+    """The loop reads the relay's fence beside the heartbeat's, before any frame."""
+
+    class _FencedRelay:
+        lease_lost = True
+
+        def report_question_change(self, _job_id):
+            raise AssertionError("a fenced relay never posts another hint")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(
+        question_change_signals,
+        "QuestionHintRelay",
+        lambda _control, _job_id: _FencedRelay(),
+    )
+    supervisor = _Supervisor([{"kind": "result", "status": "completed", "exit_code": 0}])
+    with pytest.raises(LeaseLost):
+        turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=_Control(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+
+    assert supervisor.interrupted is True
 
 
 def _uploaded_events(request: httpx.Request) -> list[dict[str, Any]]:
@@ -492,3 +662,73 @@ def test_a_failed_attempt_reports_its_reason_masked_before_it_is_cut(monkeypatch
     assert held_pieces(detail) == []
     reported = [call.args[0].payload for call in control.append_event.call_args_list]
     assert {"text": detail} in reported
+
+
+def test_late_fenced_hint_after_last_frame_does_not_block_turn(monkeypatch):
+    """The authoritative settlement fence, not a loop check, handles a late 409."""
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    relays = []
+    relay_type = question_change_signals.QuestionHintRelay
+
+    class DelayedControl(_Control):
+        def report_question_change(self, _job_id):
+            entered.set()
+            try:
+                assert release.wait(3)
+                raise LeaseLost("fenced after final frame")
+            finally:
+                finished.set()
+
+    def make_relay(control, job_id):
+        relay = relay_type(control, job_id)
+        relays.append(relay)
+        return relay
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", make_relay)
+    supervisor = _Supervisor(
+        [
+            {"kind": "question_changed"},
+            {"kind": "result", "status": "completed", "exit_code": 0},
+        ]
+    )
+    try:
+        outcome = turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=DelayedControl(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+        assert entered.wait(1)
+        assert outcome[0] == 0
+        assert supervisor.stream.closed
+        assert not relays[0].lease_lost
+    finally:
+        release.set()
+    assert finished.wait(2)
+    for _ in range(200):
+        if relays[0].lease_lost:
+            break
+        threading.Event().wait(0.01)
+    assert relays[0].lease_lost
+
+
+def test_relay_construction_failure_closes_stream(monkeypatch):
+    def fail(_control, _job_id):
+        raise RuntimeError("relay setup failed")
+
+    monkeypatch.setattr(question_change_signals, "QuestionHintRelay", fail)
+    supervisor = _Supervisor()
+    with pytest.raises(RuntimeError, match="relay setup failed"):
+        turn_stream._stream_shared_agent_turn(
+            supervisor=supervisor,
+            job=_JOB,
+            control=_Control(),
+            heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
+            lease_token="lease",
+            timeout_s=30,
+        )
+    assert supervisor.stream.closed

@@ -12,6 +12,7 @@ import {
 import { listThreadQuestions, type AgentQuestionsApi } from '@/lib/api/questions';
 import { APIError } from '@/lib/utils/errors';
 import {
+  receiveHint,
   receiveJobChange,
   receiveThreadChange,
   receiveSync,
@@ -108,10 +109,12 @@ function snapshot(jobId = 'job-1', attemptId = 10, requestId = 'request-1'): Age
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
     resolve = yes;
+    reject = no;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 async function mount(options = preferences) {
   let result!: ReturnType<typeof renderHook>;
@@ -155,6 +158,24 @@ afterEach(() => {
 });
 
 describe('owner-wide agent notifications', () => {
+  it('keeps failed question reads on the 12-second polling cadence', async () => {
+    const slow = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(slow.promise);
+    await mount();
+
+    expect(questions).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS));
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      slow.reject(new Error('question host unavailable'));
+    });
+    expect(questions).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS - 1_000));
+    expect(questions).toHaveBeenCalledTimes(2);
+  });
+
   it('uses the server request baseline when the browser is behind and the response is delayed', async () => {
     const pending = deferred<AgentNotificationStateApi>();
     list.mockReturnValueOnce(pending.promise);
@@ -1112,4 +1133,43 @@ it('names a chat with no title or repository in the reader’s language', async 
     'notifications.question',
     expect.objectContaining({ body: 'notifications.untitled' }),
   );
+});
+
+describe('a hinted refresh racing an in-flight question read', () => {
+  it('re-reads promptly after the aborted read settles instead of waiting for the next poll', async () => {
+    // AgentNotifications.readQuestions holds readingQuestions for the whole
+    // await. invalidate(threadId, true) aborts the read and then calls
+    // clocks.refresh, whose tick calls readQuestions synchronously: that call
+    // used to return early (the flag is still set) and the aborted read only
+    // settled later, so the hint's notification waited for the next 12 s poll.
+    // Intentionally never settled: holding the first read open is what forces
+    // the hint to race it. The abort from invalidate settles it inside act.
+    const pending = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(pending.promise).mockResolvedValue(snapshot());
+
+    // The hook mounts inside the real provider, so the hint's invalidate has
+    // its listener and the hook's watch is the reader the race runs on.
+    await act(async () => {
+      renderHook(() => useAgentNotifications(userId, preferences, notify), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <AgentReadProvider userId={userId}>{children}</AgentReadProvider>
+        ),
+      });
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_STATE_POLL_MS));
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    // The hint fires while the first read is still in flight: it aborts that
+    // read and asks the clock for a refresh in the same synchronous turn.
+    // The aborted read's finally block runs the retained re-read immediately,
+    // so the notification does not wait for the next 12 s poll.
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(2);
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ kind: 'question', jobId: 'job-1', attemptId: 10 }),
+    );
+  });
 });
