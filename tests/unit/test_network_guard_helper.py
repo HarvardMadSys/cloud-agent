@@ -205,20 +205,9 @@ def test_a_failed_step_is_handed_back_after_its_helper_is_removed(tmp_path) -> N
     assert len(lab.started) == 1
 
 
-def test_an_idle_helper_ends_by_itself_and_the_next_step_starts_another(tmp_path) -> None:
-    lab = _ProgramHelper(tmp_path, idle_s=1)
-    try:
-        assert lab.run()
-        assert lab.started[0].wait(10) == network_guard_helper.IDLE_EXIT, "it did not end its wait"
-        assert lab.run(), "an idle exit is no failure"
-    finally:
-        lab.helper.close()
-    assert len(lab.started) == 2
-    assert lab.removed == []
-
-
 @pytest.mark.skipif(sys.platform != "linux", reason="reads the client's state from /proc")
 def test_the_next_step_reaps_a_helper_that_idled_out_and_closes_its_pipes(tmp_path) -> None:
+    """An idle helper ends by itself, and the next step starts another."""
     lab = _ProgramHelper(tmp_path, idle_s=1)
     try:
         assert lab.run()
@@ -227,12 +216,14 @@ def test_the_next_step_reaps_a_helper_that_idled_out_and_closes_its_pipes(tmp_pa
         while time.monotonic() < deadline and _state(client.pid) != "Z":
             time.sleep(0.05)
         assert _state(client.pid) == "Z", "it never idled out"
-        assert lab.run()
+        assert lab.run(), "an idle exit is no failure"
         assert client.returncode == network_guard_helper.IDLE_EXIT, "left a zombie"
         assert client.stdin is not None and client.stdin.closed
         assert client.stdout is not None and client.stdout.closed
     finally:
         lab.helper.close()
+    assert len(lab.started) == 2
+    assert lab.removed == []
 
 
 def _state(pid: int) -> str:
@@ -334,10 +325,10 @@ print(json.dumps(answer), flush=True)
 #: Stands in for a container's first process that reaps nothing: a child
 #: subreaper, so a client the guard's process leaves behind becomes its child.
 _SUBREAPER = """\
-import ctypes, json, os, subprocess, sys, time
+import ctypes, json, os, subprocess, sys
 assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0
 guard = subprocess.run([sys.executable, "-c", sys.argv[1]], capture_output=True, text=True)
-time.sleep(1)
+# Its children were made this process's before it could be waited for.
 orphans = []
 for entry in filter(str.isdigit, os.listdir("/proc")):
     try:
@@ -867,43 +858,17 @@ def test_the_long_lived_helper_is_a_disposable_helper_with_a_name_of_its_own(lon
     assert route == ["docker", "run", *unprivileged, "--entrypoint", "ip", _IMAGE, *routes]
 
 
-def test_every_helper_gets_a_name_of_its_own(monkeypatch, long_lived) -> None:
-    _nft, _steps, guard, started = long_lived()
-    monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 0.0)
-
-    guard.ensure()
-    guard.recheck()
-
-    assert len({stand_in.name for stand_in in started}) == len(started) == 2
-
-
 def test_a_guard_without_spawn_or_with_a_runner_of_its_own_keeps_no_long_lived_helper() -> None:
     """Only a guard given ``spawn`` ever starts one, so a stand-in for Docker never meets it."""
     assert HostNetworkGuard(_network())._long_lived is None
     assert HostNetworkGuard(_network(), helper_image=_IMAGE, run=FakeNft())._long_lived is None
 
 
-def test_a_step_on_the_long_lived_helper_shares_a_disposable_helpers_minute(long_lived) -> None:
-    """The long-lived attempt and any disposable re-run come out of one minute together."""
-    _nft, _steps, guard, _started = long_lived()
-    assert guard._long_lived is not None
-    serve = guard._long_lived.run
-    lefts: list[float] = []
-
-    def run(*args: Any, deadline: float, **kwargs: Any) -> Any:
-        lefts.append(deadline - time.monotonic())
-        return serve(*args, deadline=deadline, **kwargs)
-
-    guard._long_lived.run = run  # type: ignore[method-assign]
-
-    guard.ensure()
-
-    (left,) = lefts
-    assert network_guard._HELPER_TIMEOUT_S - 1 < left <= network_guard._HELPER_TIMEOUT_S == 60
-
-
 def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, long_lived) -> None:
-    """Looking the image up is not the helper's time, as it never was a disposable helper's."""
+    """Looking the image up is not the helper's time, as it never was a disposable helper's.
+
+    The long-lived attempt and any disposable re-run come out of one minute together.
+    """
     _nft, steps, guard, _started = long_lived()
     guard._helper_image = None
     assert guard._long_lived is not None
@@ -925,7 +890,9 @@ def test_a_steps_minute_starts_once_its_image_is_known(monkeypatch, long_lived) 
     guard.ensure()
 
     assert guard._helper_image == _IMAGE
-    assert lefts[0] > network_guard._HELPER_TIMEOUT_S - 0.25, "the lookup came out of the minute"
+    (left,) = lefts
+    assert left > network_guard._HELPER_TIMEOUT_S - 0.25, "the lookup came out of the minute"
+    assert left <= network_guard._HELPER_TIMEOUT_S == 60
 
 
 @pytest.mark.parametrize("answer", [_silent, _exits, _stuck], ids=["silent", "exits", "stuck"])
@@ -1561,6 +1528,7 @@ def test_retiring_a_helper_does_not_hold_up_the_step_that_retires_it(
 
     assert time.monotonic() - began < 1.0
     assert len(started) == 2 and started[0].poll() is None, "it waited for the old client"
+    assert len({stand_in.name for stand_in in started}) == 2, "a helper reused another's name"
 
 
 def test_a_later_step_reaps_the_clients_of_retired_helpers(monkeypatch, long_lived) -> None:

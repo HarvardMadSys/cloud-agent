@@ -145,7 +145,9 @@ def _threads(result) -> list[str]:
     return [row["thread_id"] for row in result["page"]]
 
 
-async def test_search_project_and_day_narrow_the_whole_range(ledger_db, ledger_store):
+async def test_whole_range_composes_each_item_once_and_narrows_by_search_project_and_day(
+    ledger_db, ledger_store
+):
     await _seed(ledger_db, ledger_store)
     everything = await _read(ledger_store)
     assert everything["pending"] == 0
@@ -168,6 +170,29 @@ async def test_search_project_and_day_narrow_the_whole_range(ledger_db, ledger_s
     projects = {row["repo"]: row for row in everything["projects"]}
     assert set(projects) == {"acme/web", "acme/api", None}
     assert projects[None]["conversations"] == 1 and projects["acme/web"]["turns"] == 2
+
+    # Composition counts each stored item once, and every request sent.
+    rows = {row["thread_id"]: row for row in everything["composition"]}
+    assert set(rows) == {"athr_web", "athr_tmp", "athr_api"}
+    web = compose([rows["athr_web"]])
+    prompt = estimate_from_counts(*split_counts("p" * 400))
+    shares = {share.key: share.tokens for share in web.recorded.categories}
+    assert shares["turn_prompts"] == 2 * prompt
+    assert shares["platform_context"] == 10  # 40 ASCII characters of memory
+    assert shares["assistant"] == 2 * estimate_from_counts(*split_counts("answer"))
+    assert web.provider.requests == 2
+    assert web.provider.prompt_tokens == 5_010 + 9_010
+    api = compose([rows["athr_api"]])
+    shares = {share.key: share.tokens for share in api.recorded.categories}
+    # The kept attempt's answer only: the retried 4,000 characters are gone.
+    assert shares["assistant"] == estimate_from_counts(*split_counts("answer"))
+    # Both attempts' requests were sent, so both are summed.
+    assert api.provider.requests == 2
+    assert api.provider.prompt_tokens == 1_010 + 3_010
+    assert api.recorded.turns == 1 and api.recorded.turns_profiled == 1
+    total = compose(everything["composition"])
+    assert total.recorded.turns == 4
+    assert total.provider.prompt_tokens == 5_010 + 9_010 + 2_010 + 1_010 + 3_010
 
     # Case-insensitive, title or repository; never another owner's or a deleted one.
     login = await _read(ledger_store, InsightsFilters(q="login"))
@@ -219,35 +244,6 @@ async def test_filtered_pages_continue_without_overlap(ledger_db, ledger_store):
     assert "activity" not in rest and "projects" not in rest
     # A later page reads only its own conversations' composition.
     assert [row["thread_id"] for row in rest["composition"]] == ["athr_api"]
-
-
-async def test_composition_counts_each_item_once_and_every_request(ledger_db, ledger_store):
-    await _seed(ledger_db, ledger_store)
-    result = await _read(ledger_store)
-    rows = {row["thread_id"]: row for row in result["composition"]}
-    assert set(rows) == {"athr_web", "athr_tmp", "athr_api"}
-
-    web = compose([rows["athr_web"]])
-    prompt = estimate_from_counts(*split_counts("p" * 400))
-    shares = {share.key: share.tokens for share in web.recorded.categories}
-    assert shares["turn_prompts"] == 2 * prompt
-    assert shares["platform_context"] == 10  # 40 ASCII characters of memory
-    assert shares["assistant"] == 2 * estimate_from_counts(*split_counts("answer"))
-    assert web.provider.requests == 2
-    assert web.provider.prompt_tokens == 5_010 + 9_010
-
-    api = compose([rows["athr_api"]])
-    shares = {share.key: share.tokens for share in api.recorded.categories}
-    # The kept attempt's answer only: the retried 4,000 characters are gone.
-    assert shares["assistant"] == estimate_from_counts(*split_counts("answer"))
-    # Both attempts' requests were sent, so both are summed.
-    assert api.provider.requests == 2
-    assert api.provider.prompt_tokens == 1_010 + 3_010
-    assert api.recorded.turns == 1 and api.recorded.turns_profiled == 1
-
-    total = compose(result["composition"])
-    assert total.recorded.turns == 4
-    assert total.provider.prompt_tokens == 5_010 + 9_010 + 2_010 + 1_010 + 3_010
 
 
 async def test_composition_estimates_each_prompt_as_the_shared_estimator(ledger_db, ledger_store):

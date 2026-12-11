@@ -55,7 +55,10 @@ _OTHER = "user-2"
 async def test_a_job_is_only_read_by_its_owner(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
-    """Another user's id answers nothing, and answers it as absence."""
+    """Another user's id answers nothing, and answers it as absence.
+
+    Absence and refusal are the same answer, which callers rely on.
+    """
     job = await _create_job(conversation_store)
 
     assert await conversation_queries.get_job(job["id"]) is not None
@@ -63,6 +66,11 @@ async def test_a_job_is_only_read_by_its_owner(
         await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OWNER) is not None
     )
     assert await conversation_queries.get_thread_for_job(job_id=job["id"], user_id=_OTHER) is None
+    assert await conversation_queries.get_job("ajob_does_not_exist") is None
+    assert (
+        await conversation_queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER)
+        is None
+    )
 
 
 async def test_ownership_is_answered_as_the_full_job_read_answers_it(
@@ -88,17 +96,6 @@ async def test_ownership_is_answered_as_the_full_job_read_answers_it(
         )
     assert owned(await conversation_queries.get_job(job["id"]), _OWNER) is False
     assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
-
-
-async def test_an_unknown_job_answers_nothing(
-    conversation_queries: PostgresConversationQueries,
-) -> None:
-    """Absence and refusal are the same answer, which callers rely on."""
-    assert await conversation_queries.get_job("ajob_does_not_exist") is None
-    assert (
-        await conversation_queries.get_thread_for_job(job_id="ajob_does_not_exist", user_id=_OWNER)
-        is None
-    )
 
 
 async def test_the_job_list_is_scoped_to_its_owner(
@@ -166,28 +163,21 @@ async def test_an_archived_project_leaves_the_default_list(
 # ── Paged reads ───────────────────────────────────────────────────────
 
 
-async def test_a_conversation_page_carries_its_own_thread(
+async def test_a_conversation_page_carries_its_own_thread_and_stays_scoped(
     conversation_store, conversation_queries: PostgresConversationQueries
 ) -> None:
-    """The page is complete conversations, keyed by the thread they belong to."""
+    """The page is complete conversations, keyed by the thread they belong to.
+
+    Another user's conversation is not in this user's page.
+    """
     job = await _create_job(conversation_store, task_prompt="a conversation")
+    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
 
     page = await conversation_queries.list_conversations(user_id=_OWNER)
 
     # A conversation carries its thread's identity and its latest turn.
     assert "conversations" in page and "next_cursor" in page
     assert [item["job"]["thread_id"] for item in page["conversations"]] == [job["thread_id"]]
-
-
-async def test_a_conversation_page_stays_scoped(
-    conversation_store, conversation_queries: PostgresConversationQueries
-) -> None:
-    """Another user's conversation is not in this user's page."""
-    await _create_job(conversation_store, user_id=_OTHER, task_prompt="not mine")
-
-    page = await conversation_queries.list_conversations(user_id=_OWNER)
-
-    assert page["conversations"] == []
 
 
 async def test_a_session_page_stays_scoped(

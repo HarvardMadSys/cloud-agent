@@ -112,16 +112,6 @@ async def _refusal(call) -> ConflictCode:
     return refused.value.code
 
 
-async def test_an_account_nothing_names_goes_with_its_credential(host_pool_db, host_pool_store):
-    repo = host_pool_store.compute_resources
-    await _account(repo, "unused")
-
-    await _remove_account(repo, "unused")
-
-    assert await repo.get_connection("unused") is None
-    assert "unused" not in {row["id"] for row in await repo.list_connections()}
-
-
 async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(
     host_pool_db, host_pool_store
 ):
@@ -145,10 +135,12 @@ async def test_a_server_keeps_both_its_accounts_until_its_records_are_removed(
     await repo.remove_allocation(
         allocation_id=allocation_id, expected_revision=allocation["revision"]
     )
+    # Nothing names them now: each goes with its credential.
     await _remove_account(repo, "cloud")
     await _remove_account(repo, "key")
     assert await repo.get_connection("cloud") is None
     assert await repo.get_connection("key") is None
+    assert not {"cloud", "key"} & {row["id"] for row in await repo.list_connections()}
 
 
 async def test_paused_autoscaling_keeps_the_accounts_it_names(host_pool_db, host_pool_store):

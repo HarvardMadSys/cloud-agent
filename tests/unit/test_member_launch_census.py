@@ -121,22 +121,17 @@ def _await(pidfile: Path, launcher: Path) -> int:
     ).returncode
 
 
-def test_a_census_taken_before_the_launcher_became_the_cli_misses_its_meter(launch):
-    process, pidfile, launcher = launch("sleep", "30")
-    census = {pid for pid, _ in _census()}
-    assert process.pid in census
-    assert _await(pidfile, launcher) == 0
-    # The CLI was in the census and its meter was not: the turn's reap kills it.
-    meter = _children(process.pid)
-    assert meter and not meter & census
-
-
 def test_waiting_for_the_launch_puts_the_meter_in_the_census(launch):
     process, pidfile, launcher = launch("sleep", "30")
+    before = {pid for pid, _ in _census()}
+    assert process.pid in before
     assert _await(pidfile, launcher) == 0
 
     meter = _children(process.pid)
     assert len(meter) == 1
+    # A census taken before the launcher became the CLI had the CLI and not its
+    # meter: the turn's reap kills it.
+    assert not meter & before
     assert meter <= {pid for pid, _ in _census()}
     assert Path(f"/proc/{process.pid}/cmdline").read_bytes().startswith(b"sleep\0")
 
