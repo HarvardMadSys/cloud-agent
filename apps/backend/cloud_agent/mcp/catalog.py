@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.settings import number_setting
@@ -939,10 +940,18 @@ class McpCatalog:
         self._fetch_checkpoint = None
 
     async def run(self) -> None:
-        """Keep external failures out of startup, readiness and the connection API."""
+        """Keep external failures out of startup, readiness and the connection API.
+
+        A failed sync is tried again after ``mcp_catalog_retry_seconds``, and
+        each further failure in a row doubles the wait, up to the refresh
+        interval: a scan that has to start over downloads the whole Registry
+        again. A sync that succeeds starts the count again.
+        """
+        failures = 0
         while True:
             try:
                 await self.refresh()
+                failures = 0
                 age = (
                     (datetime.now(UTC) - self.snapshot.synced_at).total_seconds()
                     if self.snapshot
@@ -950,8 +959,11 @@ class McpCatalog:
                 )
                 delay = max(1, number_setting("mcp_catalog_sync_seconds") - age)
             except Exception:
+                failures += 1
                 logger.warning("MCP directory sync failed; keeping cached servers", exc_info=True)
-                delay = number_setting("mcp_catalog_retry_seconds")
+                first = number_setting("mcp_catalog_retry_seconds")
+                longest = max(first, number_setting("mcp_catalog_sync_seconds"))
+                delay = doubling_backoff(first, longest, failures)
             await asyncio.sleep(delay)
 
     def search(
