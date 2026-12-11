@@ -6,7 +6,7 @@ nothing will make one until a new message is sent. Every workspace request
 then answers that, not that the workspace is locked while the agent prepares
 it or that the chat has no sandbox manager. A chat whose turn is still queued
 is waiting for its sandbox: its Terminal and Files tabs are both answered that
-the workspace is not ready yet.
+the workspace is not ready yet, whichever of the chat's turns a request names.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     _api_key_secret,
     _build_app,
     _create_job,
+    _send,
     pytest,
     store,
 )
@@ -90,6 +91,32 @@ async def test_a_chat_refused_before_a_host_took_it_never_started_one_either(
         answers = await _workspace_answers(client, job_id)
 
     assert answers == dict.fromkeys(answers, (409, NEVER_STARTED))
+
+
+async def test_an_earlier_turn_waits_with_the_chat_whose_next_turn_is_queued(
+    store: FakeStorage, monkeypatch
+):
+    """A turn stopped before it ran belongs to a chat whose next message is on its way.
+
+    The chat is waiting for its sandbox, so a request that names the stopped
+    turn is answered as one naming the queued turn is, not told to send a
+    message that was already sent.
+    """
+    _no_host_took_it(store, monkeypatch)
+    async with AsyncClient(
+        transport=ASGITransport(app=_build_app(store)), base_url="http://test"
+    ) as client:
+        first = await _create_job(client)
+        stopped = await client.post(f"/v1/agent/jobs/{first}/cancel")
+        assert stopped.json()["state"] == "cancelled"
+        sent = await _send(client, store, first, {"prompt": "try again"})
+        assert sent.status_code == 201
+        queued = sent.json()["job"]
+        assert queued["state"] == "queued"
+        answers = await _workspace_answers(client, first)
+        assert answers == await _workspace_answers(client, queued["id"])
+
+    assert (409, NEVER_STARTED) not in answers.values()
 
 
 async def test_a_queued_chat_is_still_waiting_for_its_workspace(store: FakeStorage, monkeypatch):
