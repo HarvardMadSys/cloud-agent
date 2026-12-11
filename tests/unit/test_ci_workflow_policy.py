@@ -306,6 +306,34 @@ def test_the_gate_waits_for_every_ci_job() -> None:
         assert f"${{{{ needs.{need}.result }}}}" in report["env"]["RESULTS"], need
 
 
+@pytest.mark.parametrize(
+    ("event", "cancels"), [("pull_request", True), ("push", False), ("workflow_dispatch", False)]
+)
+def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bool) -> None:
+    """A dev push waits for the run in progress instead of cancelling it.
+
+    A pull request's new head supersedes the old one. A dev run is what releases
+    its commits, and cancelling it on every push released nothing while merges
+    kept arriving. GitHub keeps one run pending per group and replaces it with
+    each newer push, so a burst still comes down to two runs.
+    """
+    concurrency = _document()["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.event_name }}-${{ github.ref }}"
+    assert _expression(concurrency["cancel-in-progress"], event, {}) is cancels
+
+
+def test_every_ci_job_stops_within_an_hour() -> None:
+    """A queued push waits for the run in progress, however long a job in it takes.
+
+    Without a limit, a job stuck on a broken runner would hold every later push
+    for GitHub's 360-minute default. Cancelling on the next push used to be
+    what freed one.
+    """
+    for name, job in _document()["jobs"].items():
+        limit = job.get("timeout-minutes")
+        assert isinstance(limit, int) and 0 < limit <= 60, (name, limit)
+
+
 def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
     """The cache service keys an entry by its path; a different path never hits."""
     jobs = _document()["jobs"]

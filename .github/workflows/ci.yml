@@ -42,9 +42,21 @@ on:
 permissions:
   contents: read
 
+# A pull request's new head supersedes the old one, so its run in progress is
+# cancelled. A push never cancels the run in progress: GitHub keeps one more
+# run pending per group and replaces it with each newer push, so a burst of
+# merges still comes down to the run in progress and one for the newest
+# commit. Cancelling the run in progress released nothing for as long as
+# merges kept arriving: it stopped 78 of the 200 dev runs between 2026-12-01
+# and 12-11. One stopped at its last step with the Kata check passed, and
+# every run after it failed, so 22 commits waited 13 hours longer.
+#
+# Queued, a job stuck on a broken runner would hold every later push behind
+# it. Every job therefore has a `timeout-minutes` set from its longest run
+# between 2026-12-02 and 12-11, and GitHub cancels a job that reaches it.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: "3.12"
@@ -60,6 +72,7 @@ jobs:
     # chameleon pool is down or does not exist. It also picks, for trusted
     # events, which pools the other jobs run on.
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 10
     outputs:
       general: ${{ steps.pools.outputs.general }}
       arm64: ${{ steps.pools.outputs.arm64 }}
@@ -116,8 +129,9 @@ jobs:
             push)
               # From the newest release, not from the previous push. This run
               # is what lets publish.yml release this commit, and the previous
-              # push may never have passed one: CI cancels a dev run when the
-              # next push arrives, and a red run publishes nothing. A release
+              # push may never have passed one: a run still waiting when the
+              # next push arrives is replaced by that push's, and a red run
+              # publishes nothing. A release
               # exists only for a commit whose own run passed, so everything
               # since the newest one is what this run has to check. Searched
               # from the parent, so re-running a released commit never compares
@@ -264,6 +278,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -371,6 +386,7 @@ jobs:
     name: Tests (${{ matrix.shard }}/2)
     needs: changes
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -425,6 +441,7 @@ jobs:
     name: Real Docker checks
     needs: changes
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -625,6 +642,7 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     # Both pools can start service containers; postgres:15 supports ARM64.
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -833,6 +851,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -928,6 +947,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1025,6 +1045,7 @@ jobs:
   gitleaks:
     name: Gitleaks
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1099,6 +1120,7 @@ jobs:
     # Trusted arm64 cells take the ARM64 pool `changes` picked: self-hosted when
     # a runner is online, hosted otherwise (.github/actions/runner-pools).
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && (matrix.artifact.arch == 'arm64' && '["ubuntu-24.04-arm"]' || '["ubuntu-24.04"]') || (matrix.artifact.arch == 'arm64' && needs.changes.outputs.arm64 || matrix.artifact.runner)) }}
+    timeout-minutes: 45
     # The builder lives in a config directory belonging to the *runner*, not to
     # this job, because its layer cache is the only thing between a cell and
     # re-downloading hundreds of megabytes. With a builder per job the cache
@@ -1512,6 +1534,7 @@ jobs:
     needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || matrix.artifact.runner) }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1776,6 +1799,7 @@ jobs:
     # events take the ARM64 pool so this does not queue behind x64 builds;
     # pull requests parse these files on a disposable x64 hosted VM.
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.arm64) }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2136,6 +2160,7 @@ jobs:
     # dev and a consumable release.
     if: always()
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 10
     needs:
       - changes
       - lint

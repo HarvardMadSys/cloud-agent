@@ -17,8 +17,8 @@ name: Publish
 # - `workflow_run` is CI finishing green on a dev push. It publishes a commit
 #   whose CI passed only on a re-run; for any other it finds the release the
 #   push already published, and does nothing.
-# - `workflow_dispatch` names a commit by hand: for a commit whose own push run
-#   was cancelled by the push that followed it.
+# - `workflow_dispatch` names a commit by hand, one whose own push run passed:
+#   for a commit both paths above failed to publish.
 #
 # A pull request cannot reach this file: there is no `pull_request` trigger, and
 # a `push` runs dev's own copy for a commit on dev. A `workflow_run` executes
@@ -147,9 +147,10 @@ jobs:
       # For a `workflow_run` this restates what the event said; for a dispatch
       # it is the only thing standing between "a commit on dev" and "a commit
       # CI passed". Asked for the exact commit on a push, not for the latest
-      # green run of something called CI: CI cancels an in-progress dev run
-      # when the next push arrives, so a commit on dev may never have finished
-      # its own run — and that commit is not releasable, the next one is.
+      # green run of something called CI: a dev run still waiting behind
+      # another is replaced by the next push's, so a commit on dev may never
+      # have finished its own run — and that commit is not releasable, the
+      # next one is.
       - name: Require the commit's own CI to be green
         # A push's CI is still running; the `ci` job waits for its verdict.
         if: github.event_name != 'push'
@@ -726,9 +727,10 @@ jobs:
   # waits for CI's verdict on that exact commit. It starts only once the
   # acceptance is done, so it holds a runner for the end of CI and not all of
   # it. For `workflow_run` and a dispatch CI already passed, and it answers at
-  # once. A run CI did not pass -- failed, or cancelled by the next push -- is
-  # never published: `green` stays false and `publish` is skipped. CI passing
-  # on a re-run later reaches this file again through `workflow_run`.
+  # once. A run CI did not pass -- failed, or replaced by the next push before
+  # it started -- is never published: `green` stays false and `publish` is
+  # skipped. CI passing on a re-run later reaches this file again through
+  # `workflow_run`.
   ci:
     name: Wait for the commit's own CI
     needs: [commit, acceptance]
