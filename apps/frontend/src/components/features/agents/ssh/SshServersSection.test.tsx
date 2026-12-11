@@ -126,7 +126,7 @@ describe('SshServersSection', () => {
       .mockRejectedValueOnce(new Error('The server refused the connection.'))
       .mockResolvedValue(failed);
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Check connection' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection gpu' }));
     fireEvent.click(screen.getByRole('button', { name: 'Read host key' }));
 
     expect(await screen.findByText('The server refused the connection.')).toBeInTheDocument();
@@ -150,7 +150,7 @@ describe('SshServersSection', () => {
     vi.mocked(rotateSshServerKey).mockResolvedValue(rotating);
     vi.mocked(verifySshServer).mockResolvedValue({ ...ready, revision: 3 });
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New key' }));
 
     expect(await screen.findByText(rotating.pending_install_command)).toBeInTheDocument();
@@ -172,9 +172,9 @@ describe('SshServersSection', () => {
       ],
     });
     render(<SshServersSection />);
-    const trigger = await screen.findByRole('button', { name: 'Manage' });
+    const trigger = await screen.findByRole('button', { name: 'Manage gpu' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    const menu = screen.getByRole('menu', { name: 'Manage' });
+    const menu = screen.getByRole('menu', { name: 'Manage gpu' });
     expect(within(menu).getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'End' });
     expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
@@ -187,7 +187,7 @@ describe('SshServersSection', () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
     vi.mocked(deleteSshServer).mockResolvedValue(undefined);
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(deleteSshServer).not.toHaveBeenCalled();
     expect(screen.getByText(/Delete gpu\? Chats lose access at once/)).toBeInTheDocument();
@@ -206,6 +206,32 @@ describe('SshServersSection', () => {
     render(<SshServersSection />);
     expect(await screen.findByText(/credential encryption key/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add server' })).toBeDisabled();
+  });
+
+  it("names each server's actions after the server, so they can be told apart", async () => {
+    vi.mocked(listSshServers).mockResolvedValue({
+      configured: true,
+      servers: [
+        server(),
+        server({
+          id: 'srv-2',
+          name: 'db',
+          address: 'db.example.org',
+          pending_public_key: 'ssh-ed25519 BBBBnew',
+        }),
+      ],
+    });
+    render(<SshServersSection />);
+    const db = await screen.findByRole('button', { name: 'Manage db' });
+    expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveTextContent('Manage');
+    expect(screen.getByRole('button', { name: 'Check connection gpu' })).toHaveTextContent(
+      'Check connection',
+    );
+    expect(screen.getByRole('button', { name: 'Test the new key db' })).toHaveTextContent(
+      'Test the new key',
+    );
+    fireEvent.click(db);
+    expect(screen.getByRole('menu', { name: 'Manage db' })).toBeInTheDocument();
   });
 });
 
@@ -237,12 +263,12 @@ describe('SshServersSection through a change of language', () => {
   it('changes language in place, without reading the servers again', async () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
     renderSwitchable();
-    await screen.findByRole('button', { name: 'Manage' });
+    await screen.findByRole('button', { name: 'Manage gpu' });
 
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
 
     expect(listSshServers).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: '管理' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '管理 gpu' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '添加服务器' })).toBeEnabled();
   });
 
@@ -281,7 +307,7 @@ describe('SshServersSection through a change of language', () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
     vi.mocked(deleteSshServer).mockResolvedValue(undefined);
     renderSwitchable();
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));

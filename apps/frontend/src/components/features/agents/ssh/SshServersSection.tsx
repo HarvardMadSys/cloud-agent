@@ -339,6 +339,8 @@ export function SshServersSection() {
                 <>
                   <button
                     type="button"
+                    // Named for its server, as Manage is: every row has both.
+                    aria-label={`${server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')} ${server.name}`}
                     disabled={busy === server.id}
                     onClick={() => setChecking(server)}
                     className={ACTION}
@@ -346,7 +348,8 @@ export function SshServersSection() {
                     {server.pending_public_key ? t('ssh.testNewKey') : t('ssh.check')}
                   </button>
                   <ServerActionsMenu
-                    label={t('ssh.manage')}
+                    // Named for its server: every row has a Manage button.
+                    label={`${t('ssh.manage')} ${server.name}`}
                     manageLabel={t('ssh.manage')}
                     editLabel={t('ssh.edit')}
                     rotateLabel={t('ssh.rotate')}
