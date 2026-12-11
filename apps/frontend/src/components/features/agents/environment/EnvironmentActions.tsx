@@ -40,13 +40,22 @@ function leavesWorkspace(directory: string): boolean {
   );
 }
 
-/** What the first action the service would refuse lacks, or null when every one is whole. */
+/**
+ * What the first action the service would refuse lacks, or null when every one is whole.
+ * Names must differ, as the service compares them (trimmed, in any case): a
+ * task's Environment panel shows each action by its name alone.
+ */
 export function actionProblem(
   actions: EnvironmentAction[],
 ): { key: TranslationKey; vars: TranslationVars } | null {
+  const numbers = new Map<string, number>();
   for (const [index, action] of actions.entries()) {
     const vars = { number: index + 1 };
-    if (!action.name.trim()) return { key: 'environment.actionNameRequired', vars };
+    const name = action.name.trim().toLowerCase();
+    if (!name) return { key: 'environment.actionNameRequired', vars };
+    const first = numbers.get(name);
+    if (first) return { key: 'environment.actionNameTaken', vars: { ...vars, first } };
+    numbers.set(name, index + 1);
     if (!action.command.trim()) return { key: 'environment.actionCommandRequired', vars };
     if (leavesWorkspace(action.cwd)) return { key: 'environment.actionDirectoryInvalid', vars };
   }

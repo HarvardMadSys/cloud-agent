@@ -14,6 +14,7 @@ from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.environments.environments import EnvironmentNotFound
+from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 
 pytestmark = pytest.mark.asyncio
 
@@ -236,6 +237,42 @@ async def test_invalid_environment_fields_are_located_without_echoing_values(cli
     assert error["loc"] == ["body", "variables", 0]
     assert "at least 8" in error["msg"]
     assert "input" not in error and "ctx" not in error
+
+
+async def test_actions_with_one_name_are_refused_on_save_but_still_load_and_run(
+    client, monkeypatch
+):
+    """A task's panel shows an action by its name, so two may not share one."""
+    http, repository = client
+    monkeypatch.setattr(environments, "_entitled", AsyncMock())
+    repository.save_environment = AsyncMock(return_value={"id": "env"})
+    tests = {"id": "tests", "name": "Tests", "command": "npm test", "cwd": "."}
+    serve = {"id": "serve", "name": "Serve", "command": "npm run dev", "cwd": "."}
+    actions = [tests, serve, {**tests, "id": "again", "name": " tests "}]
+    body = {"name": "Development", "repo": "org/repo", "revision": 0, "actions": actions}
+
+    created = await http.post("/v1/agent/environments", json=body)
+    saved = await http.patch("/v1/agent/environments/env", json={**body, "revision": 1})
+
+    for response in (created, saved):
+        assert response.status_code == 422
+        assert response.json() == {
+            "detail": [
+                {
+                    "loc": ["body"],
+                    "msg": "Actions 1 and 3 have the same name; give each action a name of its own",
+                    "type": "value_error",
+                }
+            ]
+        }
+    repository.save_environment.assert_not_awaited()
+    # One saved before the rule still reads, and still reaches the host that runs it.
+    assert [a.name for a in EnvironmentScripts(actions=actions).actions] == [
+        "Tests",
+        "Serve",
+        " tests ",
+    ]
+    assert len(BoundEnvironment(binding_id="binding", actions=actions).actions) == 3
 
 
 async def test_completed_action_retry_never_dispatches_or_changes_the_result(monkeypatch):

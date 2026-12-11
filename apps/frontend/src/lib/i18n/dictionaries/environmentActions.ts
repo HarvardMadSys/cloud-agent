@@ -14,6 +14,7 @@ export const environmentActionsEn = {
   'environment.addAction': 'Add action',
   'environment.actionLimit': 'An environment can have up to {number} actions.',
   'environment.actionNameRequired': 'Enter a name for action {number}.',
+  'environment.actionNameTaken': 'Rename action {number}: action {first} already has that name.',
   'environment.actionCommandRequired': 'Enter a command for action {number}.',
   'environment.actionDirectoryInvalid':
     'The working directory of action {number} must be inside the workspace: a relative path such as . or apps/web.',
