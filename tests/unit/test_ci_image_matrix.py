@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -121,13 +122,23 @@ def _kata_inputs() -> list[str]:
         "deploy/host/sandbox_host.sh",
         "deploy/host/setup_kata_runtime.sh",
         "deploy/host/docker-compose.sandbox.yml",
+        ".gitattributes",
         ".github/workflows/ci.yml",
         "scripts/ci_image_matrix.py",
     ],
 )
 def test_a_change_to_what_the_kata_check_starts_runs_it(path: str) -> None:
-    """Every input of the runner and the sandbox, the host deployment, and CI."""
+    """Every input of the runner and the sandbox, their directories, and CI."""
     assert _classify_paths([path])["kata"] == "true"
+
+
+@pytest.mark.parametrize("dockerfile", KATA_DOCKERFILES)
+def test_the_kata_images_take_repository_files_only_through_copy(dockerfile: str) -> None:
+    """The inputs above are read from COPY lines, so nothing else may bring one in."""
+    text = (REPO_ROOT / dockerfile).read_text()
+    assert not re.search(r"^\s*ADD\s", text, re.MULTILINE)
+    for mount in re.findall(r"--mount=type=bind,\S*", text):
+        assert "from=" in mount, mount
 
 
 @pytest.mark.parametrize(
@@ -155,7 +166,10 @@ def test_a_change_the_kata_check_never_starts_leaves_it_out(path: str) -> None:
 def test_the_kata_job_runs_on_its_own_classification() -> None:
     jobs = workflow()["jobs"]
     assert jobs["changes"]["outputs"]["kata"] == "${{ steps.classify.outputs.kata }}"
-    assert "needs.changes.outputs.kata == 'true'" in jobs["kata"]["if"]
+    assert jobs["kata"]["if"] == (
+        "github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' && "
+        "needs.changes.outputs.kata == 'true'"
+    )
 
 
 @pytest.mark.parametrize("scope", ["all", "", "unknown"])

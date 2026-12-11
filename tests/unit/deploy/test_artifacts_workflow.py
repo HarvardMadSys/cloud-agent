@@ -383,6 +383,7 @@ def _classify_paths(paths: list[str]) -> dict[str, str]:
         git = temporary / "git"
         git.write_text(
             "#!/bin/sh\n"
+            'while [ "$1" = -c ]; do shift 2; done\n'
             'case "$1" in\n'
             "cat-file) exit 0 ;;\n"
             "describe) echo agent-release ;;\n"
@@ -600,6 +601,37 @@ def test_the_real_kata_check_runs_for_an_unreleased_runner_change(history: Path)
     runner = _commit(history, "apps/backend/cloud_agent_host/feature.py")
     docs = _commit(history, "docs/feature.md")
     assert _classify_push(history, docs, before=runner)["kata"] == "true"
+
+
+def test_a_file_moved_out_of_an_image_still_changes_that_image(history: Path) -> None:
+    """Git reports a rename by its destination unless told otherwise.
+
+    Moved from the runner's packages to the control plane's, the file would
+    have left only a control-plane path in the list, and the runner image it
+    no longer contains would have skipped the real-Kata check.
+    """
+    released = _commit(history, "apps/backend/cloud_agent_host/helper.py")
+    _release(history, released)
+    (history / "apps/backend/cloud_agent").mkdir(parents=True)
+    _git(
+        history,
+        "mv",
+        "apps/backend/cloud_agent_host/helper.py",
+        "apps/backend/cloud_agent/helper.py",
+    )
+    _git(history, "commit", "--quiet", "-m", "move helper")
+    moved = _git(history, "rev-parse", "HEAD")
+    assert _classify_push(history, moved, before=released)["kata"] == "true"
+
+
+def test_a_non_ascii_path_is_matched_as_spelled(history: Path) -> None:
+    """Git quotes such a name by default, and a quoted path matches nothing."""
+    released = _commit(history, "README.md")
+    _release(history, released)
+    accented = _commit(history, "apps/backend/cloud_agent_host/caf\u00e9.py")
+    selected = _classify_push(history, accented, before=released)
+    assert selected["kata"] == "true"
+    assert selected["docker"] == "true"
 
 
 def test_a_push_right_after_a_release_keeps_the_path_filter(history: Path) -> None:
