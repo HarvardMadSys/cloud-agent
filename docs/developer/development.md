@@ -280,8 +280,9 @@ Of the 15 real-CLI MCP cases, Kilo's three run as separate
 `MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
 on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
-npm and sandbox-image layer caches under the `dev` scope; it runs apart from CI
-and never changes CI's result.
+npm and sandbox-image layer caches under the `dev` scope. It runs apart from CI
+and cannot fail it, but CI's sandbox builds import its layers on every event,
+`dev` pushes included, and without them build from scratch, more slowly.
 
 #### Runners and forks
 

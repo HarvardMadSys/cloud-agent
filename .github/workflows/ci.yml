@@ -1158,15 +1158,21 @@ jobs:
     # A hosted VM is always cold, so its sandbox build imports the layers
     # `pr-caches` exports after each push to dev, from a hosted VM whose upload
     # does not compete with these hosts. Cells only ever read that cache, and a
-    # push's cell reads dev's scope, which no pull request can write.
+    # push's cell reads dev's scope, which no pull request can write. CI's jobs
+    # on the persistent pools can write it, which is why publication restores
+    # nothing from the Actions cache. CI publishes no image, and those machines
+    # already run jobs whose results CI's verdict includes, so the import gives
+    # them no new say in it. Without those layers the build starts from scratch
+    # and takes longer.
     #
     # The sandbox cell runs on a hosted VM for every event (the catalog's
     # runner_labels). Of all the cells it needs the most disk: its build, the
     # image loaded uncompressed, and the runtime copies its tests make. Between
-    # 2026-12-02 and 12-11 it passed 3 of 32 trusted runs on the pool's 37 GiB
-    # machines, most of the others dying in the build, and a red trusted run
-    # releases nothing. On hosted VMs it passed all 213 pull-request runs, in a
-    # median 3.2 minutes, against 5.8 on the pool's larger machines.
+    # 2026-12-02 and 12-11 it passed 3 of 39 trusted attempts on the pool's
+    # 37 GiB machines, most of the others dying in the build, and a red trusted
+    # run releases nothing. On hosted VMs it passed 217 of 218 pull-request
+    # attempts, in a median 3.2 minutes, against 5.7 on the pool's larger
+    # machines.
     strategy:
       fail-fast: false
       matrix:
@@ -1444,8 +1450,8 @@ jobs:
           TEST_DB_USER: postgres
           TEST_DB_PASSWORD: mcp-conformance-only
           MCP_TEST_WORKERS: "3"
-          # A pytest `-k` expression; empty selects every case. Test ids end
-          # `-<runtime>]`, which no other runtime's ids contain.
+          # A pytest `-k` expression. Test ids end `-<runtime>]`, which no
+          # other runtime's ids contain.
           MCP_TEST_SELECTION: "not kilo]"
         run: |
           set -euo pipefail

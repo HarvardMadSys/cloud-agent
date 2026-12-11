@@ -124,10 +124,10 @@ def _cells(job: dict) -> list[dict]:
 
 
 def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
-    # The image cells and `mcp` run where the catalog says: `chameleon` for
-    # the runner and tunnel, a hosted VM for the sandbox. Kata qualification
-    # uses `chameleon` only. The rest prefer their self-hosted pool and fall
-    # back to a hosted VM.
+    # The x64 image cells and `mcp` run where the catalog says: `chameleon`
+    # for the runner and tunnel, a hosted VM for the sandbox. The arm64 cells
+    # prefer the arm64 pool. Kata qualification uses `chameleon` only. The
+    # rest prefer their self-hosted pool and fall back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
         "kata": ["self-hosted", "Linux", "X64", "chameleon"],
@@ -948,8 +948,9 @@ def test_no_step_a_self_hosted_runner_can_run_calls_sudo(path: Path) -> None:
             assert reachable is False, where
             guarded += 1
     if path == WORKFLOW:
-        # The hosted sandbox cells' SDK cleanup, in `artifacts` and `mcp`: the
-        # check above did see the steps it exists for.
+        # The SDK cleanup that `artifacts` runs only on its hosted sandbox cell,
+        # seen through the image cells that run on a pool: the check above did
+        # see the step it exists for.
         assert guarded > 0
 
 
