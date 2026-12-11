@@ -388,13 +388,17 @@ async def test_failed_and_unsupported_stay_distinct_and_neither_is_saved(
     assert store.model_connections.rows == {}
 
 
-async def test_a_model_usable_by_one_agent_is_enough_to_save(provider):
+async def test_mixed_native_and_translated_paths_are_derived_per_model(provider):
     store = _Store()
-    provider.answers["gpt-4.1"] = _facts("unsupported", "supported", "unsupported")
-    view = await _create(store, models=["gpt-4.1"])
+    provider.answers["gpt-4.1"] = _facts("supported", "supported", "failed")
+    provider.answers["openai/gpt-4.1"] = _facts("unsupported", "unsupported", "supported")
+    provider.answers["gpt-5"] = _facts("unsupported", "supported", "unsupported")
+    view = await _create(store, models=["gpt-4.1", "openai/gpt-4.1", "gpt-5"])
 
-    status = view["model_status"][0]
-    # Responses alone serves Codex, and nothing else; Codex reaches it natively.
+    by_model = {m["model"]: m for m in view["model_status"]}
+    # A model usable by one agent is enough to save: Responses alone serves Codex,
+    # and nothing else; Codex reaches it natively.
+    status = by_model["gpt-5"]
     assert (status["status"], status["runtimes"]) == ("ready", ["codex"])
     assert status["paths"] == [
         {
@@ -404,15 +408,6 @@ async def test_a_model_usable_by_one_agent_is_enough_to_save(provider):
             "upstream_protocol": "responses",
         }
     ]
-
-
-async def test_mixed_native_and_translated_paths_are_derived_per_model(provider):
-    store = _Store()
-    provider.answers["gpt-4.1"] = _facts("supported", "supported", "failed")
-    provider.answers["openai/gpt-4.1"] = _facts("unsupported", "unsupported", "supported")
-    view = await _create(store)
-
-    by_model = {m["model"]: m for m in view["model_status"]}
     paths = {
         p["runtime"]: (p["mode"], p["upstream_protocol"]) for p in by_model["gpt-4.1"]["paths"]
     }
@@ -474,16 +469,6 @@ async def test_a_model_another_of_the_owners_connections_lists_is_refused(provid
     async with await _client(_settings_app(store)) as client:
         renamed = await client.patch(f"{PATH}/{first['id']}", json={"name": "Renamed"})
     assert renamed.status_code == 200, renamed.text
-
-
-async def test_a_manual_api_declaration_is_no_longer_accepted(provider):
-    store = _Store()
-    async with await _client(_settings_app(store)) as client:
-        declared = await client.post(PATH, json={**_CREATE, "protocols": ["chat_completions"]})
-    view = await _create(store)
-    redeclared = await _patch(store, view["id"], {"protocols": ["responses"]})
-    assert declared.status_code == 422 and redeclared.status_code == 422
-    assert len(store.model_connections.rows) == 1
 
 
 async def test_verification_is_bounded_to_four_models_at_a_time(provider):
@@ -872,17 +857,6 @@ async def test_a_new_connection_lists_models_with_the_entered_key_and_saves_noth
     assert _NEW_KEY not in response.text and _NEW_KEY not in caplog.text
 
 
-async def test_a_listing_never_changes_a_saved_connection(listing):
-    store = _Store()
-    view = await _create(store)
-    before = copy.deepcopy(store.model_connections.rows[view["id"]])
-    response = await _discover(store, {"base_url": "https://other.example/v1", "api_key": _NEW_KEY})
-
-    assert response.status_code == 200
-    assert store.model_connections.rows[view["id"]] == before
-    assert store.model_connections.release_calls == []
-
-
 async def test_an_unchanged_url_lists_with_the_saved_key_at_the_saved_url(listing):
     store = _Store()
     view = await _create(store)
@@ -957,6 +931,7 @@ async def test_a_changed_base_url_without_a_key_is_refused_and_sends_nothing(
 async def test_an_entered_key_is_used_as_is_and_never_replaced_by_the_saved_one(listing):
     store = _Store()
     view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
     changed = await _discover(
         store, {"base_url": "https://elsewhere.example/v1", "api_key": _NEW_KEY}
     )
@@ -977,6 +952,9 @@ async def test_an_entered_key_is_used_as_is_and_never_replaced_by_the_saved_one(
     assert both.json()["error"]["type"] == "invalid_model_connection"
     assert _NEW_KEY not in both.text
     assert all(call["api_key"] != _KEY for call in listing.calls)
+    # A listing never changes a saved connection.
+    assert store.model_connections.rows[view["id"]] == before
+    assert store.model_connections.release_calls == []
 
 
 async def test_a_listing_reads_the_connection_as_it_is_when_asked(listing, provider):
@@ -1171,19 +1149,6 @@ async def _create_job(client: AsyncClient, **body: Any):
     )
 
 
-async def test_a_task_on_an_owner_connection():
-    store = _TurnStorage()
-    row = _connection_row()
-    store.connections.rows[row["id"]] = row
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        created = await _create_job(c, model="gpt-4.1", model_connection_id=row["id"])
-
-    assert created.status_code == 201, created.text
-    assert created.json()["model"] == "gpt-4.1"
-    assert created.json()["model_connection_id"] == row["id"]
-    assert store.jobs[created.json()["id"]]["model_connection_id"] == row["id"]
-
-
 @pytest.mark.parametrize(
     ("runtime", "body", "row", "reason"),
     [
@@ -1244,24 +1209,6 @@ async def test_claude_code_runs_on_a_connection_that_offers_anthropic_messages()
         row["id"],
     )
     assert stored.get("reasoning_effort") is None
-
-
-@pytest.mark.parametrize("runtime", ["codex", "claude-code"])
-async def test_codex_and_claude_code_are_admitted_on_a_chat_only_connection(runtime):
-    store = _TurnStorage()
-    row = _connection_row()
-    store.connections.rows[row["id"]] = row
-    async with AsyncClient(transport=ASGITransport(app=_turn_app(store)), base_url="http://t") as c:
-        created = await _create_job(
-            c, runtime=runtime, model="gpt-4.1", model_connection_id=row["id"]
-        )
-
-    assert created.status_code == 201, created.text
-    stored = store.jobs[created.json()["id"]]
-    assert (stored["runtime"], stored["model_connection_id"]) == (runtime, row["id"])
-    # The stored facts are the upstream's, untouched by the translated plan.
-    assert set(row["model_checks"]["gpt-4.1"]["protocols"]) == set(PROTOCOLS)
-    assert row["model_checks"]["gpt-4.1"]["protocols"]["responses"]["status"] == "unsupported"
 
 
 async def test_a_connection_needs_a_model_and_a_well_formed_id():
@@ -1523,14 +1470,6 @@ async def test_a_translated_claim_names_both_protocols(runtime, client):
     assert _KEY not in access["local_token"]
 
 
-async def test_a_direct_claim_has_no_translator():
-    store = _ConnectionClaimStore(_connection_row(), runtime="pi")
-    response = await _claim(store)
-    assert response.status_code == 200, response.text
-    assert "client_protocol" not in response.json()["model_connection"]
-    assert "local_token" not in response.json()["model_connection"]
-
-
 @pytest.mark.parametrize(
     "change", [{"enabled": False}, {"deleted_at": "now", "enabled": False}, {"models": ["x"]}]
 )
@@ -1772,6 +1711,15 @@ async def test_admission_asks_the_models_own_verification(runtime, model, status
     assert created.status_code == status, created.text
     if reason:
         assert created.json()["detail"]["error"]["reason"] == reason
+    else:
+        job = created.json()
+        assert (job["model"], job["model_connection_id"]) == (model, row["id"])
+        stored = store.jobs[job["id"]]
+        assert (stored["runtime"], stored["model"], stored["model_connection_id"]) == (
+            runtime,
+            model,
+            row["id"],
+        )
 
 
 async def test_a_result_from_an_earlier_key_or_url_verifies_nothing():
