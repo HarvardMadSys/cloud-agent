@@ -86,17 +86,27 @@ async def test_a_restart_serves_the_stored_document_in_order_across_read_batches
     assert found["entries"] == expected[:100]
 
 
-async def test_a_read_left_unfinished_releases_its_connection(mcp_pool):
+async def test_a_read_left_unfinished_or_failed_mid_stream_releases_its_connection(mcp_pool):
     await _store(mcp_pool, [_entry(index) for index in range(5_000)])
     catalog = PostgresMcpCatalogRepository(mcp_pool)
     async with asyncio.timeout(30):
+        # More reads than the pool has connections, of each kind: each one must come back.
         for _ in range(mcp_pool.get_max_size() + 1):
             async with catalog.read_mcp_catalog() as stored:
                 assert stored is not None
                 first = await anext(stored.batches)
             assert first[0][1] == "com.example/server-0"
+        for _ in range(mcp_pool.get_max_size() + 1):
+            with pytest.raises(RuntimeError, match="consumer failed"):
+                async with catalog.read_mcp_catalog() as stored:
+                    assert stored is not None
+                    await anext(stored.batches)
+                    await anext(stored.batches)
+                    raise RuntimeError("consumer failed")
         async with mcp_pool.acquire() as conn:
             assert await conn.fetchval("SELECT 1") == 1
+    await assert_pool_idle(mcp_pool)
+    await _no_session_left_in_a_transaction(mcp_pool)
 
 
 async def test_a_read_open_while_another_process_saves_sees_one_snapshot(mcp_pool):
@@ -146,21 +156,5 @@ async def test_a_load_cancelled_inside_a_fetch_leaves_no_session_in_a_transactio
         await refresh
 
     assert (catalog.snapshot, fetches) == (None, cancelled_fetch)
-    await assert_pool_idle(mcp_pool)
-    await _no_session_left_in_a_transaction(mcp_pool)
-
-
-async def test_a_consumer_error_mid_stream_leaves_no_session_in_a_transaction(mcp_pool):
-    await _store(mcp_pool, [_entry(index) for index in range(5_000)])
-    catalog = PostgresMcpCatalogRepository(mcp_pool)
-    async with asyncio.timeout(30):
-        # More reads than the pool has connections: each one must come back.
-        for _ in range(mcp_pool.get_max_size() + 1):
-            with pytest.raises(RuntimeError, match="consumer failed"):
-                async with catalog.read_mcp_catalog() as stored:
-                    assert stored is not None
-                    await anext(stored.batches)
-                    await anext(stored.batches)
-                    raise RuntimeError("consumer failed")
     await assert_pool_idle(mcp_pool)
     await _no_session_left_in_a_transaction(mcp_pool)
