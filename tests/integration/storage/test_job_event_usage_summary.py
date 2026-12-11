@@ -93,7 +93,9 @@ async def _reads(store, pool, job: dict) -> tuple[dict, list, dict]:
     return await job_usage_inputs(pool, job_id=job["id"]), usage["rollups"], thread
 
 
-async def test_an_appended_event_stores_what_a_read_would_project(job_store, job_pool):
+async def test_an_appended_event_stores_what_a_read_would_project_and_only_that_is_trusted(
+    job_store, job_pool
+):
     job = await _turn_with_events(job_store)
     async with job_pool.acquire() as conn:
         stored = await conn.fetch(
@@ -127,14 +129,7 @@ async def test_an_appended_event_stores_what_a_read_would_project(job_store, job
         True,
     ]
 
-
-async def test_a_summary_stored_under_another_projection_is_not_trusted(job_store, job_pool):
-    job = await _turn_with_events(job_store)
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_job_events SET usage_summary = NULL WHERE job_id = $1", job["id"]
-        )
-    projected = await _reads(job_store, job_pool, job)
+    # A summary stored under another projection is not trusted: the event is projected again.
     async with job_pool.acquire() as conn:
         await conn.execute(
             """
@@ -148,4 +143,4 @@ async def test_a_summary_stored_under_another_projection_is_not_trusted(job_stor
             job["id"],
         )
 
-    assert await _reads(job_store, job_pool, job) == projected
+    assert await _reads(job_store, job_pool, job) == from_payloads

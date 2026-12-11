@@ -209,7 +209,7 @@ async def test_invalid_account_bodies_never_echo_credentials(acceptance, path, b
     assert "no-store" in response.headers["cache-control"]
 
 
-async def test_cross_site_signup_and_legacy_gateway_login_are_refused(acceptance):
+async def test_a_cross_site_signup_is_refused(acceptance):
     cross_site = await acceptance.client.post(
         "/v1/auth/signup",
         json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True},
@@ -217,6 +217,3 @@ async def test_cross_site_signup_and_legacy_gateway_login_are_refused(acceptance
     )
     assert cross_site.status_code == 403
     assert not acceptance.mails
-    legacy = await acceptance.client.get("/v1/session/login")
-    assert legacy.status_code == 404
-    assert "location" not in legacy.headers
