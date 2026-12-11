@@ -123,16 +123,6 @@ async function mount(options = preferences) {
   });
   return result;
 }
-async function mountWithReadProvider(options = preferences) {
-  let result!: ReturnType<typeof renderHook>;
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <AgentReadProvider userId={userId}>{children}</AgentReadProvider>
-  );
-  await act(async () => {
-    result = renderHook(() => useAgentNotifications(userId, options, notify), { wrapper });
-  });
-  return result;
-}
 async function changed(next: AgentJobApi) {
   get.mockResolvedValueOnce(next);
   await act(async () => {
@@ -183,41 +173,6 @@ describe('owner-wide agent notifications', () => {
     });
     expect(questions).toHaveBeenCalledTimes(1);
     await act(async () => vi.advanceTimersByTimeAsync(NOTIFICATION_QUESTION_POLL_MS - 1_000));
-    expect(questions).toHaveBeenCalledTimes(2);
-  });
-
-  it('coalesces genuine question hints during an active read into one refresh', async () => {
-    const slow = deferred<AgentQuestionsApi>();
-    questions.mockReturnValueOnce(slow.promise);
-    await mountWithReadProvider();
-    expect(questions).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      receiveHint('question', 'thread-1');
-      receiveHint('question', 'thread-1');
-      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
-    });
-
-    expect(questions).toHaveBeenCalledTimes(2);
-  });
-
-  it('drains a question hint after its pending job reconciliation succeeds', async () => {
-    await mountWithReadProvider();
-    expect(questions).toHaveBeenCalledTimes(1);
-    const pendingJob = deferred<AgentJobApi>();
-    get.mockReturnValueOnce(pendingJob.promise);
-
-    await act(async () => {
-      receiveJobChange({ id: 'job-1', state: 'running', revision: 2 });
-      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
-    });
-    await act(async () => {
-      receiveHint('question', 'thread-1');
-      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
-    });
-    expect(questions).toHaveBeenCalledTimes(1);
-
-    await act(async () => pendingJob.resolve(job({ revision: 2 })));
     expect(questions).toHaveBeenCalledTimes(2);
   });
 

@@ -241,4 +241,39 @@ describe('deferred native-question hints', () => {
       expect.objectContaining({ key: expect.stringContaining('request-after-second-hint') }),
     );
   });
+
+  it('coalesces genuine question hints during an active read into one refresh', async () => {
+    const slow = deferred<AgentQuestionsApi>();
+    questions.mockReturnValueOnce(slow.promise);
+    await mount();
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+
+    expect(questions).toHaveBeenCalledTimes(2);
+  });
+
+  it('drains a question hint after its pending job reconciliation succeeds', async () => {
+    await mount();
+    expect(questions).toHaveBeenCalledTimes(1);
+    const pendingJob = deferred<AgentJobApi>();
+    get.mockReturnValueOnce(pendingJob.promise);
+
+    await act(async () => {
+      receiveJobChange({ id: 'job-1', state: 'running', revision: 2 });
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    await act(async () => {
+      receiveHint('question', 'thread-1');
+      await vi.advanceTimersByTimeAsync(PUSH_BATCH_MS);
+    });
+    expect(questions).toHaveBeenCalledTimes(1);
+
+    await act(async () => pendingJob.resolve(job({ revision: 2 })));
+    expect(questions).toHaveBeenCalledTimes(2);
+  });
 });
