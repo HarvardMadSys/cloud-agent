@@ -2111,11 +2111,11 @@ describe('TaskComposer source-control onboarding', () => {
     expect(
       within(dialog).getByRole('link', { name: 'Configure repository access' }),
     ).toHaveAttribute('href', '/settings/integrations');
-    expect(within(dialog).getByRole('link', { name: 'Create new repository' })).toHaveAttribute(
+    expect(within(dialog).getByRole('link', { name: /^Create on GitHub/ })).toHaveAttribute(
       'href',
       'https://github.com/new',
     );
-    expect(within(dialog).getByRole('link', { name: 'Create new repository' })).toHaveAttribute(
+    expect(within(dialog).getByRole('link', { name: /^Create on GitHub/ })).toHaveAttribute(
       'target',
       '_blank',
     );

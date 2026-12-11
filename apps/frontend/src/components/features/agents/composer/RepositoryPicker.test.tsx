@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryPicker } from './RepositoryPicker';
 
@@ -57,6 +57,17 @@ describe('RepositoryPicker', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Configure repository access/ }));
     expect(onConfigure).toHaveBeenCalledTimes(1);
+  });
+
+  it('says its GitHub link leaves for GitHub, in a new tab', () => {
+    renderPicker({ onCreate: vi.fn() });
+    // Beside the in-app dialog's row, the link names where it creates one.
+    expect(screen.getByRole('button', { name: 'Create repository' })).toBeInTheDocument();
+    const github = screen.getByRole('link', { name: 'Create on GitHub (opens in a new tab)' });
+    expect(github).toHaveAttribute('href', 'https://github.com/new');
+    expect(github).toHaveAttribute('target', '_blank');
+    // The arrow the app's other outside links show; the words above say it aloud.
+    expect(within(github).getByText('↗')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('keeps Enter in the search as the first match and Escape with the trigger', () => {
