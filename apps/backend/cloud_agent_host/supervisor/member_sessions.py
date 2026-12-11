@@ -745,16 +745,19 @@ class MemberSessions:
     ) -> InputOutcome:
         """Answer the owner's current turn; never retain replies for another turn.
 
-        Keep the lifecycle lock through delivery so settlement, expiry, or a
-        replacement activation cannot invalidate the owner check before the
-        native transport sees the response. The driver's request id check
-        fences questions that have already completed within that same turn.
+        Claim under the lifecycle lock, then release it before native transport
+        I/O. The process-scoped writer fences delivery against replacement; an
+        in-flight write at activation end retires the process. The turn consumes
+        the request at claim time, fencing duplicate submissions while blocked.
         """
         with self._state.lock:
             turn = self._question_turn(thread_id, owner)
             if turn is None:
                 return InputOutcome(False, INPUT_TURN_ENDED)
-            return turn.answer_question(request_id, answers, reject=reject)
+            claim = turn.claim_question_answer(request_id, answers, reject=reject)
+            if isinstance(claim, InputOutcome):
+                return claim
+        return turn.deliver_question_answer(claim)
 
     def abort_turn(
         self,

@@ -341,6 +341,9 @@ class _ExitedProcess:
     def write_line(self, _text: str) -> None:
         """The initialize request goes nowhere."""
 
+    def kill(self) -> None:
+        """It has already exited."""
+
     def lines(self) -> Any:
         return iter(())
 
