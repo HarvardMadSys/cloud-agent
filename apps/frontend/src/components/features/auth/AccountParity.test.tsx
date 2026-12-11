@@ -286,6 +286,41 @@ describe('the accounts on this browser', () => {
     await waitFor(() => expect(api.switchAccount).toHaveBeenCalledWith('b'));
     expect(assign).toHaveBeenCalledWith('/');
   });
+  it('marks the account in use as signed out once its session has ended', async () => {
+    // Its session ended elsewhere (a password change, an expiry) while it was
+    // still this browser's active account: the row offers Sign in, so it must
+    // not also say the account is in use.
+    vi.mocked(api.listBrowserAccounts).mockResolvedValue({
+      active_account_id: 'a',
+      max_accounts: 5,
+      accounts: [
+        {
+          id: 'a',
+          label: 'a@example.edu',
+          user_name: null,
+          active: true,
+          signed_in: false,
+          agent_access: null,
+        },
+        {
+          id: 'b',
+          label: 'b@example.edu',
+          user_name: null,
+          active: false,
+          signed_in: true,
+          agent_access: true,
+        },
+      ],
+    });
+    render(<BrowserAccounts />);
+    const row = (await screen.findByText('a@example.edu')).closest('li')!;
+    expect(within(row).getByText('Signed out')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?add=1',
+    );
+    expect(screen.queryByText('In use')).toBeNull();
+  });
   it('reloads the list when another tab changes the accounts (review F10)', async () => {
     sync.handlers.length = 0;
     vi.mocked(api.listBrowserAccounts).mockResolvedValue({
