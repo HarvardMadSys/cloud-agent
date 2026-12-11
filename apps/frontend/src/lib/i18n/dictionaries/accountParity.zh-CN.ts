@@ -27,6 +27,10 @@ export const accountParityZh: Record<keyof typeof accountParityEn, string> = {
   'login.identifier': '邮箱或用户名',
   'login.setupRequired': '本部署还没有管理员。',
   'login.chooseAccount': '本浏览器上的账号',
+  'login.refused.credentials': '邮箱、用户名或密码不正确。',
+  'login.refused.tooMany': '尝试次数过多，请稍后再试。',
+  'login.refused.unverified': '邮箱尚未验证。请打开验证邮件中的链接。',
+  'login.refused.deleted': '此账号已被删除。',
 
   'phone.number': '手机号',
   'phone.code': '验证码',
