@@ -39,6 +39,7 @@ from cloud_agent.api._local_auth import (
     local_flows,
     local_session_user,
     mail_available,
+    refusal_response,
     require_json,
     signup_enabled,
     sms_sender,
@@ -358,11 +359,14 @@ async def sign_in(
     response: Response,
     _json: None = Depends(require_json),
     owners: Any = Depends(get_owner_directory),
-) -> SessionUserResponse:
+) -> SessionUserResponse | Response:
     """Check the password, add the account to this browser and set the cookie.
 
     The identifier is an email address or, for an account created without
-    one, its login name.
+    one, its login name. The right password for an account whose address is
+    not yet verified is refused with ``email_not_verified``, which also gives
+    the browser the account's sign-up cookie entry: the verification link
+    then opens in this browser without asking for the password again.
     """
     key = identifier_key(body.identifier)
     try:
@@ -398,11 +402,30 @@ async def sign_in(
             account_id=getattr(exc, "account_id", None),
             failure=FAILURE_REASONS[type(exc)],
         )
+        if isinstance(exc, EmailNotVerified) and exc.account_id:
+            return _unverified_refusal(request, exc, exc.account_id)
         raise
     await record_sign_in(
         request, method="password", identifier=key, account_id=signed_in.account.id, failure=None
     )
     return await signed_in_response(request, response, owners, signed_in)
+
+
+def _unverified_refusal(request: Request, refused: EmailNotVerified, account_id: str) -> Response:
+    """Refuse the right password for an unverified address, remembering this browser.
+
+    The refusal sends the owner to the verification link, and the password
+    just given is what that link asks for in a browser that did not sign the
+    account up (:func:`_confirm_link_follower`). So this browser gets the
+    account's sign-up cookie entry (:mod:`cloud_agent.accounts.signup_cookie`)
+    and the link, the one already mailed or one resent, opens here with
+    nothing more. A refused password remembers nothing.
+    """
+    answer = refusal_response(refused)
+    if answer is None:  # pragma: no cover - EmailNotVerified is one of the refusals
+        raise refused
+    remember_signup(answer, account_id, request.cookies)
+    return answer
 
 
 async def _confirm_link_follower(

@@ -192,10 +192,19 @@ class LocalAuthRoute(SensitiveRoute):
             )
             error = AgentConfigurationError()
             return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
-        for kind, (status, code, message) in _REFUSALS.items():
-            if isinstance(exc, kind):
-                return _envelope(status, code, message or str(exc))
-        return None
+        return refusal_response(exc)
+
+
+def refusal_response(exc: Exception) -> JSONResponse | None:
+    """The fixed answer to a flow's refusal, or ``None`` for any other exception.
+
+    For a route that answers a refusal itself, with a header of its own,
+    rather than raising it for :class:`LocalAuthRoute` to answer.
+    """
+    for kind, (status, code, message) in _REFUSALS.items():
+        if isinstance(exc, kind):
+            return _envelope(status, code, message or str(exc))
+    return None
 
 
 def _envelope(status: int, code: str, message: str) -> JSONResponse:
@@ -563,6 +572,7 @@ __all__ = [
     "local_flows",
     "local_session_user",
     "mail_available",
+    "refusal_response",
     "require_json",
     "signup_enabled",
     "sms_sender",

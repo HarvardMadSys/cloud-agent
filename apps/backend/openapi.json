@@ -52038,7 +52038,7 @@
     },
     "/v1/auth/login": {
       "post": {
-        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name.",
+        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name. The right password for an account whose address is\nnot yet verified is refused with ``email_not_verified``, which also gives\nthe browser the account's sign-up cookie entry: the verification link\nthen opens in this browser without asking for the password again.",
         "operationId": "sign_in_v1_auth_login_post",
         "requestBody": {
           "content": {

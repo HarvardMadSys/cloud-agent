@@ -34,17 +34,19 @@ function localizeStep(step: DemoStep, t: Translator): DemoStep {
   return { ...step, path, note, result: localizeResult(step.result, t) };
 }
 
+/** The text of each example that starts from a draft. */
+const DRAFTS: Partial<Record<DemoExample['id'], TranslationKey>> = {
+  agentability: 'landing.demo.agentability.draft',
+};
+
 function localizeExample(example: DemoExample, t: Translator): DemoExample {
-  const key =
-    example.agent === 'claude' ? 'example1' : example.agent === 'codex' ? 'example2' : 'example3';
-  // Only the second example starts from a draft.
-  const draft = key === 'example2' ? t('landing.demo.example2.draft') : undefined;
+  const draft = DRAFTS[example.id];
   return {
     ...example,
-    title: t(`landing.demo.${key}.title`),
-    prompt: t(`landing.demo.${key}.prompt`),
-    draft: example.draft && draft,
-    answer: t(`landing.demo.${key}.answer`),
+    title: t(`landing.demo.${example.id}.title`),
+    prompt: t(`landing.demo.${example.id}.prompt`),
+    draft: example.draft !== undefined && draft ? t(draft) : undefined,
+    answer: t(`landing.demo.${example.id}.answer`),
     steps: example.steps.map((step) => localizeStep(step, t)),
   };
 }

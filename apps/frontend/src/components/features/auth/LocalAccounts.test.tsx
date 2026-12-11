@@ -64,9 +64,10 @@ describe('independent account forms', () => {
     render(<MailTokenForm purpose="verify" />);
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Open this link in the browser you signed up or signed in with',
-    );
+    const asked = await screen.findByRole('alert');
+    expect(asked).toHaveTextContent('Enter the password you chose for this account');
+    expect(asked).toHaveTextContent('open the link in the email in the browser you signed up');
+    expect(asked).toHaveTextContent('the reset link works in any browser');
     expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
     expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
       'href',
