@@ -23,6 +23,7 @@ const view: WorkInsights = {
       title: 'Include a validation command',
       reason: 'Recent requests often need test fixes.',
       action: 'Add the expected test command to your next request.',
+      count: 2,
     },
   ],
 };
@@ -213,5 +214,54 @@ describe('homepage user insights', () => {
 
     rendered.rerender(panel({ view: { ...view, suggestions: [] }, onRetry }));
     expect(screen.getByText('当任务活动提供足够背景时，系统会生成建议。')).toBeVisible();
+  });
+});
+
+describe('the suggestions the server makes, in Chinese', () => {
+  // The server words them in English; the page words the ones it knows.
+  const known: WorkInsights = {
+    ...view,
+    suggestions: [
+      {
+        id: 'acceptance-checks',
+        title: 'Make success explicit',
+        reason: '1 recent change request did not include clear success checks.',
+        action: 'Include the expected behavior and one edge case in your next change request.',
+        count: 1,
+      },
+      {
+        id: 'review-scope',
+        title: 'Give reviews a clear scope',
+        reason: 'You requested reviews or audits in 3 recent messages.',
+        action: 'Name the files or pull request and the risks you want the review to examine.',
+        count: 3,
+      },
+    ],
+  };
+
+  it('gives each one its title, its count and its next step in Chinese', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(panel({ view: known }));
+
+    const region = screen.getByRole('region', { name: '下一次请求的改进建议' });
+    const card = (title: string) =>
+      within(region).getByRole('heading', { name: title }).closest('li')?.textContent;
+    expect(card('把成功标准说清楚')).toBe(
+      '把成功标准说清楚' +
+        '最近 1 个修改请求没有写清成功标准。' +
+        '在下一个修改请求里写明预期行为，以及一个边界情况。',
+    );
+    expect(card('明确审查范围')).toBe(
+      '明确审查范围' +
+        '你在最近 3 条消息中请求了审查或审计。' +
+        '写明要审查的文件或 PR，以及希望审查关注的风险。',
+    );
+  });
+
+  it('keeps the server’s words for one it does not know', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    render(panel());
+    expect(screen.getByRole('heading', { name: view.suggestions[0].title })).toBeVisible();
+    expect(screen.getByText(view.suggestions[0].reason)).toBeVisible();
   });
 });

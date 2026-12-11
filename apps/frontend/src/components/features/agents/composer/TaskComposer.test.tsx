@@ -150,6 +150,7 @@ function userProfile(overrides: Partial<WorkInsights> = {}): WorkInsights {
         title: 'Include success checks',
         reason: 'Recent requests could use a clearer definition of done.',
         action: 'Describe the result you expect and how to verify it.',
+        count: 2,
       },
     ],
     ...overrides,
@@ -632,14 +633,7 @@ describe('TaskComposer source-control onboarding', () => {
     const bobSignal = vi.mocked(getInsights).mock.calls[1][0]!;
 
     const carol = userProfile({
-      suggestions: [
-        {
-          id: 'carol',
-          title: 'Carol’s request guidance',
-          reason: 'Her recent work',
-          action: 'Add verification steps',
-        },
-      ],
+      suggestions: [{ ...alice.suggestions[0], id: 'carol', title: 'Carol’s request guidance' }],
     });
     vi.mocked(getInsights).mockResolvedValueOnce(carol);
     account.id = 'carol';
