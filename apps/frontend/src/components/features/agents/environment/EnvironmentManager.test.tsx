@@ -32,8 +32,7 @@ vi.mock('@/lib/api/environments', () => ({
   setEnvironmentDefault: vi.fn(),
 }));
 vi.mock('@/lib/api/teams', () => ({ listTeams: vi.fn() }));
-vi.mock('./EnvironmentDialog', async (actual) => ({
-  OwnerSelect: (await actual<typeof import('./EnvironmentDialog')>()).OwnerSelect,
+vi.mock('./EnvironmentDialog', () => ({
   EnvironmentDialog: ({
     initial,
     teams,
@@ -268,6 +267,41 @@ it('copies with one idempotency key per request and opens the copy', async () =>
   const [first, second] = vi.mocked(copyEnvironment).mock.calls;
   expect(first[4]).toBe(second[4]);
   expect(first.slice(0, 4)).toEqual(['env', 3, 'org/web', 'environment.copyName']);
+});
+
+it("gives focus to a copy's row once its editor closes, or else back to the row it came from", async () => {
+  const listed = await listEnvironments();
+  const copy = environment({ id: 'copy', name: 'Copied' });
+  render(<EnvironmentManager />);
+  await screen.findByText('org/web');
+  // Copy Development, as a keyboard user would, and close the copy's editor.
+  const copyDevelopment = async () => {
+    const menu = screen.getAllByRole('button', { name: 'environment.manageItem' })[1];
+    fireEvent.click(menu);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'environment.copy' }));
+    const confirm = screen.getByRole('button', { name: 'environment.copy' });
+    confirm.focus();
+    fireEvent.click(confirm);
+    const close = await screen.findByRole('button', { name: 'close editor' });
+    close.focus();
+    fireEvent.click(close);
+    return menu;
+  };
+
+  vi.mocked(copyEnvironment).mockResolvedValueOnce(copy);
+  vi.mocked(listEnvironments).mockResolvedValue({
+    ...listed,
+    environments: [...listed.environments, copy],
+  });
+  await copyDevelopment();
+  const row = screen.getByText('Copied').closest('li')!;
+  await waitFor(() => expect(within(row).getAllByRole('button')[0]).toHaveFocus());
+
+  // A copy the list does not show yet: focus goes back to the row it came from.
+  vi.mocked(copyEnvironment).mockResolvedValueOnce(environment({ id: 'other', name: 'Other' }));
+  vi.mocked(listEnvironments).mockResolvedValue(listed);
+  const menu = await copyDevelopment();
+  await waitFor(() => expect(menu).toHaveFocus());
 });
 
 it('shows which environments skip installation and lets the owner rebuild or delete', async () => {

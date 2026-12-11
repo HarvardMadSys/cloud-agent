@@ -152,7 +152,11 @@
     @apply min-h-8 min-w-8 p-1.5;
   }
 
+  /* A held button is marked aria-disabled while it cannot act, and fades as a
+     disabled one does. It is marked rather than disabled so that it keeps
+     focus: a browser takes focus from a disabled control. */
   .ui-button:disabled,
+  .ui-button-held[aria-disabled='true'],
   .ui-icon-button:disabled {
     @apply cursor-not-allowed opacity-50;
   }
@@ -200,6 +204,7 @@
   /* A filled button that cannot act yet goes neutral instead of fading: a
      half-transparent accent reads as a washed-out pink, not as "not yet". */
   .ui-button-primary:disabled,
+  .ui-button-primary.ui-button-held[aria-disabled='true'],
   .ui-button-danger:disabled {
     @apply bg-surface-hover text-muted opacity-100;
     background-image: none;

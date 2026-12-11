@@ -22,7 +22,8 @@ import {
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message } from '@/lib/i18n/translate';
-import { EnvironmentDialog, OwnerSelect } from './EnvironmentDialog';
+import { EnvironmentDialog } from './EnvironmentDialog';
+import { OwnerSelect } from './OwnerSelect';
 import {
   ACTIVE_STATES,
   Badge,
@@ -155,6 +156,20 @@ export function EnvironmentManager() {
   const [copyTeam, setCopyTeam] = useState('');
   const [teams, setTeams] = useState<EnvironmentTeam[]>([]);
   const copyRequest = useRef<{ fingerprint: string; key: string } | null>(null);
+  // A copy opens in the editor, and the button that made it is gone by then.
+  // Once the editor closes, focus goes to the copy's row, or else to the menu
+  // of the row it was copied from.
+  const copied = useRef<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    if (editing || !copied.current) return;
+    const row = (id: string) => document.querySelector(`[data-environment-row="${id}"]`);
+    const { from, to } = copied.current;
+    copied.current = null;
+    (
+      row(to)?.querySelector('button') ??
+      row(from)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
+    )?.focus();
+  }, [editing]);
   const [removing, setRemoving] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
   const [snapshotsEnabled, setSnapshotsEnabled] = useState(false);
@@ -295,7 +310,7 @@ export function EnvironmentManager() {
                 menu.push({ action: 'discard', label: t('environment.snapshot.delete') });
               if (editable) menu.push({ action: 'remove', label: t('environment.remove') });
               return (
-                <li key={item.id}>
+                <li key={item.id} data-environment-row={item.id}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                     <button
                       type="button"
@@ -481,6 +496,7 @@ export function EnvironmentManager() {
                                 copyRequest.current.key,
                                 copyTeam || null,
                               );
+                              copied.current = { from: copying.id!, to: copy.id! };
                               setCopying(null);
                               setEditing(copy);
                             })

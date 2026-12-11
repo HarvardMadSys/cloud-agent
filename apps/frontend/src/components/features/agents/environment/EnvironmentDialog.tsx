@@ -28,6 +28,7 @@ import { pollWhileVisible } from '@/lib/visiblePolling';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
+import { OwnerSelect } from './OwnerSelect';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -54,39 +55,6 @@ const runToWatch = (run: EnvironmentRun | null) =>
   run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
     ? run.id
     : null;
-
-/** Whose a new environment or copy is: yours, or a team's you own or administer. */
-export function OwnerSelect({
-  label,
-  teams,
-  value,
-  onChange,
-}: {
-  label: string;
-  teams: EnvironmentTeam[];
-  /** A team's id, or empty for your own. */
-  value: string;
-  onChange: (teamId: string) => void;
-}) {
-  const t = useT();
-  return (
-    <label className="space-y-1 text-sm">
-      <span className="text-muted">{label}</span>
-      <Select
-        className="ui-input block w-full"
-        value={value}
-        onValueChange={onChange}
-        options={[
-          { value: '', label: t('environment.ownerSelf') },
-          ...teams.map((team) => ({
-            value: team.id,
-            label: t('environment.ownerTeam', { team: team.name }),
-          })),
-        ]}
-      />
-    </label>
-  );
-}
 
 /**
  * Edit one environment, or the owner's global variables when `initial.repo`
@@ -150,6 +118,7 @@ export function EnvironmentDialog({
     ? ['variables', ...(value.id ? (['history'] as const) : [])]
     : ['variables', 'scripts', 'actions', 'test', ...(value.id ? (['history'] as const) : [])];
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
+  const importToggle = useRef<HTMLButtonElement>(null);
 
   function requestClose() {
     if (busy) return;
@@ -235,7 +204,11 @@ export function EnvironmentDialog({
   // Saves only what has not been saved: an unchanged environment is already
   // the version a test or an import should use.
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
+  // While one request is out, the controls that send another are marked
+  // aria-disabled, not disabled, and a press does nothing: a browser takes
+  // focus from a disabled control, and a keyboard user would lose their place.
   async function perform(action: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     setSaved(false);
@@ -283,6 +256,7 @@ export function EnvironmentDialog({
         ) : null}
         <div className="rounded-lg border border-border">
           <button
+            ref={importToggle}
             type="button"
             aria-expanded={importing}
             onClick={() => setImporting(!importing)}
@@ -344,8 +318,9 @@ export function EnvironmentDialog({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={busy || !dotenv.trim()}
-                  className="ui-button ui-button-secondary"
+                  disabled={!dotenv.trim()}
+                  aria-disabled={busy}
+                  className="ui-button ui-button-secondary ui-button-held"
                   onClick={() =>
                     void perform(async () => {
                       const current = global || value.id ? value : await save();
@@ -366,8 +341,9 @@ export function EnvironmentDialog({
                 {preview ? (
                   <button
                     type="button"
-                    disabled={busy || preview.some((item) => item.secret && !item.secret_allowed)}
-                    className="ui-button ui-button-primary"
+                    disabled={preview.some((item) => item.secret && !item.secret_allowed)}
+                    aria-disabled={busy}
+                    className="ui-button ui-button-primary ui-button-held"
                     onClick={() =>
                       void perform(async () => {
                         const current = await ensureSaved();
@@ -383,6 +359,8 @@ export function EnvironmentDialog({
                         setDotenv('');
                         setPreview(null);
                         setImporting(false);
+                        // This button closes with the import; its toggle stays.
+                        importToggle.current?.focus();
                       })
                     }
                   >
@@ -406,8 +384,9 @@ export function EnvironmentDialog({
               {key === 'setup_script' ? (
                 <button
                   type="button"
-                  className="ui-button ui-button-ghost text-xs"
-                  disabled={busy || !value.repo}
+                  className="ui-button ui-button-ghost ui-button-held text-xs"
+                  disabled={!value.repo}
+                  aria-disabled={busy}
                   onClick={() =>
                     void perform(async () => {
                       setSuggestions((await suggestEnvironmentScript(value.repo!)).suggestions);
@@ -574,8 +553,8 @@ export function EnvironmentDialog({
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          className="ui-button ui-button-primary"
-                          disabled={busy}
+                          className="ui-button ui-button-primary ui-button-held"
+                          aria-disabled={busy}
                           onClick={() =>
                             void perform(async () => {
                               adopt(
@@ -587,6 +566,8 @@ export function EnvironmentDialog({
                                 ),
                               );
                               setRestoring(null);
+                              // The history is read again, without this button.
+                              tabButtons.current.history?.focus();
                             })
                           }
                         >
@@ -802,19 +783,20 @@ export function EnvironmentDialog({
               {global ? null : (
                 <button
                   type="button"
-                  disabled={busy || testing}
-                  className="ui-button ui-button-secondary"
-                  onClick={() => void saveAndTest()}
+                  aria-disabled={busy || testing}
+                  className="ui-button ui-button-secondary ui-button-held"
+                  onClick={() => !testing && void saveAndTest()}
                 >
                   {t(dirty || isNew ? 'environment.saveAndTest' : 'environment.runTest')}
                 </button>
               )}
+              {/* Marked, not disabled, with nothing to save: it keeps focus once saved. */}
               {readOnly ? null : (
                 <button
                   type="button"
-                  disabled={busy || (!dirty && !isNew)}
-                  className="ui-button ui-button-primary"
-                  onClick={() => void perform(save)}
+                  aria-disabled={busy || (!dirty && !isNew)}
+                  className="ui-button ui-button-primary ui-button-held"
+                  onClick={() => (dirty || isNew) && void perform(save)}
                 >
                   {t('environment.save')}
                 </button>
