@@ -34,7 +34,12 @@ vi.mock('@/lib/api/agents', () => ({
   listAgentConversations: vi.fn(),
   listRepoBranches: vi.fn(),
 }));
-vi.mock('@/lib/api/attachments', () => ({ uploadAttachment: vi.fn(), deleteAttachment: vi.fn() }));
+vi.mock('@/lib/api/attachments', () => ({
+  uploadAttachment: vi.fn(),
+  // A promise, as the real one returns: the composer's unmount cleanup calls
+  // `.catch` on it for every attachment it uploaded but did not send.
+  deleteAttachment: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('@/lib/api/environments', () => ({
   listEnvironments: vi.fn(),
   getGlobalEnvironment: vi.fn(),
