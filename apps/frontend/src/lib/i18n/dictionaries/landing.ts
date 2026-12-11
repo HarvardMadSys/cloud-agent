@@ -123,6 +123,7 @@ export const landingEn = {
     'Create\u00a0an\u00a0account\u00a0→ get\u00a0approved\u00a0→ give\u00a0an\u00a0agent\u00a0a\u00a0task',
   'landing.closingStepsSignIn':
     'Sign\u00a0in\u00a0→ pick\u00a0an\u00a0agent\u00a0→ give\u00a0it\u00a0a\u00a0task',
+  'landing.acknowledgementsTitle': 'With thanks for the support of',
 
   'landing.demo.newTask': 'New task',
   'landing.demo.searchTasks': 'Search tasks',

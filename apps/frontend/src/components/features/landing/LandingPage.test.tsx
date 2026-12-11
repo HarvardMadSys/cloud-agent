@@ -127,6 +127,26 @@ describe('the signed-out home page', () => {
     expect(free).toHaveTextContent('Where the deployment provides models');
   });
 
+  it('thanks the organizations that support the project, each linked in a new tab', async () => {
+    render(<LandingPage />);
+    await advance(0);
+
+    const thanks = screen.getByRole('region', { name: 'With thanks for the support of' });
+    const supporters = {
+      'Harvard SEAS': 'https://seas.harvard.edu/',
+      NVIDIA: 'https://www.nvidia.com/',
+      Google: 'https://about.google/',
+      Lambda: 'https://lambda.ai/',
+    };
+    const links = within(thanks).getAllByRole('link');
+    expect(links.map((link) => link.textContent)).toEqual(Object.keys(supporters));
+    for (const [name, href] of Object.entries(supporters)) {
+      const link = within(thanks).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+  });
+
   it('leads with what agents learn and how you get better, then the sandbox, then what is free', async () => {
     render(<LandingPage />);
     await advance(0);
@@ -275,6 +295,7 @@ describe('the signed-out home page', () => {
       '五个 Agent，共用一份记忆。',
     );
     expect(screen.getByRole('region', { name: /沙箱免费/ })).toHaveTextContent('部署提供模型时');
+    expect(screen.getByRole('region', { name: '感谢以下机构的支持' })).toHaveTextContent('NVIDIA');
   });
 
   it('does not flash a Sign in hero CTA while account options are still loading', async () => {
