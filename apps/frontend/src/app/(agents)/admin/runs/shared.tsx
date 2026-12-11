@@ -16,7 +16,7 @@ export const INPUT = 'ui-input min-h-11 w-full placeholder:text-muted';
 
 export function AdminRequired() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
+    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         Admin access required
       </h1>

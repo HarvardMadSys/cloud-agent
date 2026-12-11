@@ -69,6 +69,7 @@ export function AdminNavigation({
       {current !== 'settings' && <AdminSetupNotice />}
       <nav
         ref={navigation}
+        lang="en"
         aria-label="Admin sections"
         className="mt-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-border"
       >

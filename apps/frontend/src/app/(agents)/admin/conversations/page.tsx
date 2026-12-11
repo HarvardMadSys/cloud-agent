@@ -188,7 +188,7 @@ function ConversationsList({
 
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1">
+    <div lang="en" className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Activity"

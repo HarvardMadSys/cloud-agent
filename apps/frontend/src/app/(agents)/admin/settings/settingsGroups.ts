@@ -4,6 +4,8 @@ import { applicationCategoryTab } from './settingsOrganization';
 export interface SettingsTab {
   id: string;
   label: string;
+  /** The label's language, where it is not the page's English. */
+  lang?: string;
 }
 
 /** A labelled run of settings tabs in the navigation. */

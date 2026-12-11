@@ -62,7 +62,7 @@ export function SettingsSectionNav({
             aria-labelledby={`admin-settings-group-${group.id}`}
             className="mt-1.5 flex flex-wrap gap-1 lg:flex-col"
           >
-            {group.tabs.map(({ id, label }) => {
+            {group.tabs.map(({ id, label, lang }) => {
               const index = tabs.findIndex((tab) => tab.id === id);
               const active = selected === id;
               return (
@@ -73,6 +73,7 @@ export function SettingsSectionNav({
                   }}
                   type="button"
                   role="tab"
+                  lang={lang}
                   id={`admin-settings-tab-${id}`}
                   aria-controls={`admin-settings-panel-${id}`}
                   aria-selected={active}
