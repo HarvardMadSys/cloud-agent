@@ -81,14 +81,17 @@ function sandbox(index: number, age = 5): AdminSandbox {
   };
 }
 
+/** Small pages keep a multi-page inventory cheap to render in jsdom. */
+const PAGE_SIZE = 2;
+
 function inventory(rows: AdminSandbox[]) {
   vi.mocked(getAdminSandboxes).mockImplementation(async ({ cursor } = {}) => {
     const offset = Number(cursor ?? 0);
     return {
-      sandboxes: rows.slice(offset, offset + 200),
+      sandboxes: rows.slice(offset, offset + PAGE_SIZE),
       observed_at: observedAt,
       total_count: rows.length,
-      next_cursor: offset + 200 < rows.length ? String(offset + 200) : null,
+      next_cursor: offset + PAGE_SIZE < rows.length ? String(offset + PAGE_SIZE) : null,
     };
   });
   vi.mocked(getAdminSandbox).mockResolvedValue({
@@ -122,9 +125,9 @@ afterEach(() => {
 });
 
 describe('sandbox inventory clock isolation', () => {
-  it('ticks ages without recomputing 400 rows, inventory selection, or fleet totals', async () => {
+  it('ticks ages without recomputing rows from every page, inventory selection, or fleet totals', async () => {
     let rowQuotaReads = 0;
-    const rows = Array.from({ length: 400 }, (_, index) => {
+    const rows = Array.from({ length: 2 * PAGE_SIZE }, (_, index) => {
       const row = sandbox(index);
       Object.defineProperty(row, 'cpu_limit', {
         get: () => {
@@ -136,8 +139,8 @@ describe('sandbox inventory clock isolation', () => {
     });
     inventory(rows);
     const view = await mount();
-    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(400);
-    expect(rowQuotaReads).toBeGreaterThanOrEqual(400);
+    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(rows.length);
+    expect(rowQuotaReads).toBeGreaterThanOrEqual(rows.length);
     const reads = rowQuotaReads;
     vi.mocked(summarizeSandboxes).mockClear();
     vi.mocked(selectSandboxes).mockClear();
@@ -151,8 +154,8 @@ describe('sandbox inventory clock isolation', () => {
     expect(summarizeSandboxes).not.toHaveBeenCalled();
     expect(selectSandboxes).not.toHaveBeenCalled();
     expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-    // Two pages of 200 are enough to show a tick reads no row again; the 2,000
-    // rows this used to draw took 20 s of jsdom on a modest machine.
+    // Two small pages show a tick reads no row again as well as hundreds of rows,
+    // which cost seconds of jsdom rendering.
   });
 
   it('updates totals only when retained samples cross their individual freshness deadlines', async () => {
