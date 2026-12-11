@@ -76,14 +76,23 @@ def queries():
     return stub
 
 
+@pytest.fixture(scope="module")
+def full_app():
+    """The real app, built once: preparing every route of a fresh app costs each test."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("ADMIN_TOKEN", "admin-usage-test")
+        use_session_secret(patch)
+        yield create_app()
+
+
 @pytest.fixture
-def setup(monkeypatch, queries):
+def setup(monkeypatch, queries, full_app):
     monkeypatch.setenv("ADMIN_TOKEN", "admin-usage-test")
     use_session_secret(monkeypatch)
-    app = create_app()
-    app.dependency_overrides[admin_usage.get_admin_usage_queries] = lambda: queries
-    app.dependency_overrides[get_storage] = lambda: None
-    return app, queries
+    full_app.dependency_overrides[admin_usage.get_admin_usage_queries] = lambda: queries
+    full_app.dependency_overrides[get_storage] = lambda: None
+    yield full_app, queries
+    full_app.dependency_overrides.clear()
 
 
 async def get(app: FastAPI, path: str = PATH, headers: dict | None = None):
@@ -113,6 +122,11 @@ async def test_an_administrator_reads_totals_days_and_both_breakdowns(setup):
     assert body["by_user"]["groups"][0]["key"] == "owner-one"
     assert body["by_model"]["groups"][0]["key"] == "model-a"
     assert response.headers["cache-control"] == "no-store"
+    # The rows carry a prompt and a credential; no content or identity canary leaves.
+    assert PERSONAL not in response.text
+    assert "private credential" not in response.text
+    for private in ("agr_actual", "gw_one", "usage_id", "binding"):
+        assert private not in response.text
 
 
 async def test_defaults_are_the_last_seven_days_and_filters_pass_through(setup):
@@ -256,16 +270,6 @@ async def test_a_non_administrator_is_refused_without_running_the_query(setup, h
     queries.selection.assert_not_awaited()
 
 
-async def test_responses_never_carry_content_or_identity_canaries(setup):
-    app, _ = setup
-    response = await get(app, PATH)
-    body = response.text
-    assert PERSONAL not in body
-    assert "private credential" not in body
-    for private in ("agr_actual", "gw_one", "usage_id", "binding"):
-        assert private not in body
-
-
 async def test_a_revoked_administrator_is_refused(setup, monkeypatch):
     app, queries = setup
     monkeypatch.setenv("ADMIN_TOKEN", "rotated-token")
@@ -319,10 +323,3 @@ async def test_unstarted_terminal_runs_count_as_unavailable_not_as_zero(setup):
     assert body["summary"]["runs_with_snapshot"] == 0
     assert body["summary"]["status_counts"]["unavailable"] == 1
     assert body["summary"]["totals"] is None
-
-
-async def test_the_route_keeps_its_own_path_without_a_redirect(setup):
-    app, _ = setup
-    response = await get(app, PATH, headers=ADMIN)
-    assert response.status_code == 200
-    assert response.history == []

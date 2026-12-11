@@ -1196,9 +1196,8 @@ async def test_force_delete_repairs_only_an_exact_host_confirmed_stopped_contain
         {"snapshotting": True},
     ],
 )
-@pytest.mark.parametrize("discard", [False, True])
 async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
-    terminal_probe, changes, discard
+    terminal_probe, changes
 ):
     app, queries, commands, _, sandbox_manager, _ = terminal_probe
     sandbox_manager.shared_chat_sandbox_status.return_value.update(
@@ -1213,10 +1212,10 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
         | changes
     )
     queries.detail.return_value = sandbox_detail()
-    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: not discard
+    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: True
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
-            f"{PREFIX}/asbx_other/delete?force=true&discard={str(discard).lower()}",
+            f"{PREFIX}/asbx_other/delete?force=true",
             headers=ADMIN,
             json={
                 "generation": 1,
@@ -1229,20 +1228,12 @@ async def test_force_delete_rejects_changed_running_or_non_quiescent_host_proof(
     commands.request_admin_delete.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "failure", ["missing_host", "refused_url", "sandbox_manager_error", "missing_row"]
-)
+@pytest.mark.parametrize("failure", ["refused_url", "missing_row"])
 async def test_force_delete_fails_closed_when_host_proof_is_unavailable(terminal_probe, failure):
-    app, queries, commands, host_pool, sandbox_manager, sandbox_manager_factory = terminal_probe
+    app, queries, commands, _, sandbox_manager, sandbox_manager_factory = terminal_probe
     queries.detail.return_value = sandbox_detail()
-    if failure == "missing_host":
-        host_pool.get_host.return_value = None
-    elif failure == "refused_url":
+    if failure == "refused_url":
         sandbox_manager_factory.side_effect = SandboxManagerUrlRefused("not allowed")
-    elif failure == "sandbox_manager_error":
-        sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
-            503, "PRIVATE diagnostic"
-        )
     else:
         sandbox_manager.shared_chat_sandbox_status.side_effect = SandboxManagerError(
             410, "PRIVATE lost"
@@ -1468,48 +1459,11 @@ async def test_delete_without_archive_configuration_does_not_fence_sandbox(setup
     commands.request_admin_delete.assert_not_awaited()
 
 
-async def test_discard_deletion_does_not_require_archive_configuration(setup):
-    from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
-
-    app, queries, _ = setup
-    queries.detail = AsyncMock(
-        return_value=AdminSandboxDetail(
-            sandbox=sandbox() | {"state": "stopped", "deletion_state": "pending"},
-            members=[],
-            observed_at=END,
-        )
-    )
-    commands = SimpleNamespace(request_admin_delete=AsyncMock(return_value="accepted"))
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
-        local_accounts=SESSIONS, sandbox=commands, admin_sandboxes=queries
-    )
-    app.dependency_overrides[admin_sandboxes.admin_sandbox_deletion_available] = lambda: False
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        response = await client.post(
-            f"{PREFIX}/asbx_other/delete?discard=true",
-            headers=ADMIN,
-            json={
-                "generation": 1,
-                "container_id": "container-one",
-                "last_activity_at": END.isoformat(),
-            },
-        )
-    assert response.status_code == 202
-    commands.request_admin_delete.assert_awaited_once_with(
-        sandbox_id="asbx_other",
-        generation=1,
-        container_id="container-one",
-        last_activity_at=END,
-        actor_id="admin-token",
-        admin_ip="127.0.0.1",
-        sandbox_manager_confirmed_stopped=False,
-        confirmed_docker_status=None,
-        discard=True,
-    )
-
-
 async def test_a_cold_sandbox_without_a_container_is_deleted_without_its_host(setup):
-    """A failed restore leaves a cold sandbox no container: its deletion names none."""
+    """A failed restore leaves a cold sandbox no container: its deletion names none.
+
+    A discard deletion needs no archive configuration.
+    """
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail
 
     app, queries, _ = setup

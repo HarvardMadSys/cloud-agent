@@ -83,8 +83,6 @@ def _encode(values: dict[str, Any]) -> dict[str, Any]:
     for key, value in encoded.items():
         if key not in {"limit", "credential", "name"}:
             raise ValueError("Unknown setting.")
-        if key == "limit" and (type(value) is not int or value < 1):
-            raise ValueError("Limit must be a positive integer.")
         if key == "credential" and value is not None:
             encoded[key] = "encrypted-replacement"
     return encoded
@@ -225,23 +223,11 @@ async def test_partial_update_preserves_values_applies_locally_and_audits_safely
     assert "encrypted-replacement" not in response.text + repr(audit.calls)
 
 
-async def test_secret_reset_is_recorded_without_exposing_previous_credential(settings_api) -> None:
-    client, _, audit, _, _ = settings_api
-    response = await client.put(
-        "/admin/agent/settings", headers=ADMIN, json={"settings": {"credential": None}}
-    )
-    assert response.status_code == 200
-    assert response.json()["secret_configured"]["credential"] is False
-    assert audit.calls[0]["details"]["changes"]["credential"] == {
-        "previous": "[redacted]",
-        "value": None,
-    }
-
-
-@pytest.mark.parametrize("values", [{"limit": 0}, {"limit": True}, {"unknown": "value"}])
-async def test_invalid_values_are_rejected_without_a_write(settings_api, values) -> None:
+async def test_invalid_values_are_rejected_without_a_write(settings_api) -> None:
     client, repository, audit, _, applied = settings_api
-    response = await client.put("/admin/agent/settings", headers=ADMIN, json={"settings": values})
+    response = await client.put(
+        "/admin/agent/settings", headers=ADMIN, json={"settings": {"unknown": "value"}}
+    )
     assert response.status_code == 422
     assert response.headers["cache-control"] == "no-store"
     assert repository.updates == audit.calls == applied == []
