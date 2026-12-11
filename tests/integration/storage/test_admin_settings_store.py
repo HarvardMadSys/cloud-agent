@@ -12,26 +12,23 @@ import pytest
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_revision_poll_returns_only_new_committed_snapshots(host_pool_store):
-    assert await host_pool_store.settings.read_settings(after_revision=-1) == (-1, {})
-    await host_pool_store.settings.seed_settings({"limit": 20})
-    assert await host_pool_store.settings.read_settings(after_revision=0) == (1, {"limit": 20})
-    assert await host_pool_store.settings.read_settings(after_revision=1) == (-1, {})
-    await host_pool_store.settings.update_settings({"limit": 21})
-    assert await host_pool_store.settings.read_settings(after_revision=1) == (2, {"limit": 21})
-    assert await host_pool_store.settings.read_settings(after_revision=3) == (-1, {})
-
-
-async def test_first_import_is_persisted_once_and_later_imports_preserve_admin_values(
+async def test_first_import_is_persisted_once_and_polls_return_only_new_committed_snapshots(
     host_pool_store,
 ):
-    assert await host_pool_store.settings.read_settings() == (-1, {})
-    assert await host_pool_store.settings.seed_settings({"limit": 20, "secret": "ciphertext"}) == (
+    store = host_pool_store.settings
+    assert await store.read_settings() == (-1, {})
+    assert await store.read_settings(after_revision=-1) == (-1, {})
+    assert await store.seed_settings({"limit": 20, "secret": "ciphertext"}) == (
         1,
         {"limit": 20, "secret": "ciphertext"},
     )
-    await host_pool_store.settings.update_settings({"limit": 7})
-    assert await host_pool_store.settings.seed_settings({"limit": 99, "secret": "other"}) == (
+    assert await store.read_settings(after_revision=0) == (1, {"limit": 20, "secret": "ciphertext"})
+    assert await store.read_settings(after_revision=1) == (-1, {})
+    await store.update_settings({"limit": 7})
+    assert await store.read_settings(after_revision=1) == (2, {"limit": 7, "secret": "ciphertext"})
+    assert await store.read_settings(after_revision=3) == (-1, {})
+    # A later import keeps the administrator's values.
+    assert await store.seed_settings({"limit": 99, "secret": "other"}) == (
         2,
         {"limit": 7, "secret": "ciphertext"},
     )

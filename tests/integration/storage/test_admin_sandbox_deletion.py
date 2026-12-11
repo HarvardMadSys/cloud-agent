@@ -15,7 +15,7 @@ from tests.support.sandbox_deletions import request_delete, worker_fence
 from tests.support.sandbox_restores import RESTORE_HOST as _RESTORE_HOST, enrol_host as _host
 from tests.support.usage import START
 
-from cloud_agent.storage.repositories.sandbox.admin_deletion import _DELETION_RETRY_EXHAUSTION_BATCH
+from cloud_agent.storage.repositories.sandbox import admin_deletion
 from cloud_agent.workers import sandbox_deletion
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -686,9 +686,18 @@ async def test_attempt_ledger_insert_timeout_does_not_rollback_or_strand_claim(
     assert reclaimed["deletion_attempt_number"] == 1
 
 
-async def test_attempt_ledger_finish_failure_does_not_rollback_deletion(ledger_db, ledger_store):
-    """A diagnostic write cannot undo an externally confirmed deletion."""
-    sandbox_id = "asbx_attempt_finish_telemetry_failure"
+@pytest.mark.parametrize(
+    ("fault", "statement"),
+    [
+        ("failure", "RAISE EXCEPTION 'injected telemetry finish failure'"),
+        ("timeout", "PERFORM pg_sleep(10)"),
+    ],
+)
+async def test_attempt_ledger_finish_fault_does_not_rollback_deletion(
+    ledger_db, ledger_store, fault, statement
+):
+    """A diagnostic write that fails or stalls cannot undo an externally confirmed deletion."""
+    sandbox_id = f"asbx_attempt_finish_telemetry_{fault}"
     await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
     assert await request_delete(ledger_store, sandbox_id) == "accepted"
     claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
@@ -696,13 +705,12 @@ async def test_attempt_ledger_finish_failure_does_not_rollback_deletion(ledger_d
     assert await checkpoint_archive(ledger_store, claim)
     async with ledger_db.acquire() as conn:
         await conn.execute(
-            """
-            CREATE OR REPLACE FUNCTION reject_deletion_attempt_ledger_finish()
+            f"""
+            CREATE OR REPLACE FUNCTION fault_deletion_attempt_ledger_finish()
             RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                IF OLD.sandbox_id = 'asbx_attempt_finish_telemetry_failure'
-                   AND NEW.outcome <> 'running' THEN
-                    RAISE EXCEPTION 'injected telemetry finish failure';
+                IF OLD.sandbox_id = '{sandbox_id}' AND NEW.outcome <> 'running' THEN
+                    {statement};
                 END IF;
                 RETURN NEW;
             END;
@@ -711,58 +719,9 @@ async def test_attempt_ledger_finish_failure_does_not_rollback_deletion(ledger_d
         )
         await conn.execute(
             """
-            CREATE TRIGGER reject_deletion_attempt_ledger_finish
+            CREATE TRIGGER fault_deletion_attempt_ledger_finish
             BEFORE UPDATE ON agent_sandbox_deletion_attempts
-            FOR EACH ROW EXECUTE FUNCTION reject_deletion_attempt_ledger_finish()
-            """
-        )
-    try:
-        assert await ledger_store.sandbox.complete_admin_sandbox_deletion(
-            **worker_fence(claim),
-            attempt_correlation_id=claim["deletion_attempt_correlation_id"],
-        )
-        detail = await ledger_store.admin_sandboxes.detail(sandbox_id)
-        assert detail is not None and detail.sandbox.deletion_state == "deleted"
-        assert detail.sandbox.deletion_archive_key == ARCHIVE_URI
-        assert detail.sandbox.deletion_sha256 == DIGEST
-        assert detail.sandbox.deletion_size_bytes == 4096
-        assert detail.deletion_attempts[0].outcome == "running"
-    finally:
-        async with ledger_db.acquire() as conn:
-            await conn.execute(
-                "DROP TRIGGER IF EXISTS reject_deletion_attempt_ledger_finish "
-                "ON agent_sandbox_deletion_attempts"
-            )
-            await conn.execute("DROP FUNCTION IF EXISTS reject_deletion_attempt_ledger_finish()")
-
-
-async def test_attempt_ledger_finish_timeout_does_not_rollback_deletion(ledger_db, ledger_store):
-    sandbox_id = "asbx_attempt_finish_telemetry_timeout"
-    await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
-    assert await request_delete(ledger_store, sandbox_id) == "accepted"
-    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
-    assert claim is not None
-    assert await checkpoint_archive(ledger_store, claim)
-    async with ledger_db.acquire() as conn:
-        await conn.execute(
-            """
-            CREATE OR REPLACE FUNCTION stall_deletion_attempt_ledger_finish()
-            RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                IF OLD.sandbox_id = 'asbx_attempt_finish_telemetry_timeout'
-                   AND NEW.outcome <> 'running' THEN
-                    PERFORM pg_sleep(10);
-                END IF;
-                RETURN NEW;
-            END;
-            $$
-            """
-        )
-        await conn.execute(
-            """
-            CREATE TRIGGER stall_deletion_attempt_ledger_finish
-            BEFORE UPDATE ON agent_sandbox_deletion_attempts
-            FOR EACH ROW EXECUTE FUNCTION stall_deletion_attempt_ledger_finish()
+            FOR EACH ROW EXECUTE FUNCTION fault_deletion_attempt_ledger_finish()
             """
         )
     try:
@@ -780,10 +739,10 @@ async def test_attempt_ledger_finish_timeout_does_not_rollback_deletion(ledger_d
     finally:
         async with ledger_db.acquire() as conn:
             await conn.execute(
-                "DROP TRIGGER IF EXISTS stall_deletion_attempt_ledger_finish "
+                "DROP TRIGGER IF EXISTS fault_deletion_attempt_ledger_finish "
                 "ON agent_sandbox_deletion_attempts"
             )
-            await conn.execute("DROP FUNCTION IF EXISTS stall_deletion_attempt_ledger_finish()")
+            await conn.execute("DROP FUNCTION IF EXISTS fault_deletion_attempt_ledger_finish()")
 
 
 async def test_uncertain_host_abort_retries_cleanup_only_and_keeps_original_key(
@@ -1167,11 +1126,12 @@ async def test_expired_final_attempt_marks_budget_exhausted_without_reclaiming(
 
 
 async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicate_audit(
-    ledger_db, ledger_store
+    ledger_db, ledger_store, monkeypatch
 ):
-    exhausted_ids = [
-        f"asbx_retry_sweep_{index:03d}" for index in range(_DELETION_RETRY_EXHAUSTION_BATCH + 3)
-    ]
+    # A small batch bounds the sweep exactly as the production size does, with fewer groups.
+    batch = 3
+    monkeypatch.setattr(admin_deletion, "_DELETION_RETRY_EXHAUSTION_BATCH", batch)
+    exhausted_ids = [f"asbx_retry_sweep_{index:03d}" for index in range(batch + 3)]
     eligible_id = "asbx_retry_sweep_eligible"
     for sandbox_id in [*exhausted_ids, eligible_id]:
         await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
@@ -1239,21 +1199,19 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
                     "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                     exhausted_ids,
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH
+                == batch
             )
             selected = await conn.fetch(
                 "SELECT id FROM agent_sandboxes "
                 "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                 exhausted_ids,
             )
-            assert {row["id"] for row in selected} == set(
-                exhausted_ids[-_DELETION_RETRY_EXHAUSTION_BATCH:]
-            )
+            assert {row["id"] for row in selected} == set(exhausted_ids[-batch:])
             assert (
                 await conn.fetchval(
                     "SELECT COUNT(*) FROM agent_admin_audit_outcomes WHERE outcome='failed'"
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH
+                == batch
             )
             assert (
                 await conn.fetchval(
@@ -1270,7 +1228,7 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
             )
             await conn.execute("DROP FUNCTION IF EXISTS stall_retry_exhaustion_attempt_update()")
 
-    remaining_ids = set(exhausted_ids[:-_DELETION_RETRY_EXHAUSTION_BATCH])
+    remaining_ids = set(exhausted_ids[:-batch])
     assert len(remaining_ids) == 3
     locked_id = min(remaining_ids)
     async with ledger_db.acquire() as lock_conn, lock_conn.transaction():
@@ -1292,7 +1250,7 @@ async def test_retry_exhaustion_is_batched_and_concurrent_passes_do_not_duplicat
                     "WHERE id=ANY($1::text[]) AND deletion_retry_exhausted_at IS NOT NULL",
                     exhausted_ids,
                 )
-                == _DELETION_RETRY_EXHAUSTION_BATCH + 2
+                == batch + 2
             )
     assert await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600) is None
     async with ledger_db.acquire() as conn:
