@@ -511,6 +511,15 @@ describe('AgentsLayout mobile task list', () => {
     await waitFor(() => expect(workspace).toHaveFocus());
   });
 
+  it('keeps the skip link padded when focus shows it', () => {
+    renderLayout();
+    const skip = screen.getByRole('link', { name: 'Skip to workspace' });
+    // Tailwind's `not-sr-only` shows the link and also resets its padding, so
+    // padding given without the focus variant never shows (it read as text
+    // with a ring hugging it, over the app's name).
+    expect(skip).toHaveClass('sr-only', 'focus:not-sr-only', 'focus:px-4', 'focus:py-3');
+  });
+
   it('starts with the composer visible and the task list closed on a narrow screen', () => {
     renderLayout();
 
