@@ -99,7 +99,7 @@ describe('the signed-out home page', () => {
     );
   });
 
-  it('thanks the organizations that support the project, each linked in a new tab', async () => {
+  it('thanks the organizations that support the project by logo, each linked in a new tab', async () => {
     render(<LandingPage />);
     await advance(0);
 
@@ -116,6 +116,8 @@ describe('the signed-out home page', () => {
       const link = within(thanks).getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
       expect(link).toHaveAttribute('target', '_blank');
+      // The logo is what shows; the name is for screen readers.
+      expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     }
   });
 

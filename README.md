@@ -217,10 +217,17 @@ vulnerabilities privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Acknowledgements
 
-We thank the [Harvard John A. Paulson School of Engineering and Applied
-Sciences (SEAS)](https://seas.harvard.edu), [NVIDIA](https://www.nvidia.com),
-[Google](https://about.google), and [Lambda](https://lambda.ai) for their
-support of this project.
+We thank these organizations for their support of this project:
+
+<p align="center">
+  <a href="https://seas.harvard.edu"><img src=".github/readme/supporters/seas.svg" height="44" alt="Harvard John A. Paulson School of Engineering and Applied Sciences (SEAS)"></a>
+  &emsp;&emsp;
+  <a href="https://www.nvidia.com"><img src=".github/readme/supporters/nvidia.svg" height="44" alt="NVIDIA"></a>
+  &emsp;&emsp;
+  <a href="https://about.google"><img src=".github/readme/supporters/google.svg" height="44" alt="Google"></a>
+  &emsp;&emsp;
+  <a href="https://lambda.ai"><img src=".github/readme/supporters/lambda.svg" height="44" alt="Lambda"></a>
+</p>
 
 ## License
 
