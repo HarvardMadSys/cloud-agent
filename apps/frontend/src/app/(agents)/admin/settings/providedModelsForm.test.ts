@@ -54,6 +54,12 @@ describe('the provided connection form', () => {
     expect(providedKeyRequired(saved, { ...unchanged, base_url: `${saved.base_url}/` })).toBe(
       false,
     );
+    const shouted = saved.base_url.replace(
+      'https://api.example.com',
+      'HTTPS://API.Example.com:443',
+    );
+    expect(providedKeyRequired(saved, { ...unchanged, base_url: shouted })).toBe(false);
+    expect(providedChanges(saved, { ...unchanged, base_url: shouted })).toEqual({});
     const moved = { ...unchanged, base_url: 'https://other.example.com/v1' };
     expect(providedKeyRequired(saved, moved)).toBe(true);
     expect(providedFieldProblems(moved, providedKeyRequired(saved, moved))).toEqual({

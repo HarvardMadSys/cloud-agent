@@ -71,9 +71,21 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
+/**
+ * A typed Base URL as the server saves it (`clean_base_url`): its scheme and
+ * host in lower case, without the default port and trailing slashes, and its
+ * path as typed, whose case is the provider's. One the server refuses is kept
+ * as typed, less its trailing slashes.
+ */
+function savedBaseUrl(typed: string): string {
+  const parts = /^https:\/\/([^/?#@:]+)(?::(\d*))?(\/[^?#]*)?$/i.exec(typed);
+  if (!parts || (parts[2] && Number(parts[2]) !== 443)) return typed.replace(/\/+$/, '');
+  return `https://${parts[1].toLowerCase()}${(parts[3] ?? '').replace(/\/+$/, '')}`;
+}
+
+/** Whether a typed Base URL is the saved one, however it was written. */
 export function sameBaseUrl(typed: string, stored: string): boolean {
-  // The server drops trailing slashes; the same address typed with one is unchanged.
-  return typed.replace(/\/+$/, '') === stored;
+  return savedBaseUrl(typed) === stored;
 }
 
 /**
