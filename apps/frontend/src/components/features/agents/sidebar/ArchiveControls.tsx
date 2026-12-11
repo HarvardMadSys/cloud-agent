@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { AGENT_SESSION_SELECTION_LIMIT } from '@/lib/api/agents';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson/40 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -175,6 +176,11 @@ export function ArchiveProjectMenu({
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** A count in its string for one, or for any other number: the translator has no plural rules. */
+function counted(t: Translator, count: number, one: TranslationKey, other: TranslationKey) {
+  return t(count === 1 ? one : other, { count });
+}
+
 export function ArchiveDeleteDialog({
   count,
   skipped,
@@ -291,7 +297,9 @@ export function ArchiveDeleteDialog({
             )}
           </p>
           <p className="break-words font-medium text-gray-700 dark:text-gray-200">{scope}</p>
-          {skipped > 0 ? <p>{t('archive.deleteSkipped', { count: skipped })}</p> : null}
+          {skipped > 0 ? (
+            <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
+          ) : null}
           {limitExceeded ? (
             <p className="text-red-600 dark:text-red-300">
               {t('archive.bulkLimit', { count: AGENT_SESSION_SELECTION_LIMIT })}
@@ -307,7 +315,7 @@ export function ArchiveDeleteDialog({
             ))}
             {count > titles.length ? (
               <li className="text-gray-500 dark:text-gray-400">
-                {t('archive.andMore', { count: count - titles.length })}
+                {counted(t, count - titles.length, 'archive.andMoreOne', 'archive.andMore')}
               </li>
             ) : null}
           </ul>
