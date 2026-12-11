@@ -223,6 +223,15 @@ def test_host_drain_contract_publishes_the_required_epoch_cas(served: dict[str, 
     assert acquire["properties"]["expected_fence_epoch"]["format"] == "uuid"
 
 
+def test_the_archive_bucket_field_says_the_bucket_is_set_once(served: dict[str, Any]) -> None:
+    """A client reading the field learns that a bucket change is refused, not lossy."""
+    schema = served["components"]["schemas"]["SetSandboxArchiveSettingsRequest"]
+    description = schema["properties"]["s3_uri"]["description"]
+
+    assert "The bucket is set once" in description
+    assert "(409, archive_bucket_locked)" in description
+
+
 def test_the_served_openapi_is_the_committed_contract(served: dict[str, Any]) -> None:
     """A shape change is a deliberate edit to the contract file, not a drift."""
     committed = json.loads(CONTRACT_FILE.read_text())

@@ -126,8 +126,10 @@ class SetSandboxArchiveSettingsRequest(BaseModel):
         max_length=128,
         description=(
             "s3://<bucket>/cloud-agent/sandbox. Omit it to keep the stored destination. "
-            "Checkpoints and environment snapshots are read back by object version, "
-            "so those stored in a previous bucket are not restored after a change."
+            "The bucket is set once: checkpoints and environment snapshots are read back "
+            "by object version from the bucket the policy names, so a change is refused "
+            "(409, archive_bucket_locked) while the bucket holds one that may still be read "
+            "back or deleted. Moving a deployment to another bucket is not supported."
         ),
     )
     region: str = Field("", max_length=128)
