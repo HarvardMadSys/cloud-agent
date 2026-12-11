@@ -1,7 +1,5 @@
 'use client';
 
-import type { Ref } from 'react';
-
 export function SettingsPage({
   title,
   description,
@@ -11,7 +9,7 @@ export function SettingsPage({
   title: string;
   description: string;
   /** For a page that gives its heading focus, as once a failed read is retried. */
-  headingRef?: Ref<HTMLHeadingElement>;
+  headingRef?: React.Ref<HTMLHeadingElement>;
   children: React.ReactNode;
 }) {
   return (
