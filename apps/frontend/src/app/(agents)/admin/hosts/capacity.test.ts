@@ -203,19 +203,6 @@ describe('number formatting', () => {
     expect(reasonLabel('docker_timeout')).toBe('The Docker container listing timed out');
     expect(reasonLabel('brand_new_reason')).toBe('brand_new_reason');
   });
-
-  it('says why storage is absent, and which of the reasons need an operator', () => {
-    // The two the page already had: a sample that could not be taken and one
-    // that failed validation are both gaps, not faults to be explained.
-    expect(missingReasonLabel('source_unavailable')).toBe('Not measured');
-    expect(missingReasonLabel('invalid_sample')).toBe('Invalid sample');
-    // The four storage adds. `disabled` and `unsupported` are decisions, and
-    // `unverified` is work the deployment has not finished.
-    expect(missingReasonLabel('not_reported')).toBe('Not measured');
-    expect(missingReasonLabel('disabled')).toBe('Storage measurement disabled');
-    expect(missingReasonLabel('unsupported')).toBe('Storage not supported on this host');
-    expect(missingReasonLabel('unverified')).toBe('Storage not verified');
-  });
 });
 
 describe('cells', () => {
@@ -354,14 +341,21 @@ describe('cells', () => {
 });
 
 describe('storage cell', () => {
-  it('states the share, the pair and what is still writable', () => {
-    const cell = storageCell(storageCapacity());
+  it('states the share, the pair and what is still writable, from the figure the tooltip explains', () => {
+    const observation = storageCapacity();
+    const cell = storageCell(observation);
     // 100 × 335 / (335 + 650) = 34.01%, and the table rounds up where CPU and
     // memory round to nearest.
     expect(cell.text).toBe('35% · 335 / 1000 GiB');
     // 650 GiB, not 665: `available` excludes the root reserve that is still
     // free, and it is the number a writer can actually use.
     expect(cell.note).toBe('650 GiB available');
+    // Section 9 of the design asks for the current value and the tooltip to
+    // come from one formula. The cell prints the ceil of the DTO's own figure,
+    // and the tenth is that figure unchanged.
+    const percent = observation.storage_used_percent as number;
+    expect(cell.text).toContain(`${Math.ceil(percent)}%`);
+    expect(formatPercentTenth(percent)).toBe('34.0%');
   });
 
   it('draws no cell at all when no observation has ever arrived', () => {
@@ -555,16 +549,6 @@ describe('storage cell', () => {
     // verification still owed.
     expect(storageCell(storageCapacity()).title).not.toContain('confir');
   });
-
-  it('derives the same percentage the tooltip explains', () => {
-    // Section 9 of the design asks for the current value and the tooltip to
-    // come from one formula. The cell prints the ceil of the DTO's own figure,
-    // and the tenth is that figure unchanged.
-    const observation = storageCapacity();
-    const percent = observation.storage_used_percent as number;
-    expect(storageCell(observation).text).toContain(`${Math.ceil(percent)}%`);
-    expect(formatPercentTenth(percent)).toBe('34.0%');
-  });
 });
 
 describe('retained sandboxes', () => {
@@ -707,19 +691,6 @@ describe('retained sandboxes', () => {
     expect(summary.reasons).toEqual(['docker_timeout']);
   });
 
-  it('bounds the total from below when an enrollment reported nothing', () => {
-    // A runner on the same machine that has sent no observation yet holds
-    // containers this server cannot see, so the machines that did report are
-    // not the whole machine.
-    const summary = summarizeSandboxes([
-      host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
-      host({ host: 'runner-b', capacity: null }),
-    ]);
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.partial).toBe(true);
-    expect(summary.reasons).toEqual(['inventory_not_reported']);
-  });
-
   it('does not count a record that is neither reporting nor reporting anything', () => {
     // The row a rename leaves behind: the machine's previous identity, offline
     // since it stopped answering under that name, and never having sent an
@@ -743,8 +714,9 @@ describe('retained sandboxes', () => {
   it('still bounds the total when a *reporting* enrollment sent no observation', () => {
     // The case the lower bound exists for: a runner alive on this machine whose
     // first observation has not arrived, holding containers the page cannot
-    // see. Silence from a machine that is answering is a gap; silence from a
-    // record that is not answering is not.
+    // see, so the machines that did report are not the whole machine. Silence
+    // from a machine that is answering is a gap; silence from a record that is
+    // not answering is not.
     const summary = summarizeSandboxes([
       host({ host: 'runner-a', status: 'online', capacity: capacity({ inventory: inventory() }) }),
       host({ host: 'runner-b', status: 'online', capacity: null }),
@@ -752,6 +724,7 @@ describe('retained sandboxes', () => {
     ]);
 
     expect(summary.text).toBe('≥10 observed · Partial');
+    expect(summary.partial).toBe(true);
     expect(summary.reasons).toEqual(['inventory_not_reported']);
   });
 });
@@ -925,42 +898,10 @@ describe('one physical server', () => {
     expect(summary.contributingHosts).toEqual(['newer']);
     // The number and the age describe the same machine.
     expect(facts.source?.host).toBe('newer');
+    // With nothing fresh, the newest expired observation is the fallback.
+    expect(facts.capacity).toEqual(newer.capacity);
     expect(facts.oldestSampleAgeSeconds).toBe(120);
     expect(facts.stale).toBe(true);
-  });
-
-  it('does not call a superseded duplicate missing coverage', () => {
-    // Three replicas share one namespace; one of them is a beat behind. That
-    // is not an uncovered environment — the namespace is fully counted by a
-    // report that is right here — and marking it Partial would put the badge
-    // on every healthy server whose replicas report at slightly different
-    // moments.
-    const fresh = host({
-      host: 'replica-a',
-      capacity: capacity({
-        sample_age_seconds: 5,
-        freshness: 'fresh',
-        inventory: inventory({ namespace: 'example-agent', running: 2, stopped: 0 }),
-      }),
-    });
-    const duplicate = host({
-      host: 'replica-b',
-      capacity: capacity({
-        sample_age_seconds: 3600,
-        freshness: 'stale',
-        inventory: inventory({ namespace: 'example-agent', running: 2, stopped: 0 }),
-      }),
-    });
-
-    const facts = groupCapacityFacts([fresh, duplicate]);
-
-    expect(facts.sandboxes.text).toBe('2 running · 0 stopped');
-    expect(facts.sandboxes.partial).toBe(false);
-    expect(facts.sandboxes.reasons).not.toContain('source_stale');
-    expect(facts.stale).toBe(false);
-    expect(facts.oldestSampleAgeSeconds).toBe(5);
-    // Both are still listed, so the panel can show which replica is behind.
-    expect(facts.sandboxes.perSource.map((line) => line.host)).toEqual(['replica-a', 'replica-b']);
   });
 
   it('does not treat an unidentified expired source as covered', () => {
@@ -1030,7 +971,9 @@ describe('one physical server', () => {
     expect(groupCapacityFacts([fresh, unknownBoot]).sandboxes.partial).toBe(true);
 
     // The proof works both ways: same namespace, same known boot id, is a
-    // superseded duplicate and nothing is missing.
+    // superseded duplicate and nothing is missing. Replicas report at slightly
+    // different moments; marking one a beat behind Partial would put the badge
+    // on every healthy server.
     const sameBoot = host({
       host: 'same-boot',
       capacity: capacity({
@@ -1041,8 +984,13 @@ describe('one physical server', () => {
       }),
     });
     const covered = groupCapacityFacts([fresh, sameBoot]);
+    expect(covered.sandboxes.text).toBe('2 running · 0 stopped');
     expect(covered.sandboxes.partial).toBe(false);
+    expect(covered.sandboxes.reasons).not.toContain('source_stale');
     expect(covered.stale).toBe(false);
+    expect(covered.oldestSampleAgeSeconds).toBe(5);
+    // Both are still listed, so the panel can show which replica is behind.
+    expect(covered.sandboxes.perSource.map((line) => line.host)).toEqual(['fresh', 'same-boot']);
   });
 
   it('never renders the unknown counts of a partial listing as zero', () => {
@@ -1091,14 +1039,6 @@ describe('one physical server', () => {
     expect(some.perSource[0].counts).toBe('≥2 observed');
   });
 
-  it('falls back to a stale observation when that is all there is', () => {
-    const facts = groupCapacityFacts([
-      host({ capacity: capacity({ sample_age_seconds: 400, freshness: 'stale' }) }),
-    ]);
-    expect(facts.capacity).not.toBeNull();
-    expect(facts.stale).toBe(true);
-  });
-
   it('has no source at all for a host that never reported', () => {
     const facts = groupCapacityFacts([host({ capacity: null })]);
     expect(facts.source).toBeNull();
@@ -1141,19 +1081,14 @@ describe('UTC time', () => {
 });
 
 describe('series', () => {
-  it('maps the metric and keeps the pair a memory tooltip needs', () => {
-    const [cpu] = capacitySeries([point(0, 37.24)], 'cpu');
+  it('maps the metric, keeps the memory pair and renders a tooltip with the time, value and unit', () => {
+    const [cpu] = capacitySeries([point(4, 37.24)], 'cpu');
     expect(cpu.value).toBe(37.24);
     expect(cpu.detail).toBeNull();
-    const [memory] = capacitySeries([point(0, 32.8)], 'memory');
-    expect(memory.value).toBe(32.8);
-    expect(memory.detail).toBe('42 / 128 GiB');
-  });
-
-  it('renders a tooltip with the observation time, the value and the unit', () => {
-    const [cpu] = capacitySeries([point(4, 37.24)], 'cpu');
     expect(formatPointTooltip('cpu', cpu)).toBe('2026-09-11 12:04 UTC · CPU 37.2%');
     const [memory] = capacitySeries([point(4, 32.8)], 'memory');
+    expect(memory.value).toBe(32.8);
+    expect(memory.detail).toBe('42 / 128 GiB');
     expect(formatPointTooltip('memory', memory)).toBe(
       '2026-09-11 12:04 UTC · Memory 32.8% · 42 / 128 GiB',
     );

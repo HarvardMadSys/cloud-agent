@@ -249,41 +249,6 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByText(/Lease rotation is not available/)).toBeInTheDocument();
   });
 
-  it('lists modern nodes with more than 20 total, including no free nodes, and pins one without dropping other bindings', async () => {
-    const current = autoscaling();
-    current.policy.configuration.bindings = {
-      phystype: 'm510',
-      dataMount: '/mydata',
-    };
-    vi.mocked(api.getCloudLabAutoscaling).mockResolvedValue(current);
-
-    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
-
-    expect(await screen.findByText('c6620 · 54 free of 132')).toBeInTheDocument();
-    expect(screen.getByText('c6525-25g · 0 free of 144')).toBeInTheDocument();
-    expect(screen.getByText(/more than 20 total/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Preferred node types (top to bottom)')).toHaveValue(
-      'r6615\nc6620\nr650\nr6525\nc6525-100g\nc6525-25g',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Use c6620' }));
-
-    const bindings = screen.getByLabelText('Profile parameters (JSON object)');
-    expect(JSON.parse(String((bindings as HTMLTextAreaElement).value))).toEqual({
-      phystype: 'c6620',
-      dataMount: '/mydata',
-    });
-    expect(screen.getByRole('button', { name: 'Use c6620' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
-    await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
-    expect(
-      vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0].policy.configuration.bindings,
-    ).toEqual({ phystype: 'c6620', dataMount: '/mydata' });
-  });
-
   it('saves the preferred list in order independently of current free inventory', async () => {
     render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
 
@@ -302,7 +267,7 @@ describe('CloudLab auto-scaling panel', () => {
     });
   });
 
-  it('pins and restores ordered preferences using the configured profile parameter', async () => {
+  it('lists modern nodes with more than 20 total, including no free nodes, pins one with the configured profile parameter without dropping other bindings, and restores ordered preferences', async () => {
     const current = autoscaling();
     current.policy.configuration.node_type_binding = 'hardware';
     current.policy.configuration.bindings = {
@@ -314,7 +279,13 @@ describe('CloudLab auto-scaling panel', () => {
 
     render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Use c6620' }));
+    expect(await screen.findByText('c6620 · 54 free of 132')).toBeInTheDocument();
+    expect(screen.getByText('c6525-25g · 0 free of 144')).toBeInTheDocument();
+    expect(screen.getByText(/more than 20 total/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Preferred node types (top to bottom)')).toHaveValue(
+      'r6615\nc6620\nr650\nr6525\nc6525-100g\nc6525-25g',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Use c6620' }));
     const bindings = screen.getByLabelText(
       'Profile parameters (JSON object)',
     ) as HTMLTextAreaElement;
@@ -323,6 +294,18 @@ describe('CloudLab auto-scaling panel', () => {
       phystype: 'legacy',
       dataMount: '/mydata',
     });
+    expect(screen.getByRole('button', { name: 'Use c6620' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    // The pinned binding is what is saved.
+    fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
+    await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
+    expect(
+      vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0].policy.configuration.bindings,
+    ).toEqual({ hardware: 'c6620', phystype: 'legacy', dataMount: '/mydata' });
+    expect(await screen.findByRole('status')).toHaveTextContent('settings saved');
 
     fireEvent.click(screen.getByRole('button', { name: 'Use ordered preferences' }));
     expect(JSON.parse(bindings.value)).toEqual({ phystype: 'legacy', dataMount: '/mydata' });
@@ -332,9 +315,9 @@ describe('CloudLab auto-scaling panel', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
 
-    await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.updateCloudLabAutoscaling).toHaveBeenCalledTimes(2));
     expect(
-      vi.mocked(api.updateCloudLabAutoscaling).mock.calls[0][0].policy.configuration,
+      vi.mocked(api.updateCloudLabAutoscaling).mock.calls[1][0].policy.configuration,
     ).toMatchObject({
       node_types: ['r6615', 'c6620', 'r650', 'r6525', 'c6525-100g', 'c6525-25g'],
       node_type_binding: 'hardware',
