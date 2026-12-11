@@ -88,10 +88,10 @@ describe('the signed-out home page', () => {
     expect(course).toHaveAttribute('href', 'https://cs2680.com');
     expect(course).toHaveAttribute('target', '_blank');
     expect(course.closest('p')).toHaveTextContent(
-      'your portrait teaches you to direct them better, with lessons from Harvard CS2680.',
+      'your portrait helps you ask better, with lessons from Harvard CS2680.',
     );
     expect(within(hero).getByRole('link', { name: 'Sign up' })).toHaveAccessibleDescription(
-      'An admin reviews access after sign-up.',
+      'After you sign up, an admin reviews your request.',
     );
     const nav = screen.getByRole('navigation', { name: 'Account' });
     expect(within(nav).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
@@ -109,11 +109,11 @@ describe('the signed-out home page', () => {
 
     const memory = screen.getByRole('region', { name: /Say it once/ });
     expect(memory).toHaveTextContent('01 / Auto-memory');
-    for (const name of ['Memory it manages itself', 'Your memories, in every request'])
+    for (const name of ['Memory that looks after itself', 'Your memories, in every request'])
       expect(within(memory).getByRole('heading', { level: 3, name })).toBeInTheDocument();
     const agentability = screen.getByRole('region', { name: /directing agents/ });
     expect(agentability).toHaveTextContent('02 / Agentability');
-    for (const name of ['A portrait to improve your agentability', 'A draft becomes a full prompt'])
+    for (const name of ['A portrait that coaches you', 'A draft becomes a full prompt'])
       expect(within(agentability).getByRole('heading', { level: 3, name })).toBeInTheDocument();
     // The portrait's lessons come from the course the hero credits.
     expect(agentability).toHaveTextContent('Drawing on lessons from Harvard CS2680');
@@ -468,12 +468,10 @@ describe('the signed-out home page', () => {
         .map((button) => button.getAttribute('aria-pressed')),
     ).toEqual(['true', 'false']);
     const agentability = within(features).getByRole('button', { name: 'Agentability' });
-    expect(agentability).toHaveAccessibleDescription(
-      'Your portrait tells you what your requests miss.',
-    );
+    expect(agentability).toHaveAccessibleDescription('See what your requests keep leaving out.');
     const giveTask = () => screen.getByRole('button', { name: /Give it a task/ });
     expect(giveTask()).toHaveAccessibleName(
-      /Give it a task\s*The task states a rule: run make check before every commit\./,
+      /Give it a task\s*The task includes a rule: run make check before every commit\./,
     );
 
     fireEvent.click(agentability);
@@ -484,7 +482,7 @@ describe('the signed-out home page', () => {
     );
     // The memory Claude Code saved in the first example, followed on another agent.
     expect(screen.getByRole('button', { name: /Follow the work/ })).toHaveAccessibleName(
-      /OpenCode runs make check unasked: the rule Claude Code saved applies to every agent\./,
+      /OpenCode runs make check without being asked, because the rule Claude Code saved applies to every agent\./,
     );
     await advance(stageDuration(EXAMPLES[1], 0) + 500);
     expect(message()).toHaveTextContent(EXAMPLES[1].prompt, { normalizeWhitespace: false });

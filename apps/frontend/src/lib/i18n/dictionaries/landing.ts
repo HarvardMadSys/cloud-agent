@@ -10,14 +10,14 @@ export const landingEn = {
   'landing.nav': 'Account',
   'landing.signIn': 'Sign in',
   'landing.signUp': 'Sign up',
-  'landing.signupHint': 'An admin reviews access after sign-up.',
+  'landing.signupHint': 'After you sign up, an admin reviews your request.',
   'landing.kicker': 'A cloud workspace for coding agents',
   'landing.titleLead': 'Agents learn.',
   'landing.titleAccent': 'So do you.',
   // One sentence around a link to the course: before it, the link, after it.
   // Each part carries its own spacing, since Chinese puts none around the link.
   'landing.ledeBefore':
-    'Give coding agents tasks in a cloud sandbox. They save what they learn as memories, and your portrait teaches you to direct them better, with lessons from ',
+    'Give coding agents real tasks in a cloud sandbox. They remember what you teach them, and your portrait helps you ask better, with lessons from ',
   'landing.ledeLink': 'Harvard CS2680',
   'landing.ledeAfter': '.',
   'landing.seeItWork': 'See it work',
@@ -29,25 +29,25 @@ export const landingEn = {
   'landing.featureMemory': 'Auto-memory',
   'landing.featureMemoryDetail': 'Say a rule once. Every later task follows it.',
   'landing.featureAgentability': 'Agentability',
-  'landing.featureAgentabilityDetail': 'Your portrait tells you what your requests miss.',
+  'landing.featureAgentabilityDetail': 'See what your requests keep leaving out.',
   'landing.demoLabel':
     'The Cloud Agent workspace: a task list, a conversation with the agent, and the changes it made',
   'landing.agentsLabel': 'Supported agents',
   'landing.agentsTitle': 'Five agents. One memory.',
   'landing.agentsDetail':
-    'Real CLIs, with their own tools and sessions. A rule one saves, all five follow.',
+    'The real CLIs, each with its own tools and sessions. Teach one a rule and the other four pick it up too.',
   'landing.continueEyebrow': 'Start from anywhere',
   'landing.continueTitleLead': 'Close the tab.',
   'landing.continueTitleTail': 'Keep the sandbox.',
   'landing.continueLede':
-    'Each conversation keeps its own sandbox: the workspace, what you installed and the agent’s own session. No timeout deletes it, so you can come back days later, from any device, and carry on.',
+    'Every conversation gets its own sandbox, and it sticks around: your files, whatever you installed and the agent’s session. Nothing times out, so you can come back days later, from any device, and pick up where you left off.',
   'landing.continueModes': 'Follow up or fork',
   'landing.followUp': 'Follow up',
   'landing.fork': 'Explore in parallel',
   'landing.followNote':
-    'Files, installed dependencies and the native agent session stay with the conversation. No need to explain it all again.',
+    'Your files, installed dependencies and the agent’s own session are all still there. You don’t have to explain everything again.',
   'landing.forkNote':
-    'Fork opens a second conversation in the same workspace. Each has its own agent; the files and Git repo are shared, not copied.',
+    'Start a second conversation in the same workspace. Each one gets its own agent, but they work on the same files and Git repo rather than copies.',
   'landing.workspaceKept': 'sandbox kept',
   'landing.firstTask': 'The first task',
   'landing.firstTaskText': 'Add regression tests for CSV exports.',
@@ -64,10 +64,10 @@ export const landingEn = {
   'landing.learnTitleLead': 'Say it once.',
   'landing.learnTitleTail': 'It remembers.',
   'landing.learnLede':
-    'Agents save your rules as memories and keep them current. Every later task starts with them, whichever of the five agents runs it.',
-  'landing.learnMemory': 'Memory it manages itself',
+    'Tell an agent how you like things done and it saves that as a memory, then keeps it up to date. Every task after that starts with your memories, whichever of the five agents picks it up.',
+  'landing.learnMemory': 'Memory that looks after itself',
   'landing.learnMemoryDetail':
-    'As you work, agents save lasting rules, update them instead of adding near-duplicates, and retire the least recently used when space runs out. You can edit, delete or restore any of them.',
+    'As you work, agents note the rules worth keeping. When a rule changes they update it instead of piling up near-duplicates, and when space runs low they archive the ones used least recently. You can edit, delete or restore any of them yourself.',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnMemoryRule2': 'Reply in Chinese',
   'landing.learnMemoryRule3': 'Use pnpm, not npm',
@@ -75,12 +75,12 @@ export const landingEn = {
   'landing.learnMemoryArchived': 'archived',
   'landing.learnContext': 'Your memories, in every request',
   'landing.learnContextDetail':
-    'When a task starts on an agent with memory, the repository’s memories and yours go ahead of your request, so a short request arrives complete. Your request always wins over a memory.',
+    'On an agent with memory, each task starts with your memories and the repository’s, placed ahead of your request, so even a one-line ask comes with the full picture. If your request says otherwise, your request wins.',
   'landing.learnContextMemory': 'memory',
   'landing.learnContextRequest': 'request',
   'landing.learnRewrite': 'A draft becomes a full prompt',
   'landing.learnRewriteDetail':
-    'Rewrite prompt turns a short draft into a prompt with the objective, requirements and success criteria, without inventing facts. You review it before it runs.',
+    'Rewrite prompt expands a quick draft into a proper prompt, with an objective, requirements and success criteria, and it won’t make up facts to fill the gaps. You read it over before anything runs.',
   'landing.learnPromptDraft': 'add csv export tests',
   'landing.learnPromptRewrite': 'Rewrite prompt',
   'landing.learnPromptObjective': 'Objective',
@@ -88,10 +88,10 @@ export const landingEn = {
   'landing.agentabilityTitleLead': 'Get better at',
   'landing.agentabilityTitleTail': 'directing agents.',
   'landing.agentabilityLede':
-    'Agents do their best work on complete requests. Drawing on lessons from Harvard CS2680, your portrait shows what yours leave out.',
-  'landing.learnPortrait': 'A portrait to improve your agentability',
+    'Agents do their best work when you give them the whole picture. Drawing on lessons from Harvard CS2680, your portrait points out what your requests tend to leave out.',
+  'landing.learnPortrait': 'A portrait that coaches you',
   'landing.learnPortraitDetail':
-    'Your homepage portrait shows the areas you work in. Feedback on your recent requests says what to add next time, such as a success check or steps to reproduce a failure.',
+    'The portrait on your homepage shows the kinds of work you do most. It also reads your recent requests and suggests what to add next time, like a way to check success or the steps to reproduce a bug.',
   'landing.learnPortraitArea1': 'Testing',
   'landing.learnPortraitArea2': 'Backend and APIs',
   'landing.learnPortraitTip': 'Make success explicit',
@@ -100,10 +100,10 @@ export const landingEn = {
   'landing.freeTitleLead': 'Free sandboxes.',
   'landing.freeTitleTail': 'Free LLM inference.',
   'landing.freeLede':
-    'Bring a browser and a repository. The deployment brings the sandbox and, where it provides models, the inference too.',
+    'All you need is a browser and a repository. The deployment supplies the sandbox, and if it offers models, the inference too.',
   'landing.freeSandbox': 'No machine to set up',
   'landing.freeSandboxDetail':
-    'Tasks run in a sandbox on the deployment’s servers, with your repository checked out. There is nothing to install, rent or keep running.',
+    'Tasks run in a sandbox on the deployment’s servers, with your repository already checked out. There’s nothing to install, rent or babysit.',
   'landing.freeSandboxReady': 'sandbox ready',
   'landing.freeSandboxHost': 'Runs on',
   'landing.freeSandboxHostValue': 'the deployment’s servers',
@@ -111,7 +111,7 @@ export const landingEn = {
   'landing.freeSandboxCostValue': 'free',
   'landing.freeModel': 'No API key needed',
   'landing.freeModelDetail':
-    'Where the deployment provides models, your tasks run on them at no cost. Add your own key whenever you want another model.',
+    'Where the deployment provides models, your tasks can use them for free. Want a different model? Add your own key any time.',
   'landing.freeModelPick': 'Pick a model',
   'landing.freeModelProvided': 'Provided by the deployment',
   'landing.freeModelFree': 'free',
@@ -167,7 +167,7 @@ export const landingEn = {
     'Add tests for the CSV export, including empty files. Always run make check before you commit.',
   'landing.demo.memory.answer':
     'An empty file dropped the header row. Fixed in `csv.ts`, and `make check` passes. I saved your rule as a memory for later tasks.',
-  'landing.demo.memory.caption1': 'The task states a rule: run make check before every commit.',
+  'landing.demo.memory.caption1': 'The task includes a rule: run make check before every commit.',
   'landing.demo.memory.caption2': 'It saves the rule as a memory, then follows it.',
   'landing.demo.memory.caption3':
     'Review the diff and open a draft PR. Later tasks follow the rule too.',
@@ -181,7 +181,7 @@ export const landingEn = {
     'Your portrait’s tip asks for a success check. Rewrite prompt adds it to the draft.',
   // Names the agents the two examples run on (`demoScript.ts`).
   'landing.demo.agentability.caption2':
-    'OpenCode runs make check unasked: the rule Claude Code saved applies to every agent.',
+    'OpenCode runs make check without being asked, because the rule Claude Code saved applies to every agent.',
   'landing.demo.agentability.caption3':
-    'The tests prove the success check the rewritten prompt asked for.',
+    'The tests confirm the success check that the rewritten prompt asked for.',
 } as const;
