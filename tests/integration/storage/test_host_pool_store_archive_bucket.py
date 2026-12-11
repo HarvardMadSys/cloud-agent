@@ -1,8 +1,7 @@
 """The archive policy keeps another bucket in PostgreSQL, stores no default, and sets it once.
 
-The bucket can change only while nothing read back from it is stored there,
-and, for an enabled policy in another bucket, while every host can archive
-there (#1014).
+The bucket can change only while nothing read back from it is stored there
+(#1014).
 """
 
 from __future__ import annotations
@@ -14,10 +13,7 @@ from tests.support.admin_sandboxes import seed
 from tests.support.host_pool import archive_settings as _archive_settings
 
 from cloud_agent.domain.errors import Refused
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-    SANDBOX_ARCHIVE_S3_URI,
-)
+from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_S3_URI
 
 if TYPE_CHECKING:
     from typing import Any
@@ -150,36 +146,17 @@ async def test_the_bucket_stays_while_an_environment_snapshot_is_stored(
         assert moved is not None and moved["s3_uri"] == _OTHER
 
 
-async def test_an_enabled_bucket_change_waits_for_every_host_to_archive_there(
-    host_pool_db, hosts
-):
-    """An older host is sent no enabled policy in another bucket, and keeps archiving.
+async def test_no_host_holds_back_a_bucket_change(host_pool_db, hosts):
+    """Every host is sent the policy as it is saved, so none keeps the bucket.
 
-    A disabled policy still reaches it, in the default bucket, and so does the
-    default; a removed host is not counted.
+    Whatever a host advertises, archives enabled in another bucket save at once.
     """
     assert await _save(hosts, 0) is not None
     await hosts.register_host(
-        host="runner-old", credential_hash="old-hash", capabilities=["shared-sandbox-v1"]
+        host="runner-a", credential_hash="a-hash", capabilities=["shared-sandbox-v1"]
     )
-    await hosts.register_host(
-        host="runner-new",
-        credential_hash="new-hash",
-        capabilities=["shared-sandbox-v1", SANDBOX_ARCHIVE_DESTINATION_CAPABILITY],
-    )
+    await hosts.register_host(host="runner-b", credential_hash="b-hash")
 
-    message = await _refused(hosts, 1, s3_uri=_OTHER)
-    assert "runner-old cannot archive to another bucket" in message
-    assert "runner-new" not in message
-
-    disabled = await _save(hosts, 1, s3_uri=_OTHER, enabled=False)
-    assert disabled is not None and disabled["revision"] == 2
-    back = await _save(hosts, 2, s3_uri=SANDBOX_ARCHIVE_S3_URI)
-    assert back is not None and back["revision"] == 3
-
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_runner_hosts SET status = 'disabled' WHERE host = 'runner-old'"
-        )
-    moved = await _save(hosts, 3, s3_uri=_OTHER)
-    assert moved is not None and moved["s3_uri"] == _OTHER
+    moved = await _save(hosts, 1, s3_uri=_OTHER)
+    assert moved is not None
+    assert (moved["enabled"], moved["s3_uri"], moved["revision"]) == (True, _OTHER, 2)

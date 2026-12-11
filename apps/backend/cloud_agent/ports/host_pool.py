@@ -539,9 +539,7 @@ class HostPoolRepository(Protocol):
 
         The bucket is set once. A change raises ``Refused`` (``conflict``,
         ``archive_bucket_locked``) while a live group's checkpoint or an
-        environment snapshot that is offered or being built exists, and, for
-        an enabled policy in a bucket other than the default, while a host
-        that is not removed lacks ``sandbox-archive-destination-v1``.
+        environment snapshot that is offered or being built exists.
         """
         ...
 
