@@ -1,9 +1,10 @@
 'use client';
 
 // The pieces every card of the Usage page is built from: the card, a metric
-// tile, a load error, and the one range control the history and the context
-// insights share.
+// tile, a load error, the one range control the history and the context
+// insights share, and where focus goes once a list's Show more is gone.
 
+import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
@@ -78,6 +79,27 @@ export function Tile({ label, value, detail }: { label: string; value: string; d
       {detail ? <dd className="mt-0.5 truncate text-xs text-muted">{detail}</dd> : null}
     </div>
   );
+}
+
+/**
+ * Focus for a list read a page at a time. Its Show more is marked
+ * aria-disabled while a page is read, not disabled, so it keeps focus: a
+ * browser takes focus from a disabled button. When the last page is read,
+ * Show more goes with it, and focus moves to the first row that page added:
+ * pass that row's `data-row` to the function returned here. Rows take focus by
+ * script only (tabIndex -1). Focus the owner moved elsewhere meanwhile stays.
+ */
+export function useFocusAdded(list: RefObject<HTMLElement>) {
+  const [added, setAdded] = useState<string | null>(null);
+  useEffect(() => {
+    if (added === null) return;
+    setAdded(null);
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const rows = list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [];
+    [...rows].find((row) => row.dataset.row === added)?.focus();
+  }, [added, list]);
+  return setAdded;
 }
 
 /** A failed read, from `errorKey`, in the language on screen. */

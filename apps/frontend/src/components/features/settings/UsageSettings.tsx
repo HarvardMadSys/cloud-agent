@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
-import { Card, LoadError, RangeSelect, Tile, errorKey } from './UsageParts';
+import { Card, LoadError, RangeSelect, Tile, errorKey, useFocusAdded } from './UsageParts';
 import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
 
 /** Hosts sample every 15 seconds; reading faster shows nothing new. */
@@ -109,6 +109,8 @@ function Containers() {
   // more" must not replace the longer list that followed it.
   const latest = useRef(0);
   const shown = useRef(PAGE);
+  const rowList = useRef<HTMLUListElement>(null);
+  const focusAdded = useFocusAdded(rowList);
 
   const refresh = useCallback(
     async ({ quiet = false }: { quiet?: boolean } = {}) => {
@@ -173,6 +175,7 @@ function Containers() {
         return next;
       });
       setCursor(page.next_cursor);
+      if (!page.next_cursor) focusAdded(page.containers[0]?.id ?? null);
     } catch (cause) {
       if (request === latest.current) setError(errorKey(cause));
     } finally {
@@ -223,7 +226,7 @@ function Containers() {
       {containers.length === 0 ? (
         <p className="mt-3 text-sm text-muted">{t('settings.usage.empty')}</p>
       ) : (
-        <ul className="mt-3 divide-y divide-border rounded-lg border border-border">
+        <ul ref={rowList} className="mt-3 divide-y divide-border rounded-lg border border-border">
           {containers.map((container) => (
             <ContainerRow key={container.id} container={container} nowMs={nowMs} />
           ))}
@@ -233,8 +236,8 @@ function Containers() {
         <button
           type="button"
           onClick={() => void showMore()}
-          disabled={loadingMore}
-          className="ui-button ui-button-secondary mt-3 min-h-11 disabled:opacity-60"
+          aria-disabled={loadingMore}
+          className="ui-button ui-button-secondary mt-3 min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         >
           {t(loadingMore ? 'settings.usage.loadingMore' : 'settings.usage.showMore', {
             count: list.total_count - containers.length,
@@ -262,7 +265,11 @@ function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: 
     });
   }
   return (
-    <li className="flex flex-col gap-1.5 px-3 py-2.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <li
+      tabIndex={-1}
+      data-row={container.id}
+      className="flex flex-col gap-1.5 px-3 py-2.5 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+    >
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted">
