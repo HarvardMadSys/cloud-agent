@@ -2206,7 +2206,7 @@ async def test_public_catalog_snapshot_uses_settings_and_database_generation_fen
     catalog = PostgresMcpCatalogRepository(mcp_pool)
     async with catalog.read_mcp_catalog() as stored:
         assert stored is None
-    stale_source = await catalog.begin_mcp_catalog_sync()
+    stale_scan = await catalog.begin_mcp_catalog_sync()
     async with mcp_pool.acquire() as conn:
         await conn.execute(
             """UPDATE agent_settings
@@ -2217,13 +2217,13 @@ async def test_public_catalog_snapshot_uses_settings_and_database_generation_fen
         )
     older_scan = await catalog.begin_mcp_catalog_sync()
     newer_scan = await catalog.begin_mcp_catalog_sync()
-    saved = await catalog.save_mcp_catalog('[{"name":"com.example/new"}]', newer_scan)
+    saved = await catalog.save_mcp_catalog([['{"name":"com.example/new"}']], newer_scan)
     assert saved.saved_at is not None
-    rejected_older = await catalog.save_mcp_catalog('[{"name":"com.example/older"}]', older_scan)
+    rejected_older = await catalog.save_mcp_catalog([['{"name":"com.example/older"}']], older_scan)
     assert rejected_older.saved_at is None
     assert rejected_older.registry_url == new_url
     assert rejected_older.settings_revision == newer_scan.settings_revision
-    rejected_stale = await catalog.save_mcp_catalog('[{"name":"com.example/stale"}]', stale_source)
+    rejected_stale = await catalog.save_mcp_catalog([['{"name":"com.example/stale"}']], stale_scan)
     assert rejected_stale.saved_at is None
     assert rejected_stale.registry_url == new_url
     assert rejected_stale.settings_revision == newer_scan.settings_revision

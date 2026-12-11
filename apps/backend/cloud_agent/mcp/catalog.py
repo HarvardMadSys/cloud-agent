@@ -51,14 +51,19 @@ _RECOMMENDED = (
 )
 _RECOMMENDED_RANK = {name: index for index, name in enumerate(_RECOMMENDED)}
 # What one scan may hold and read before it gives up, so that a Registry which
-# never stops paging, or lists absurd entries, cannot exhaust this process.
-# On 2026-12-10 the public Registry listed 86,227 active servers in 876 pages,
-# 66 MiB as a scan counts them, and each bound admits about three times that.
-# It grows by thousands of servers a week, so expect to raise them again; the
-# saved directory is one jsonb value, which Postgres caps at 256 MiB.
-_MAX_CHECKPOINT_ENTRIES = 300_000
-_MAX_CHECKPOINT_BYTES = 192 * 1024 * 1024
-_MAX_PAGES = 3_000
+# never stops paging, or lists absurd entries, cannot exhaust this process: twice
+# the directory the scan would replace, as a scan counts it, so the bounds grow
+# with the Registry (_CatalogFetchCheckpoint). A first scan has nothing saved to
+# compare with, and stops at these floors instead. On 2026-12-10 the public
+# Registry listed 86,227 active servers in 876 pages, 66 MiB as a scan counts
+# them, and it was growing by 7,000 to 10,000 servers a week. The floors admit
+# about fifteen times that directory, which takes two to three years at that pace.
+_MAX_CHECKPOINT_ENTRIES = 1_500_000
+_MAX_CHECKPOINT_BYTES = 1024 * 1024 * 1024
+_MAX_PAGES = 30_000
+# The pages a scan may read for each entry it may hold: a page lists up to 100
+# records, and half of them may be ones the directory leaves out.
+_ENTRIES_PER_PAGE = 50
 _MAX_CURSOR_BYTES = 16 * 1024
 _ENTRY_MEMORY_OVERHEAD = 256
 _CURSOR_MEMORY_OVERHEAD = 64
@@ -72,8 +77,10 @@ _MAX_SERVER_PACKAGES = 256
 _MAX_CONFIGURATIONS_PER_ENTRY = 128
 _MAX_CONFIGURATION_BYTES = 64 * 1024
 _MAX_ENTRY_CONFIGURATION_BYTES = 1024 * 1024
-# Entries written into a save's document between yields to the event loop.
+# What a save writes in one round trip: this many entries, or fewer once their
+# JSON reaches _BATCH_BYTES.
 _BATCH = 4096
+_BATCH_BYTES = 8 * 1024 * 1024
 
 
 # One validated entry as a scan keeps it: its compact JSON, its search text,
@@ -167,6 +174,10 @@ class _CatalogFetchCheckpoint:
 
     registry_url: str
     sync: McpCatalogSync | None = None
+    # The directory this scan would replace: its entries, and its bytes as a
+    # scan counts them. The scan may hold twice that, and the floors at least.
+    saved_entries: int = 0
+    saved_bytes: int = 0
     entries: _ScannedEntries = field(default_factory=_ScannedEntries)
     cursors: set[str] = field(default_factory=set)
     entry_bytes: int = 0
@@ -175,6 +186,21 @@ class _CatalogFetchCheckpoint:
     pages: int = 0
     # The whole directory, in order, once the last page is checkpointed.
     complete: CatalogEntries | None = None
+
+    @property
+    def max_entries(self) -> int:
+        """How many entries this scan may hold."""
+        return max(_MAX_CHECKPOINT_ENTRIES, 2 * self.saved_entries)
+
+    @property
+    def max_bytes(self) -> int:
+        """How many bytes, as a scan counts them, this scan may hold."""
+        return max(_MAX_CHECKPOINT_BYTES, 2 * self.saved_bytes)
+
+    @property
+    def max_pages(self) -> int:
+        """How many pages this scan may read."""
+        return max(_MAX_PAGES, 2 * self.saved_entries // _ENTRIES_PER_PAGE)
 
     def restart(self) -> None:
         """Discard a cursor the Registry has proved cannot be continued."""
@@ -598,7 +624,7 @@ def _checkpoint_page(
             raise ValueError("Registry cursor exceeded size limit")
         encoded_cursor_bytes = len(cursor.encode())
         cursor_bytes += encoded_cursor_bytes + _CURSOR_MEMORY_OVERHEAD
-    if entry_count > _MAX_CHECKPOINT_ENTRIES or entry_bytes + cursor_bytes > _MAX_CHECKPOINT_BYTES:
+    if entry_count > state.max_entries or entry_bytes + cursor_bytes > state.max_bytes:
         state.restart()
         raise ValueError("Registry checkpoint exceeded size limit")
     for name, scanned in page_entries.items():
@@ -660,6 +686,7 @@ def _page_entries(
     page_entries: dict[str, _Scanned] = {}
     page_sizes: dict[str, int] = {}
     page_bytes = 0
+    max_entries, max_bytes = state.max_entries, state.max_bytes
     for record in records:
         if not isinstance(record, Mapping):
             continue
@@ -671,8 +698,8 @@ def _page_entries(
             next_page_bytes = page_bytes + size - page_sizes.get(name, 0)
             next_page_count = len(page_entries) + (name not in page_entries)
             if (
-                len(state.entries) + next_page_count > _MAX_CHECKPOINT_ENTRIES
-                or state.entry_bytes + state.cursor_bytes + next_page_bytes > _MAX_CHECKPOINT_BYTES
+                len(state.entries) + next_page_count > max_entries
+                or state.entry_bytes + state.cursor_bytes + next_page_bytes > max_bytes
             ):
                 state.restart()
                 raise ValueError("Registry checkpoint exceeded size limit")
@@ -681,6 +708,16 @@ def _page_entries(
             page_sizes[name] = size
             page_bytes = next_page_bytes
     return page_entries, page_sizes
+
+
+class _ScanUnfinished(TimeoutError):
+    """A scan ran out of time after reading further: the next attempt reads on from there.
+
+    The refresh timeout bounds one attempt, and a directory that takes longer
+    to read than that is read in several. Counted as a failure, each attempt
+    after the first would wait longer than the last, so a directory that grows
+    past one attempt would be refreshed less and less often.
+    """
 
 
 async def fetch_catalog(
@@ -701,27 +738,33 @@ async def fetch_catalog(
         raise ValueError("MCP Registry changed during directory sync")
     if state.complete is not None:
         return state.complete
-    async with asyncio.timeout(number_setting("mcp_catalog_sync_timeout_s")):
-        while state.pages < _MAX_PAGES:
-            page = await _read_page(client, registry_url, state)
-            page_entries, page_sizes = _page_entries(state, page["servers"])
-            cursor = page["metadata"].get("nextCursor")
-            if cursor is not None and not isinstance(cursor, str):
-                state.restart()
-                raise ValueError("Invalid Registry cursor")
-            if cursor and cursor in state.cursors:
-                state.restart()
-                raise ValueError("Registry pagination did not advance")
-            _checkpoint_page(state, page_entries, page_sizes, cursor)
-            state.pages += 1
-            if not cursor:
-                if not state.entries:
+    read = state.pages
+    try:
+        async with asyncio.timeout(number_setting("mcp_catalog_sync_timeout_s")) as deadline:
+            while state.pages < state.max_pages:
+                page = await _read_page(client, registry_url, state)
+                page_entries, page_sizes = _page_entries(state, page["servers"])
+                cursor = page["metadata"].get("nextCursor")
+                if cursor is not None and not isinstance(cursor, str):
                     state.restart()
-                    raise ValueError("Registry returned an empty directory")
-                state.complete = state.entries.ordered()
-                state.entries = _ScannedEntries()
-                return state.complete
-            state.next_cursor = cursor
+                    raise ValueError("Invalid Registry cursor")
+                if cursor and cursor in state.cursors:
+                    state.restart()
+                    raise ValueError("Registry pagination did not advance")
+                _checkpoint_page(state, page_entries, page_sizes, cursor)
+                state.pages += 1
+                if not cursor:
+                    if not state.entries:
+                        state.restart()
+                        raise ValueError("Registry returned an empty directory")
+                    state.complete = state.entries.ordered()
+                    state.entries = _ScannedEntries()
+                    return state.complete
+                state.next_cursor = cursor
+    except TimeoutError as exc:
+        if deadline.expired() and state.pages > read:
+            raise _ScanUnfinished from exc
+        raise
     state.restart()
     raise ValueError("Registry exceeded page limit")
 
@@ -754,6 +797,16 @@ class CatalogSnapshot:
     def size(self) -> int:
         """How many entries the snapshot holds."""
         return len(self.text_starts)
+
+    @property
+    def counted_bytes(self) -> int:
+        """The entries' size as a scan counts it: each one's JSON and a fixed overhead.
+
+        Loaded from storage, an entry's JSON is as Postgres renders it, a little
+        longer than a scan's compact JSON.
+        """
+        json_bytes = sum(self.text_starts) - sum(self.starts) + self.starts[-1]
+        return json_bytes + _ENTRY_MEMORY_OVERHEAD * self.size
 
     def entry(self, position: int) -> dict[str, Any]:
         """Decode one entry for a response."""
@@ -810,20 +863,26 @@ class CatalogEntries:
         buffer += text
         self._starts.append(len(buffer))
 
-    async def document(self) -> str:
-        """The entries as one JSON array, as a save writes them, in batches."""
-        document = bytearray(b"[")
+    def batches(self, deadline: asyncio.Timeout | None = None) -> Iterator[list[str]]:
+        """The entries' JSON objects in order, a batch per round trip, as a save writes them.
+
+        Handing out a batch gives the round trip that writes it the whole
+        storage timeout of ``deadline`` again.
+        """
         starts, text_starts = self._starts, self._text_starts
-        with memoryview(self._buffer) as view:
-            for first in range(0, len(self), _BATCH):
-                for position in range(first, min(first + _BATCH, len(self))):
-                    document += view[starts[position] : text_starts[position]]
-                    document += b","
-                await asyncio.sleep(0)
-        if len(self):
-            del document[-1]
-        document += b"]"
-        return document.decode()
+        position = 0
+        while position < len(self):
+            batch: list[str] = []
+            size = 0
+            with memoryview(self._buffer) as view:
+                while position < len(self) and len(batch) < _BATCH and size < _BATCH_BYTES:
+                    entry = view[starts[position] : text_starts[position]]
+                    batch.append(str(entry, "utf-8"))
+                    size += len(entry)
+                    position += 1
+            if deadline is not None:
+                _extend(deadline)
+            yield batch
 
     def snapshot(
         self,
@@ -846,16 +905,38 @@ class CatalogEntries:
         )
 
 
-async def load_catalog(stored: StoredMcpCatalog) -> CatalogSnapshot:
+def _extend(deadline: asyncio.Timeout) -> None:
+    """Give the next round trip to storage the storage timeout again.
+
+    A directory is read and saved a batch per round trip, so it takes as many
+    round trips as it has batches. The storage timeout bounds each of them: over
+    the whole read or save it would be a size the directory grows into. Each
+    move costs a timer, so the deadline moves at most once a tenth of the
+    timeout, which leaves every round trip at least nine tenths of it.
+    """
+    timeout = number_setting("mcp_catalog_storage_timeout_s")
+    when = asyncio.get_running_loop().time() + timeout
+    current = deadline.when()
+    if current is None or when - current >= timeout / 10:
+        deadline.reschedule(when)
+
+
+async def load_catalog(
+    stored: StoredMcpCatalog, deadline: asyncio.Timeout | None = None
+) -> CatalogSnapshot:
     """Index a stored snapshot batch by batch, as its read delivers it.
 
     Only one batch of the read's intermediate objects is alive at a time, so
-    loading leaves little of the heap behind beyond the snapshot itself.
+    loading leaves little of the heap behind beyond the snapshot itself. Each
+    batch that arrives gives the read of the next the whole storage timeout of
+    ``deadline`` again.
     """
     entries = CatalogEntries()
     async for batch in stored.batches:
         for entry, name, label, description in batch:
             entries.add(entry, name, label, description)
+        if deadline is not None:
+            _extend(deadline)
     return entries.snapshot(
         synced_at=stored.synced_at,
         registry_url=stored.registry_url,
@@ -875,9 +956,15 @@ class McpCatalog:
 
     async def refresh(self) -> None:
         """Reuse a fresh durable snapshot or atomically publish one complete fetch."""
-        async with asyncio.timeout(number_setting("mcp_catalog_storage_timeout_s")):
+        async with asyncio.timeout(number_setting("mcp_catalog_storage_timeout_s")) as deadline:
             async with self.repository.read_mcp_catalog() as stored:
-                loaded = None if stored is None else await load_catalog(stored)
+                held = self.snapshot
+                if stored is not None and held is not None and held.generation == stored.generation:
+                    # This process saved or loaded that directory: reading it
+                    # again would only rebuild what it holds.
+                    loaded: CatalogSnapshot | None = held
+                else:
+                    loaded = None if stored is None else await load_catalog(stored, deadline)
             current_sync = await self.repository.begin_mcp_catalog_sync()
         if loaded is not None:
             self.snapshot = loaded
@@ -902,15 +989,22 @@ class McpCatalog:
             or checkpoint.sync is None
             or checkpoint.sync.settings_revision != current_sync.settings_revision
         ):
-            checkpoint = _CatalogFetchCheckpoint(registry_url, sync=current_sync)
+            saved = self.snapshot
+            checkpoint = _CatalogFetchCheckpoint(
+                registry_url,
+                sync=current_sync,
+                saved_entries=saved.size if saved else 0,
+                saved_bytes=saved.counted_bytes if saved else 0,
+            )
             self._fetch_checkpoint = checkpoint
         entries = await fetch_catalog(self.client, checkpoint=checkpoint, registry_url=registry_url)
         if checkpoint.sync is None:  # pragma: no cover - constructed above
             raise RuntimeError("MCP catalog checkpoint has no database fence")
-        document = await entries.document()
         winner = None
-        async with asyncio.timeout(number_setting("mcp_catalog_storage_timeout_s")):
-            save = await self.repository.save_mcp_catalog(document, checkpoint.sync)
+        async with asyncio.timeout(number_setting("mcp_catalog_storage_timeout_s")) as deadline:
+            save = await self.repository.save_mcp_catalog(
+                entries.batches(deadline), checkpoint.sync
+            )
             if save.saved_at is None:
                 async with self.repository.read_mcp_catalog() as stored:
                     if (
@@ -919,7 +1013,7 @@ class McpCatalog:
                         and stored.registry_url == save.registry_url
                         and stored.settings_revision == save.settings_revision
                     ):
-                        winner = await load_catalog(stored)
+                        winner = await load_catalog(stored, deadline)
         if save.saved_at is not None:
             self.snapshot = entries.snapshot(
                 synced_at=save.saved_at,
@@ -945,7 +1039,8 @@ class McpCatalog:
         A failed sync is tried again after ``mcp_catalog_retry_seconds``, and
         each further failure in a row doubles the wait, up to the refresh
         interval: a scan that has to start over downloads the whole Registry
-        again. A sync that succeeds starts the count again.
+        again. A sync that succeeds starts the count again. A scan that ran out
+        of time after reading further has not failed, and goes on at once.
         """
         failures = 0
         while True:
@@ -958,6 +1053,9 @@ class McpCatalog:
                     else 0
                 )
                 delay = max(1, number_setting("mcp_catalog_sync_seconds") - age)
+            except _ScanUnfinished:
+                logger.info("MCP directory scan ran out of time; reading on where it stopped")
+                delay = 0
             except Exception:
                 failures += 1
                 logger.warning("MCP directory sync failed; keeping cached servers", exc_info=True)
