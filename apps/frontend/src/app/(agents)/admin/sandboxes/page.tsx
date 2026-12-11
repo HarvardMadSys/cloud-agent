@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { useQueryFilters } from '../users/filters';
+import { queryFromSandboxFilters, sandboxFiltersFromQuery } from './filters';
 import { SandboxResults } from './SandboxResults';
 
 function AdminRequired() {
@@ -25,12 +27,18 @@ function AdminRequired() {
 export default function AdminSandboxesPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
-  return <SandboxesView key={state.user?.id ?? 'admin'} />;
+  return (
+    <Suspense fallback={null}>
+      <SandboxesView key={state.user?.id ?? 'admin'} />
+    </Suspense>
+  );
 }
 
 function SandboxesView() {
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
+  // In the address bar, so Back from a sandbox, a reload or a link shows the same list.
+  const [filters, setFilters] = useQueryFilters(sandboxFiltersFromQuery, queryFromSandboxFilters);
   if (denied) return <AdminRequired />;
   return (
     <div className="min-w-0 flex-1">
@@ -40,7 +48,7 @@ function SandboxesView() {
           description="Inspect retained environments, workload, and resource usage across servers."
         />
         <AdminNavigation current="sandboxes" />
-        <SandboxResults onDenied={onDenied} />
+        <SandboxResults onDenied={onDenied} filters={filters} onFiltersChange={setFilters} />
       </section>
     </div>
   );
