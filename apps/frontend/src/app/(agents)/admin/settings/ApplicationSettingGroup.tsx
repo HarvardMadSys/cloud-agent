@@ -122,8 +122,12 @@ function ReviewChanges({
     initialFocus: '[data-cancel]',
     returnFocus,
   });
+  // Outside the page's English root, so it says it is English itself.
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]">
+    <div
+      lang="en"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+    >
       <div
         ref={panel}
         role="dialog"

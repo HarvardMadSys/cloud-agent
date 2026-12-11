@@ -4,12 +4,13 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
 import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
 import type { ArchiveBucketRefusal, SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import {
   archiveBucketRefusal,
   getSandboxArchiveSettings,
@@ -180,7 +181,7 @@ function openEnclosingDetails(target: HTMLElement) {
 
 function AccessDenied() {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
+    <div lang="en" className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
       <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
         Admin access required
       </h1>
@@ -192,7 +193,9 @@ function AccessDenied() {
 }
 
 function SettingsView() {
-  const t = useT();
+  const { locale, t } = useLocale();
+  // The page is English; the Models tab is in the administrator's language.
+  const modelsLang = LOCALE_HTML_LANG[locale];
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
@@ -269,7 +272,7 @@ function SettingsView() {
       : [{ id: 'application', label: 'Application' }]),
     ...OTHER_SETTINGS_TABS,
     // The models this deployment provides, in the administrator's language.
-    { id: 'models', label: t('adminModels.tab') },
+    { id: 'models', label: t('adminModels.tab'), lang: modelsLang },
   ]);
   // Every tab in the order the navigation shows them, which the arrow keys follow.
   const settingsTabs = tabGroups.flatMap(({ tabs }) => tabs);
@@ -432,7 +435,7 @@ function SettingsView() {
       archiveAvailable: archiveSettings !== null,
       isSettingVisible: applicationSettings.isSettingVisible,
     }),
-    providedModelsSearchItem(t),
+    providedModelsSearchItem(t, modelsLang),
   ];
 
   const selectSearchResult = (item: SettingsSearchItem) => {
@@ -476,7 +479,7 @@ function SettingsView() {
   if (denied) return <AccessDenied />;
 
   return (
-    <div ref={content} className="min-w-0 flex-1 overflow-y-auto">
+    <div ref={content} lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Settings"

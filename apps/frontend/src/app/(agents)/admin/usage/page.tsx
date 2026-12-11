@@ -233,7 +233,7 @@ function UsageView({
 
   const narrowedBy = IDENTITY_KEYS.filter((key) => filters[key]);
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Usage"
@@ -771,7 +771,7 @@ function identities(filters: AdminUsageFilters): AdminUsageFilters {
 
 function UsageSkeleton() {
   return (
-    <div role="status" className="mt-8">
+    <div role="status" lang="en" className="mt-8">
       <span className="sr-only">Loading usage…</span>
       <div aria-hidden className="animate-pulse">
         <div className="grid grid-cols-2 gap-x-8 gap-y-6 sm:grid-cols-3 lg:grid-cols-5">

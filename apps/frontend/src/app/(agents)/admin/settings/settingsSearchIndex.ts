@@ -26,6 +26,8 @@ export interface SettingsSearchItem {
   targetId: string;
   applicationKey?: string;
   keywords?: string[];
+  /** The language of its words, where it is not the page's English. */
+  lang?: string;
 }
 
 interface StaticSearchField {
@@ -234,12 +236,13 @@ export const PROVIDED_MODELS_TARGET = 'provided-models-setting-connections';
 
 /**
  * The Models tab, as search finds it. Its text follows the administrator's
- * language like the tab does, and the words an administrator would look for
- * lead to it in either.
+ * language like the tab does, `lang` says which, and the words an
+ * administrator would look for lead to it in either.
  */
-export function providedModelsSearchItem(t: Translator): SettingsSearchItem {
+export function providedModelsSearchItem(t: Translator, lang: string): SettingsSearchItem {
   return {
     id: 'provided-models:connections',
+    lang,
     label: t('adminModels.search.label'),
     description: t('adminModels.search.description'),
     section: t('adminModels.tab'),

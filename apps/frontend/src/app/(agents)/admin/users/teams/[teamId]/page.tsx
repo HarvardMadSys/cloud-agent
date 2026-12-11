@@ -137,7 +137,7 @@ export default function AdminTeamPage() {
   const requestsWaiting = team?.pending_request_count ?? 0;
 
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <header>
           <h1 className="text-[11px] font-medium uppercase tracking-[0.12em] text-muted">

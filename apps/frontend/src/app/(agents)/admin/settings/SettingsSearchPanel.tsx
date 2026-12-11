@@ -101,12 +101,15 @@ export function SettingsSearch({
                     onClick={() => select(item)}
                     className="ui-focus-ring w-full px-4 py-3 text-left transition-colors hover:bg-surface-hover"
                   >
-                    <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                    <span
+                      lang={item.lang}
+                      className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+                    >
                       <span className="text-sm font-medium text-foreground">{item.label}</span>
                       <span className="text-xs text-muted">{item.section}</span>
                     </span>
                     {item.description && (
-                      <span className="mt-1 block text-sm leading-6 text-muted">
+                      <span lang={item.lang} className="mt-1 block text-sm leading-6 text-muted">
                         {item.description}
                       </span>
                     )}

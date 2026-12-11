@@ -235,6 +235,8 @@ describe('application settings', () => {
     chooseOption(editField('Default runtime'), 'claude-code');
     fireEvent.submit(editField('Product name').closest('form')!);
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    // Shown outside the English page, it says it is English itself.
+    expect(dialog.closest('[lang]')).toHaveAttribute('lang', 'en');
     expect(within(dialog).getByText('Cloud Agent')).toBeVisible();
     expect(within(dialog).getByText('New app')).toBeVisible();
     expect(within(dialog).getByText('codex')).toBeVisible();

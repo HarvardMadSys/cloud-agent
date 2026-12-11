@@ -111,7 +111,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const context = conversationQuery(linked.filters ?? {});
   const conversation = page?.conversation;
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto">
+    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Session details"
