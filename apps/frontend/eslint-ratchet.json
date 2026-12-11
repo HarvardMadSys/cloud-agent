@@ -93,7 +93,8 @@
         "src/components/features/agents/sidebar/useConversationReadState.ts",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/teams/JoinTeamView.tsx",
-        "src/components/features/agents/job-detail/JobTranscript.tsx"
+        "src/components/features/agents/job-detail/JobTranscript.tsx",
+        "src/components/features/agents/environment/EnvironmentManager.tsx"
       ],
       "rules": {
         "complexity": ["error", 20]
@@ -102,7 +103,6 @@
     {
       "files": [
         "src/components/features/agents/AgentNotifications.tsx",
-        "src/components/features/agents/environment/EnvironmentManager.tsx",
         "src/components/features/agents/trajectory/AssistantStepDetails.tsx"
       ],
       "rules": {
@@ -468,17 +468,6 @@
           "error",
           {
             "max": 935
-          }
-        ]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/environment/EnvironmentDialog.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 811
           }
         ]
       }

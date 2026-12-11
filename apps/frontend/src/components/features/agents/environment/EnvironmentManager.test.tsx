@@ -211,6 +211,106 @@ it('asks before removing an environment', async () => {
   await waitFor(() => expect(deleteEnvironment).toHaveBeenCalledWith('ci', 1));
 });
 
+/** A promise the test settles when it chooses. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+
+/** Press `control` as a keyboard user would: it has focus, and it is clicked. */
+function press(control: HTMLElement) {
+  control.focus();
+  fireEvent.click(control);
+}
+
+/** `control` keeps focus while its request is out, and a second press sends nothing. */
+function expectHeld(control: HTMLElement) {
+  expect(control).toHaveAttribute('aria-disabled', 'true');
+  expect(control).toBeEnabled();
+  expect(control).toHaveFocus();
+  fireEvent.click(control);
+}
+
+/** The list item of the environment named `name`. */
+const rowOf = (name: string) => screen.getByText(name).closest('li')!;
+
+/** Choose `action` from the menu of `name`'s row. */
+function choose(name: string, action: string) {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: 'environment.manageItem' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+}
+
+it('keeps focus on Remove while it is sent, then gives it to the next row, the one before, or the heading', async () => {
+  const listed = await listEnvironments();
+  const [, integration, base] = listed.environments;
+  const removed = deferred<void>();
+  vi.mocked(deleteEnvironment).mockReturnValueOnce(removed.promise).mockResolvedValue(undefined);
+  render(<EnvironmentManager />);
+  await screen.findByText('org/web');
+  // Rows show by repository: Base (org/api), then Development and Integration.
+  const remove = async (name: string, left: EnvironmentConfig[]) => {
+    choose(name, 'environment.remove');
+    const confirm = within(rowOf(name)).getByRole('button', { name: 'environment.remove' });
+    press(confirm);
+    vi.mocked(listEnvironments).mockResolvedValue({ ...listed, environments: left });
+    return confirm;
+  };
+
+  expectHeld(await remove('Development', [base, integration]));
+  expect(deleteEnvironment).toHaveBeenCalledOnce();
+  await act(async () => removed.resolve());
+  await waitFor(() => expect(screen.queryByText('Development')).toBeNull());
+  expect(within(rowOf('Integration')).getAllByRole('button')[0]).toHaveFocus();
+
+  // The last row: the one before it takes focus.
+  await remove('Integration', [base]);
+  await waitFor(() => expect(screen.queryByText('Integration')).toBeNull());
+  expect(within(rowOf('Base')).getAllByRole('button')[0]).toHaveFocus();
+
+  // No row left: the list's heading takes it.
+  await remove('Base', []);
+  await waitFor(() => expect(screen.queryByText('Base')).toBeNull());
+  expect(screen.getByRole('heading', { name: 'environment.sectionTitle' })).toHaveFocus();
+});
+
+it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
+  const deleted = deferred<void>();
+  const copied = deferred<EnvironmentConfig>();
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    snapshots_enabled: true,
+    environments: [
+      environment({
+        setup_script: 'npm ci',
+        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
+      }),
+    ],
+  });
+  vi.mocked(deleteEnvironmentSnapshot).mockReturnValueOnce(deleted.promise);
+  render(<EnvironmentManager />);
+  await screen.findByText('org/web');
+
+  choose('Development', 'environment.snapshot.delete');
+  const discard = screen.getByRole('button', { name: 'environment.snapshot.delete' });
+  press(discard);
+  expectHeld(discard);
+  expect(deleteEnvironmentSnapshot).toHaveBeenCalledOnce();
+  await act(async () => deleted.resolve());
+
+  choose('Development', 'environment.copy');
+  const copy = screen.getByRole('button', { name: 'environment.copy' });
+  // Queued only now, so a failure above leaves no answer behind for another test.
+  vi.mocked(copyEnvironment).mockReturnValueOnce(copied.promise);
+  press(copy);
+  expectHeld(copy);
+  expect(copyEnvironment).toHaveBeenCalledOnce();
+  await act(async () => copied.resolve(environment({ id: 'copy', name: 'Copied' })));
+  expect(screen.getByRole('dialog', { name: 'editing Copied' })).toBeInTheDocument();
+});
+
 it('asks before deleting a saved installation', async () => {
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),

@@ -29,6 +29,7 @@ import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './En
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
 import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
 import { OwnerSelect } from './OwnerSelect';
+import { RestoreVersion } from './RestoreVersion';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -119,6 +120,7 @@ export function EnvironmentDialog({
     : ['variables', 'scripts', 'actions', 'test', ...(value.id ? (['history'] as const) : [])];
   const tabButtons = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const importToggle = useRef<HTMLButtonElement>(null);
+  const testButton = useRef<HTMLButtonElement>(null);
 
   function requestClose() {
     if (busy) return;
@@ -463,7 +465,11 @@ export function EnvironmentDialog({
                   type="button"
                   className="ui-button ui-button-ghost ml-auto"
                   onClick={() =>
-                    void perform(async () => setRun(await cancelEnvironmentRun(run.id)))
+                    void perform(async () => {
+                      setRun(await cancelEnvironmentRun(run.id));
+                      // This button goes with the run; the one that starts the next stays.
+                      testButton.current?.focus();
+                    })
                   }
                 >
                   {t('environment.cancelTest')}
@@ -545,51 +551,28 @@ export function EnvironmentDialog({
                       {version.actions.map((a) => a.name).join(', ')}
                     </p>
                   ) : null}
-                  {version.revision === value.revision ? null : restoring === version.revision ? (
-                    <div className="space-y-2 rounded-md bg-surface-muted p-2">
-                      <p className="text-xs">
-                        {t('environment.restoreConfirm', { revision: value.revision + 1 })}
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="ui-button ui-button-primary ui-button-held"
-                          aria-disabled={busy}
-                          onClick={() =>
-                            void perform(async () => {
-                              adopt(
-                                await restoreEnvironment(
-                                  value.id!,
-                                  value.revision,
-                                  version.revision,
-                                  global,
-                                ),
-                              );
-                              setRestoring(null);
-                              // The history is read again, without this button.
-                              tabButtons.current.history?.focus();
-                            })
-                          }
-                        >
-                          {t('environment.confirmRestore')}
-                        </button>
-                        <button
-                          type="button"
-                          className="ui-button ui-button-ghost"
-                          onClick={() => setRestoring(null)}
-                        >
-                          {t('environment.cancel')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="ui-button ui-button-secondary"
-                      onClick={() => setRestoring(version.revision)}
-                    >
-                      {t('environment.restore')}
-                    </button>
+                  {version.revision === value.revision ? null : (
+                    <RestoreVersion
+                      confirming={restoring === version.revision}
+                      busy={busy}
+                      next={value.revision + 1}
+                      onConfirming={(open) => setRestoring(open ? version.revision : null)}
+                      onRestore={() =>
+                        void perform(async () => {
+                          adopt(
+                            await restoreEnvironment(
+                              value.id!,
+                              value.revision,
+                              version.revision,
+                              global,
+                            ),
+                          );
+                          setRestoring(null);
+                          // The history is read again, without the confirmation.
+                          tabButtons.current.history?.focus();
+                        })
+                      }
+                    />
                   )}
                 </div>
               </details>
@@ -782,6 +765,7 @@ export function EnvironmentDialog({
               </p>
               {global ? null : (
                 <button
+                  ref={testButton}
                   type="button"
                   aria-disabled={busy || testing}
                   className="ui-button ui-button-secondary ui-button-held"

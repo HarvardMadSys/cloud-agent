@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  cancelEnvironmentRun,
   getEnvironmentHistory,
   getEnvironmentRun,
   importEnvironmentVariables,
@@ -181,6 +182,27 @@ it('keeps focus on Save & test while it saves and while the test runs', async ()
   expect(testEnvironment).toHaveBeenCalledOnce();
 });
 
+it('gives focus to Run test once Cancel test has stopped the run', async () => {
+  const running: EnvironmentRun = { id: 'run', state: 'running', steps: [], base_sha: 'abc' };
+  const cancelled = { ...running, state: 'cancelled' };
+  vi.mocked(saveEnvironment).mockImplementation(async (value) => ({
+    ...config,
+    ...value,
+    variables: [],
+  }));
+  vi.mocked(testEnvironment).mockResolvedValueOnce(running);
+  vi.mocked(getEnvironmentRun).mockResolvedValue(running);
+  vi.mocked(cancelEnvironmentRun).mockResolvedValueOnce(cancelled);
+  edit();
+  press(screen.getByRole('button', { name: 'environment.saveAndTest' }));
+  const cancel = await screen.findByRole('button', { name: 'environment.cancelTest' });
+  vi.mocked(getEnvironmentRun).mockResolvedValue(cancelled);
+  press(cancel);
+  // Cancel test goes with the run; the button that starts the next one has focus.
+  await waitFor(() => expect(cancel).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'environment.runTest' })).toHaveFocus();
+});
+
 it('keeps focus on Preview and Import while they are sent, then returns it to Import .env', async () => {
   const previewed = held<{ variables: ImportPreview[] }>();
   const imported = held<EnvironmentConfig>();
@@ -228,7 +250,7 @@ it('keeps focus on Suggest while it is asked', async () => {
   expect(suggest).toHaveAttribute('aria-disabled', 'false');
 });
 
-it('keeps focus on Yes, restore while it is sent, then gives it to the History tab', async () => {
+it('moves focus into the restore confirmation and back, and keeps it on Yes, restore', async () => {
   const restored = held<EnvironmentConfig>();
   vi.mocked(getEnvironmentHistory).mockResolvedValue({
     versions: [config, { ...config, revision: 0, name: 'Old' }],
@@ -240,7 +262,14 @@ it('keeps focus on Yes, restore while it is sent, then gives it to the History t
   fireEvent.click(history);
   const restore = await screen.findByRole('button', { name: 'environment.restore' });
   restore.closest('details')!.open = true;
-  fireEvent.click(restore);
+  // The confirmation takes Restore's place, and focus goes into it.
+  press(restore);
+  expect(screen.getByRole('button', { name: 'environment.confirmRestore' })).toHaveFocus();
+  // Cancelled, Restore is back, with focus.
+  press(screen.getByRole('button', { name: 'environment.cancel' }));
+  expect(screen.getByRole('button', { name: 'environment.restore' })).toHaveFocus();
+
+  press(screen.getByRole('button', { name: 'environment.restore' }));
   const yes = screen.getByRole('button', { name: 'environment.confirmRestore' });
   press(yes);
   expectHeld(yes);

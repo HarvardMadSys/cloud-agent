@@ -49,6 +49,13 @@ export function emptyEnvironment(repo: string | null): EnvironmentConfig {
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
 
+/** A control in the row of environment `id`: its first one, or the one `selector` names. */
+function rowControl(id: string | undefined, selector = 'button') {
+  return id
+    ? document.querySelector<HTMLElement>(`[data-environment-row="${id}"] ${selector}`)
+    : null;
+}
+
 /** The less frequent things to do with an environment, behind one button per row. */
 function RowMenu({
   name,
@@ -162,14 +169,11 @@ export function EnvironmentManager() {
   const copied = useRef<{ from: string; to: string } | null>(null);
   useEffect(() => {
     if (editing || !copied.current) return;
-    const row = (id: string) => document.querySelector(`[data-environment-row="${id}"]`);
     const { from, to } = copied.current;
     copied.current = null;
-    (
-      row(to)?.querySelector('button') ??
-      row(from)?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
-    )?.focus();
+    (rowControl(to) ?? rowControl(from, '[aria-haspopup="menu"]'))?.focus();
   }, [editing]);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
   const [snapshotsEnabled, setSnapshotsEnabled] = useState(false);
@@ -222,7 +226,10 @@ export function EnvironmentManager() {
       active = false;
     };
   }, [load]);
+  // While one request is out, the confirms that send another are marked
+  // aria-disabled, not disabled, so they keep focus, and a press does nothing.
   async function perform(action: () => Promise<unknown>) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -240,11 +247,18 @@ export function EnvironmentManager() {
     groups.set(repo, [...(groups.get(repo) ?? []), item]);
   }
   const sorted = [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // The rows as shown, for the one that takes a removed row's place.
+  const order = sorted.flatMap(([, environments]) => environments.map((item) => item.id!));
   return (
     <section aria-labelledby="settings-environments" className="ui-card mt-4 bg-surface p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1 basis-56">
-          <h2 id="settings-environments" className="text-base font-semibold text-foreground">
+          <h2
+            id="settings-environments"
+            ref={heading}
+            tabIndex={-1}
+            className="text-base font-semibold text-foreground focus:outline-none"
+          >
             {t('environment.sectionTitle')}
           </h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
@@ -388,8 +402,8 @@ export function EnvironmentManager() {
                       </button>
                       <button
                         type="button"
-                        className="ui-button bg-status-error text-white hover:bg-status-error/90"
-                        disabled={busy}
+                        className="ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90"
+                        aria-disabled={busy}
                         onClick={() =>
                           void perform(async () => {
                             await deleteEnvironmentSnapshot(item.id!);
@@ -415,14 +429,19 @@ export function EnvironmentManager() {
                       </button>
                       <button
                         type="button"
-                        className="ui-button bg-status-error text-white hover:bg-status-error/90"
-                        disabled={busy}
-                        onClick={() =>
+                        className="ui-button ui-button-held bg-status-error text-white hover:bg-status-error/90"
+                        aria-disabled={busy}
+                        onClick={() => {
+                          // The row that takes its place, else the one before,
+                          // else the list's heading.
+                          const index = order.indexOf(item.id!);
+                          const next = order[index + 1] ?? order[index - 1];
                           void perform(async () => {
                             await deleteEnvironment(item.id!, item.revision);
                             setRemoving(null);
-                          })
-                        }
+                            (rowControl(next) ?? heading.current)?.focus();
+                          });
+                        }}
                       >
                         {t('environment.remove')}
                       </button>
@@ -473,8 +492,9 @@ export function EnvironmentManager() {
                         </button>
                         <button
                           type="button"
-                          className="ui-button ui-button-primary"
-                          disabled={busy || !copyName.trim()}
+                          className="ui-button ui-button-primary ui-button-held"
+                          disabled={!copyName.trim()}
+                          aria-disabled={busy}
                           onClick={() =>
                             void perform(async () => {
                               // One key per distinct request, so a retry after

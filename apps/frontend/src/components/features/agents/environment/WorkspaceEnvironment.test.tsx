@@ -227,7 +227,7 @@ function expectHeld(control: HTMLElement) {
   fireEvent.click(control);
 }
 
-it('keeps focus on Skip and Retry while they are sent, and on Skip once armed', async () => {
+it('keeps focus on Skip and Retry while they are sent, then gives it to the name once retried', async () => {
   vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
     ...binding,
     steps: [{ phase: 'start', state: 'failed', output: '', exit_code: 1 }],
@@ -248,8 +248,14 @@ it('keeps focus on Skip and Retry while they are sent, and on Skip once armed', 
   press(retry);
   expectHeld(retry);
   expect(retryWorkspaceEnvironment).toHaveBeenCalledOnce();
+  // Preparation starts again, and the failed step goes with its buttons.
+  vi.mocked(getWorkspaceEnvironment).mockResolvedValue({
+    ...binding,
+    steps: [{ phase: 'setup', state: 'running', output: '' }],
+  });
   await act(async () => retried.resolve({}));
-  expect(retry).toHaveFocus();
+  await waitFor(() => expect(retry).not.toBeInTheDocument());
+  expect(screen.getByRole('heading', { name: 'Development' })).toHaveFocus();
 });
 
 it('keeps focus on Refresh while the runtime variables are sent', async () => {

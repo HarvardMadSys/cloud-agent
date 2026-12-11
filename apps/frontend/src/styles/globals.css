@@ -218,12 +218,13 @@
     box-shadow: var(--ui-highlight);
   }
 
-  .ui-button-secondary:hover:not(:disabled),
-  .ui-button-ghost:hover:not(:disabled) {
+  /* Not for a button marked unavailable: it answers a pointer as a disabled one does. */
+  .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']),
+  .ui-button-ghost:hover:not(:disabled):not([aria-disabled='true']) {
     @apply bg-surface-hover text-foreground;
   }
 
-  .ui-button-secondary:hover:not(:disabled) {
+  .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']) {
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 

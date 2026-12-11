@@ -127,6 +127,7 @@ export function WorkspaceEnvironment({
   const runVersions = useRef(new Map<string, number>());
   const listedOutputs = useRef(new Map<string, string>());
   const localStarts = useRef(new Set<string>());
+  const heading = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   const [skipArmed, setSkipArmed] = useState(false);
@@ -316,7 +317,13 @@ export function WorkspaceEnvironment({
       <div className="space-y-3 rounded-lg border border-border p-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-foreground">{name}</h2>
+            <h2
+              ref={heading}
+              tabIndex={-1}
+              className="truncate text-sm font-semibold text-foreground focus:outline-none"
+            >
+              {name}
+            </h2>
             {bound.environment_id ? (
               <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
                 {t('environment.versionLabel', { revision: bound.revision ?? 0 })}
@@ -344,6 +351,9 @@ export function WorkspaceEnvironment({
                   void perform(async () => {
                     await retryWorkspaceEnvironment(jobId);
                     setReload((v) => v + 1);
+                    // The failed step goes, with this button, once preparation
+                    // starts again: focus goes to the environment's name.
+                    heading.current?.focus();
                   })
                 }
               >
