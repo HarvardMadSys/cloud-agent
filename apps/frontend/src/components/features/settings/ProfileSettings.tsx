@@ -104,6 +104,34 @@ function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: 
   );
 }
 
+/**
+ * Save. Pressing it leaves it nothing to send: while the profile is saved,
+ * once it is, and after a refusal that waits for a reload or another picture.
+ * A browser takes focus from a disabled button, so while Save has focus it is
+ * marked aria-disabled instead, and a press does nothing (the form's save
+ * returns). Once focus moves to another control, it is disabled as before.
+ */
+function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
+  const t = useT();
+  const [focused, setFocused] = useState(false);
+  return (
+    <button
+      type="submit"
+      className="ui-button ui-button-primary ui-focus-ring rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      disabled={!ready && !focused}
+      aria-disabled={!ready && focused}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        // Only for another control: when the window loses focus, Save gets it
+        // back on return.
+        if (event.relatedTarget) setFocused(false);
+      }}
+    >
+      {saving ? t('settings.profile.saving') : t('settings.profile.save')}
+    </button>
+  );
+}
+
 export function ProfileSettings() {
   const { state } = useAuth();
   const t = useT();
@@ -237,7 +265,10 @@ function ProfileEditor({ userId }: { userId: string }) {
     (firstName.trim() !== saved.first_name ||
       lastName.trim() !== saved.last_name ||
       image !== saved.image_data_url);
-  const disabled = loading || saving || !saved;
+  // While the profile is saved, the name fields are read-only, not disabled:
+  // Enter in one saves, and a browser takes focus from a disabled field.
+  const unloaded = loading || !saved;
+  const disabled = unloaded || saving;
 
   const save = async () => {
     if (
@@ -367,7 +398,8 @@ function ProfileEditor({ userId }: { userId: string }) {
           maxLength={100}
           className={INPUT}
           value={firstName}
-          disabled={disabled}
+          disabled={unloaded}
+          readOnly={saving}
           onChange={(event) => {
             setFirstName(event.target.value);
             setNotice(false);
@@ -385,7 +417,8 @@ function ProfileEditor({ userId }: { userId: string }) {
           maxLength={100}
           className={INPUT}
           value={lastName}
-          disabled={disabled}
+          disabled={unloaded}
+          readOnly={saving}
           onChange={(event) => {
             setLastName(event.target.value);
             setNotice(false);
@@ -415,13 +448,10 @@ function ProfileEditor({ userId }: { userId: string }) {
             {t('settings.profile.saved')}
           </p>
         ) : null}
-        <button
-          type="submit"
-          className="ui-button ui-button-primary ui-focus-ring rounded-lg"
-          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
-        >
-          {saving ? t('settings.profile.saving') : t('settings.profile.save')}
-        </button>
+        <SaveButton
+          ready={!disabled && dirty && !readingImage && !imageRefused && error !== 'conflict'}
+          saving={saving}
+        />
       </div>
     </form>
   );
