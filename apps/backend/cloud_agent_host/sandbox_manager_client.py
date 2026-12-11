@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import threading
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,7 @@ from cloud_agent_host.manager_api.models import (
     EnvironmentSnapshotCaptureRequest,
     SharedAbandonRequest,
     SharedIdleStopRequest,
+    SharedKeptLoginRequest,
     SharedLeaseRequest,
     SharedResidencyLostRequest,
     SharedSettleRequest,
@@ -31,13 +33,9 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTIONS,
 )
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     import builtins
@@ -128,8 +126,8 @@ def _error_detail(response: httpx.Response, refused: str) -> str:
     A refusal the sandbox manager anticipated carries its reason as a string
     ``detail``. Anything else used to collapse into ``refused`` alone, which
     named neither the call nor the cause: a request the sandbox manager's models
-    rejected, whose ``detail`` is a list, or a crash an older sandbox manager answered
-    as plain text. The status, and the fields a validation error names, are
+    rejected, whose ``detail`` is a list, or a crash answered as plain text.
+    The status, and the fields a validation error names, are
     what make that line findable in the sandbox manager's log.
     """
     try:
@@ -198,13 +196,25 @@ def _group_identity(
     }
 
 
+#: The sandbox manager's uvicorn closes a connection after five idle seconds
+#: (``timeout_keep_alive`` at its default, which ``sandbox_manager.main``
+#: leaves), and a request sent on a connection as the server closes it is lost
+#: with it. Kept a second shorter, it is always this side that lets a connection
+#: go, as the host's control-plane clients do. The sizes are httpx's own.
+_SANDBOX_MANAGER_LIMITS = httpx.Limits(
+    max_connections=100, max_keepalive_connections=20, keepalive_expiry=4.0
+)
+
+
 class SandboxManagerClient:
     """Use the sandbox manager credential without ever exposing it to a chat container."""
 
     def __init__(self, base_url: str, token: str, *, timeout: float = 60) -> None:
         self._base_url = base_url.rstrip("/")
         self._headers = {"X-Agent-Workspace-Token": token}
-        self._client = httpx.Client(timeout=timeout, headers=self._headers)
+        self._client = httpx.Client(
+            timeout=timeout, headers=self._headers, limits=_SANDBOX_MANAGER_LIMITS
+        )
 
     def prepare_environment(
         self,
@@ -214,17 +224,9 @@ class SandboxManagerClient:
         activation_owner: str | None = None,
         cancelled: Any = None,
     ) -> dict[str, Any]:
-        """Verify broker capability and prepare the exact bound workspace."""
+        """Prepare the exact bound workspace once its sandbox manager answers."""
         health = self._client.get(f"{self._base_url}/health")
         health.raise_for_status()
-        capabilities = [str(c) for c in health.json().get("capabilities", [])]
-        required = {ENVIRONMENT_CAPABILITY}
-        if uses_inference_names(environment):
-            required.add(ENVIRONMENT_INFERENCE_CAPABILITY)
-        if not required <= set(capabilities):
-            raise SandboxManagerError(
-                503, "Sandbox manager does not support environment configuration"
-            )
         stop = threading.Event()
 
         def monitor() -> None:
@@ -244,8 +246,7 @@ class SandboxManagerClient:
             response = self._client.post(
                 f"{self._base_url}/workspaces/{quote(thread_id, safe='')}/environment/prepare",
                 json={
-                    # A sandbox manager a release behind refuses fields it lacks.
-                    "environment": environment_payload(environment, capabilities),
+                    "environment": environment_payload(environment),
                     "activation_owner": activation_owner,
                 },
                 timeout=1050,
@@ -550,14 +551,19 @@ class SandboxManagerClient:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        borrow_only: bool = False,
     ) -> dict[str, Any]:
-        """Open or reuse one member's supervisor-owned live process."""
+        """Open or reuse one member's supervisor-owned live process.
+
+        ``borrow_only`` is a probe's: reuse the live process or refuse.
+        """
         return self._shared_request(
             "POST",
             thread_id,
             "resident",
             payload={
                 "token": token,
+                "borrow_only": borrow_only,
                 "launch": {
                     **asdict(launch),
                     "environment": launch.environment.model_dump(mode="json")
@@ -568,6 +574,11 @@ class SandboxManagerClient:
                         server.model_dump(mode="json")
                         for server in launch.sandbox_mcp_servers
                     ],
+                    # The owner's kept sign-in, for the supervisor to take in
+                    # before the CLI starts.
+                    "kept_login": launch.kept_login.model_dump(mode="json")
+                    if launch.kept_login
+                    else None,
                 },
                 "profiling": profiling,
             },
@@ -589,9 +600,9 @@ class SandboxManagerClient:
     ) -> dict[str, Any]:
         """Persist the prepared pre-prompt workspace exactly once.
 
-        With ``defer_upload`` a sandbox manager that can returns once the bundle
-        is durable on its host (``upload: pending``) and uploads it after; an
-        older one ignores the field and stores it first.
+        With ``defer_upload`` the sandbox manager returns once the bundle is
+        durable on its host (``upload: pending``) and uploads it after, when it
+        has an upload worker; without one it stores the bundle first.
         """
         return self._shared_request(
             "POST",
@@ -715,6 +726,30 @@ class SandboxManagerClient:
             ),
         )
 
+    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+        """The member's login, when it changed since its marker: the owner's credential.
+
+        ``{"changed": False}``, or ``changed`` with the file in base64
+        (``content``), its ``digest`` and the marker it changed from (``base``).
+        """
+        return self._shared_request(
+            "POST",
+            thread_id,
+            "kept-login",
+            timeout=30.0,
+            payload=_body(SharedKeptLoginRequest.model_construct(token=token, mark=None)),
+        )
+
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
+        """Record ``digest`` as the login the member last gave the control plane."""
+        self._shared_request(
+            "POST",
+            thread_id,
+            "kept-login",
+            timeout=30.0,
+            payload=_body(SharedKeptLoginRequest.model_construct(token=token, mark=digest)),
+        )
+
     def abandon_shared(self, thread_id: str, *, token: str, lost: bool) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
         return self._shared_request(
@@ -761,8 +796,8 @@ class SandboxManagerClient:
 
 def sandbox_manager_from_env(*, timeout: float = 180) -> SandboxManagerClient:
     """A client for this host's sandbox manager, at the address and token it was started with."""
-    url = (manager_env("AGENT_SANDBOX_MANAGER_URL") or "").strip()
-    token = (manager_env("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
+    url = (os.environ.get("AGENT_SANDBOX_MANAGER_URL") or "").strip()
+    token = (os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN") or "").strip()
     if not url or not token:
         raise SandboxError(
             "restartable chat execution needs AGENT_SANDBOX_MANAGER_URL and "

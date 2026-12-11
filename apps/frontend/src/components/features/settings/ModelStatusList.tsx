@@ -10,11 +10,11 @@ import type { EffortFact, ModelStatus } from '@/lib/api/modelConnections';
  * that it does not say. Which API declared what is the platform's concern; the
  * composer offers each agent only what its own API declared.
  */
-export function effortSummary(efforts: ModelStatus['efforts']): {
+function effortSummary(efforts: ModelStatus['efforts']): {
   key: 'connections.effortLevels' | 'connections.effortNone' | 'connections.effortUnknown';
   levels: string;
 } {
-  const facts = Object.values(efforts ?? {}).filter(Boolean) as EffortFact[];
+  const facts = Object.values(efforts).filter(Boolean) as EffortFact[];
   const levels: string[] = [];
   for (const fact of facts) {
     if (fact.status !== 'supported') continue;

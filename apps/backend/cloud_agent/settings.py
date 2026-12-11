@@ -20,21 +20,22 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
 from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
 from cloud_agent.crypto.domain_cipher import settings_root_key
-from cloud_agent.deployment.deployment_setup import BOOTSTRAP as BOOTSTRAP, bootstrap_snapshot
+from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
+from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
+from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
 from cloud_agent.setting_definition import (
     MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
+    InvalidSetting as InvalidSetting,
+    RefusedSettingKept,
     Setting,
     SettingsRevisionConflict as SettingsRevisionConflict,
     SettingTooShort,
     SettingValue,
+    _github_api_url,
     _github_install_url,
     _gitlab_redirect_uri,
     _numeric,
     _package_registry_url,
-)
-from cloud_agent_shared.sandbox_manager_compat import (
-    manager_env,
-    manager_environment,
 )
 
 if TYPE_CHECKING:
@@ -46,6 +47,9 @@ if TYPE_CHECKING:
 class SettingsEncryptionError(Exception):
     """Persisted settings cannot be encrypted or decrypted safely."""
 
+
+#: The operator's alert webhook, which the settings API checks before saving it.
+ALERT_WEBHOOK_SETTING = "alert_webhook_url"
 
 SETTINGS: tuple[Setting, ...] = (
     Setting(
@@ -315,6 +319,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITHUB_APP_INSTALL_URL",
         url=True,
         check=_github_install_url,
+        hint="Use an https://github.com address.",
         description="An https://github.com URL, normally https://github.com/apps/<app-slug>/installations/new.",
     ),
     Setting(
@@ -324,6 +329,14 @@ SETTINGS: tuple[Setting, ...] = (
         "https://api.github.com",
         env="AGENT_GITHUB_API",
         url=True,
+        https_only=True,
+        check=_github_api_url,
+        hint="Use an https:// address without a user name, password, query or fragment.",
+        keep_refused_saved_value=True,
+        description=(
+            "Where the control plane sends GitHub App, token and repository requests, and "
+            "with them the App's credentials and owners' tokens. Only https:// is accepted."
+        ),
     ),
     Setting(
         "gitlab_client_id",
@@ -348,6 +361,7 @@ SETTINGS: tuple[Setting, ...] = (
         env="AGENT_GITLAB_OAUTH_REDIRECT_URI",
         url=True,
         check=_gitlab_redirect_uri,
+        hint="Use an https:// address, or http://localhost for development.",
         description="The exact callback registered with GitLab. HTTPS, except http://localhost for development.",
     ),
     Setting(
@@ -389,13 +403,19 @@ SETTINGS: tuple[Setting, ...] = (
         description="Register <public API base>/v1/agent/mcp/oauth/callback/github on this app.",
     ),
     Setting(
-        "alert_webhook_url",
+        ALERT_WEBHOOK_SETTING,
         "Alert webhook URL",
         "Operations",
         "",
         env="AGENT_ALERT_WEBHOOK_URL",
         secret=True,
         url=True,
+        description=(
+            "Where queue and server alerts are posted as JSON. Every address its host resolves "
+            "to must be public: loopback, private, link-local and cloud metadata addresses, and "
+            "blocks in AGENT_EGRESS_PROTECTED_CIDRS, are refused when it is saved and when an "
+            "alert is sent. Redirects are not followed."
+        ),
     ),
     # How long a residency's lease lives between beats (design §7): the cap on
     # how long an idle resident process keeps running after its host goes
@@ -422,9 +442,6 @@ SETTINGS: tuple[Setting, ...] = (
         86400,
     ),
     _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
-    # The longest an idle usage collector waits on its wake-up before looking
-    # anyway.
-    _numeric("ledger_idle_s", "Usage idle check interval (seconds)", "Operations", 30.0, 1, 300),
     _numeric(
         "capacity_history_retention_s",
         "Capacity history retention (seconds)",
@@ -519,8 +536,6 @@ SETTINGS: tuple[Setting, ...] = (
         3600,
     ),
     _numeric("task_titles.max_chars", "Maximum task title length", "Task titles", 36, 8, 36),
-)
-_MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
     Setting(
         "public_api_url",
         "Public API URL",
@@ -553,6 +568,21 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         description="Optional public URL ending in /admin/agent/pgadmin. Empty derives it from the saved web base URL and /api/admin/agent/pgadmin.",
     ),
     Setting(
+        "database_backup_download",
+        "Allow database backup download",
+        "Database tools",
+        False,
+        kind="boolean",
+        description=(
+            "Lets administrators download a full backup of this deployment's database "
+            "(pg_dump custom format) from Admin → Database. The file holds every account, "
+            "conversation and setting; saved secrets stay encrypted under the settings root "
+            "key, which must be kept separately to restore them. Each download is audited."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked on each backup request; no restart.",
+    ),
+    Setting(
         "control_signing_secret",
         "Host and worker signing key",
         "Security",
@@ -560,7 +590,6 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         env="AGENT_CONTROL_TOKEN_SECRET",
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        minimum_bytes_new_values_only=True,
         description="A random key of at least 32 bytes. Replacing it invalidates existing host and worker credentials; re-enroll hosts before resuming work.",
     ),
     Setting(
@@ -571,8 +600,7 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         env="AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         secret=True,
         minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
-        minimum_bytes_new_values_only=True,
-        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials. Once configured, rotation requires a separate re-encryption procedure.",
+        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials, and the subscription sign-ins kept for owners. Once configured, rotation requires a separate re-encryption procedure.",
     ),
     Setting(
         "compute_encryption_key",
@@ -626,7 +654,7 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         False,
         kind="boolean",
         env="AGENT_TRUST_PROXY_HEADERS",
-        description="Enable only when a reverse proxy you control sits directly in front of the control plane and sets or appends X-Forwarded-For. Only its rightmost entry is recorded.",
+        description="The shipped edge is believed without this. Enable only when a reverse proxy of your own is the only way to the control plane and sets or appends X-Forwarded-For: the header is then believed from every peer. Only its rightmost entry is recorded.",
     ),
     Setting(
         "mcp_allow_private_targets",
@@ -662,7 +690,6 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         ),
         apply_mode="next_operation",
         apply_description="Checked each time a stream opens; open streams are not closed.",
-        invalid_env_uses_default=True,
     ),
     Setting(
         "runtime_registry_url",
@@ -698,38 +725,14 @@ _MIGRATED_DEFINITIONS: tuple[Setting, ...] = (
         ),
         apply_mode="next_operation",
         apply_description="Checked on each documentation request; no restart.",
-        invalid_env_uses_default=True,
     ),
 )
-#: Registered after settings rows existed, but only in SETTINGS, so a database
-#: created before their registration never imported their environment value
-#: (P1 section 5.1). Listed here, an existing row missing them imports them once.
-_IMPORTED_AFTER_REGISTRATION = frozenset(
-    {
-        "web_search_provider",
-        "serper_api_key",
-        "brave_search_api_key",
-        "parallel_api_key",
-        "mcp_github_client_id",
-        "mcp_github_client_secret",
-        "site.docs_url",
-        "site.contact_url",
-        "github_coauthor",
-    }
-)
-SETTINGS += _MIGRATED_DEFINITIONS
-#: Settings an existing database imports from the environment when its row
-#: lacks them. Every registration with an environment name belongs here.
-#: Account settings are imported the same way, so an upgraded deployment keeps
-#: its AGENT_SMTP_* mail.
-MIGRATED_SETTINGS: tuple[Setting, ...] = (
-    _MIGRATED_DEFINITIONS
-    + tuple(setting for setting in SETTINGS if setting.key in _IMPORTED_AFTER_REGISTRATION)
-    + ACCOUNT_SETTINGS
-)
 SETTINGS += ACCOUNT_SETTINGS
+#: Administrator-only: none has an environment name, so none is imported.
+SETTINGS += MODEL_SIGN_IN_SETTINGS
+SETTINGS += SIGN_IN_PROVIDER_SETTINGS
+SETTINGS += SUBSCRIPTION_SETTINGS
 SETTINGS_BY_KEY = {setting.key: setting for setting in SETTINGS}
-SETTINGS_BY_STORAGE_KEY = {setting.storage_key: setting for setting in SETTINGS}
 _SETTINGS_BY_ENV = {setting.env: setting for setting in SETTINGS if setting.env}
 
 _lock = threading.RLock()
@@ -748,33 +751,35 @@ def _cipher(key: str) -> CredentialCipher:
 
 def _encode(setting: Setting, value: SettingValue) -> Any:
     if setting.secret and value:
-        return {"ciphertext": _cipher(setting.storage_key).encrypt(str(value))}
+        return {"ciphertext": _cipher(setting.key).encrypt(str(value))}
     return value
 
 
 def _decode(
     encoded: Mapping[str, Any],
-    problems: list[str] | None = None,
+    problems: list[str],
     *,
     changed: Collection[str] = (),
 ) -> dict[str, SettingValue]:
-    """Decrypt and check a snapshot, strictly unless ``problems`` collects.
+    """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
 
-    With ``problems``, the snapshot is a stored row, read the way the release
-    after the one that saved it must be able to: a value this registry no
+    The snapshot is read the way the release after the one that saved it
+    must be able to: a value this registry no
     longer accepts (a narrower bound, a stricter URL rule) falls back to its
     default, and an ordering a stored pair breaks falls back to both defaults,
     each described in ``problems`` rather than refusing every setting at once.
     A stored value short of a newer minimum length is kept: it is the key
     everything was signed or encrypted with, and the default is no key at all.
+    So is a refused value of a setting marked ``keep_refused_saved_value``:
+    its default is another destination, and its reader refuses the value.
     ``changed`` keys stay strict, so an update cannot save what this refuses.
     Decryption failures and unencrypted secrets always raise.
     """
     values: dict[str, SettingValue] = {}
     for setting in SETTINGS:
-        value = encoded.get(setting.storage_key, setting.default)
+        value = encoded.get(setting.key, setting.default)
         if setting.secret and isinstance(value, dict) and set(value) == {"ciphertext"}:
-            cipher = _cipher(setting.storage_key)
+            cipher = _cipher(setting.key)
             try:
                 value = cipher.decrypt(value["ciphertext"])
             except CredentialCipherError:
@@ -788,10 +793,15 @@ def _decode(
         try:
             values[setting.key] = setting.validate(value, saved=True)
         except ValueError as exc:
-            if problems is None or setting.key in changed:
+            if setting.key in changed:
                 raise
             if isinstance(exc, SettingTooShort):
                 problems.append(f"{exc}; the saved value stays in use until it is replaced")
+                values[setting.key] = value
+            elif isinstance(exc, RefusedSettingKept):
+                problems.append(
+                    f"{exc}; the saved value is kept, and is not used until it is replaced"
+                )
                 values[setting.key] = value
             else:
                 problems.append(f"{exc}; using the default instead")
@@ -831,21 +841,13 @@ def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("Supply one or more known settings")
     checked: dict[str, SettingValue] = {}
     for key, value in changes.items():
-        setting = SETTINGS_BY_KEY.get(key) or SETTINGS_BY_STORAGE_KEY.get(key)
+        setting = SETTINGS_BY_KEY.get(key)
         if setting is None:
             raise ValueError("Unknown setting")
         if setting.key in checked:
             raise ValueError("Supply each setting only once")
         checked[setting.key] = setting.validate(setting.default if value is None else value)
-    return {
-        SETTINGS_BY_KEY[key].storage_key: _encode(SETTINGS_BY_KEY[key], value)
-        for key, value in checked.items()
-    }
-
-
-def validate_stored_settings(encoded: Mapping[str, Any]) -> None:
-    """Validate a merged snapshot inside the repository's locked transaction."""
-    _decode(encoded)
+    return {key: _encode(SETTINGS_BY_KEY[key], value) for key, value in checked.items()}
 
 
 def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
@@ -857,9 +859,9 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
     stay stable.
     """
     changed = {
-        SETTINGS_BY_STORAGE_KEY[key].key
+        key
         for key, value in encoded.items()
-        if key in SETTINGS_BY_STORAGE_KEY and previous.get(key) != value
+        if key in SETTINGS_BY_KEY and previous.get(key) != value
     }
     before, after = _decode(previous, []), _decode(encoded, [], changed=changed)
     for key in ("source_control_encryption_key", "compute_encryption_key"):
@@ -867,6 +869,35 @@ def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, 
             raise ValueError(
                 f"{SETTINGS_BY_KEY[key].label} cannot be replaced or reset without re-encrypting stored credentials"
             )
+    for setting in SETTINGS:
+        _refuse_moving_secret(setting, before, after, changed)
+
+
+def _refuse_moving_secret(
+    setting: Setting,
+    before: Mapping[str, SettingValue],
+    after: Mapping[str, SettingValue],
+    changed: Collection[str],
+) -> None:
+    """Refuse to send a saved secret where it was not entered for.
+
+    A secret is write-only, so an administrator who can change where it goes
+    must not be able to have it sent somewhere new without knowing it. A
+    change to a setting in its ``sent_to`` needs the secret entered again, or
+    cleared, in the same update; a secret that was never saved needs nothing.
+    Each submission of a secret is a new ciphertext, so entering the same
+    value again counts as entering it.
+    """
+    if not setting.sent_to or not before[setting.key] or setting.key in changed:
+        return
+    moved = [SETTINGS_BY_KEY[key].label for key in setting.sent_to if before[key] != after[key]]
+    if moved:
+        names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+        raise InvalidSetting(
+            setting.key,
+            f"Enter {setting.label} again, or clear it, to change {names}: a saved secret "
+            "is sent only where it was entered for.",
+        )
 
 
 def _parse_env_value(setting: Setting, raw: str) -> Any:
@@ -891,59 +922,31 @@ def _parse_env_value(setting: Setting, raw: str) -> Any:
     return setting.validate(value, saved=True)
 
 
-def initial_settings(
-    *, keys: set[str] | None = None, problems: list[str] | None = None
-) -> dict[str, Any]:
+def initial_settings() -> dict[str, Any]:
     """Import only registered environment variables into the initial settings row.
 
     The first row refuses an invalid value, so a new deployment learns about
-    it before anything is stored. ``keys`` imports into an existing row on
-    upgrade: there an invalid value would stop a running deployment, so it
-    imports the default and ``problems`` names the variable, never its value.
-    A setting marked ``invalid_env_uses_default`` does that on the first row
-    too, as the reader it replaced did.
+    it before anything is stored.
     """
     result: dict[str, Any] = {}
     values: dict[str, SettingValue] = {setting.key: setting.default for setting in SETTINGS}
-    imported: dict[str, SettingValue] = {}
-    if keys is None and os.environ.get("AGENT_COMPUTE_CONFIG"):
-        from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-        configuration = ComputeConfiguration.from_env()
-        imported = {
-            "compute.poll_seconds": configuration.poll_seconds,
-            "compute.observation_seconds": configuration.observation_seconds,
-        }
     for setting in SETTINGS:
-        if keys is not None and setting.key not in keys and setting.storage_key not in keys:
-            continue
-        value: Any = imported.get(setting.key, setting.default)
-        raw = manager_env(setting.env, "") if setting.env else ""
-        if (
-            raw == ""
-            and setting.env
-            and setting.empty_env_imports
-            and manager_env(setting.env) is not None
-        ):
+        value: Any = setting.default
+        raw = os.environ.get(setting.env, "") if setting.env else ""
+        if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
             value = ""
         elif raw:
             try:
                 value = _parse_env_value(setting, raw)
-            except (ValueError, OverflowError) as exc:
-                if keys is None and not setting.invalid_env_uses_default:
-                    if isinstance(exc, SettingTooShort):
-                        raise ValueError(
-                            f"Invalid initial configuration for {setting.label} "
-                            f"({setting.env}): use at least {setting.minimum_bytes} bytes"
-                        ) from None
-                    raise ValueError(f"Invalid initial configuration for {setting.label}") from None
-                value = imported.get(setting.key, setting.default)
-                if problems is not None:
-                    problems.append(
-                        f"{setting.env} is not a valid {setting.label}; imported the default"
-                    )
+            except SettingTooShort:
+                raise ValueError(
+                    f"Invalid initial configuration for {setting.label} "
+                    f"({setting.env}): use at least {setting.minimum_bytes} bytes"
+                ) from None
+            except (ValueError, OverflowError):
+                raise ValueError(f"Invalid initial configuration for {setting.label}") from None
         values[setting.key] = value
-        result[setting.storage_key] = _encode(setting, value)
+        result[setting.key] = _encode(setting, value)
     _validate_relations(values)
     return result
 
@@ -996,7 +999,6 @@ def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, An
         "secret_configured": {
             setting.key: bool(values[setting.key]) for setting in SETTINGS if setting.secret
         },
-        "bootstrap": bootstrap_snapshot(values),
         "setup": setup_status(values),
     }
 
@@ -1056,8 +1058,6 @@ def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
         ]
         # A shared encryption key alone does not mean an optional provider is enabled.
         started = any(values[field] for field in fields if field != "source_control_encryption_key")
-        if key == "compute":
-            started = started or bool(os.environ.get("AGENT_COMPUTE_CONFIG"))
         groups.append(
             {
                 "key": key,
@@ -1088,7 +1088,7 @@ def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
         if _values is not None:
             return _values[key]
     if setting.env:
-        raw = manager_env(setting.env)
+        raw = os.environ.get(setting.env)
         if raw == "" and setting.empty_env_imports:
             return ""
         if raw:
@@ -1129,7 +1129,7 @@ def setting_env(name: str, default: str | None = None) -> str | None:
         if _values is not None and setting is not None:
             value = _values[setting.key]
             return str(value).lower() if isinstance(value, bool) else str(value)
-    return manager_env(name, default)
+    return os.environ.get(name, default)
 
 
 def public_api_url() -> str:
@@ -1160,7 +1160,7 @@ def public_api_url() -> str:
 
 def settings_environment() -> dict[str, str]:
     """Build a provider configuration mapping from bootstrap and saved settings."""
-    result = manager_environment(os.environ)
+    result = dict(os.environ)
     with _lock:
         if _values is not None:
             for env, setting in _SETTINGS_BY_ENV.items():
@@ -1172,24 +1172,14 @@ def settings_environment() -> dict[str, str]:
 def weak_credentials() -> list[str]:
     """Name each configured credential shorter than :data:`MINIMUM_CREDENTIAL_BYTES`.
 
-    Names only; no value leaves this function. The signing key and the user
-    credential encryption key are read from the
-    adopted snapshot, where a value saved before their floor existed may still
-    be short. ``ADMIN_TOKEN`` is read from the process environment, the only
-    place it lives: it is not refused, because a deployment's recovery door
-    closing on upgrade would be a silent lock-out, but it is reported.
+    Names only; no value leaves this function. A saved setting shorter than
+    its minimum is reported when its snapshot is adopted (:func:`apply_settings`),
+    so this reads only ``ADMIN_TOKEN``, from the process environment, the only
+    place it lives: it is not refused, because the recovery door closing would
+    be a silent lock-out, but it is reported.
     """
-    weak = []
-    for setting in SETTINGS:
-        if not (setting.minimum_bytes_new_values_only and setting.env):
-            continue
-        value = text_setting(setting.key)
-        if value and len(value.encode()) < setting.minimum_bytes:
-            weak.append(setting.env)
     admin = (os.environ.get("ADMIN_TOKEN") or "").strip()
-    if admin and len(admin.encode()) < MINIMUM_CREDENTIAL_BYTES:
-        weak.append("ADMIN_TOKEN")
-    return weak
+    return ["ADMIN_TOKEN"] if admin and len(admin.encode()) < MINIMUM_CREDENTIAL_BYTES else []
 
 
 #: Keys a new deployment needs and nobody has to choose. When the settings row
@@ -1207,21 +1197,21 @@ GENERATED_ON_FIRST_START = (
 )
 
 
-def first_settings(problems: list[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+def first_settings() -> tuple[dict[str, Any], list[str]]:
     """The first settings row: the environment's import plus the keys it lacks.
 
     Returns the encoded row and the names of the keys generated, never their
     values. Without a settings root key nothing secret can be stored, so
     nothing is generated; the setup status names the root key instead.
     """
-    encoded = initial_settings(problems=problems)
+    encoded = initial_settings()
     if len(settings_root_key().encode()) < MINIMUM_CREDENTIAL_BYTES:
         return encoded, []
     generated = []
     for key in GENERATED_ON_FIRST_START:
         setting = SETTINGS_BY_KEY[key]
-        if not encoded.get(setting.storage_key):
-            encoded[setting.storage_key] = _encode(setting, secrets.token_hex(32))
+        if not encoded.get(key):
+            encoded[key] = _encode(setting, secrets.token_hex(32))
             generated.append(setting.env or key)
     return encoded, generated
 
@@ -1229,34 +1219,24 @@ def first_settings(problems: list[str] | None = None) -> tuple[dict[str, Any], l
 async def initialize_settings(repository: SettingsRepository, *, seed: bool = True) -> None:
     """Seed once, then adopt the database rather than reimporting the environment."""
     revision, encoded = await repository.read_settings()
-    missing = {setting.storage_key for setting in MIGRATED_SETTINGS} - encoded.keys()
-    if revision < 0 or missing:
+    if revision < 0:
         if seed:
-            from cloud_agent.logging_utils import get_logger
-
-            problems: list[str] = []
-            generated: list[str] = []
-            if revision < 0:
-                values, generated = first_settings(problems)
-            else:
-                values = initial_settings(keys=missing, problems=problems)
+            values, generated = first_settings()
             revision, encoded = await repository.seed_settings(values)
-            for problem in problems:
-                get_logger(__name__).warning("settings import: %s", problem)
             if generated:
+                from cloud_agent.logging_utils import get_logger
+
                 get_logger(__name__).info(
                     "first settings row: generated %s, which the environment did not set",
                     ", ".join(generated),
                 )
         else:
-            # Only the main listener has the complete legacy environment.
+            # Only the main listener seeds the row from its environment.
             # A relay racing it must never seed blank integration credentials.
             for _ in range(300):
                 await asyncio.sleep(0.1)
                 revision, encoded = await repository.read_settings()
-                if revision >= 0 and all(
-                    setting.storage_key in encoded for setting in MIGRATED_SETTINGS
-                ):
+                if revision >= 0:
                     break
             else:
                 raise RuntimeError(

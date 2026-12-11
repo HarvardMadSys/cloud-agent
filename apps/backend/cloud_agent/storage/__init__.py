@@ -1,21 +1,21 @@
 """The control plane's own database: job, thread, attempt and host state.
 
-Owned outright by this service. The gateway holds none of it after the split —
-which is why the attempt fence lives here and grant renewal there consults no
-attempt state.
+Owned outright by this service, which is why the attempt fence lives here.
 
 **Lock order.** A transaction that locks more than one of these rows takes
 them in this order, skipping the ones it does not need. Two writers that take
 the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 
-1. the runner policy row, then the compute topology fence;
+1. the runner policy lock (``lock_runner_policy``: shared to act on the
+   policy, exclusive with the row to change it), then the compute topology
+   fence;
 2. a Fork operation;
 3. the attempt;
 4. the conversation (``agent_threads``), several in id order;
 5. its jobs, several in id order;
 6. the conversation's sandbox membership, several in thread id order;
 7. the sandbox group;
-8. the runner host row.
+8. the runner host row, then the enrollment tokens issued for it.
 
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript

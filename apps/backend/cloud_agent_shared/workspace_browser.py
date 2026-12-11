@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-MAX_FILE_PREVIEW_BYTES = 512 * 1024
-
 
 class WorkspacePathError(ValueError):
     """A workspace path is not a safe canonical repository-relative path."""

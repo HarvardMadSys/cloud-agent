@@ -19,8 +19,8 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSand
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
-    _sandbox_resource_setting,
     local_shared_resident_capacity,
+    sandbox_resource_setting,
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.shared_protocol import FORK_HELPER, PLATFORM_MCP_SERVER_PREFIX
@@ -126,9 +126,9 @@ def plan_group(
     # An existing group keeps the capacity it was created with: its member
     # slots are built into the container. Only a new group takes the setting.
     capacity = int(
-        existing.get("resident_slot_capacity")
-        or settings.get("shared_resident_capacity")
-        or local_shared_resident_capacity()
+        existing["resident_slot_capacity"]
+        if existing
+        else settings.get("shared_resident_capacity") or local_shared_resident_capacity()
     )
     if not 2 <= capacity <= 128:
         raise GroupRefused("shared resident capacity must be between 2 and 128")
@@ -146,7 +146,6 @@ def plan_group(
             if existing
             else (stamp.get("sandbox_image_digest") or None)
         ),
-        shared_live=True,
         resident_slot_capacity=capacity,
         memory_limit=memory_limit,
         cpu_limit=cpu_limit,
@@ -174,8 +173,6 @@ def _refuse_a_changed_group(
     job: ClaimedJob, existing: dict[str, Any], stamp: dict[str, Any]
 ) -> None:
     """Refuse a group the control plane describes as something this turn cannot reuse."""
-    if existing and existing.get("shared_live") is not True:
-        raise GroupRefused("the control plane returned a non-shared sandbox mapping")
     if not existing and not str(stamp.get("sandbox_image_digest") or "").strip():
         raise GroupRefused("shared live chat creation requires an inspected image digest")
     if existing and existing.get("runtime_id") != job.runtime:
@@ -193,18 +190,19 @@ def _group_limits(
 ) -> tuple[str, str, int]:
     """The group's memory, CPU and disk limits: its own, or this turn's settings for a new one."""
     if existing:
-        # Resource limits belong to the retained group. A settings edit must
-        # not change its reservation or a fork's shared container. Legacy
-        # groups have no disk quota, including when a new default is set.
+        # Resource limits belong to the retained group, which records all
+        # three. A settings edit must not change its reservation or a fork's
+        # shared container. A group without a disk quota keeps none, even
+        # when a new default is set.
         return (
-            str(existing.get("memory_limit") or "4g"),
-            str(existing.get("cpu_limit") or "2"),
-            int(existing.get("disk_limit_mib") or 0),
+            str(existing["memory_limit"]),
+            str(existing["cpu_limit"]),
+            int(existing["disk_limit_mib"]),
         )
     try:
-        memory_limit = f"{_sandbox_resource_setting('sandbox_memory_mib', settings)}m"
-        cpu_limit = f"{_sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
-        disk_limit_mib = _sandbox_resource_setting("sandbox_disk_mib", settings)
+        memory_limit = f"{sandbox_resource_setting('sandbox_memory_mib', settings)}m"
+        cpu_limit = f"{sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
+        disk_limit_mib = sandbox_resource_setting("sandbox_disk_mib", settings)
     except ValueError as exc:
         raise GroupRefused(str(exc)) from exc
     if job.execution_profile == UNTRUSTED_EXECUTION_PROFILE and not disk_limit_mib:
@@ -240,7 +238,6 @@ def reserve_group(
                 "sandbox_image_digest": seed_spec.sandbox_image_digest,
                 "execution_profile": plan.job.execution_profile,
                 "host": host,
-                "shared_live": True,
                 "resident_slot_capacity": plan.capacity,
                 "memory_limit": seed_spec.memory_limit,
                 "cpu_limit": seed_spec.cpu_limit,
@@ -263,14 +260,19 @@ def reserve_group(
             f"could not reserve shared chat sandbox: {owner_visible_error(exc)}"
         ) from exc
 
+    # The attempt builds its container with the answer's sessions, limits and
+    # stop timeout, so each must be the one requested.
     if (
-        reservation.get("memory_limit") != seed_spec.memory_limit
+        reservation.get("resident_slot_capacity") != plan.capacity
+        or reservation.get("memory_limit") != seed_spec.memory_limit
         or reservation.get("cpu_limit") != seed_spec.cpu_limit
-        or reservation.get("disk_limit_mib", 0) != seed_spec.disk_limit_mib
+        or reservation.get("disk_limit_mib") != seed_spec.disk_limit_mib
+        or reservation.get("stop_timeout_seconds") != seed_spec.stop_timeout_s
     ):
         raise GroupRefused(
             "Site misconfigured: the control plane did not confirm the reserved "
-            "container CPU, memory and disk limits. Update the control plane and host together."
+            "container's sessions, stop timeout, and CPU, memory and disk limits. "
+            "Update the control plane and host together."
         )
     return reservation
 

@@ -7,11 +7,27 @@ import type { AgentJob } from '../types';
 
 const mocks = vi.hoisted(() => ({ review: vi.fn() }));
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
+// jsdom never prefetches, so the anchor shows the prefetch the row asked for.
+vi.mock('next/link', () => ({
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
+      {children}
+    </a>
+  ),
+}));
 
 const JOB: AgentJob = {
   id: 'job-1',
+  threadId: 'job-1',
+  turnNo: 1,
   title: 'Initial request',
   state: 'done',
+  conversationState: 'idle',
   repo: 'owner/repo',
   baseSha: 'abcdef1',
   branch: 'agent/job-1',
@@ -52,12 +68,12 @@ describe('literal search highlighting', () => {
 
 describe('conversation status in sidebar rows', () => {
   it.each([
-    ['queued', undefined, 'Queued'],
-    ['running', undefined, 'Running'],
-    ['failed', undefined, 'Failed'],
-    ['done', undefined, 'Idle'],
-    ['needs_review', undefined, 'Idle'],
-    ['cancelled', undefined, 'Idle'],
+    ['queued', 'queued', 'Queued'],
+    ['running', 'running', 'Running'],
+    ['failed', 'failed', 'Failed'],
+    ['done', 'idle', 'Idle'],
+    ['needs_review', 'idle', 'Idle'],
+    ['cancelled', 'idle', 'Idle'],
     ['cancelled', 'running', 'Running'],
     ['done', 'queued', 'Queued'],
     ['queued', 'running', 'Running'],
@@ -102,7 +118,13 @@ describe('sessions waiting for human review', () => {
     mocks.review.mockReturnValue(review);
     const row = {
       key: 'conversation-1',
-      job: { ...JOB, state: 'running' as const, threadId: 'thread-1', currentAttemptId: 5 },
+      job: {
+        ...JOB,
+        state: 'running' as const,
+        conversationState: 'running' as const,
+        threadId: 'thread-1',
+        currentAttemptId: 5,
+      },
       jobIds: [JOB.id],
       archived: false,
       lastActivityAt: null,
@@ -137,5 +159,89 @@ describe('sessions waiting for human review', () => {
     rerender(<TaskRow {...props} isUnread={() => false} />);
     expect(screen.queryByRole('status', { name: reason })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Running')).toHaveClass('animate-spin');
+  });
+});
+
+describe('conversation links', () => {
+  const row = {
+    key: 'conversation-1',
+    job: JOB,
+    jobIds: [JOB.id],
+    archived: false,
+    lastActivityAt: null,
+  };
+  const actions = {
+    activeKey: null,
+    isUnread: () => false,
+    onRead: vi.fn(),
+    archiving: null,
+    pinning: null,
+    deleting: null,
+    onArchive: vi.fn(),
+    onSetPinned: vi.fn(),
+    onDelete: vi.fn(),
+  };
+  it.each([
+    ['a project row', {}],
+    ['a pinned or flat row', { flat: true }],
+    ['a search result', { flat: true, search: true, query: 'request' }],
+  ] as const)('opens %s without prefetching the conversation', (_kind, variant) => {
+    render(<TaskRow row={row} {...actions} {...variant} />);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', `/${JOB.id}`);
+    expect(link).toHaveAttribute('data-prefetch', 'false');
+  });
+});
+
+describe('row actions at rest', () => {
+  const row = {
+    key: 'conversation-1',
+    job: JOB,
+    jobIds: [JOB.id],
+    archived: false,
+    lastActivityAt: null,
+  };
+  const actions = {
+    activeKey: null,
+    isUnread: () => false,
+    onRead: vi.fn(),
+    archiving: null,
+    pinning: null,
+    deleting: null,
+    onArchive: vi.fn(),
+    onSetPinned: vi.fn(),
+    onDelete: vi.fn(),
+  };
+  // A desktop row's actions show on hover or focus. Tailwind's `disabled:`
+  // outranks `opacity-0`, so a bare `disabled:opacity-*` showed a disabled
+  // action at rest, drawn over the row's title and time.
+  function shownAtRestWhenDisabled(button: HTMLElement): string[] {
+    return [...button.classList].filter((name) => name.startsWith('disabled:opacity-'));
+  }
+
+  it('keeps an archived row’s Archive hidden until the row is hovered or focused', () => {
+    render(<TaskRow row={{ ...row, archived: true }} {...actions} flat search query="request" />);
+    const archive = screen.getByRole('button', { name: `Archive ${JOB.title}` });
+    expect(archive).toBeDisabled();
+    expect(archive).toHaveClass('opacity-0', 'group-hover:opacity-100');
+    expect(shownAtRestWhenDisabled(archive)).toEqual([]);
+  });
+
+  it('keeps every action hidden at rest while the row’s delete is being confirmed', () => {
+    render(<TaskRow row={row} {...actions} deleting={row.key} />);
+    for (const action of ['Pin', 'Archive', 'Permanently delete']) {
+      const button = screen.getByRole('button', { name: `${action} ${JOB.title}` });
+      expect(button).toBeDisabled();
+      expect(button).toHaveClass('opacity-0');
+      expect(shownAtRestWhenDisabled(button)).toEqual([]);
+    }
+  });
+
+  it('still dims a pinned row’s Pin, which always shows, while it is busy', () => {
+    const pinned = { ...row, job: { ...JOB, pinnedAt: '2026-12-01T00:00:00Z' } };
+    render(<TaskRow row={pinned} {...actions} pinning={row.key} />);
+    const pin = screen.getByRole('button', { name: `Unpin ${JOB.title}` });
+    expect(pin).toBeDisabled();
+    expect(pin).toHaveClass('opacity-100', 'disabled:opacity-60');
   });
 });

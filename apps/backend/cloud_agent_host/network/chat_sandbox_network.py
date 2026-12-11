@@ -220,7 +220,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
             or network.get("Scope") not in (None, "local")
             # Routable on purpose: the host's rules, not Docker's internal flag,
             # decide what a group reaches. An internal network carrying this
-            # name is the old per-phase topology, which is never adopted.
+            # name is not one this deployment made, and is never adopted.
             or network.get("Internal") is not False
             or network.get("EnableIPv6") is True
             or not isinstance(options, dict)
@@ -442,8 +442,8 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 )
             if priority < 0:
                 return
-            # Attached without the priority, by hand or by an earlier build: this
-            # bridge may already be the relay's way out. Attach it again below.
+            # Attached without the priority, for example by hand: this bridge
+            # may already be the relay's way out. Attach it again below.
             self._disconnect_endpoint(network, container_id)
         command = [
             self.backend.docker_binary,
@@ -1009,8 +1009,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 continue
             raise SandboxError(
                 f"retained chat is attached to network {network_name!r}, which is not its "
-                "group bridge; a sandbox from before the single-network change needs the "
-                "one-time cleanup"
+                "group bridge"
             )
         released = (
             self._containers.exact.require_exact(spec, expected_container_id)
@@ -1115,10 +1114,11 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                     or not bridge.startswith(prefix)
                     or not str(network.get("Name") or "").startswith(f"{CHAT_NETWORK_PREFIX}-")
                 ):
-                    # The per-phase topology this deployment replaced. It is
-                    # reported for the one-time cleanup, never adopted or repaired.
+                    # Labelled as this namespace's, but not a group bridge as
+                    # this deployment creates one. It is reported, never
+                    # adopted, repaired or removed.
                     logger.warning(
-                        "chat_legacy_network_found",
+                        "chat_network_unrecognized",
                         extra={"network": str(network.get("Name") or network_id)},
                     )
                     continue
@@ -1178,11 +1178,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         if network_name not in current.networks:
             return False
         endpoint_ids = dict(current.network_ids)
-        recorded_id = endpoint_ids.get(network_name)
-        if recorded_id is None:
-            # Compatibility for synthetic embeddings and pre-field test
-            # inspections. Real Docker inspections always include this entry.
-            return True
+        recorded_id = endpoint_ids.get(network_name, "")
         if recorded_id == "":
             # Docker records a stopped container's pending connection by name
             # and fills NetworkID only when the container starts.
@@ -1210,9 +1206,7 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
                 # A stale endpoint record for a bridge already removed.
                 continue
             raise SandboxError(
-                f"retained chat is attached to network {source!r}, which is not its group "
-                "bridge; a sandbox from before the single-network change needs the "
-                "one-time cleanup"
+                f"retained chat is attached to network {source!r}, which is not its group bridge"
             )
 
     def _attach_to_group_network(

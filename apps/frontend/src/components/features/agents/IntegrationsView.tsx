@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import {
   MENU_ACTIONS,
   MENU_POSITIONED,
@@ -16,6 +16,14 @@ import {
   getAgentIntegrations,
 } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
+import type { Locale } from '@/lib/i18n/locales';
+import {
+  failure,
+  say,
+  type Message,
+  type TranslationKey,
+  type Translator,
+} from '@/lib/i18n/translate';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
@@ -33,15 +41,13 @@ const GITHUB_ACCOUNT = 'github-account';
  */
 const COMING_SOON: AgentIntegrationProvider[] = ['gitlab'];
 
-const PROVIDER_COPY: Record<AgentIntegrationProvider, { name: string; description: string }> = {
-  github: {
-    name: 'GitHub',
-    description: 'Connect GitHub for agent jobs and enhanced codebase context',
-  },
-  gitlab: {
-    name: 'GitLab',
-    description: 'Agent jobs and merge requests on GitLab are not supported yet.',
-  },
+/** Each provider's name, which is the same in every language, and what it is for. */
+const PROVIDER_COPY: Record<
+  AgentIntegrationProvider,
+  { name: string; description: TranslationKey }
+> = {
+  github: { name: 'GitHub', description: 'integrations.githubDescription' },
+  gitlab: { name: 'GitLab', description: 'integrations.gitlabDescription' },
 };
 
 function emptyProvider(provider: AgentIntegrationProvider): AgentIntegrationProviderApi {
@@ -72,44 +78,46 @@ function ProviderIcon({ provider }: { provider: AgentIntegrationProvider }) {
   );
 }
 
-function connectedDescription(provider: AgentIntegrationProviderApi): React.ReactNode {
-  const accountLabels = provider.accounts.map((account) => account.label).filter(Boolean);
+function connectedDescription(
+  provider: AgentIntegrationProviderApi,
+  t: Translator,
+  locale: Locale,
+): string {
+  // Listed as the language lists names: "a, b" in English, "a、b" in Chinese.
+  // Narrow, without the "and": these are labels in a status line.
+  const accounts = new Intl.ListFormat(locale, { type: 'conjunction', style: 'narrow' }).format(
+    provider.accounts.map((account) => account.label).filter(Boolean),
+  );
   const repositoryCount = provider.repositories.length;
 
   // The connection is intact; the deployment cannot use it right now. Not
   // "Connected" with no repositories, which reads as access that was lost.
   if (provider.load_status === 'unavailable') {
-    return (
-      <>
-        {accountLabels.length > 0 ? `${accountLabels.join(', ')} · ` : ''}
-        Temporarily unavailable
-      </>
-    );
+    return [accounts, t('integrations.temporarilyUnavailable')].filter(Boolean).join(' · ');
   }
 
-  return (
-    <>
-      Connected
-      {accountLabels.length > 0 ? ` as ${accountLabels.join(', ')}` : ''}
-      {repositoryCount > 0
-        ? ` · ${repositoryCount} ${repositoryCount === 1 ? 'repository' : 'repositories'}`
-        : ''}
-      {provider.provider === 'gitlab'
-        ? ' · Project discovery only; Agent jobs and merge requests are not supported yet.'
-        : ''}
-    </>
+  const repositories = t(
+    repositoryCount === 1 ? 'integrations.repositories.one' : 'integrations.repositories.other',
+    { count: repositoryCount },
   );
+  return [
+    accounts ? t('integrations.connectedAs', { accounts }) : t('integrations.connected'),
+    repositoryCount > 0 ? repositories : '',
+    provider.provider === 'gitlab' ? t('integrations.gitlabDiscoveryOnly') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** What an unconnected provider offers: a connection, or why it cannot. */
-function disconnectedAction(integration: AgentIntegrationProviderApi) {
+function disconnectedAction(integration: AgentIntegrationProviderApi, t: Translator) {
   // Before the `configured` check: whether an operator has set the OAuth app
   // up is not something a user can act on while the feature is not offered,
   // and "Admin setup required" reads as "ask someone and you can have it".
   if (COMING_SOON.includes(integration.provider)) {
     return (
       <span className="rounded-full border border-border bg-surface-muted px-3 py-1.5 text-xs font-medium text-muted">
-        Coming soon
+        {t('integrations.comingSoon')}
       </span>
     );
   }
@@ -117,16 +125,18 @@ function disconnectedAction(integration: AgentIntegrationProviderApi) {
   // unavailable: that one means nobody set the provider up, and sends an
   // operator to check configuration that is already correct.
   if (integration.load_status === 'unavailable') {
-    return (
-      <span className="text-sm text-gray-400 dark:text-gray-500">Temporarily unavailable</span>
-    );
+    return <span className="text-sm text-muted">{t('integrations.temporarilyUnavailable')}</span>;
   }
   if (!integration.configured) {
-    return <span className="text-sm text-gray-500 dark:text-gray-400">Admin setup required</span>;
+    return (
+      <span className="text-sm text-gray-500 dark:text-gray-400">
+        {t('integrations.adminSetup')}
+      </span>
+    );
   }
   return integration.connect_url ? (
     <a href={integration.connect_url} className="ui-button ui-button-primary min-h-11">
-      Connect
+      {t('integrations.connect')}
       <svg className="h-4 w-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <path
           d="M7 13 13 7m0 0H8m5 0v5"
@@ -138,7 +148,7 @@ function disconnectedAction(integration: AgentIntegrationProviderApi) {
       </svg>
     </a>
   ) : (
-    <span className="text-sm text-gray-400 dark:text-gray-500">Temporarily unavailable</span>
+    <span className="text-sm text-muted">{t('integrations.temporarilyUnavailable')}</span>
   );
 }
 
@@ -153,6 +163,7 @@ function ProviderActions({
   onDisconnect: (connectionId: string, label: string) => void;
   onDisconnectAll: () => void;
 }) {
+  const t = useT();
   const copy = PROVIDER_COPY[integration.provider];
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -168,7 +179,7 @@ function ProviderActions({
 
   // An unconnected provider has nothing to manage; hooks above stay
   // unconditional so the row can turn connected without remounting.
-  if (!integration.connected) return disconnectedAction(integration);
+  if (!integration.connected) return disconnectedAction(integration, t);
 
   const choose = (action: () => void) => {
     setOpen(false);
@@ -184,7 +195,7 @@ function ProviderActions({
           found that installation, so GitHub's install page was skipped. */}
       {integration.manage_url ? (
         <a href={integration.manage_url} className="ui-button ui-button-secondary min-h-11">
-          Configure repositories
+          {t('integrations.configureRepositories')}
         </a>
       ) : null}
       <button
@@ -197,7 +208,7 @@ function ProviderActions({
         onKeyDown={popup.triggerKeyDown}
         className="ui-button ui-button-secondary min-h-11"
       >
-        Manage
+        {t('integrations.manage')}
         <svg
           className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
           viewBox="0 0 20 20"
@@ -218,7 +229,7 @@ function ProviderActions({
           ref={menu}
           id={id}
           role="menu"
-          aria-label={`Manage ${copy.name}`}
+          aria-label={t('integrations.manageProvider', { name: copy.name })}
           style={popup.style}
           className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-56 max-w-[calc(100vw-3rem)]`}
           onKeyDown={popup.onKeyDown}
@@ -237,7 +248,7 @@ function ProviderActions({
               className={MENU_ROW}
               onClick={() => setOpen(false)}
             >
-              Reauthorize {copy.name}
+              {t('integrations.reauthorize', { name: copy.name })}
             </a>
           ) : null}
           {(integration.provider === 'github' ? [] : integration.accounts).map((account) => (
@@ -250,9 +261,12 @@ function ProviderActions({
               onClick={() => choose(() => onDisconnect(account.id, account.label))}
               className={disconnecting === account.id ? MENU_ROW : MENU_ROW_DESTRUCTIVE}
             >
-              {disconnecting === account.id
-                ? `Disconnecting ${account.label}…`
-                : `Disconnect ${account.label}`}
+              {t(
+                disconnecting === account.id
+                  ? 'integrations.disconnecting'
+                  : 'integrations.disconnectAccount',
+                { name: account.label },
+              )}
             </button>
           ))}
           {integration.provider === 'github' ? (
@@ -264,7 +278,12 @@ function ProviderActions({
               onClick={() => choose(onDisconnectAll)}
               className={disconnecting === GITHUB_ACCOUNT ? MENU_ROW : MENU_ROW_DESTRUCTIVE}
             >
-              {disconnecting === GITHUB_ACCOUNT ? 'Disconnecting GitHub…' : 'Disconnect GitHub'}
+              {t(
+                disconnecting === GITHUB_ACCOUNT
+                  ? 'integrations.disconnecting'
+                  : 'integrations.disconnectAccount',
+                { name: copy.name },
+              )}
             </button>
           ) : null}
         </div>
@@ -278,11 +297,15 @@ export function IntegrationsView({
 }: {
   connectedProvider?: AgentIntegrationProvider | null;
 }) {
-  const t = useT();
+  const { t, locale } = useLocale();
   const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // What went wrong, and whether it was reading the page: only a failed read
+  // offers to read again. A failed disconnect is tried again from its
+  // confirmation, which stays open; reading the page again would only clear
+  // its error, as if the disconnect had been handled.
+  const [error, setError] = useState<{ message: Message; reload: boolean } | null>(null);
+  const [notice, setNotice] = useState<Message | null>(null);
   const [disconnecting, setDisconnecting] = useState<string | null>(null);
   // The disconnect waiting to be confirmed under its provider's row; `id` is
   // `GITHUB_ACCOUNT` for the whole GitHub connection.
@@ -316,11 +339,14 @@ export function IntegrationsView({
           const verified = response.providers.find(
             (provider) => provider.provider === connectedProvider && provider.connected,
           );
-          if (verified) setNotice(`${PROVIDER_COPY[connectedProvider].name} connected.`);
+          if (verified) {
+            const name = PROVIDER_COPY[connectedProvider].name;
+            setNotice({ key: 'integrations.connectedNotice', vars: { name } });
+          }
         }
       } catch (cause: unknown) {
         if (!quiet && request === latestLoad.current) {
-          setError(cause instanceof Error ? cause.message : 'Could not load integrations.');
+          setError({ message: failure(cause, 'integrations.loadFailed'), reload: true });
         }
       } finally {
         // The latest request ends the loading state, quiet or not: a load it
@@ -328,6 +354,9 @@ export function IntegrationsView({
         if (request === latestLoad.current) setLoading(false);
       }
     },
+    // Not `t`: a change of language re-renders the page from what it holds,
+    // and loading it again would flash the skeleton, clear an error and
+    // restart the re-check. What the page says is translated as it is shown.
     [connectedProvider],
   );
 
@@ -343,7 +372,10 @@ export function IntegrationsView({
   );
   useEffect(() => {
     if (!githubUnavailable) return undefined;
-    const timer = window.setInterval(() => void load({ quiet: true }), SOURCE_CONTROL_RECHECK_MS);
+    const timer = window.setInterval(
+      () => document.hidden || void load({ quiet: true }),
+      SOURCE_CONTROL_RECHECK_MS,
+    );
     return () => window.clearInterval(timer);
   }, [githubUnavailable, load]);
 
@@ -358,11 +390,22 @@ export function IntegrationsView({
       const response = await disconnectGitHubAccount();
       if (request === latestLoad.current) setProviders(response.providers);
       setConfirming((current) => (current?.id === GITHUB_ACCOUNT ? null : current));
-      setNotice('GitHub disconnected.');
+      setNotice({
+        key: 'integrations.disconnectedNotice',
+        vars: { name: PROVIDER_COPY.github.name },
+      });
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not disconnect GitHub.');
+      setError({
+        message: failure(cause, 'integrations.disconnectFailed', {
+          name: PROVIDER_COPY.github.name,
+        }),
+        reload: false,
+      });
     } finally {
       setDisconnecting(null);
+      // As in `load`: the latest request ends the loading state, and this one
+      // overtook any reload still on its way, which will not clear it.
+      if (request === latestLoad.current) setLoading(false);
     }
   }
 
@@ -377,10 +420,13 @@ export function IntegrationsView({
     try {
       await disconnectAgentIntegration(provider, connectionId);
       setConfirming((current) => (current?.id === connectionId ? null : current));
-      setNotice(`${label} disconnected.`);
+      setNotice({ key: 'integrations.disconnectedNotice', vars: { name: label } });
       await load();
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not disconnect the integration.');
+      setError({
+        message: failure(cause, 'integrations.disconnectIntegrationFailed'),
+        reload: false,
+      });
     } finally {
       setDisconnecting(null);
     }
@@ -398,7 +444,7 @@ export function IntegrationsView({
           className="mt-6 rounded-xl border border-emerald-200 dark:border-emerald-500/25 bg-emerald-50 dark:bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300"
           role="status"
         >
-          {notice}
+          {say(t, notice)}
         </div>
       ) : null}
       {error ? (
@@ -406,14 +452,16 @@ export function IntegrationsView({
           className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
           role="alert"
         >
-          <span className="min-w-0 break-words">{error}</span>
-          <button
-            type="button"
-            onClick={() => void load()}
-            className="ui-button ui-focus-ring min-h-11 shrink-0 hover:bg-red-100 dark:hover:bg-red-500/10"
-          >
-            Try again
-          </button>
+          <span className="min-w-0 break-words">{say(t, error.message)}</span>
+          {error.reload ? (
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="ui-button ui-focus-ring min-h-11 shrink-0 hover:bg-red-100 dark:hover:bg-red-500/10"
+            >
+              {t('integrations.tryAgain')}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -425,7 +473,7 @@ export function IntegrationsView({
           id="source-control-heading"
           className="border-b border-border py-3 text-sm font-semibold text-foreground"
         >
-          Source Control
+          {t('integrations.sourceControl')}
         </h2>
         <div>
           {PROVIDERS.map((provider, index) => {
@@ -446,14 +494,14 @@ export function IntegrationsView({
                       <h3 className="text-sm font-semibold text-foreground">{copy.name}</h3>
                       <p className="mt-1 break-words text-sm leading-6 text-muted">
                         {loading
-                          ? 'Loading connection status…'
+                          ? t('integrations.loadingStatus')
                           : statusUnavailable
-                            ? 'Connection status is unavailable'
+                            ? t('integrations.statusUnavailable')
                             : integration.error
                               ? integration.error
                               : integration.connected
-                                ? connectedDescription(integration)
-                                : copy.description}
+                                ? connectedDescription(integration, t, locale)
+                                : t(copy.description)}
                       </p>
                     </div>
                   </div>
@@ -461,10 +509,10 @@ export function IntegrationsView({
                     {loading ? (
                       <span
                         className="h-11 w-24 animate-pulse rounded-lg bg-surface-muted"
-                        aria-label={`Loading ${copy.name}`}
+                        aria-label={t('integrations.loadingProvider', { name: copy.name })}
                       />
                     ) : statusUnavailable ? (
-                      <span className="text-sm text-gray-400 dark:text-gray-500">Unavailable</span>
+                      <span className="text-sm text-muted">{t('integrations.unavailable')}</span>
                     ) : (
                       <ProviderActions
                         integration={integration}

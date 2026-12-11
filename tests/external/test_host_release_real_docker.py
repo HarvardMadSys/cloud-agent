@@ -54,7 +54,7 @@ from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.member_setup.tree_copy import staged_tree
 from cloud_agent_host.runtime_downloads import RuntimeDownloads
-from cloud_agent_host.runtime_images import NAMESPACE_LABEL, WORK_LABEL
+from cloud_agent_host.runtime_images import WORK_LABEL
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -154,7 +154,7 @@ def _download_work(namespace: str) -> tuple[list[str], list[str], list[str]]:
 
     downloads._docker_run = record  # type: ignore[method-assign]
     with pytest.raises(Exception, match="install container"):
-        downloads._container(BASE, "none", "true")
+        downloads._container(BASE, "none", "true", runtime=None, bounds=downloads._bounds())
     target = SimpleNamespace(runtime="codex", version="0.1.0")
     downloads._keep_tree("install", "/opt/codex/0.1.0", "candidate", target)  # type: ignore[arg-type]
     install, tree = [c for c in commands if c[0] == "create"]
@@ -423,15 +423,9 @@ async def test_release_keeps_owner_sandboxes_and_other_deployments(node):
     node.sh(f"docker run -d --name unmanaged {BASE} sleep 1d")
     # Another deployment's download on the same daemon, under its own check.
     _leave_download_work(node, "ca-elsewhere", prefix="other")
-    # A chat's copy source, and one that, like a chat or a copy source made
-    # from a version an earlier release kept, still has this one's work label.
+    # A chat's copy source.
     source = shlex.join(_copy_source_labels(PROJECT))
-    work = f"--label {WORK_LABEL}={PROJECT}"
     node.sh(f"docker create --name copy-source {source} {BASE} true")
-    node.sh(f"docker create --name old-copy-source {source} {work} {BASE} true")
-    node.sh(f"docker run -d --name owner-from-work {owner} {work} {BASE} sleep 1d")
-    # A check that names another deployment's namespace.
-    node.sh(f"docker create --name foreign-check {work} --label {NAMESPACE_LABEL}=ca-x {BASE} true")
     _leave_download_work(node)
     bootstrap = SshHostBootstrap(transport=NodeTransport(node), resolver=None)
 
@@ -439,14 +433,10 @@ async def test_release_keeps_owner_sandboxes_and_other_deployments(node):
 
     names = {c["name"]: c["state"] for c in node.containers()}
     assert names["owner-sandbox"] == names["other-self-test"] == names["unmanaged"] == "running"
-    assert names["owner-from-work"] == names["other-fetch"] == "running"
-    assert names["copy-source"] == names["old-copy-source"] == names["foreign-check"] == "created"
+    assert names["other-fetch"] == "running"
+    assert names["copy-source"] == "created"
     assert node.probes() == []
-    assert node.work() == {
-        "old-copy-source": "created",
-        "owner-from-work": "running",
-        "foreign-check": "created",
-    }
+    assert node.work() == {}
     assert set(node.work("ca-elsewhere")) == {
         "other-fetch",
         "other-scripts",
@@ -457,7 +447,7 @@ async def test_release_keeps_owner_sandboxes_and_other_deployments(node):
     # Still found and still refused: quiescing excuses only its own self-tests
     # and download work.
     assert inventory.complete
-    assert (inventory.retained_containers, inventory.unknown_containers) == (3, 8)
+    assert (inventory.retained_containers, inventory.unknown_containers) == (2, 6)
     assert set(inventory.blocked_reasons) == {
         "retained_containers_present",
         "unmanaged_containers_present",

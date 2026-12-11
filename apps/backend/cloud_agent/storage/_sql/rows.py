@@ -99,8 +99,8 @@ def job_row_to_dict(row: Any) -> dict[str, Any]:
         "current_attempt_id": row["current_attempt_id"],
         "published_pr_url": row["published_pr_url"],
         "detail": row["detail"],
-        # Every change raises them (migration 0031); a read that does not
-        # select them reports the counter at its start.
+        # Every change raises them; a read that does not select them
+        # reports the counter at its start.
         "revision": row.get("revision") or 0,
         "thread_revision": row.get("thread_revision") or 0,
         "metadata": load_json(row["metadata"]),

@@ -10,9 +10,9 @@ import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 
-export const CONTEXT_INSIGHTS_HREF = '/settings/usage#settings-context-insights';
+const CONTEXT_INSIGHTS_HREF = '/settings/usage#settings-context-insights';
 
-export function ContextCommandDialog({ onClose }: { onClose: () => void }) {
+function ContextCommandDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();

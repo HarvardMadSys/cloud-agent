@@ -13,21 +13,35 @@ capability dropped, and only the first has a network:
 
 1. **Fetch.** ``npm install --ignore-scripts``: npm — part of the reviewed
    image — downloads and unpacks the package and its dependencies, checking
-   each against the registry's integrity hash, and runs nothing else. ``--before``
-   pins dependency resolution to the moment the admin asked, so every host
-   installs the same tree.
+   each against the registry's integrity hash, and runs nothing else: a script
+   npm would run all the same, as it does a git dependency's ``prepare``, fails
+   the fetch instead (``_FETCH``). On Docker's default bridge the fetch runs
+   under the sandboxes' runtime, as the steps after it do. A network a host
+   names for it may be one a Kata guest cannot use, so on one it runs on
+   Docker's default runtime, as it can with no package code in it.
+   ``--before`` pins dependency resolution to the moment the admin asked, so
+   every host installs the same tree.
 2. **Install scripts, offline.** ``npm rebuild`` runs the packages' own install
    scripts (Claude Code's puts its native binary in place) with no network,
-   then the binary must report exactly the version asked for. The finished
-   tree is copied onto a fresh container of the sandbox image, so the image
-   kept is one layer holding the tree once, not the fetch and the scripts'
-   changes stacked.
+   under the sandboxes' runtime, then the binary must report exactly the
+   version asked for. The finished tree is copied onto a fresh container of
+   the sandbox image, so the image kept is one layer holding the tree once,
+   not the fetch and the scripts' changes stacked.
 3. **Check.** One real turn through this release's driver against a model on
-   loopback (``runtime_probe``).
+   loopback (``runtime_probe``), under the sandboxes' runtime too.
 4. **Keep.** Only a version that passed is tagged where hosts look for it.
 
 The sandbox image's own ``docker build`` runs those install scripts as root
 with a network; this is the stricter of the two.
+
+An agent no image may carry (``runtime_catalog.release_runtimes``) is the
+vendor's own release instead, pinned in the catalog by digest for each
+architecture. Its fetch downloads that one file with the image's ``curl``,
+over HTTPS only and no larger than the catalog says, and keeps it only if its
+SHA-256 is the one the catalog pins (``_FETCH_RELEASE``); nothing from it
+runs there. The second step runs only its ``--version``, offline. Such an
+agent runs only on its owner's own vendor sign-in, which no host holds, so its
+check is a session the CLI must refuse for want of one (``runtime_probe``).
 
 A version is removed again once nothing here needs it: no heartbeat answer
 names it, and no chat container or checkpoint image of this deployment runs it.
@@ -43,7 +57,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.runtime_images import (
@@ -57,12 +71,17 @@ from cloud_agent_host.runtime_images import (
     discover_or_none,
     image_id,
     image_ref,
-    legacy_repository,
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ProbeResult, probe_runtime
-from cloud_agent_shared.runtime_catalog import downloadable_runtimes
+from cloud_agent_host.runtime_probe import (
+    ContainerBounds,
+    ProbeResult,
+    probe_runtime,
+    sandbox_bounds,
+)
+from cloud_agent_host.service.local_settings import sandbox_resource_setting
+from cloud_agent_shared.runtime_catalog import downloadable_runtimes, runtime_release
 from cloud_agent_shared.runtime_downloads import (
     DOWNLOAD_ERROR_MAX_CHARS,
     DOWNLOADING,
@@ -75,7 +94,7 @@ from cloud_agent_shared.runtime_downloads import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from cloud_agent_host.runtime_images import RuntimeImage
 
@@ -84,6 +103,9 @@ logger = logging.getLogger(__name__)
 #: The Docker network the fetch step runs on: it needs the registry and
 #: nothing else. Docker's default bridge unless a host names another.
 ENV_RUNTIME_DOWNLOAD_NETWORK = "AGENT_RUNTIME_DOWNLOAD_NETWORK"
+#: Docker's default bridge, which a Kata guest can use: the one network the
+#: fetch keeps the sandboxes' runtime on.
+DEFAULT_DOWNLOAD_NETWORK = "bridge"
 #: The npm registry to download from; empty is the public one.
 ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 
@@ -117,11 +139,34 @@ _PROGRESS_SCRIPTS = 55
 _PROGRESS_CHECK = 75
 _PROGRESS_DONE = 100
 
+#: ``--ignore-scripts`` skips the packages' lifecycle scripts, but npm (10, as
+#: the image ships it) still runs a git dependency's ``prepare``, both while it
+#: packs the clone and in the install it starts there. Every script npm runs
+#: goes through its script shell, so with ``/bin/false`` as that shell such a
+#: script fails the fetch rather than run in it.
 _FETCH = (
-    'set -e; npm install --global --prefix "$1" --ignore-scripts --no-audit --no-fund '
-    '--before "$2" "$3"; rm -rf /tmp/npm-cache'
+    'set -e; npm install --global --prefix "$1" --ignore-scripts --script-shell=/bin/false '
+    '--no-audit --no-fund --before "$2" "$3"; rm -rf /tmp/npm-cache'
 )
 _SCRIPTS = 'set -e; npm rebuild --global --prefix "$1"; "$1/bin/$2" --version'
+#: A vendor's release: the prefix, the file's URL, its pinned SHA-256 and size,
+#: the binary's name, and the member of a tarball that is the binary (empty
+#: when the file is the binary itself). HTTPS only, redirects included; a
+#: larger file is refused; and nothing of the file is used until its digest
+#: matches. It downloads beside the binary and is renamed, not copied, to it: a
+#: release can be hundreds of megabytes. From a tarball only that one member is
+#: taken, streamed to a name this script chooses, never one the tarball names,
+#: and it replaces the tarball before it becomes the binary.
+_FETCH_RELEASE = (
+    'set -eu; mkdir -p "$1/bin"; part="$1/bin/.$5.part"; '
+    'curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" '
+    '--max-filesize "$4" --retry 3 --output "$part" "$2"; '
+    'echo "$3  $part" | sha256sum --check --strict --quiet -; '
+    'if test -n "$6"; then tar -xzOf "$part" "$6" > "$part.member"; mv "$part.member" "$part"; fi; '
+    'chmod 0755 "$part"; mv "$part" "$1/bin/$5"'
+)
+#: A vendor's release has no install scripts: its binary need only answer.
+_RELEASE_SCRIPTS = '"$1/bin/$2" --version'
 
 
 class _StepError(Exception):
@@ -154,6 +199,8 @@ class RuntimeDownloads:
     runs on a thread of its own, one version at a time, so a long fetch never
     delays a beat. ``on_change`` is called when a report changes, or a version
     is removed, so the heartbeat can carry it now rather than an interval later.
+    ``sandbox_settings`` reads the settings this host's next sandbox is sized
+    by; without it, the host's own values (its environment, or the defaults).
     """
 
     def __init__(
@@ -163,8 +210,10 @@ class RuntimeDownloads:
         image: str,
         namespace: str,
         image_menu: Callable[[], dict[str, list[str]]],
-        network: str = "bridge",
+        network: str = DEFAULT_DOWNLOAD_NETWORK,
         registry: str | None = None,
+        container_runtime: str | None = None,
+        sandbox_settings: Callable[[], Mapping[str, float]] | None = None,
         probe: Callable[..., ProbeResult] = probe_runtime,
         on_change: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -175,6 +224,8 @@ class RuntimeDownloads:
         self._image_menu = image_menu
         self._network = network
         self._registry = registry
+        self._container_runtime = container_runtime
+        self._sandbox_settings = sandbox_settings
         self._probe = probe
         self._on_change = on_change
         self._clock = clock
@@ -187,9 +238,8 @@ class RuntimeDownloads:
         #: (nonce, base) last attempted per target: a failure is not retried
         #: until the admin asks again or a new sandbox image arrives.
         self._attempted: dict[_Key, tuple[str, str]] = {}
-        #: Every version the latest answer named; ``None`` until an answer
-        #: carries the list, and after one without it. Nothing is removed
-        #: while it is ``None``.
+        #: Every version the latest answer named; ``None`` until the first
+        #: answer. Nothing is removed while it is ``None``.
         self._named: frozenset[_Key] | None = None
         #: Every version an answer named since a cleanup pass last looked,
         #: though a later answer may have dropped it again. A chat claimed on
@@ -205,16 +255,14 @@ class RuntimeDownloads:
 
     # ── heartbeat side ──────────────────────────────────────────────────
 
-    def set_registry(self, registry: str | None) -> bool:
+    def set_registry(self, registry: str) -> bool:
         """Adopt the control plane's registry for every download that starts later.
 
-        ``None`` is a control plane that does not manage the registry, so the
-        environment value this host started with stays. ``""`` is the public
-        registry. A download already running finishes from where it started.
-        Returns whether the registry changed.
+        Every heartbeat answer carries it; until the first one, the environment
+        value this host started with stays. ``""`` is the public registry. A
+        download already running finishes from where it started. Returns
+        whether the registry changed.
         """
-        if registry is None:
-            return False
         adopted = registry.strip().rstrip("/") or None
         with self._lock:
             changed = adopted != self._registry
@@ -226,18 +274,12 @@ class RuntimeDownloads:
         with self._lock:
             return {"runtime_registry_url": self._registry or ""}
 
-    def apply(self, targets: object) -> None:
+    def apply(self, targets: list[Any]) -> None:
         """Adopt the targets from one heartbeat answer.
 
-        ``None`` is an answer without them, from a control plane that does not
-        send them. The targets stay as they are, but nothing is removed until
-        an answer says again what to hold: any version may be what new chats
-        use there.
+        Until the first answer nothing is removed: any version may be what new
+        chats use there.
         """
-        if not isinstance(targets, list):
-            with self._lock:
-                self._named = None
-            return
         adopted: dict[_Key, DownloadTarget] = {}
         per_runtime: dict[str, int] = {}
         for raw in targets:
@@ -367,8 +409,8 @@ class RuntimeDownloads:
         with self._lock:
             idle = not self._targets and not self._cleanup_due
         if idle:
-            # Target changes wake the thread. Keep the bounded wait so stop
-            # and old callers that omit targets retain their prior behavior.
+            # Target changes and stop wake the thread early; otherwise it
+            # looks again after the usual interval.
             return _POLL_S
 
         base_id = image_id(self._docker, self._image)
@@ -455,10 +497,48 @@ class RuntimeDownloads:
         except subprocess.TimeoutExpired as exc:
             raise _StepError(f"docker {args[0]} timed out after {int(timeout)}s") from exc
 
-    def _container(self, image: str, network: str, script: str, *args: str) -> str:
+    def _bounds(self) -> ContainerBounds:
+        """What package code may use here: the size of this host's next sandbox.
+
+        Install scripts and the check are a package's and its dependencies'
+        code, so they get a sandbox's bounds, not the host's: the memory and
+        CPU an admin set for this host's sandboxes, as a turn would create one
+        now. Never more CPUs than Docker counts, though, since it refuses to
+        create a container that asks for more.
+        """
+        settings = {} if self._sandbox_settings is None else self._sandbox_settings()
+        try:
+            memory_mib = sandbox_resource_setting("sandbox_memory_mib", settings)
+            millicores = sandbox_resource_setting("sandbox_cpu_millicores", settings)
+        except ValueError as exc:
+            raise _StepError(str(exc)) from exc
+        # A daemon that cannot say leaves the size as set, and answers for
+        # itself when the container is created.
+        counted = self._docker_run(["info", "--format", "{{.NCPU}}"])
+        try:
+            cpus = int(counted.stdout) if counted.returncode == 0 else 0
+        except ValueError:
+            cpus = 0
+        if cpus > 0:
+            millicores = min(millicores, cpus * 1000)
+        return sandbox_bounds(memory_mib, millicores)
+
+    def _container(
+        self,
+        image: str,
+        network: str,
+        script: str,
+        *args: str,
+        runtime: str | None,
+        bounds: ContainerBounds,
+    ) -> str:
         created = self._docker_run(
             [
                 "create",
+                # The sandboxes' runtime where one is given: on a Kata host
+                # the root of the scripts, and of a fetch on the default
+                # bridge, is a guest kernel's, not the host's.
+                *(["--runtime", runtime] if runtime else []),
                 "--network",
                 network,
                 # Root, so the tree is owned by root, but a root with nothing
@@ -471,6 +551,13 @@ class RuntimeDownloads:
                 "no-new-privileges",
                 "--pids-limit",
                 "1024",
+                "--memory",
+                bounds.memory,
+                # No swap beyond it: the memory limit is the whole allowance.
+                "--memory-swap",
+                bounds.memory,
+                "--cpus",
+                bounds.cpus,
                 "--label",
                 f"{WORK_LABEL}={self._namespace}",
                 "--env",
@@ -509,36 +596,23 @@ class RuntimeDownloads:
         candidate = final.replace(
             repository(self._namespace), f"{repository(self._namespace)}-candidate", 1
         )
-
-        fetch = self._container(
-            self._image,
-            self._network,
-            _FETCH,
-            prefix,
-            target.before,
-            f"{definition.npm_package}@{target.version}",
-        )
-        try:
-            fetched = self._attach(fetch, FETCH_TIMEOUT_S)
-            if fetched.returncode != 0:
-                raise _StepError(
-                    f"npm could not download {name}: {_tail(fetched.stdout + fetched.stderr)}"
-                )
-            committed = self._docker_run(["commit", fetch])
-            if committed.returncode != 0:
-                raise _StepError(
-                    f"could not save the download of {name}: {_tail(committed.stderr)}"
-                )
-            fetched_image = committed.stdout.strip()
-        finally:
-            self._docker_run(["rm", "-f", fetch])
+        bounds = self._bounds()
+        fetched_image = self._fetch(target, prefix, bounds)
 
         self._set(target, DOWNLOADING, _PROGRESS_SCRIPTS)
         scripts: str | None = None
         try:
             # Inside the try: a container Docker refuses to create, as on a
             # full disk, must not strand the fetched tree below.
-            scripts = self._container(fetched_image, "none", _SCRIPTS, prefix, definition.binary)
+            scripts = self._container(
+                fetched_image,
+                "none",
+                _RELEASE_SCRIPTS if definition.releases else _SCRIPTS,
+                prefix,
+                definition.binary,
+                runtime=self._container_runtime,
+                bounds=bounds,
+            )
             ran = self._attach(scripts, SCRIPTS_TIMEOUT_S)
             if ran.returncode != 0:
                 raise _StepError(f"{name} did not install: {_tail(ran.stdout + ran.stderr)}")
@@ -567,6 +641,8 @@ class RuntimeDownloads:
                 runtime_id=target.runtime,
                 version=target.version,
                 label=f"{WORK_LABEL}={self._namespace}",
+                container_runtime=self._container_runtime,
+                bounds=bounds,
             )
             if not result.ok:
                 raise _StepError(result.detail or f"{name} failed its check")
@@ -577,6 +653,65 @@ class RuntimeDownloads:
             # The tag goes either way; the final image keeps the layers alive.
             self._docker_run(["rmi", candidate])
         self._forget_other_bases(target, job.base_id)
+
+    def _fetch(self, target: DownloadTarget, prefix: str, bounds: ContainerBounds) -> str:
+        """Download ``target`` into ``prefix`` on the sandbox image; the image saved from it."""
+        definition = downloadable_runtimes()[target.runtime]
+        name = f"{target.runtime} {target.version}"
+        if definition.releases:
+            script, args = _FETCH_RELEASE, self._release_args(target, prefix)
+        else:
+            script = _FETCH
+            args = (prefix, target.before, f"{definition.npm_package}@{target.version}")
+        # The sandboxes' runtime on Docker's default bridge: npm's own code
+        # still unpacks what the registry sent. A network a host names for the
+        # fetch may be the host's own, or one whose names only Docker's
+        # 127.0.0.11 resolves, neither of which a Kata guest has; there the
+        # fetch runs on Docker's default runtime, as it can with no package
+        # code in it.
+        fetch = self._container(
+            self._image,
+            self._network,
+            script,
+            *args,
+            runtime=(
+                self._container_runtime if self._network == DEFAULT_DOWNLOAD_NETWORK else None
+            ),
+            bounds=bounds,
+        )
+        try:
+            fetched = self._attach(fetch, FETCH_TIMEOUT_S)
+            if fetched.returncode != 0:
+                output = _tail(fetched.stdout + fetched.stderr)
+                raise _StepError(
+                    f"could not download {name} from {definition.publisher}: {output}"
+                    if definition.releases
+                    else f"npm could not download {name}: {output}"
+                )
+            committed = self._docker_run(["commit", fetch])
+            if committed.returncode != 0:
+                raise _StepError(
+                    f"could not save the download of {name}: {_tail(committed.stderr)}"
+                )
+            return committed.stdout.strip()
+        finally:
+            self._docker_run(["rm", "-f", fetch])
+
+    def _release_args(self, target: DownloadTarget, prefix: str) -> tuple[str, ...]:
+        """``_FETCH_RELEASE``'s arguments: the file pinned for the sandbox image's architecture."""
+        name = f"{target.runtime} {target.version}"
+        release = runtime_release(target.runtime, target.version)
+        if release is None:
+            raise _StepError(f"{name} is not a release the catalog pins")
+        inspected = self._docker_run(
+            ["image", "inspect", "--format", "{{.Architecture}}", self._image]
+        )
+        architecture = inspected.stdout.strip() if inspected.returncode == 0 else ""
+        asset = release.asset(architecture)
+        if asset is None:
+            raise _StepError(f"{name} has no release for {architecture or 'this host'}")
+        binary = downloadable_runtimes()[target.runtime].binary
+        return (prefix, asset.url, asset.sha256, str(asset.size), binary, asset.member)
 
     def _keep_tree(self, source: str, prefix: str, candidate: str, target: DownloadTarget) -> None:
         """Commit ``prefix`` from ``source`` as one layer on the sandbox image."""
@@ -790,20 +925,16 @@ class RuntimeDownloads:
         )
         for container in listed.stdout.split():
             self._docker_run(["rm", "-f", container])
-        # Earlier releases' too, under the name every namespace that reads the
-        # same shares. Only this deployment's, by their label: another's may
-        # still be under its check.
-        for name in (repository(self._namespace), legacy_repository(self._namespace)):
-            candidates = self._docker_run(
-                [
-                    "image",
-                    "ls",
-                    f"{name}-candidate",
-                    "--filter",
-                    f"label={NAMESPACE_LABEL}={self._namespace}",
-                    "--format",
-                    "{{.Repository}}:{{.Tag}}",
-                ]
-            )
-            for ref in candidates.stdout.split():
-                self._docker_run(["rmi", ref])
+        candidates = self._docker_run(
+            [
+                "image",
+                "ls",
+                f"{repository(self._namespace)}-candidate",
+                "--filter",
+                f"label={NAMESPACE_LABEL}={self._namespace}",
+                "--format",
+                "{{.Repository}}:{{.Tag}}",
+            ]
+        )
+        for ref in candidates.stdout.split():
+            self._docker_run(["rmi", ref])

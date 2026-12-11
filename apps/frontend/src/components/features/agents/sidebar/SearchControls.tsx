@@ -1,5 +1,6 @@
 import type { KeyboardEventHandler, Ref } from 'react';
 import { useT } from '@/components/providers';
+import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
 import { projectTitle } from './conversations';
 
 export function SearchControls({
@@ -59,6 +60,8 @@ export function SearchControls({
         <input
           ref={inputRef}
           value={query}
+          // The API's limit: a longer search is refused, not truncated.
+          maxLength={CONVERSATION_SEARCH_MAX_CHARS}
           aria-label={t('sidebar.search')}
           placeholder={t('sidebar.searchPlaceholder')}
           onChange={(event) => onQueryChange(event.target.value)}

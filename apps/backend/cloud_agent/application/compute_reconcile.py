@@ -33,9 +33,12 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
     RECLAIMED_QUIET_SECONDS,
+    REJECTED_RECHECK_SECONDS,
     ComputeRefusal,
+    bootstrap_reasons,
     fingerprint,
     move_out_window_seconds,
 )
@@ -69,33 +72,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_BOOTSTRAP_REASONS = {
-    "supported_os": "Use Ubuntu 22.04 or 24.04.",
-    "architecture": "The deployment requires x86-64.",
-    "privileged_deploy": "SSH deployment requires passwordless sudo.",
-    "kvm": "KVM is required for sandbox isolation.",
-    "docker": "Install Docker or enable prerequisite installation.",
-    "compose": "Docker Compose is unavailable.",
-    "data_mount_unavailable": "Sandbox storage must be an existing mounted data disk.",
-    "data_mount_conflict": "Sandbox storage conflicts with an existing mount or retained daemon data.",
-    "data_mount_failed": "The selected sandbox storage could not be prepared.",
-    "machine_identity_changed": "The verified machine identity has changed.",
-    "deployment_identity_conflict": (
-        "The node already holds a different deployment. Inspect the node; a retry will not replace it."
-    ),
-    "unsafe_deployment_path": (
-        "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
-    ),
-    "invalid_deployment_archive": (
-        "The deployment bundle contains an unsafe entry. Fix the deployment profile before retrying."
-    ),
-    "prerequisites_update_failed": "The node could not refresh its package repositories.",
-    "prerequisites_install_failed": "The node could not install the required packages.",
-    "docker_start_failed": "Docker could not be started.",
-    "kata_install_failed": "The pinned Kata runtime could not be installed.",
-    "host_deployment_failed": "The Host deployment recipe failed.",
-    "host_readiness_failed": "The deployed Host did not pass its readiness checks.",
-}
 # A host release must not run beside another deployment of the same machine.
 _RELEASE_MUTATIONS = {"acquire", "import", "upgrade", "retire", "rotate", "discard"}
 _RELEASE_ACTIVE = {"pending", "running", "waiting", "unknown"}
@@ -114,6 +90,10 @@ _EXPIRY_GRACE = timedelta(minutes=10)
 # Every other operation of the allocation waits for it meanwhile; afterwards
 # it blocks, so a move can start and a retry can send the same target again.
 _EXTENSION_CONFIRMATION = timedelta(minutes=10)
+# How often an operation that found no node free checks again. Nothing is
+# reserved meanwhile, and each check asks the provider about every preferred
+# node type, so it waits longer than other retryable refusals.
+_CAPACITY_RECHECK_SECONDS = 300
 
 
 def _now() -> datetime:
@@ -164,8 +144,18 @@ class ComputeReconciler:
             if row.get("observed_state") in {"terminated", "absent"}:
                 continue
             operations = snapshot.operations.get(row["id"], [])
+            # A rejected credential is most likely refused again, so its
+            # servers are read hourly rather than at every interval. A read
+            # the provider answers clears a refusal that was passing, and
+            # saving a new credential queues one at once (update_connection).
+            rejected = row.get("connection_status") == CONNECTION_REJECTED
             if row.get("external_id"):
-                await self._queue_due_inspection(row, operations, now, observation_seconds)
+                await self._queue_due_inspection(
+                    row,
+                    operations,
+                    now,
+                    REJECTED_RECHECK_SECONDS if rejected else observation_seconds,
+                )
             if row.get("release_committed_at"):
                 continue
             if release is not None and row.get("desired_state") == "present":
@@ -175,7 +165,10 @@ class ComputeReconciler:
             if expires is not None and row.get("expiration_known"):
                 await self._report_blocked_move_out(row, policy, now, expires)
                 await self._remind_unfinished_move_out(row, policy, now, expires)
-            if not policy.enabled or expires is None or not row.get("expiration_known"):
+            # Renewal and node replacement wait for a working credential: a
+            # renewal refused now would use up its request, so none would be
+            # sent once the account works again.
+            if rejected or not policy.enabled or expires is None or not row.get("expiration_known"):
                 continue
             # An extension is tried, and granted or given up, before the
             # move-out window opens, so a granted one keeps the groups where
@@ -323,11 +316,9 @@ class ComputeReconciler:
 
     async def execute(self, operation: dict[str, Any]) -> None:  # noqa: C901, PLR0912 complexity baseline, #771
         """Execute one claimed operation; public diagnostics contain no remote output."""
+        allocation: dict[str, Any] | None = None
         try:
             kind = operation["kind"]
-            if kind == "preflight":
-                await self.acquisition.preflight(operation)
-                return
             allocation = await self.repository.get_allocation(operation["allocation_id"])
             if allocation is None:
                 raise ProviderError("allocation_not_found", "The allocation no longer exists")
@@ -378,8 +369,7 @@ class ComputeReconciler:
                     retry=30,
                 )
             elif code == "result_unknown" and (
-                operation["kind"] == "preflight"
-                or operation.get("result", {}).get("resource_ref")
+                operation.get("result", {}).get("resource_ref")
                 or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
             ):
                 await self._finish(
@@ -426,12 +416,15 @@ class ComputeReconciler:
                         ),
                         "blocked_reasons": [{"code": code, "message": str(exc)}],
                     },
-                    retry=30 if retryable else None,
+                    retry=(_CAPACITY_RECHECK_SECONDS if code == "capacity_unavailable" else 30)
+                    if retryable
+                    else None,
                 )
             logger.warning(
                 "compute_operation_needs_attention",
                 extra={"operation_id": operation["id"], "reason": code},
             )
+            await self._record_account_answer(allocation, code)
         except ValueError as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 return
@@ -480,11 +473,7 @@ class ComputeReconciler:
         provider_id: str | None = None,
     ) -> None:
         # Public diagnostics use our vocabulary, never remote exception/output text.
-        blocked = [
-            {"code": code, "message": _BOOTSTRAP_REASONS[code]}
-            for code in reasons
-            if code in _BOOTSTRAP_REASONS
-        ]
+        blocked = bootstrap_reasons(reasons)
         if not blocked:
             blocked = [
                 {
@@ -517,8 +506,16 @@ class ComputeReconciler:
         release: HostRelease,
         now: datetime | None = None,
     ) -> None:
-        """Queue one rollout when a managed host is not on this control-plane commit."""
-        if row.get("management_mode") != "manage" or not row.get("external_id"):
+        """Queue one rollout when a host this control plane installed is not on its commit.
+
+        Whatever its resource lifecycle: a provisioned server it manages, or an
+        attached SSH server it only observes. Both were installed from a
+        deployment profile, and the exact-SHA claim fence keeps a host off any
+        other commit from taking new chats, so a host left behind would never
+        serve again. An observation-only import has no deployment profile: this
+        control plane installed nothing there, and it never upgrades it.
+        """
+        if not row.get("external_id"):
             return
         if row.get("observed_state") != "ready":
             return
@@ -660,12 +657,12 @@ class ComputeReconciler:
                 retry=60,
             )
             return
+        # The release goes to the Host as the bytes read beside this control
+        # plane: the bootstrap deploys only a stored profile's bundle by its
+        # reference, and the stored profile records this release only once the
+        # Host runs it, so a failed rollout can still restore the stored bundle.
         release_profile = profile.model_copy(
-            update={
-                "source_bundle": str(release.path),
-                "source_sha256": release.digest,
-                "deployment_sha": release.sha,
-            }
+            update={"source_sha256": release.digest, "deployment_sha": release.sha}
         )
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
@@ -687,6 +684,7 @@ class ComputeReconciler:
                     None,
                     prerequisites=False,
                     reenroll=False,
+                    bundle=release.bundle,
                 )
                 if not deployed.ready:
                     await self._recover_failed_release(
@@ -815,7 +813,45 @@ class ComputeReconciler:
                 raise
             observation = expired
         await self._save_observation(operation, allocation, observation)
+        # Either way the provider accepted the credential: an absence is a 404.
+        await self._record_account_answer(allocation, None)
         return observation
+
+    async def _record_account_answer(
+        self, allocation: dict[str, Any] | None, code: str | None
+    ) -> None:
+        """Keep on the provider account whether the provider refused its credential.
+
+        ``code`` is None when the provider answered, which clears a rejection,
+        and ``credential_invalid`` when it refused the credential, which marks
+        the account rejected; any other failure says nothing about it. The
+        revision is the one read with the allocation, before any provider
+        call, so a credential saved since is never marked by this answer.
+        The status read with it may be out of date (an answered read earlier
+        in this operation, or another operation, may have changed it), so
+        every answer goes to the repository, which changes only a status
+        that differs. Best effort, after the observation or the operation's
+        outcome is saved: a storage failure here never replaces that.
+        """
+        if allocation is None or code not in {None, "credential_invalid"}:
+            return
+        refused = code is not None
+        connection_id = allocation.get("connection_id")
+        revision = allocation.get("connection_revision")
+        if not connection_id or revision is None:
+            return
+        record = self.repository.reject_connection if refused else self.repository.accept_connection
+        try:
+            await record(connection_id=connection_id, revision=int(revision))
+        except Exception as exc:
+            logger.warning(
+                "compute_account_answer_not_recorded",
+                extra={
+                    "connection_id": connection_id,
+                    "refused": refused,
+                    "error_type": type(exc).__name__,
+                },
+            )
 
     def _expired_absence(
         self, allocation: dict[str, Any], exc: ProviderError
@@ -875,10 +911,7 @@ class ComputeReconciler:
                 and observation.expires_at is not None
                 and observation.expires_at > initial
             )
-            # A request recorded before its send time was kept is timed from now.
-            requested_at = (
-                _moment(operation.get("result", {}).get("extension_requested_at")) or _now()
-            )
+            requested_at = datetime.fromisoformat(operation["result"]["extension_requested_at"])
             if operation.get("result", {}).get("extension_response_received") or progressed:
                 await self._finish(
                     operation,
@@ -920,10 +953,7 @@ class ComputeReconciler:
                     "waiting",
                     "confirming_extension",
                     "Waiting to confirm the previous extension request.",
-                    result={
-                        "external_pending": True,
-                        "extension_requested_at": requested_at.isoformat(),
-                    },
+                    result={"external_pending": True},
                     retry=30,
                 )
             return
@@ -1119,14 +1149,21 @@ class ComputeReconciler:
         }
 
     async def _checkpoint(
-        self, operation: dict[str, Any], step: str, result: dict[str, Any] | None = None
+        self,
+        operation: dict[str, Any],
+        step: str,
+        result: dict[str, Any] | None = None,
+        *,
+        drop: tuple[str, ...] = (),
     ) -> None:
+        """Save a step and merge ``result``, first removing the ``drop`` keys."""
         if not await self.repository.checkpoint_operation(
-            **self._fence(operation), step=step, result=result
+            **self._fence(operation), step=step, result=result, drop=drop
         ):
             raise StorageConflict(ConflictCode.OPERATION_LEASE_LOST)
         operation["step"] = step
-        operation["result"] = {**operation.get("result", {}), **(result or {})}
+        kept = {k: v for k, v in operation.get("result", {}).items() if k not in drop}
+        operation["result"] = {**kept, **(result or {})}
 
     async def _finish(
         self,

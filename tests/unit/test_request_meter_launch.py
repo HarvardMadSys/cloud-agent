@@ -8,7 +8,6 @@ import pytest
 from tests.support.owners import launch_connection
 
 from cloud_agent_host.launch.inference import InferenceFacet
-from cloud_agent_host.member_setup.compat_helper import LAUNCHER
 from cloud_agent_host.model_passthrough import PassthroughBinding
 from cloud_agent_host.resident_transport import ResidentLaunch
 from cloud_agent_host.runtimes import (
@@ -23,7 +22,7 @@ from cloud_agent_host.runtimes import (
     meter_launch,
     meters_direct_plan,
 )
-from cloud_agent_host.runtimes.base import metered_cli_url
+from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER, metered_cli_url
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER
 
 _KEY = "sk-owner-key-0123456789"

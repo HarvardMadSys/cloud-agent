@@ -7,7 +7,9 @@ import type { AgentAccessApi } from '@/lib/api/session';
 
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 
+import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
 import { sideChatKeys } from '@/components/features/agents/conversation/sideChatStorage';
+import { peekComposerDraft, rememberReturn } from '@/components/features/agents/githubReturn';
 import { endSession, getSessionUser } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { AuthProvider, hasAgentPermission, useAuth } from './AuthProvider';
@@ -160,8 +162,8 @@ it('retains only the documented identity fields of a session', async () => {
 
 it('clears only the signing-out user’s unsent side drafts', async () => {
   getMe.mockResolvedValue({ id: 'draft-owner' });
-  const own = sideChatKeys('draft-owner', 'main').draft;
-  const other = sideChatKeys('other-owner', 'main').draft;
+  const own = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
+  const other = sideChatKeys('other-owner', 'main', 'side-chat-1').draft;
   sessionStorage.setItem(own, 'private draft');
   sessionStorage.setItem(other, 'other draft');
   render(
@@ -176,6 +178,42 @@ it('clears only the signing-out user’s unsent side drafts', async () => {
   expect(sessionStorage.getItem(other)).toBe('other draft');
 });
 
+it('clears only the signing-out user’s unsent composer drafts', async () => {
+  getMe.mockResolvedValue({ id: 'draft-owner' });
+  const saved = JSON.stringify({ version: 1, value: 'private draft', revision: 1 });
+  const own = [
+    composerDraftStorageKey('draft-owner', 'new-task'),
+    composerDraftStorageKey('draft-owner', 'athr_1'),
+  ];
+  const other = composerDraftStorageKey('other-owner', 'new-task');
+  for (const key of [...own, other]) localStorage.setItem(key, saved);
+  // The copies noted for a trip to GitHub, kept in the tab.
+  const trip = {
+    task: 'private draft',
+    repo: 'o/n',
+    runtime: '',
+    chosenModel: '',
+    chosenModelConnectionId: '',
+  };
+  rememberReturn('/', trip, 'draft-owner');
+  rememberReturn('/', trip, 'other-owner');
+  render(
+    <AuthProvider>
+      <Consumer />
+    </AuthProvider>,
+  );
+  await waitFor(() => expect(current().loading).toBe(false));
+  fireEvent.click(screen.getByText('Sign out'));
+  await waitFor(() => expect(current().isAuthenticated).toBe(false));
+
+  for (const key of own) expect(localStorage.getItem(key)).toBeNull();
+  expect(peekComposerDraft('draft-owner')).toBeNull();
+  expect(localStorage.getItem(other)).toBe(saved);
+  expect(peekComposerDraft('other-owner')?.task).toBe('private draft');
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
 // The session is a signed token, and only the server's answer deletes the
 // cookie carrying it. Showing a signed-out app after a failed request left
 // the session working for whoever next opened this browser.
@@ -184,8 +222,10 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
   vi.mocked(endSession).mockRejectedValueOnce(
     new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: Bad Gateway', 502),
   );
-  const own = sideChatKeys('draft-owner', 'main').draft;
+  const own = sideChatKeys('draft-owner', 'main', 'side-chat-1').draft;
   sessionStorage.setItem(own, 'private draft');
+  const composer = composerDraftStorageKey('draft-owner', 'new-task');
+  localStorage.setItem(composer, 'private draft');
   let logout: (() => Promise<void>) | undefined;
   function Capture() {
     const auth = useAuth();
@@ -206,6 +246,8 @@ it('stays signed in, drafts kept, when the server did not end the session', asyn
   expect(current().isAuthenticated).toBe(true);
   expect(current().user.id).toBe('draft-owner');
   expect(sessionStorage.getItem(own)).toBe('private draft');
+  expect(localStorage.getItem(composer)).toBe('private draft');
+  localStorage.removeItem(composer);
 });
 
 describe('AuthProvider and the browser’s other Agents tabs', () => {

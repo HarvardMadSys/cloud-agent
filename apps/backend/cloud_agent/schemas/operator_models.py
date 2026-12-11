@@ -5,8 +5,8 @@ every admitted owner without any setup of theirs. An administrator gives it a
 name, a Base URL and a key; its models are the ones the provider lists for
 that key, with the prices the listing gives. Its key never leaves the control
 plane. Each request's tokens are recorded, with what they cost at those
-prices; nothing here limits them (``docs/agents/specs/2026-11-12-platform-
-model-relay.zh-CN.md``). What an owner is offered is
+prices; nothing here limits them ("Provided models" in
+``docs/developer/operations.md``). What an owner is offered is
 ``schemas.config.ProvidedModelSource``.
 
 Money is in whole millionths of a US dollar (``…_microusd``: 5000000 is $5),

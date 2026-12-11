@@ -5,24 +5,14 @@ from __future__ import annotations
 import io
 import re
 import shlex
-from collections.abc import Mapping
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import Annotated, Any, Literal
 
 from dotenv.parser import parse_stream
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS, Masked
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-
-ENVIRONMENT_CAPABILITY = "environment-v1"
-#: A host that hands the owner's inference credentials to the commands an agent
-#: CLI runs, while the CLI keeps the platform's. Required by any binding that
-#: sets an :data:`INFERENCE_NAMES` variable.
-ENVIRONMENT_INFERENCE_CAPABILITY = "environment-inference-v1"
 MAX_VARIABLES = 100
 MAX_EFFECTIVE_VARIABLES = 150
 MAX_VALUE_BYTES = 32768
@@ -92,6 +82,12 @@ RESERVED_PREFIXES = (
 INFERENCE_FAMILIES = (
     ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
     ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
+    # Grok Build would use an xAI key in place of its owner's Grok sign-in.
+    ("XAI_API_KEY",),
+    # Muse Code would use a Meta key in place of its owner's Meta sign-in.
+    ("META_API_KEY",),
+    # Antigravity would use a Gemini key in place of its owner's Google sign-in.
+    ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
 )
 INFERENCE_NAMES = frozenset(name for family in INFERENCE_FAMILIES for name in family)
 Phase = Literal["setup", "runtime", "both"]
@@ -101,12 +97,17 @@ class EnvironmentInputError(ValueError):
     """A safe environment validation message containing no supplied value."""
 
 
+#: What a variable that is not a Secret is called where the owner chooses it
+#: (the frontend's ``environment.ordinary``), and so in every message here.
+_PLAIN = "Plain"
+
+
 def validate_secret(name: str, value: str, secret: bool) -> None:
     """Refuse ambiguous short credentials instead of silently disabling their protection."""
     if secret and value and len(value.strip()) < MIN_SECRET_CHARS:
         raise EnvironmentInputError(
             f"Secret {name} must contain at least {MIN_SECRET_CHARS} characters; "
-            "use Ordinary only for a non-sensitive value"
+            f"mark it {_PLAIN} only if it is not sensitive"
         )
 
 
@@ -131,7 +132,7 @@ class EnvironmentVariable(BaseModel):
     value: Annotated[str, Masked(when="secret")] = Field(repr=False)
     secret: bool = True
     phase: Phase = "both"
-    source: Literal["global", "environment", "override"] | None = None
+    source: Literal["global", "environment"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -296,22 +297,6 @@ class BoundEnvironment(EnvironmentScripts):
         )
 
 
-def uses_inference_names(environment: BoundEnvironment | Mapping[str, Any]) -> bool:
-    """Whether a binding, or its JSON form, sets an agent CLI's credential name.
-
-    Executing one needs :data:`ENVIRONMENT_INFERENCE_CAPABILITY`: an older host
-    refuses the name.
-    """
-    if isinstance(environment, BoundEnvironment):
-        variables = [*environment.variables, *(environment.runtime_variables or [])]
-        return any(v.name in INFERENCE_NAMES for v in variables)
-    return any(
-        isinstance(v, Mapping) and v.get("name") in INFERENCE_NAMES
-        for key in ("variables", "runtime_variables")
-        for v in environment.get(key) or []
-    )
-
-
 def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     """Split the owner's inference credentials out of an agent CLI's environment.
 
@@ -335,19 +320,9 @@ def inference_handoff(values: dict[str, str]) -> tuple[dict[str, str], str]:
     return rest, "".join(line + "\n" for line in lines)
 
 
-#: Binding fields a host older than :data:`ENVIRONMENT_SNAPSHOT_CAPABILITY`
-#: would refuse as unknown; they only matter to a host that builds or starts
-#: from snapshots.
-SNAPSHOT_BINDING_FIELDS = frozenset({"update_script", "setup_fingerprint"})
-
-
-def environment_payload(
-    environment: BoundEnvironment, capabilities: Iterable[str]
-) -> dict[str, Any]:
-    """The binding as JSON for one host, with snapshot fields only if it reads them."""
-    if ENVIRONMENT_SNAPSHOT_CAPABILITY in capabilities:
-        return environment.model_dump(mode="json")
-    return environment.model_dump(mode="json", exclude=set(SNAPSHOT_BINDING_FIELDS))
+def environment_payload(environment: BoundEnvironment) -> dict[str, Any]:
+    """The binding as JSON for a host."""
+    return environment.model_dump(mode="json")
 
 
 def validate_effective(variables: list[EnvironmentVariable]) -> None:
@@ -363,9 +338,9 @@ def validate_effective(variables: list[EnvironmentVariable]) -> None:
 
 def merge_variables(*scopes: list[EnvironmentVariable]) -> list[EnvironmentVariable]:
     """Override complete definitions before filtering execution stages."""
-    sources = ("global", "environment", "override")
+    sources = ("global", "environment")
     merged = {
-        v.name: v.model_copy(update={"source": sources[min(index, 2)]})
+        v.name: v.model_copy(update={"source": sources[min(index, 1)]})
         for index, scope in enumerate(scopes)
         for v in scope
     }
@@ -398,7 +373,7 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
             )
         )
     if set(ordinary_names or []) - names:
-        raise EnvironmentInputError("Ordinary selections must name variables in this import")
+        raise EnvironmentInputError(f"Each variable marked {_PLAIN} must be in this import")
     if len(result) > MAX_VARIABLES:
         raise EnvironmentInputError("An environment accepts at most 100 variables")
     validate_effective(result)
@@ -408,7 +383,6 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
 def environment_limits() -> dict[str, int | str | list[str]]:
     """Expose the same limits and reserved vocabulary used by execution."""
     return {
-        "capability": ENVIRONMENT_CAPABILITY,
         "secret_min_chars": MIN_SECRET_CHARS,
         "variables": MAX_VARIABLES,
         "effective_variables": MAX_EFFECTIVE_VARIABLES,

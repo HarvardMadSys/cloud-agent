@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type {
@@ -11,6 +11,7 @@ import type {
   ThreadContextApi,
 } from '@/lib/api/agents';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { ContextEvents } from './ContextEvents';
 import {
   compactionRequest,
@@ -18,6 +19,11 @@ import {
   mergeCompactions,
   supportReasonKey,
 } from './contextEventsPresent';
+
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
 
 afterEach(() => {
   cleanup();
@@ -93,6 +99,7 @@ const EVENTS: ContextEventApi[] = [
 
 function view(): ThreadContextApi {
   return {
+    compactions: [],
     events: EVENTS,
     event_counts: { injection: 1, compaction: 2, prune: 0, model_switch: 1, mode: 1 },
     events_omitted: 3,
@@ -291,13 +298,13 @@ describe('compactions in the events', () => {
     expect(compactionRequest([], { job_id: 'j1', turn_no: 1, attempt_id: 1, seq: 1 })).toBeNull();
   });
 
-  it('lists an older recording’s compactions with both sizes, and selects their request', () => {
+  it('lists compactions the events do not carry with both sizes, and selects their request', () => {
     const onSelect = vi.fn();
     const onOpenPoint = vi.fn();
-    const older = {
+    const unlisted = {
       ...view(),
       events: [],
-      event_counts: {},
+      event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
       events_omitted: 0,
       requests: REQUESTS,
       compactions: [
@@ -314,7 +321,9 @@ describe('compactions in the events', () => {
         }),
       ],
     } as unknown as ThreadContextApi;
-    render(<ContextEvents view={older} nowMs={0} onOpenPoint={onOpenPoint} onSelect={onSelect} />);
+    render(
+      <ContextEvents view={unlisted} nowMs={0} onOpenPoint={onOpenPoint} onSelect={onSelect} />,
+    );
     const filters = screen.getByRole('group', { name: 'Show events of one kind' });
     expect(within(filters).getByRole('button', { name: /Compactions 2/ })).toBeInTheDocument();
     expect(within(filters).getByRole('button', { name: /All 2/ })).toBeInTheDocument();

@@ -39,7 +39,7 @@ import { useAgentJob } from '../useAgentJobs';
 import { markConversationRead } from '../sidebar/useConversationReadState';
 import { useConversationScroll } from './useConversationScroll';
 import { usePendingMessages } from '../composer/usePendingMessages';
-import { useSideChatSession, type SideChatSource } from './useSideChatSession';
+import { sideChatFailure, useSideChatSession, type SideChatSource } from './useSideChatSession';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 
 interface SideChatProps {
@@ -49,7 +49,7 @@ interface SideChatProps {
   userId?: string;
   config: AgentConfigApi | null;
   active: boolean;
-  tab?: SideChatTab;
+  tab: SideChatTab;
 }
 
 function sideChatBusy(submitting: boolean, active: boolean, status: string): boolean {
@@ -61,7 +61,7 @@ function SideChatBoundary(props: SideChatProps) {
   // or switching accounts cannot reuse its draft, stream, or pending request.
   return (
     <SideChatContent
-      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId ?? props.sourceJob.id}:${props.tab?.id ?? 'side-chat'}`}
+      key={`${props.userId ?? 'signed-out'}:${props.sourceJob.threadId}:${props.tab.id}`}
       {...props}
     />
   );
@@ -102,20 +102,10 @@ function SideChatContent({
     error: loadError,
     reload,
   } = useAgentJob(session?.jobId ?? '', { active, hideForkedHistory: true });
-  const draftKey = userId
-    ? sideChatKeys(userId, sourceJob.threadId ?? sourceJob.id, tab?.id).draft
-    : '';
+  const draftKey = userId ? sideChatKeys(userId, sourceJob.threadId, tab.id).draft : '';
   const [draft, setDraft] = useState(() => {
     try {
-      if (!draftKey) return '';
-      const legacy = `agent-side-chat:${userId}:${sourceJob.threadId ?? sourceJob.id}:draft`;
-      const migrateLegacy = !tab || tab.id === 'side-chat';
-      const value =
-        sessionStorage.getItem(draftKey) ??
-        (migrateLegacy ? sessionStorage.getItem(legacy) : null) ??
-        '';
-      if (migrateLegacy) sessionStorage.removeItem(legacy);
-      return value;
+      return draftKey ? (sessionStorage.getItem(draftKey) ?? '') : '';
     } catch {
       return '';
     }
@@ -125,6 +115,9 @@ function SideChatContent({
   const [effort, setEffort] = useState(sourceJob.reasoningEffort ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
+  // A `sideChat.*` key, translated as it is shown, or the service's words, so
+  // a change of language says it again and no effect or callback that sets it
+  // needs `t`.
   const [actionError, setActionError] = useState<string | null>(null);
   const [toolsJobId, setToolsJobId] = useState<string | null>(null);
   const toolsOpen = toolsJobId !== null && toolsJobId === session?.jobId;
@@ -208,12 +201,12 @@ function SideChatContent({
     const latest = latestJob(threadJobs);
     if (latest && latest.id !== session.jobId) {
       try {
-        if (!advance(latest)) setActionError(t('sideChat.invalidChild'));
+        if (!advance(latest)) setActionError('sideChat.invalidChild');
       } catch (cause) {
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.openFailed'));
+        setActionError(sideChatFailure(cause, 'sideChat.openFailed'));
       }
     }
-  }, [advance, ready, session, threadJobs, t]);
+  }, [advance, ready, session, threadJobs]);
 
   const turns = useMemo(() => {
     if (!belongsToSide || !job) return [];
@@ -231,7 +224,7 @@ function SideChatContent({
   }, [belongsToSide, job, session?.threadId, threadJobs]);
   const turnKeys = useMemo(() => turns.map((turn) => turn.key), [turns]);
   const completedReview = Boolean(
-    tab?.reviewPrompt &&
+    tab.reviewPrompt &&
     session?.reviewSent &&
     current?.prompt === tab.reviewPrompt &&
     (current?.state === 'done' || current?.state === 'needs_review') &&
@@ -260,7 +253,7 @@ function SideChatContent({
     if (!active || toolsOpen || !ready || !current || !userId) return;
     markConversationRead(
       {
-        key: current.threadId ?? current.id,
+        key: current.threadId,
         job: current,
         jobIds: [current.id],
         archived: Boolean(current.archivedAt),
@@ -282,7 +275,7 @@ function SideChatContent({
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready) {
-      setActionError(t('sideChat.preparing'));
+      setActionError('sideChat.preparing');
       return;
     }
     if (!current || attachments.uploading) return;
@@ -307,7 +300,7 @@ function SideChatContent({
 
   async function sendMessage(body: ThreadMessageRequest, clearDraft: boolean, requestId?: string) {
     if (!ready) {
-      setActionError(t('sideChat.preparing'));
+      setActionError('sideChat.preparing');
       return;
     }
     const threadId = current?.threadId ?? session?.threadId;
@@ -341,14 +334,14 @@ function SideChatContent({
       // to it; busy, it waits above the composer and nothing moves.
       if (result.job) {
         if (!advance(result.job)) {
-          setActionError(t('sideChat.sentRestoreFailed'));
+          setActionError('sideChat.sentRestoreFailed');
           reload();
         }
         scroll.followLatest();
       }
     } catch (cause) {
       if (mounted.current) {
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.sendFailed'));
+        setActionError(sideChatFailure(cause, 'sideChat.sendFailed'));
       }
     } finally {
       submission.current = false;
@@ -368,10 +361,10 @@ function SideChatContent({
       stopRequested.current = false;
       if (mounted.current) {
         setStopping(false);
-        setActionError(cause instanceof Error ? cause.message : t('sideChat.stopFailed'));
+        setActionError(sideChatFailure(cause, 'sideChat.stopFailed'));
       }
     }
-  }, [current, running, reload, t]);
+  }, [current, running, reload]);
 
   useEffect(() => {
     if (!active) return;
@@ -379,9 +372,7 @@ function SideChatContent({
       const target = event.target instanceof Element ? event.target : null;
       const ownsFocus =
         target === document.body ||
-        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') ===
-          (tab?.id ?? 'side-chat') ||
-        (!tab && target?.closest('#workspace-tab-side-chat, #workspace-panel-side-chat'));
+        target?.closest('[data-side-chat-id]')?.getAttribute('data-side-chat-id') === tab.id;
       if (
         event.key !== 'Escape' ||
         event.repeat ||
@@ -425,7 +416,7 @@ function SideChatContent({
     >
       {current ? (
         <NativeQuestionPrompt
-          threadId={current.threadId ?? current.id}
+          threadId={current.threadId}
           jobId={current.id}
           attemptId={current.currentAttemptId}
           active={selected && current.state === 'running' && !unavailable}
@@ -510,7 +501,7 @@ function SideChatContent({
                   if (!ready || unavailable || !userId || submission.current) return;
                   attachments.onPaste(event);
                 }}
-                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-0 dark:text-gray-50 dark:placeholder:text-gray-500"
+                className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
               />
               <div className="flex flex-wrap items-center gap-0.5 px-2.5 pb-1.5">
                 {picker ? (
@@ -528,6 +519,7 @@ function SideChatContent({
                       label={t('sideChat.effort')}
                       value={effort}
                       offer={effortChoice.offer}
+                      connectionId={model.connectionId}
                       dropped={effortChoice.dropped}
                       onChange={(value) => {
                         pickedEffort.current = true;
@@ -541,9 +533,7 @@ function SideChatContent({
                   </span>
                 )}
                 {running ? (
-                  <span className="text-xs text-gray-400 dark:text-gray-500">
-                    {t('sideChat.queued')}
-                  </span>
+                  <span className="text-xs text-muted">{t('sideChat.queued')}</span>
                 ) : null}
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {running ? (

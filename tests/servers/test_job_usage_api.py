@@ -10,12 +10,11 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.storage import OneFake
-from tests.support.usage import END, START
+from tests.support.usage import END, START, rollups_from_events
 
 from cloud_agent.api import usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.app import create_app, create_mcp_app
 
 VERSION = "00000000000000000042.999999"
 
@@ -49,11 +48,12 @@ def store():
     )
 
     async def job_usage_reads(*, job_id: str, user_id: str) -> dict | None:
-        # The one-snapshot read, made of the rows each test sets above — and
-        # scoped the way the real snapshot read is: None for a job that is
-        # not this caller's own undeleted one. The stand-in's jobs carry no
-        # deleted_at, so the deleted-conversation case stays pinned by the
-        # real SQL's predicate, not here.
+        # The one-snapshot read, made of the rows each test sets above and
+        # reduced into attempt rollups as the store reduces them — and scoped
+        # the way the real snapshot read is: None for a job that is not this
+        # caller's own undeleted one. The stand-in's jobs carry no deleted_at,
+        # so the deleted-conversation case stays pinned by the real SQL's
+        # predicate, not here.
         if job_id != "ajob_1" or user_id != "owner" or fake.get_job.return_value is None:
             return None
         job = fake.get_job.return_value
@@ -61,7 +61,7 @@ def store():
             return None
         return {
             "job": job,
-            "inputs": fake.job_usage_inputs.return_value,
+            "rollups": rollups_from_events(fake.job_usage_inputs.return_value["events"]),
             "version": VERSION,
         }
 
@@ -194,15 +194,6 @@ async def test_codex_reasoning_is_shown_beside_output_never_added(app, store):
     runtime = response.json()["runtime"]
     assert (runtime["output_tokens"], runtime["reasoning_tokens"]) == (30, 12)
     assert runtime["normalized_input_tokens"] == 400
-
-
-def test_usage_routes_are_available_only_on_the_control_plane():
-    public_paths = create_app().openapi()["paths"]
-    relay_paths = create_mcp_app().openapi()["paths"]
-    path = "/v1/agent/jobs/{job_id}/usage"
-    assert path in public_paths
-    assert path not in relay_paths
-    assert "/v1/agent/jobs/{job_id}/usage/refresh" not in public_paths
 
 
 @pytest.mark.asyncio

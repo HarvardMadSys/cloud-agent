@@ -11,6 +11,7 @@ import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
+  SKILL_BUSY,
   SKILL_BUTTON,
   SKILL_FIELD,
   SKILL_PRIMARY,
@@ -39,7 +40,7 @@ export function SkillEditor({
     event.preventDefault();
     if (busy) return;
     setError(null);
-    if (new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
+    if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
       setError(`Skill instructions must be no larger than ${formatBytes(limits.max_skill_bytes)}.`);
       return;
     }
@@ -74,7 +75,12 @@ export function SkillEditor({
           <button type="button" className={SKILL_BUTTON} disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" form={formId} className={SKILL_PRIMARY} disabled={busy}>
+          <button
+            type="submit"
+            form={formId}
+            className={`${SKILL_PRIMARY} ${SKILL_BUSY}`}
+            aria-disabled={busy}
+          >
             {busy ? 'Saving…' : editing ? 'Save changes' : 'Create skill'}
           </button>
         </>
@@ -83,11 +89,13 @@ export function SkillEditor({
       <form id={formId} onSubmit={(event) => void save(event)} className="space-y-4">
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
           Name
+          {/* Read-only, not disabled, while the skill is saved: Enter here
+              submits it, and a disabled field would lose focus. */}
           <input
             required
-            maxLength={limits.max_name_length}
+            maxLength={limits?.max_name_length}
             value={name}
-            disabled={busy}
+            readOnly={busy}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Code review"
             className={SKILL_FIELD}
@@ -97,7 +105,7 @@ export function SkillEditor({
           Description
           <textarea
             required
-            maxLength={limits.max_description_length}
+            maxLength={limits?.max_description_length}
             rows={2}
             value={description}
             disabled={busy}
@@ -121,7 +129,7 @@ export function SkillEditor({
             className={`${SKILL_FIELD} font-mono leading-relaxed`}
           />
           <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-            Markdown supported · up to {formatBytes(limits.max_skill_bytes)}.
+            Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
           </span>
         </label>
         <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />

@@ -19,6 +19,7 @@ from tests.support.ssh_keys import host_key, private_key
 
 from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
+from cloud_agent_shared.kept_logins import KeptLogin, encode_login, login_digest
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.secret_redaction import Masked, SecretRedactor
@@ -72,6 +73,17 @@ _DIRECT = ModelConnectionAccess(
 _TRANSLATED = ModelConnectionAccess(
     **_DIRECT.model_dump(), client_protocol="responses", local_token="c" * 64
 )
+#: An owner's kept Codex sign-in, the file as the CLI writes it.
+_KEPT_FILE = (
+    b'{"tokens": {"access_token": "fixture-kept-access-token-0123456789",'
+    b' "refresh_token": "fixture-kept-refresh-token-0123456789"}}\n'
+)
+_KEPT = KeptLogin(
+    runtime="codex",
+    state="kept",
+    content=encode_login(_KEPT_FILE),
+    digest=login_digest(_KEPT_FILE),
+)
 _BARE = ClaimedJob(
     job_id="ajob_1",
     thread_id="athr_1",
@@ -91,6 +103,9 @@ _FULL = replace(
     environment=_ENVIRONMENT,
     ssh_access=_SSH,
     model_connection=_TRANSLATED,
+    # A kept sign-in comes only on a subscription; it is here so that one
+    # claim fills every marked field.
+    kept_login=_KEPT,
     sandbox_mcp_servers=(SandboxMcpServer(alias="docs", command="npx", args=("pkg",)),),
 )
 #: :data:`_FULL` with a program's own key as well, which the old hand list missed.
@@ -111,6 +126,8 @@ def _hand_assembled(job: ClaimedJob) -> dict[str, str]:
         values = {**values, **job.ssh_access.secrets()}
     if job.model_connection is not None:
         values = {**values, **job.model_connection.secrets()}
+    if job.kept_login is not None:
+        values = {**values, **job.kept_login.secrets()}
     return values
 
 
@@ -174,6 +191,7 @@ def test_the_marked_fields_are_the_claims_sandbox_credentials():
         (SshServerAccess, "private_key"),
         (ModelConnectionAccess, "api_key"),
         (ModelConnectionAccess, "local_token"),
+        (KeptLogin, "content"),
         (SandboxMcpServer, "secret_env"),
     }
 
@@ -182,7 +200,7 @@ def test_a_marked_field_never_shows_in_a_repr():
     for model, name in _marked_fields():
         assert model.model_fields[name].repr is False, (model.__name__, name)
     shown = repr(_WITH_PROGRAM_KEY) + repr(_ENVIRONMENT) + repr(_SSH) + repr(_TRANSLATED)
-    shown += repr(_PROGRAM)
+    shown += repr(_PROGRAM) + repr(_KEPT)
     for _, _, secret in _claim_values(_WITH_PROGRAM_KEY):
         assert secret not in shown
 
@@ -203,6 +221,7 @@ def test_the_derived_set_is_the_hand_assembled_one():
         replace(_BARE, ssh_access=_SSH),
         replace(_BARE, model_connection=_DIRECT),
         replace(_BARE, model_connection=_TRANSLATED),
+        replace(_BARE, kept_login=_KEPT),
         _FULL,
     ]
     for job in claims:
@@ -220,6 +239,10 @@ def test_the_derived_set_is_the_hand_assembled_one():
         "ssh-key:lab",
         f"model-connection:{_CONNECTION}",
         f"model-connection-translator:{_CONNECTION}",
+        "kept-login:codex",
+        "kept-login-file:codex",
+        "kept-login-token:codex:0",
+        "kept-login-token:codex:1",
     ]
     assert claim_secret_values(_BARE) == {}
 

@@ -10,7 +10,10 @@ invented.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -19,6 +22,15 @@ if TYPE_CHECKING:
 
 #: Characters of a program name retained.
 MAX_PROGRAM_CHARS = 120
+#: Commands whose resolved program is remembered, in one LRU per process. A
+#: command-executions read covers at most 2,000 executions and walks them in
+#: the same order on every poll, so dashboards polled in turn find their
+#: commands again only while all of their reads fit: 8,192 covers four
+#: dashboards at that bound. Past that the LRU evicts each command before its
+#: next poll, and a poll tokenizes every command again, as it would with no
+#: cache. An entry is a 16-byte digest of the command and the resolved name of
+#: at most 120 characters, so its size does not depend on the command's length.
+_REMEMBERED_COMMANDS = 8192
 
 ParseBasis = Literal["executable", "shell"]
 
@@ -105,8 +117,6 @@ _CONTROL = frozenset(
         "fi",
     }
 )
-#: Tokens that end a command segment.
-_SEPARATORS = frozenset({"&&", "||", ";", "|", "|&", "&", "\n"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _PROGRAM = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._+-]*$")
 #: A ``timeout`` duration: bare seconds or a GNU time spec.
@@ -273,6 +283,41 @@ def _resolve_program(tokens: Sequence[_Token], index: int) -> tuple[str, ParseBa
     return "shell", "shell"
 
 
+class _RememberedPrograms:
+    """A bounded LRU from command digests to resolved programs, safe across threads.
+
+    The lock covers only the map: a caller resolves a missing command without
+    holding it, so two threads may resolve the same command at once and store
+    the same answer.
+    """
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._lock = threading.Lock()
+        self._programs: OrderedDict[bytes, tuple[str, ParseBasis]] = OrderedDict()
+
+    def get(self, key: bytes) -> tuple[str, ParseBasis] | None:
+        with self._lock:
+            program = self._programs.get(key)
+            if program is not None:
+                self._programs.move_to_end(key)
+            return program
+
+    def put(self, key: bytes, program: tuple[str, ParseBasis]) -> None:
+        with self._lock:
+            self._programs[key] = program
+            self._programs.move_to_end(key)
+            if len(self._programs) > self._capacity:
+                self._programs.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._programs.clear()
+
+
+_PROGRAMS = _RememberedPrograms(_REMEMBERED_COMMANDS)
+
+
 def parse_program(command: str) -> tuple[str, ParseBasis]:
     """The program a reader would call the subject of ``command``.
 
@@ -280,7 +325,23 @@ def parse_program(command: str) -> tuple[str, ParseBasis]:
     group an unresolvable construct falls under. Navigation, assignments and
     launchers are skipped only when the parser has evidence of a following
     command; a command whose head is only ``cd`` reports ``shell``, not ``cd``.
+
+    The answer depends on nothing but ``command``, so it is remembered under a
+    digest of the command: the Context dashboard polls the same conversation's
+    commands every few seconds, and tokenizing them again dominated each read.
     """
+    # ``surrogatepass`` encodes every string, lone surrogates included, and
+    # distinct strings to distinct bytes.
+    key = hashlib.blake2b(command.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    program = _PROGRAMS.get(key)
+    if program is None:
+        program = _parse_program(command)
+        _PROGRAMS.put(key, program)
+    return program
+
+
+def _parse_program(command: str) -> tuple[str, ParseBasis]:
+    """Resolve ``command`` without the cache; :func:`parse_program` remembers it."""
     text = command.strip()
     if not text:
         return "shell", "shell"

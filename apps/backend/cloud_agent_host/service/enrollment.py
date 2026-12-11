@@ -50,7 +50,11 @@ from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
 )
-from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
+from cloud_agent_shared.shared_protocol import (
+    HEARTBEAT_RETAINED_MAX_ITEMS,
+    HOST_LAUNCH_ERROR_MAX_CHARS,
+    HOST_REQUEST_BODY_MAX_BYTES,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -72,6 +76,30 @@ DEFAULT_HEARTBEAT_INTERVAL_S = 30.0
 
 #: A heartbeat is a small write; something is wrong long before this expires.
 _TIMEOUT_S = 15.0
+
+#: Each beat keeps up to one part in this many of its room and of its rows for
+#: stopped retained groups, so that running groups filling a beat cannot keep
+#: them off it for good. Running groups give it up only when they would leave
+#: less, and then take turns among themselves in the rest. The floor (84 KB of
+#: an 8 MiB body) helps only a stopped row smaller than itself: a larger one
+#: needs dozens of incidents near their size limit (at most 256 of up to 1.1 KB),
+#: still goes whenever running groups leave it room, and is logged while it
+#: waits, so the floor stays small and running groups keep their room.
+STOPPED_FLOOR_SHARE = 100
+
+#: A stopped row crowded out of the room running groups leave, or beats that
+#: carry no stopped group while some wait, is logged once it has lasted this
+#: many beats in a row (five minutes at the 30 s interval), and again only after
+#: as many beats without it. Running groups taking turns move that room from
+#: beat to beat, so a row on its edge would otherwise be logged at each crossing.
+UNFIT_STEADY_BEATS = 10
+
+#: Every this many beats one is full: it carries each group's checkpoint
+#: receipt, those the control plane said it holds included, so that a receipt
+#: left out rests on that word for at most this many beats (five minutes at the
+#: 30 s interval). So is the first beat after a start, after a beat that was not
+#: answered, and after the control plane restarted.
+FULL_BEAT_EVERY = 10
 
 #: How often the deployment readiness marker is re-read while waiting for the
 #: next scheduled beat. It is a small file on a local mount and it changes at
@@ -118,6 +146,36 @@ class HostRemoved(EnrollmentError):
 
 
 @dataclass
+class _Steady:
+    """Conditions logged once they last :data:`UNFIT_STEADY_BEATS` beats in a row."""
+
+    #: Each condition not logged yet, and the beats in a row it has held.
+    holding: dict[str, int] = field(default_factory=dict)
+    #: Each condition logged, and the beats in a row it has been absent.
+    logged: dict[str, int] = field(default_factory=dict)
+
+    def update(self, present: list[str]) -> list[str]:
+        """Count one beat in which ``present`` hold; return those that have now lasted."""
+        started = []
+        for key in dict.fromkeys(present):
+            if key in self.logged:
+                self.logged[key] = 0
+            elif (beats := self.holding.get(key, 0) + 1) < UNFIT_STEADY_BEATS:
+                self.holding[key] = beats
+            else:
+                self.holding.pop(key, None)
+                self.logged[key] = 0
+                started.append(key)
+        current = set(present)
+        self.holding = {key: beats for key, beats in self.holding.items() if key in current}
+        for key in [key for key in self.logged if key not in current]:
+            self.logged[key] += 1
+            if self.logged[key] >= UNFIT_STEADY_BEATS:
+                del self.logged[key]
+        return started
+
+
+@dataclass
 class HostIdentity:
     """What this machine is in the pool, and what it authenticates with."""
 
@@ -133,28 +191,49 @@ class HostIdentity:
     #: heartbeat: a cleared request must not linger as the old number.
     slots_desired: int | None = None
     capabilities: list[str] = field(default_factory=list)
-    #: The operation-profiling policy the control plane returned with the last
-    #: heartbeat, or ``None`` when it returned none. Read by the runner's own
-    #: policy sync, which is the only thing that writes the collector's store.
-    profiling_policy: dict[str, Any] | None = None
     #: The runtime settings an admin set for this host, as the last answered
     #: heartbeat carried them; a setting absent here is the host's own. Replaced
     #: whole on every answer, so a cleared value does not linger, and kept
     #: through a failed beat, so an outage does not revert anything.
     settings: dict[str, int] = field(default_factory=dict)
     #: Complete database-owned archive policy returned by the last answered
-    #: heartbeat. ``None`` means the control plane did not provide the contract,
-    #: which is distinct from an explicit policy whose ``enabled`` is false.
+    #: heartbeat; ``None`` until the first answer. A policy whose ``enabled`` is
+    #: false is still a policy.
     sandbox_archive_settings: dict[str, Any] | None = None
     #: The agent CLI versions the control plane wants this host to hold, as the
     #: last answered heartbeat carried them (``runtime_downloads`` targets).
-    #: ``None`` means that control plane does not send them, which leaves
-    #: downloads as they are rather than treating every target as withdrawn.
+    #: ``None`` until the first answer, which leaves downloads as they are
+    #: rather than treating every target as withdrawn.
     runtime_downloads: list[dict[str, Any]] | None = None
     #: The npm registry the control plane says this deployment downloads
-    #: agent versions from ("" for the public registry). ``None`` means that
-    #: control plane does not manage it, so the host keeps its own value.
+    #: agent versions from ("" for the public registry). ``None`` until the
+    #: first answer, so the host keeps its own value until then.
     runtime_registry_url: str | None = None
+    #: Where the next beat resumes listing stopped retained groups when they do
+    #: not all fit in one: after the sandbox id the last answered beat carried
+    #: last. ``None`` while every group fits in each beat.
+    retained_resume_after: str | None = None
+    #: The same for running groups, which every beat carries first: set only
+    #: while running groups do not fit in what a beat leaves past the stopped
+    #: groups' floor (:data:`STOPPED_FLOOR_SHARE`).
+    running_resume_after: str | None = None
+    #: What beats last logged of the groups they could not carry: the sandbox
+    #: ids too large for any beat, logged again when they change; and, once each
+    #: lasts (:class:`_Steady`), the stopped rows larger than the room running
+    #: groups left and beats that carried no stopped group while some waited.
+    oversized_logged: frozenset[str] = frozenset()
+    crowded_out: _Steady = field(default_factory=_Steady)
+    starved: _Steady = field(default_factory=_Steady)
+    #: The checkpoint receipts, by id, that answers since the last full beat
+    #: said the control plane holds from this host: beats leave them out until
+    #: the next full one (:data:`FULL_BEAT_EVERY`).
+    checkpoints_held: frozenset[str] = frozenset()
+    #: How many more beats may leave held receipts out before one is full; at
+    #: zero, as on a start and after a beat that was not answered, the next is.
+    partial_beats_left: int = 0
+    #: The control-plane process the last answer came from; a different one
+    #: makes the next beat full.
+    control_plane_instance: str | None = None
 
 
 def credential_path() -> Path:
@@ -219,6 +298,315 @@ def store_credential(credential: str) -> None:
             os.close(directory)
 
 
+def _encode(body: dict[str, Any]) -> bytes:
+    """A request body as it is sent: JSON without the spaces it does not need."""
+    return json.dumps(body, separators=(",", ":")).encode()
+
+
+@dataclass(frozen=True)
+class _RetainedFit:
+    """What one beat carries of the retained groups, and where the next resumes."""
+
+    #: The rows the beat carries.
+    rows: list[dict[str, Any]]
+    #: After the last stopped group carried, while stopped groups do not all fit.
+    resume_after: str | None
+    #: After the last running group carried, while running groups alone do not fit.
+    running_resume_after: str | None
+    #: The sandbox id and encoded size of each row larger than a whole beat.
+    oversized: list[tuple[str, int]]
+    #: The bytes running groups left this beat for stopped groups.
+    left: int = 0
+    #: The sandbox id and encoded size of each stopped row larger than ``left``.
+    crowded: list[tuple[str, int]] = field(default_factory=list)
+    #: Stopped groups waited, and the beat carried none of them.
+    starved: bool = False
+
+
+def _rotate(
+    rows: list[dict[str, Any]],
+    candidates: list[int],
+    sizes: list[int],
+    *,
+    room: int,
+    count: int,
+    resume_after: str | None,
+) -> tuple[list[int], str]:
+    """As many ``candidates`` as fit in ``room`` bytes and ``count`` rows, and where to resume.
+
+    Taken in sandbox-id order from the first after ``resume_after`` and round
+    again; one too large for the room left is passed over for smaller ones
+    behind it. The next round resumes after the last one taken, or, when one
+    that fits ``room`` on its own was passed over, just before the first such,
+    so that it leads that round. Each round takes its first candidate that
+    fits its room on its own, and the next starts past it, but never past a
+    waiting candidate that fits. So a candidate that fits the room of every
+    round it waits through is taken within as many rounds as candidates are
+    ahead of it, those that come meanwhile included. The room may differ from
+    round to round (stopped groups get what running ones leave); for stopped
+    groups that covers every row no larger than their floor, and a row that
+    fits only some rounds' room has no such bound. After ``resume_after`` again
+    when none is taken, ``""`` (before every id) if unset.
+    """
+    order = sorted(candidates, key=lambda index: str(rows[index].get("sandbox_id")))
+    if resume_after is not None:
+        start = next(
+            (
+                position
+                for position, index in enumerate(order)
+                if str(rows[index].get("sandbox_id")) > resume_after
+            ),
+            0,
+        )
+        order = order[start:] + order[:start]
+    taken: list[int] = []
+    used = 0
+    previous = resume_after or ""
+    leads_next: str | None = None
+    for index in order:
+        if len(taken) == count:
+            break
+        if used + sizes[index] <= room:
+            taken.append(index)
+            used += sizes[index]
+        elif leads_next is None and sizes[index] <= room:
+            # Resuming past it could pass it over on every round.
+            leads_next = previous
+        previous = str(rows[index].get("sandbox_id"))
+    if not taken:
+        return taken, resume_after or ""
+    if leads_next is not None:
+        return taken, leads_next
+    return taken, str(rows[taken[-1]].get("sandbox_id"))
+
+
+def _fit_retained(
+    rows: list[dict[str, Any]],
+    *,
+    room: int,
+    resume_after: str | None,
+    running_resume_after: str | None,
+) -> _RetainedFit:
+    """The retained rows one beat carries in ``room`` bytes, and where the next resumes.
+
+    Every row, as listed, when all of them fit, and then the next beat resumes
+    nowhere. Otherwise every running group, and stopped ones in the room left
+    in turn (:func:`_rotate`): the control plane renews a live member's
+    residency only from a beat that carries its group, and never once the
+    lease has lapsed, however many stopped groups wait. Stopped groups still
+    keep a floor of each beat (:data:`STOPPED_FLOOR_SHARE`), or running groups
+    filling every beat would keep them off for good; running groups that do
+    not fit in what the floor leaves take turns among themselves, and each is
+    still carried at least every other beat while they fit a whole one. The
+    control plane never reads an omitted group as gone. A row larger than a
+    whole beat is never carried, and does not keep the others from fitting;
+    none comes near, since a group's members and incidents are bounded. A
+    stopped row larger than the room the running groups leave waits until
+    they leave it room, and the smaller ones behind it go on meanwhile.
+    """
+    sizes = [len(_encode(row)) + 1 for row in rows]  # each with its comma
+    fits = [index for index, size in enumerate(sizes) if size <= room]
+    oversized = [
+        (str(rows[index].get("sandbox_id")), size)
+        for index, size in enumerate(sizes)
+        if size > room
+    ]
+    if len(fits) <= HEARTBEAT_RETAINED_MAX_ITEMS and sum(sizes[index] for index in fits) <= room:
+        return _RetainedFit([rows[index] for index in fits], None, None, oversized)
+    running = [index for index in fits if rows[index].get("running") is True]
+    stopped = [index for index in fits if rows[index].get("running") is not True]
+    # The stopped groups' floor, never more than they could use, nor so much
+    # that a running row could no longer fit a beat at all.
+    floor_rows = min(len(stopped), max(1, HEARTBEAT_RETAINED_MAX_ITEMS // STOPPED_FLOOR_SHARE))
+    floor_bytes = min(
+        room // STOPPED_FLOOR_SHARE,
+        sum(sizes[index] for index in stopped),
+        room - max((sizes[index] for index in running), default=0),
+    )
+    share_rows = HEARTBEAT_RETAINED_MAX_ITEMS - floor_rows
+    running_after = None
+    if len(running) > share_rows or sum(sizes[index] for index in running) > room - floor_bytes:
+        running, running_after = _rotate(
+            rows,
+            running,
+            sizes,
+            room=room - floor_bytes,
+            count=share_rows,
+            resume_after=running_resume_after,
+        )
+    left = room - sum(sizes[index] for index in running)
+    taken, after = (
+        _rotate(
+            rows,
+            stopped,
+            sizes,
+            room=left,
+            count=HEARTBEAT_RETAINED_MAX_ITEMS - len(running),
+            resume_after=resume_after,
+        )
+        if stopped
+        else ([], resume_after)
+    )
+    return _RetainedFit(
+        [rows[index] for index in running + taken],
+        after,
+        running_after,
+        oversized,
+        left=left,
+        crowded=[
+            (str(rows[index].get("sandbox_id")), sizes[index])
+            for index in stopped
+            if sizes[index] > left
+        ],
+        starved=bool(stopped) and not taken,
+    )
+
+
+def _fit_beat(
+    body: dict[str, Any], retained: list[dict[str, Any]] | None, identity: HostIdentity
+) -> _RetainedFit | None:
+    """Put the retained rows that fit into the beat ``body``, and say where the next resumes.
+
+    The room is what the host request body limit leaves once the rest of the
+    beat is encoded, so no beat is ever refused for its size: a refused beat
+    is a host the control plane counts offline. ``None`` rows (not observed
+    this beat) are sent as ``None`` and leave the next beat where it was.
+    """
+    # Only this beat's answer may confirm incidents, and only those it carries.
+    incident_relay.reset_carried()
+    if retained is None:
+        return None
+    room = HOST_REQUEST_BODY_MAX_BYTES - len(_encode({**body, "retained_sandboxes": []}))
+    fit = _fit_retained(
+        retained,
+        room=room,
+        resume_after=identity.retained_resume_after,
+        running_resume_after=identity.running_resume_after,
+    )
+    _log_unfit(identity, fit, room)
+    for event, before, after in (
+        ("agent_host_heartbeat_split", identity.retained_resume_after, fit.resume_after),
+        (
+            "agent_host_heartbeat_running_split",
+            identity.running_resume_after,
+            fit.running_resume_after,
+        ),
+    ):
+        if before is None and after is not None:
+            logger.warning(
+                event,
+                extra={"event": event, "listed": len(retained), "carried": len(fit.rows)},
+            )
+    body["retained_sandboxes"] = fit.rows
+    for row in fit.rows:
+        # Its incidents are forgotten only on this beat's answer (settle).
+        incident_relay.carry(row)
+    return fit
+
+
+def _receipt_id(row: dict[str, Any]) -> str | None:
+    """The id of the checkpoint receipt ``row`` carries, if it carries one."""
+    checkpoint = row.get("checkpoint")
+    if isinstance(checkpoint, dict) and isinstance(checkpoint.get("checkpoint_id"), str):
+        return checkpoint["checkpoint_id"]
+    return None
+
+
+def _without_held(
+    rows: list[dict[str, Any]] | None, held: frozenset[str]
+) -> list[dict[str, Any]] | None:
+    """``rows`` with each checkpoint receipt the control plane holds sent as null.
+
+    A null receipt is nothing to record: the control plane never reads it as
+    the receipt being gone or changed.
+    """
+    if rows is None or not held:
+        return rows
+    return [{**row, "checkpoint": None} if _receipt_id(row) in held else row for row in rows]
+
+
+def _hold_receipts(
+    identity: HostIdentity,
+    answer: dict[str, Any],
+    fit: _RetainedFit | None,
+    listed: list[dict[str, Any]] | None,
+    *,
+    full: bool,
+    held: frozenset[str],
+    left: int,
+) -> None:
+    """Keep what an answered beat says the control plane holds, and count down to a full beat.
+
+    The answer can hold only receipts the beat carried. One held before stays
+    held while its group still lists it, until a full beat, whose answer alone
+    says what is held after it. A beat that listed no groups (not observed)
+    changes neither. An answer from another control-plane process than the
+    last makes the next beat full.
+    """
+    if fit is None or listed is None:
+        identity.checkpoints_held, identity.partial_beats_left = held, left
+    else:
+        carried = {receipt for row in fit.rows if (receipt := _receipt_id(row)) is not None}
+        named = answer.get("checkpoints_held")
+        acknowledged = carried.intersection(
+            item for item in (named if isinstance(named, list) else ()) if isinstance(item, str)
+        )
+        kept = frozenset() if full else held.intersection(_receipt_id(row) for row in listed)
+        identity.checkpoints_held = kept.union(acknowledged)
+        identity.partial_beats_left = FULL_BEAT_EVERY - 1 if full else left - 1
+    instance = answer.get("control_plane_instance")
+    if not isinstance(instance, str) or identity.control_plane_instance not in (None, instance):
+        identity.partial_beats_left = 0
+    identity.control_plane_instance = instance if isinstance(instance, str) else None
+
+
+def _log_unfit(identity: HostIdentity, fit: _RetainedFit, room: int) -> None:
+    """Log the groups beats cannot carry when that is news, not on every beat.
+
+    Rows too large for any beat are logged when their set changes. A stopped
+    row larger than the room running groups leave, and beats that carry no
+    stopped group, are logged once they last (:data:`UNFIT_STEADY_BEATS`): that
+    room moves from beat to beat while running groups take turns. What was
+    logged moves with the log, answered beat or not: it describes the groups,
+    not how far the beats have got.
+    """
+    oversized = frozenset(sandbox_id for sandbox_id, _ in fit.oversized)
+    if oversized != identity.oversized_logged:
+        # Never carried: the control plane cannot hear of these groups.
+        for sandbox_id, size in fit.oversized:
+            logger.warning(
+                "agent_host_heartbeat_row_too_large",
+                extra={
+                    "event": "agent_host_heartbeat_row_too_large",
+                    "sandbox_id": sandbox_id,
+                    "bytes": size,
+                    "room": room,
+                },
+            )
+    identity.oversized_logged = oversized
+    # Not carried while running groups leave them less room than they need.
+    sizes = dict(fit.crowded)
+    for sandbox_id in identity.crowded_out.update(list(sizes)):
+        logger.warning(
+            "agent_host_heartbeat_row_crowded_out",
+            extra={
+                "event": "agent_host_heartbeat_row_crowded_out",
+                "sandbox_id": sandbox_id,
+                "bytes": sizes[sandbox_id],
+                "room": fit.left,
+            },
+        )
+    if identity.starved.update(["stopped"] if fit.starved else []):
+        logger.warning(
+            "agent_host_heartbeat_stopped_starved",
+            extra={
+                "event": "agent_host_heartbeat_stopped_starved",
+                "waiting": len(fit.crowded),
+                "room": fit.left,
+            },
+        )
+
+
 def _post(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]:
     """POST JSON and return the parsed answer.
 
@@ -227,7 +615,7 @@ def _post(url: str, body: dict[str, Any], *, bearer: str = "") -> dict[str, Any]
             this control plane accepts.
         EnrollmentError: On anything else.
     """
-    payload = json.dumps(body).encode()
+    payload = _encode(body)
     request = urllib.request.Request(
         url,
         data=payload,
@@ -291,15 +679,13 @@ def register(
     credential = str(answer.get("credential") or "")
     if not credential:
         raise EnrollmentError("registration returned no credential")
+    status = answer.get("status")
+    if not isinstance(status, str) or not status:
+        raise EnrollmentError("registration returned no status")
     identity = HostIdentity(
         host=str(answer.get("host") or host),
         credential=credential,
-        # A registration that answers without a status is a control plane
-        # older than this runner. `enrolling` is what it would have said —
-        # registration issues the credential, the first heartbeat is what
-        # promotes the host — so the fallback claims nothing until that
-        # heartbeat confirms it, rather than assuming its way into the pool.
-        status=str(answer.get("status") or "enrolling"),
+        status=status,
     )
     store_credential(credential)
     _warn_sandbox_manager_error(answer, identity.host)
@@ -394,37 +780,53 @@ def heartbeat(
 
     ``runtime_downloads`` reports how far this host has got with each agent
     version it was asked to hold; the answer's targets are kept on the identity.
+
+    ``retained_sandboxes`` lists every retained group. A beat carries as many
+    as fit in the host request body limit, every running group first, and the
+    next beats carry the rest, so a host with many groups is never refused for
+    the size of its beat and a live member's residency is renewed on every beat.
+    A group's checkpoint receipt is sent as null once an answer says the
+    control plane holds it, until the next full beat (:data:`FULL_BEAT_EVERY`).
     """
-    answer = _post(
-        f"{base_url.rstrip('/')}/v1/agent/host/heartbeat",
-        {
-            "slots_total": slots_total,
-            # Trimmed rather than sent whole: the control plane refuses an
-            # overlong reason with the beat, and a host that cannot beat goes
-            # offline over its own explanation.
-            "launch_error": (
-                None if launch_error is None else launch_error[:HOST_LAUNCH_ERROR_MAX_CHARS]
-            ),
-            "sandbox_manager_url": sandbox_manager_url,
-            "capabilities": capabilities,
-            "runner_version": runner_version,
-            "sandbox_runtime": sandbox_runtime,
-            "sandbox_image_digest": sandbox_image_digest,
-            "runtime_versions": runtime_versions,
-            "runtime_versions_available": runtime_versions_available,
-            "retained_sandboxes": retained_sandboxes,
-            "capacity": capacity,
-            "settings_applied": settings_applied,
-            "settings_local": settings_local,
-            "sandbox_archive_settings_applied_revision": (
-                sandbox_archive_settings_applied_revision
-            ),
-            "runtime_downloads": runtime_downloads,
-            "config_reports": config_reports,
-            "physical_host": os.environ.get("AGENT_PHYSICAL_HOST", "").strip() or None,
-        },
-        bearer=identity.credential,
+    body: dict[str, Any] = {
+        "slots_total": slots_total,
+        # Trimmed rather than sent whole: the control plane refuses an
+        # overlong reason with the beat, and a host that cannot beat goes
+        # offline over its own explanation.
+        "launch_error": (
+            None if launch_error is None else launch_error[:HOST_LAUNCH_ERROR_MAX_CHARS]
+        ),
+        "sandbox_manager_url": sandbox_manager_url,
+        "capabilities": capabilities,
+        "runner_version": runner_version,
+        "sandbox_runtime": sandbox_runtime,
+        "sandbox_image_digest": sandbox_image_digest,
+        "runtime_versions": runtime_versions,
+        "runtime_versions_available": runtime_versions_available,
+        "retained_sandboxes": None,
+        "capacity": capacity,
+        "settings_applied": settings_applied,
+        "settings_local": settings_local,
+        "sandbox_archive_settings_applied_revision": sandbox_archive_settings_applied_revision,
+        "runtime_downloads": runtime_downloads,
+        "config_reports": config_reports,
+        "physical_host": os.environ.get("AGENT_PHYSICAL_HOST", "").strip() or None,
+    }
+    full = identity.partial_beats_left <= 0
+    held, left = identity.checkpoints_held, identity.partial_beats_left
+    fit = _fit_beat(
+        body, _without_held(retained_sandboxes, frozenset() if full else held), identity
     )
+    # Until an answer says otherwise: a beat that is not answered makes the next one full.
+    identity.checkpoints_held, identity.partial_beats_left = frozenset(), 0
+    answer = _post(
+        f"{base_url.rstrip('/')}/v1/agent/host/heartbeat", body, bearer=identity.credential
+    )
+    if fit is not None:
+        # Only an answered beat moves on: the groups a failed one would have
+        # carried go on the next.
+        identity.retained_resume_after = fit.resume_after
+        identity.running_resume_after = fit.running_resume_after
     _warn_sandbox_manager_error(answer, identity.host)
     lost = answer.get("residencies_lost")
     if lost and on_residencies_lost is not None:
@@ -440,19 +842,22 @@ def heartbeat(
     if stop_retained and on_retained_sandboxes_stop is not None:
         on_retained_sandboxes_stop([item for item in stop_retained if isinstance(item, dict)])
     raw_archive_settings = answer.get("sandbox_archive_settings")
-    if raw_archive_settings is None:
-        archive_settings: dict[str, Any] | None = None
-    elif not isinstance(raw_archive_settings, dict):
+    if not isinstance(raw_archive_settings, dict):
         raise EnrollmentError("heartbeat returned invalid sandbox archive settings")
-    else:
-        try:
-            archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
-        except SandboxArchivePolicyError as exc:
-            raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
-        archive_settings = archive_policy.as_sandbox_manager_dict()
-        updated_at = raw_archive_settings.get("updated_at")
-        if isinstance(updated_at, str):
-            archive_settings["updated_at"] = updated_at
+    try:
+        archive_policy = SandboxArchivePolicy.from_mapping(raw_archive_settings)
+    except SandboxArchivePolicyError as exc:
+        raise EnrollmentError("heartbeat returned invalid sandbox archive settings") from exc
+    # Kept without an access key, whatever the answer carries: the host signs
+    # nothing, and the control plane signs its archive requests.
+    archive_settings = archive_policy.as_dict()
+    updated_at = raw_archive_settings.get("updated_at")
+    if isinstance(updated_at, str):
+        archive_settings["updated_at"] = updated_at
+    targets = answer.get("runtime_downloads")
+    registry = answer.get("runtime_registry_url")
+    if not isinstance(targets, list) or not isinstance(registry, str):
+        raise EnrollmentError("heartbeat returned no agent version targets or registry")
 
     identity.status = str(answer.get("status") or identity.status)
     interval = answer.get("heartbeat_interval_seconds")
@@ -464,24 +869,13 @@ def heartbeat(
     identity.slots_desired = (
         int(desired) if isinstance(desired, int) and not isinstance(desired, bool) else None
     )
-    # Checked again here against the bounds this host was built with: a
-    # control plane from another release can know a setting, or a bound, that
-    # this host does not. A control plane predating settings sends none, which
-    # leaves every setting on the host's own .env.
+    # Checked again here against the bounds this host was built with: what the
+    # host applies is never wider than what it knows.
     identity.settings = admin_values(answer.get("settings"))
     identity.sandbox_archive_settings = archive_settings
-    # The profiling policy rides this same answer, and the caller applies it to
-    # its own process's policy store. Returning it rather than applying it here
-    # keeps this module about talking to the control plane: the store belongs to
-    # the collector, and the runner is the only thing that should write it.
-    policy = answer.get("profiling")
-    identity.profiling_policy = policy if isinstance(policy, dict) else None
-    targets = answer.get("runtime_downloads")
-    identity.runtime_downloads = (
-        [item for item in targets if isinstance(item, dict)] if isinstance(targets, list) else None
-    )
-    registry = answer.get("runtime_registry_url")
-    identity.runtime_registry_url = registry if isinstance(registry, str) else None
+    identity.runtime_downloads = [item for item in targets if isinstance(item, dict)]
+    identity.runtime_registry_url = registry
+    _hold_receipts(identity, answer, fit, retained_sandboxes, full=full, held=held, left=left)
     return identity
 
 
@@ -493,13 +887,11 @@ def ensure_enrolled(
     slots_total: int | None = None,
     capabilities: list[str] | None = None,
     runner_version: str | None = None,
-) -> HostIdentity | None:
+) -> HostIdentity:
     """Return this machine's identity, enrolling if it has a token and no credential.
 
-    ``None`` means this deployment does not use the pool — neither a stored
-    credential nor an enrollment token — which is the single-host shape that
-    worked before phase G and must keep working. Enrolment is opt-in; a runner
-    that has never heard of it is not broken.
+    Every host runs in the pool, so a machine with neither a stored credential
+    nor an enrollment token is refused with ``RuntimeError``.
 
     **Under a lock, because a host runs several runner processes.** The compose
     file starts three replicas from one machine, sharing one credential file,
@@ -555,7 +947,7 @@ def _enroll_once(
     slots_total: int | None,
     capabilities: list[str] | None,
     runner_version: str | None,
-) -> HostIdentity | None:
+) -> HostIdentity:
     """The body of :func:`ensure_enrolled`, run holding the lock."""
     credential = load_credential()
     if credential:
@@ -563,7 +955,10 @@ def _enroll_once(
 
     token = (os.environ.get(ENV_ENROLL_TOKEN) or "").strip()
     if not token:
-        return None
+        raise RuntimeError(
+            "shared-live sandbox execution requires an enrolled host identity; "
+            "configure AGENT_ENROLL_TOKEN or a persisted host credential"
+        )
 
     return register(
         base_url=base_url,
@@ -610,11 +1005,11 @@ class HostHeartbeat:
         ) = None,
         on_settings: Callable[[dict[str, int]], None] | None = None,
         sandbox_archive_settings_report: Callable[[], int | None] | None = None,
-        on_sandbox_archive_settings: Callable[[dict[str, Any] | None], None] | None = None,
+        on_sandbox_archive_settings: Callable[[dict[str, Any]], None] | None = None,
         runtime_downloads_report: Callable[[], list[dict[str, Any]]] | None = None,
-        on_runtime_downloads: Callable[[list[dict[str, Any]] | None], None] | None = None,
+        on_runtime_downloads: Callable[[list[dict[str, Any]]], None] | None = None,
         config_reports: Callable[[], dict[str, str]] | None = None,
-        on_runtime_registry: Callable[[str | None], object] | None = None,
+        on_runtime_registry: Callable[[str], object] | None = None,
         on_residencies_lost: Callable[[list[dict[str, Any]]], None] | None = None,
         on_retained_sandboxes_stop: Callable[[list[dict[str, Any]]], None] | None = None,
     ) -> None:
@@ -845,11 +1240,11 @@ class HostHeartbeat:
 
     def _apply_sandbox_archive_settings(self) -> None:
         """Relay the answered DB policy without letting a failure stop heartbeats."""
-        if self._on_sandbox_archive_settings is None:
-            return
         settings = self._identity.sandbox_archive_settings
+        if self._on_sandbox_archive_settings is None or settings is None:
+            return
         try:
-            self._on_sandbox_archive_settings(None if settings is None else dict(settings))
+            self._on_sandbox_archive_settings(dict(settings))
         except Exception:
             logger.exception(
                 "agent_sandbox_archive_settings_apply_failed",
@@ -861,10 +1256,11 @@ class HostHeartbeat:
 
     def _apply_runtime_registry(self) -> None:
         """Hand the answered registry on before the targets that will use it."""
-        if self._on_runtime_registry is None:
+        registry = self._identity.runtime_registry_url
+        if self._on_runtime_registry is None or registry is None:
             return
         try:
-            self._on_runtime_registry(self._identity.runtime_registry_url)
+            self._on_runtime_registry(registry)
         except Exception:
             logger.exception(
                 "agent_runtime_registry_apply_failed",
@@ -875,16 +1271,12 @@ class HostHeartbeat:
             )
 
     def _apply_runtime_downloads(self) -> None:
-        """Hand the answered download targets on, without stopping the beats.
-
-        ``None`` is an answer without them: the downloader keeps what it holds
-        and removes nothing on that answer's word.
-        """
-        if self._on_runtime_downloads is None:
-            return
+        """Hand the answered download targets on, without stopping the beats."""
         targets = self._identity.runtime_downloads
+        if self._on_runtime_downloads is None or targets is None:
+            return
         try:
-            self._on_runtime_downloads(None if targets is None else list(targets))
+            self._on_runtime_downloads(list(targets))
         except Exception:
             logger.exception(
                 "agent_runtime_downloads_apply_failed",

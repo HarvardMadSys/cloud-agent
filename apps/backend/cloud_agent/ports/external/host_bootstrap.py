@@ -68,10 +68,10 @@ def validate_sandbox_storage_path(value: str) -> str:
 
 
 class DeploymentProfile(ComputeValue):
-    """Operator configuration only; selected by the control plane or an explicit ID.
+    """A deployment profile registered in Admin; selected by the control plane or an explicit ID.
 
-    source_bundle is a trusted local git-archive tar for deployment_sha. Its
-    digest is checked before upload. Environment and files are trusted secret
+    source_bundle references the stored git-archive tar for deployment_sha. Its
+    digest is checked before upload. Environment and files are stored secret
     references; cloud account and management SSH credentials are never copied.
     """
 
@@ -89,7 +89,7 @@ class DeploymentProfile(ComputeValue):
     # ``dataMount``) that holds Docker's and containerd's state under their
     # default paths. A Host's whole state is what moves between nodes.
     data_mount: str | None = Field(default=None, pattern=r"^/[a-zA-Z0-9/_-]+$")
-    # A per-Host creation value takes precedence over the legacy profile mount.
+    # A per-Host creation value takes precedence over the profile's mount.
     sandbox_storage_path: str | None = Field(default=None, max_length=4096)
 
     @field_validator("sandbox_storage_path")
@@ -226,8 +226,19 @@ class SshTransport(Protocol):
 class HostBootstrap(Protocol):
     """Shared host deployment and verification independent of the cloud vendor."""
 
-    async def preflight(self, node: NodeObservation, profile: DeploymentProfile) -> PreflightResult:
-        """Verify machine identity and prerequisites without installing software."""
+    async def preflight(
+        self,
+        node: NodeObservation,
+        profile: DeploymentProfile,
+        *,
+        deployment: dict[str, Any] | None = None,
+    ) -> PreflightResult:
+        """Check the node against the profile's requirements without changing it.
+
+        Deployment runs it first. A server is checked with it before it is
+        added, with no ``deployment``: only an existing allocation may attest
+        ownership of retained storage.
+        """
         ...
 
     async def deploy(
@@ -239,12 +250,16 @@ class HostBootstrap(Protocol):
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier. ``reenroll`` discards the node's persisted Host
-        credential so the supplied token enrolls it again.
+        credential so the supplied token enrolls it again. ``bundle`` is
+        installed in place of the profile's stored bundle: a host upgrade
+        rolls out the control plane's own release before the stored profile
+        records it. It must match the profile's digest all the same.
         """
         ...
 

@@ -14,7 +14,13 @@ import {
   conversationHref,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
-import { conversationLink } from './filters';
+import {
+  queryFromSelection,
+  selectionFromQuery,
+  windowFilters,
+  windowOfLength,
+  type ActivitySelection,
+} from './filters';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { AdminNavigation } from '../AdminNavigation';
@@ -45,26 +51,6 @@ function windowLength(filters: AdminRunFilters): number {
   return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
 }
 
-/**
- * Re-anchor a window of a given length at an instant.
- *
- * The length is taken from the window on screen rather than from the preset
- * control: the control reads "Custom" for a linked or a grown-old window, and
- * a preset key is not a number of days.
- */
-function windowOfLength(
-  length: number,
-  keep: AdminRunFilters = {},
-  now: Date = new Date(),
-): AdminRunFilters {
-  return {
-    ...keep,
-    since: new Date(now.getTime() - length).toISOString(),
-    until: now.toISOString(),
-    limit: 50,
-  };
-}
-
 /** A UTC calendar day as a toolbar can afford it: `Sep 21`. */
 function shortDay(value: string | undefined): string {
   const time = Date.parse(value ?? '');
@@ -74,14 +60,6 @@ function shortDay(value: string | undefined): string {
     day: 'numeric',
     timeZone: 'UTC',
   });
-}
-
-function windowFilters(
-  days: number,
-  keep: AdminRunFilters = {},
-  now: Date = new Date(),
-): AdminRunFilters {
-  return windowOfLength(days * 86_400_000, keep, now);
 }
 
 /**
@@ -109,31 +87,49 @@ const LEVELS = [
   },
 ] as const;
 
-type Level = (typeof LEVELS)[number]['key'];
-
 export default function AdminConversationsPage() {
   const { state } = useAuth();
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   return (
     <Suspense fallback={<ConversationsSkeleton />}>
-      <LinkedConversationsList key={state.user?.id ?? 'admin'} />
+      <ConversationsList key={state.user?.id ?? 'admin'} />
     </Suspense>
   );
 }
 
+type SelectionChange = (current: ActivitySelection) => ActivitySelection;
+
 /**
- * Read the linked filters once, keyed by the query so a new link remounts.
- *
- * `level=sandboxes` or `level=turns` opens that level. It chooses
- * what is listed rather than which turns match, so it is taken off before the
- * filters are read.
+ * The selection, read from the address bar and written back to it in place,
+ * as People's filters are, so Back from a session or a turn, a reload or a
+ * link opens the same rows. A query this page did not write (Back and Forward,
+ * a link from Usage) replaces the selection; the one it wrote is on screen.
  */
-function LinkedConversationsList() {
-  const params = new URLSearchParams(useSearchParams().toString());
-  const level: Level = LEVELS.find((item) => item.key === params.get('level'))?.key ?? 'sessions';
-  params.delete('level');
-  const query = params.toString();
-  return <ConversationsList key={`${level}:${query}`} initialQuery={query} initialLevel={level} />;
+function useActivitySelection(): [ActivitySelection, (change: SelectionChange) => void] {
+  const query = useSearchParams().toString();
+  const [selection, setSelection] = useState(() => selectionFromQuery(query));
+  const written = useRef(query);
+  const latest = useRef(selection);
+  useEffect(() => {
+    latest.current = selection;
+  }, [selection]);
+  useEffect(() => {
+    if (query === written.current) return;
+    written.current = query;
+    setSelection(selectionFromQuery(query));
+  }, [query]);
+  const select = useCallback((change: SelectionChange) => {
+    const next = change(latest.current);
+    latest.current = next;
+    // A broken link stays on screen, and in the address bar, until the address changes.
+    if (!next.error) {
+      const nextQuery = queryFromSelection(next);
+      written.current = nextQuery;
+      window.history.replaceState(null, '', nextQuery ? `?${nextQuery}` : window.location.pathname);
+    }
+    setSelection(next);
+  }, []);
+  return [selection, select];
 }
 
 function ConversationsSkeleton() {
@@ -146,31 +142,19 @@ function ConversationsSkeleton() {
   );
 }
 
-function ConversationsList({
-  initialQuery,
-  initialLevel,
-}: {
-  initialQuery: string;
-  initialLevel: Level;
-}) {
+function ConversationsList() {
   // A link from the usage page carries an absolute window and the identities
   // of the group it came from. It replaces the seven-day default and is kept
-  // for as long as the admin stays on this selection.
-  const linked = conversationLink(initialQuery);
-  const [filters, setFilters] = useState<AdminRunFilters>(() =>
-    linked.filters ? { ...linked.filters, limit: 50 } : windowFilters(7),
-  );
+  // for as long as the admin stays on this selection. Sessions and turns are
+  // two readings of one selection: switching level keeps every filter, the
+  // window included.
+  const [view, select] = useActivitySelection();
+  const { level, filters } = view;
   // The window the admin is actually looking at, so the control names it
   // instead of claiming the last preset that was clicked. A one-day link is
   // Custom, and changing Status must not re-anchor it to seven days.
   const windowDays = presetKey(filters);
-  // A linked window is absolute and stays exactly as linked; a window chosen
-  // here re-anchors on Refresh so the list picks up work finished meanwhile.
-  const [linkedWindow, setLinkedWindow] = useState(linked.linked);
-  // Sessions and turns are two readings of one selection: switching level
-  // keeps every filter, the window included.
-  const [level, setLevel] = useState<Level>(initialLevel);
-  const [loading, setLoading] = useState(!linked.error);
+  const [loading, setLoading] = useState(!view.error);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   const active = LEVELS.find((item) => item.key === level) ?? LEVELS[0];
@@ -211,7 +195,7 @@ function ConversationsList({
                 key={item.key}
                 type="button"
                 aria-pressed={item.key === level}
-                onClick={() => setLevel(item.key)}
+                onClick={() => select((current) => ({ ...current, level: item.key }))}
                 className={`ui-focus-ring min-h-11 shrink-0 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
                   item.key === level
                     ? 'bg-surface text-foreground shadow-subtle'
@@ -249,9 +233,12 @@ function ConversationsList({
                   // Choosing a preset is the only action that re-anchors the
                   // window, and it keeps every other filter, including the
                   // identity a usage link arrived with.
-                  const nextDays = Number(next);
-                  setLinkedWindow(false);
-                  setFilters((current) => windowFilters(nextDays, current));
+                  const days = Number(next);
+                  select((current) => ({
+                    ...current,
+                    days,
+                    filters: windowFilters(days, current.filters),
+                  }));
                 }}
                 options={[
                   { value: '7', label: 'Last 7 days' },
@@ -268,7 +255,10 @@ function ConversationsList({
                   // Status is not part of the window. Changing it keeps the exact
                   // since/until on screen: re-deriving them from a preset here
                   // widened a one-day link back to seven days.
-                  setFilters((current) => ({ ...current, state: next || undefined }))
+                  select((current) => ({
+                    ...current,
+                    filters: { ...current.filters, state: next || undefined },
+                  }))
                 }
                 options={[
                   { value: '', label: 'All results' },
@@ -282,12 +272,16 @@ function ConversationsList({
                 title="Refresh"
                 disabled={loading}
                 onClick={() =>
-                  setFilters((current) =>
+                  select((current) => ({
+                    ...current,
                     // A linked window is absolute and stays as linked. Any other
                     // window keeps its own length and re-anchors at now, which is
                     // what refreshing a list is for.
-                    linkedWindow ? { ...current } : windowOfLength(windowLength(current), current),
-                  )
+                    filters:
+                      current.days === null
+                        ? { ...current.filters }
+                        : windowOfLength(windowLength(current.filters), current.filters),
+                  }))
                 }
               >
                 <svg
@@ -309,9 +303,9 @@ function ConversationsList({
           )}
         </div>
 
-        {linked.error ? (
+        {view.error ? (
           // A broken link has nothing to retry: the URL has to change.
-          <ErrorNotice>{linked.error}</ErrorNotice>
+          <ErrorNotice>{view.error}</ErrorNotice>
         ) : level === 'sandboxes' ? (
           <SandboxResults onDenied={onDenied} />
         ) : level === 'sessions' ? (
@@ -519,13 +513,13 @@ function ConversationsTable({
                   </Link>
                   {/* The repository gives way first, so a narrow table keeps titles. */}
                   <span
-                    className="min-w-0 shrink-[4] truncate text-xs text-gray-400 dark:text-gray-500"
+                    className="min-w-0 shrink-[4] truncate text-xs text-muted"
                     title={conversation.repo ?? 'Start from scratch'}
                   >
                     {repoName(conversation.repo)}
                   </span>
                   {(conversation.deleted_at || conversation.archived_at) && (
-                    <span className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+                    <span className="shrink-0 text-xs text-muted">
                       {conversation.deleted_at ? 'Deleted by user' : 'Archived'}
                     </span>
                   )}

@@ -38,6 +38,8 @@ from cloud_agent.api.deps import (
 )
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.profiling_control import (
+    STATUS_UNAVAILABLE,
+    STATUS_UNMANAGED,
     ProfilingControlService,
     Refusal,
 )
@@ -116,7 +118,6 @@ def _service(store: _ControlStorage) -> ProfilingControlService:
     return ProfilingControlService(
         control=store.profiling_control,
         deployment=profiling_control_deployment(),
-        host_pool=store.host_pool,
     )
 
 
@@ -154,7 +155,7 @@ async def get_profiling_control(
             "configured": False,
             "revision": 0,
             "server_time": now,
-            "status": "unmanaged" if mode == MODE_ENVIRONMENT else "unavailable",
+            "status": STATUS_UNMANAGED if mode == MODE_ENVIRONMENT else STATUS_UNAVAILABLE,
             "run": None,
             "run_active": False,
             "last_stopped_run": None,
@@ -348,6 +349,10 @@ async def stop_profiling_run(
 def _wake_policy_loop(request: Request) -> None:
     """Have this process read the control row now rather than at its next pass.
 
+    Its policy loop reads it at once, and the read it shares among the hosts
+    that ask (:class:`~cloud_agent.application.profiling_control.PolicySnapshots`)
+    is dropped, so the next host to ask reads the change.
+
     Only this process: other control-plane processes find the change on their
     own interval, through the same database read (see
     :meth:`ProfilingPolicyWorker.wake`). A process that runs no loop has
@@ -356,6 +361,9 @@ def _wake_policy_loop(request: Request) -> None:
     worker = getattr(request.app.state, "profiling_policy_worker", None)
     if worker is not None:
         worker.wake()
+    snapshots = getattr(request.app.state, "host_policy_snapshots", None)
+    if snapshots is not None:
+        snapshots.invalidate()
 
 
 def _refusal_reason(result: ControlCommandResult) -> dict[str, str]:

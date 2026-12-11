@@ -26,7 +26,8 @@ env:
 # layers; pull requests only import those layers.
 #
 # No release consumes this workflow's result or layers. Publication builds on
-# the persistent pools from their own builders.
+# hosted VMs, each cell through a builder of its own, and restores nothing
+# from the Actions cache.
 jobs:
   pr-caches:
     name: Warm pull-request caches
@@ -35,7 +36,7 @@ jobs:
     continue-on-error: true
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -46,7 +47,7 @@ jobs:
           echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
@@ -58,7 +59,7 @@ jobs:
           uv sync --locked
 
       - name: Set up Node
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -77,7 +78,7 @@ jobs:
       # image. `mode=max` keeps the intermediate stages, so a cell skips the
       # Kilo and guest-observer builds as well as the final stage.
       - name: Export the sandbox layers pull requests import
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           builder: pr-caches
           context: .

@@ -7,8 +7,17 @@ import type {
   AgentJobEventApi,
   AgentThreadEventApi,
 } from '@/lib/api/agents';
-import { memo, useCallback, useRef, type CSSProperties } from 'react';
+import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import {
+  memo,
+  useCallback,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
+import { chatSignIn } from '../composer/providedModels';
 import { PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
@@ -45,6 +54,7 @@ const WORKSPACE_JOB_FIELDS = [
   'sandboxId',
   'workspaceShared',
   'model',
+  'modelConnectionId',
   'reasoningEffort',
   'runtime',
   'conversationState',
@@ -71,6 +81,18 @@ function useWorkspaceJob(job: AgentJob): WorkspaceJob {
 }
 
 /**
+ * Whether an Escape in the workspace is the reader's way out of it. A field, a
+ * dialog, a menu and a terminal each have their own use for Escape, and a
+ * control that already used this one (the narrow file view going back to its
+ * list, a side chat stopping its run) has prevented it.
+ */
+function leavesWorkspace(event: ReactKeyboardEvent<HTMLElement>): boolean {
+  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return false;
+  const target = event.target instanceof Element ? event.target : null;
+  return !target?.closest(`${KEYBOARD_INPUT_SELECTOR}, [role="dialog"], [role="menu"], .xterm`);
+}
+
+/**
  * The workspace's tabs. They stay mounted while the workspace is closed, which
  * is what keeps terminals, previews, side chat drafts and scroll positions, so
  * they are drawn again only when something they show changes: not for every
@@ -83,6 +105,7 @@ function WorkspacePanelsView({
   threadJobs,
   workspaceKey,
   open,
+  fullScreen,
   tab,
   chats,
   gitInitialized,
@@ -92,10 +115,14 @@ function WorkspacePanelsView({
   requestToken,
   recordedFile,
   terminalWorkspaceReady,
+  signInRequest,
+  onSignInRequestHandled,
+  onSignedIn,
   onSelect,
   onAddChat,
   onCloseChat,
   onBack,
+  onToggleFullScreen,
   onCloseRecordedFile,
   onReview,
   onWatchPr,
@@ -106,6 +133,7 @@ function WorkspacePanelsView({
   threadJobs: AgentJobApi[];
   workspaceKey: string;
   open: boolean;
+  fullScreen: boolean;
   tab: WorkspaceTab;
   chats: SideChatTab[];
   gitInitialized: boolean;
@@ -115,10 +143,16 @@ function WorkspacePanelsView({
   requestToken?: number;
   recordedFile: RecordedFileSelection | null;
   terminalWorkspaceReady: boolean;
+  /** A sign-in the page asked this workspace's Terminal tab to start. */
+  signInRequest?: number;
+  onSignInRequestHandled: (request: number) => void;
+  /** A sign-in in the Terminal tab succeeded. */
+  onSignedIn: () => void;
   onSelect: (tab: WorkspaceTab) => void;
   onAddChat: () => WorkspaceTab;
   onCloseChat: (id: SideChatTab['id']) => WorkspaceTab;
   onBack: () => void;
+  onToggleFullScreen: () => void;
   onCloseRecordedFile: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
@@ -128,7 +162,7 @@ function WorkspacePanelsView({
   return (
     <>
       <WorkspaceTabBar
-        key={`${userId}:${job.threadId ?? job.id}`}
+        key={`${userId}:${job.threadId}`}
         selected={tab}
         chats={chats}
         diffCount={job.diffFiles.length}
@@ -136,6 +170,8 @@ function WorkspacePanelsView({
         onAdd={onAddChat}
         onClose={onCloseChat}
         onBack={onBack}
+        fullScreen={fullScreen}
+        onToggleFullScreen={onToggleFullScreen}
       />
       <div
         id="workspace-panel-environment"
@@ -146,7 +182,7 @@ function WorkspacePanelsView({
       >
         {tab === 'environment' && (
           <WorkspaceEnvironment
-            key={job.threadId ?? job.id}
+            key={job.threadId}
             jobId={job.id}
             repo={job.repo}
             onTerminal={() => onSelect('terminal')}
@@ -165,7 +201,7 @@ function WorkspacePanelsView({
           <RecordedDiffPanel
             selection={recordedFile}
             turnNo={
-              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo ?? 1
+              threadJobs.find((turn) => turn.id === recordedFile.jobId)?.turn_no ?? job.turnNo
             }
             onClose={onCloseRecordedFile}
           />
@@ -199,6 +235,10 @@ function WorkspacePanelsView({
               workspaceKey={workspaceKey}
               active={open && tab === 'terminal'}
               ready={terminalWorkspaceReady}
+              signIn={chatSignIn(config, job.modelConnectionId, job.runtime)}
+              signInRequest={signInRequest}
+              onSignInRequestHandled={onSignInRequestHandled}
+              onSignedIn={onSignedIn}
             />
           )
         ) : null}
@@ -217,6 +257,7 @@ function WorkspacePanelsView({
             active={open && tab === 'files'}
             requestedPath={requestedPath}
             requestToken={requestToken}
+            fill={fullScreen}
           />
         ) : null}
       </div>
@@ -246,6 +287,57 @@ function WorkspacePanelsView({
 
 const WorkspacePanels = memo(WorkspacePanelsView);
 
+/** The workspace's region: a resizable column beside the conversation, or the whole window. */
+function WorkspacePane({
+  open,
+  fullScreen,
+  width,
+  onExitFullScreen,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  fullScreen: boolean;
+  width: number;
+  onExitFullScreen: () => void;
+  /** Close the pane beside the conversation, giving focus back to what opened it. */
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const t = useT();
+  return (
+    <aside
+      id="job-workspace-pane"
+      role="region"
+      aria-label={t('workspace.region')}
+      hidden={!open}
+      data-full-screen={fullScreen || undefined}
+      // In full screen a click on text keeps focus in the pane, where its
+      // Escape is handled, and the Escape that leaves is no stop for the run.
+      tabIndex={fullScreen ? -1 : undefined}
+      // The pane is a layer like any other: Escape closes it first, one step
+      // at a time (full screen, then the pane), and never also reaches the
+      // run's Stop, which takes only an Escape from outside every panel.
+      onKeyDown={(event) => {
+        if (!leavesWorkspace(event)) return;
+        event.preventDefault();
+        if (fullScreen) onExitFullScreen();
+        else onClose();
+      }}
+      style={{ '--job-workspace-width': `${width}px` } as CSSProperties}
+      className={`${open ? 'flex' : 'hidden'} min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
+        // Above the page's header, sidebar and conversation; below its
+        // dialogs, menus and notices, which may open from inside.
+        fullScreen
+          ? 'fixed inset-0 z-40 outline-none'
+          : 'h-full lg:w-[var(--job-workspace-width)] lg:shrink-0'
+      }`}
+    >
+      {children}
+    </aside>
+  );
+}
+
 export function JobDetailSidePanels({
   panels,
   job,
@@ -256,6 +348,7 @@ export function JobDetailSidePanels({
   terminalWorkspaceReady,
   onReview,
   onWatchPr,
+  onSignedIn,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -266,9 +359,14 @@ export function JobDetailSidePanels({
   terminalWorkspaceReady: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** A sign-in in the chat's Terminal tab succeeded. */
+  onSignedIn?: () => void;
 }) {
+  const t = useT();
   const {
     workspaceOpen,
+    workspaceFullScreen,
+    toggleWorkspaceFullScreen,
     workspacePane,
     workspaceScope,
     workspaceInitialized,
@@ -284,6 +382,8 @@ export function JobDetailSidePanels({
     terminalInitialized,
     filesInitialized,
     requestedFile,
+    signInRequest,
+    signInRequestHandled,
     inspector,
     inspectorPane,
     trajectorySteps,
@@ -296,33 +396,32 @@ export function JobDetailSidePanels({
   const workspaceJob = useWorkspaceJob(job);
   // The page's actions are new on every render. The retained panels hold
   // these instead, which call the latest and keep one identity while offered.
-  const actions = useRef({ onReview, onWatchPr });
-  actions.current = { onReview, onWatchPr };
+  const actions = useRef({ onReview, onWatchPr, onSignedIn });
+  actions.current = { onReview, onWatchPr, onSignedIn };
   const review = useCallback(() => actions.current.onReview?.(), []);
   const watchPr = useCallback(() => actions.current.onWatchPr?.(), []);
+  const signedIn = useCallback(() => actions.current.onSignedIn?.(), []);
   const closeRecordedFile = useCallback(() => setRecordedFile(null), [setRecordedFile]);
   const requested = requestedFile?.scope === workspaceScope ? requestedFile : null;
+  const signInAsked = signInRequest?.scope === workspaceScope ? signInRequest.token : undefined;
   return (
     <>
-      {workspaceOpen ? (
+      {workspaceOpen && !workspaceFullScreen ? (
         <PaneResizer
           pane={workspacePane}
-          label="Resize workspace"
+          label={t('workspace.resize')}
           controls="job-workspace-pane"
           className="hidden lg:block"
         />
       ) : null}
 
-      <aside
+      <WorkspacePane
         key={workspaceScope}
-        id="job-workspace-pane"
-        role="region"
-        aria-label="Job workspace"
-        hidden={!workspaceOpen}
-        style={{ '--job-workspace-width': `${workspacePane.width}px` } as CSSProperties}
-        className={`${
-          workspaceOpen ? 'flex' : 'hidden'
-        } h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white dark:bg-gray-900 lg:w-[var(--job-workspace-width)] lg:shrink-0`}
+        open={workspaceOpen}
+        fullScreen={workspaceFullScreen}
+        width={workspacePane.width}
+        onExitFullScreen={toggleWorkspaceFullScreen}
+        onClose={toggleWorkspace}
       >
         {workspaceInitialized ? (
           <WorkspacePanels
@@ -332,6 +431,7 @@ export function JobDetailSidePanels({
             threadJobs={threadJobs}
             workspaceKey={workspaceScope}
             open={workspaceOpen}
+            fullScreen={workspaceFullScreen}
             tab={workspaceTab}
             chats={workspaceTabs.chats}
             gitInitialized={gitInitialized}
@@ -341,21 +441,25 @@ export function JobDetailSidePanels({
             requestToken={requested?.token}
             recordedFile={recordedFile}
             terminalWorkspaceReady={terminalWorkspaceReady}
+            signInRequest={signInAsked}
+            onSignInRequestHandled={signInRequestHandled}
+            onSignedIn={signedIn}
             onSelect={openWorkspace}
             onAddChat={addSideChat}
             onCloseChat={closeSideChat}
             onBack={toggleWorkspace}
+            onToggleFullScreen={toggleWorkspaceFullScreen}
             onCloseRecordedFile={closeRecordedFile}
             onReview={onReview ? review : undefined}
             onWatchPr={onWatchPr ? watchPr : undefined}
           />
         ) : null}
-      </aside>
+      </WorkspacePane>
 
       {inspector ? (
         <PaneResizer
           pane={inspectorPane}
-          label="Resize step details"
+          label={t('stepDetails.resize')}
           controls="job-inspector-pane"
           className="hidden lg:block"
         />
@@ -364,7 +468,7 @@ export function JobDetailSidePanels({
       <aside
         id="job-inspector-pane"
         role="region"
-        aria-label={inspector?.kind === 'run' ? 'Run details' : 'Step details'}
+        aria-label={t(inspector?.kind === 'run' ? 'stepDetails.runDetails' : 'stepDetails.title')}
         hidden={!inspector}
         style={{ '--job-inspector-width': `${inspectorPane.width}px` } as CSSProperties}
         className={`${

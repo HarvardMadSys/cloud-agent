@@ -29,25 +29,7 @@ export function effortOffer(
   if (!config || !model || !connectionId) return null;
   const connection = findSource(config, connectionId);
   if (!connection?.model_runtimes?.[model]?.includes(runtime)) return null;
-  return (
-    connection.model_efforts?.[model]?.[runtime] ?? {
-      // A control plane that predates the field: nothing is known.
-      status: 'unknown',
-      levels: [],
-      reason: 'not_read',
-    }
-  );
-}
-
-/** The levels to offer besides Auto, weakest first; `[]` offers Auto alone. */
-export function offeredEfforts(
-  config: AgentConfigApi | null,
-  runtime: string,
-  model: string,
-  connectionId: string | null = null,
-): string[] {
-  const offer = effortOffer(config, runtime, model, connectionId);
-  return offer?.status === 'supported' ? offer.levels : [];
+  return connection.model_efforts[model]?.[runtime] ?? null;
 }
 
 /** Whether `effort` (`''` is Auto) can run on `offer`. */

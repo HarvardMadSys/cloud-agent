@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping  # noqa: TC003 -- public dataclass type introspection
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime  # noqa: TC003 -- public dataclass type introspection
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, overload
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from typing import assert_type
+from typing import Any, Literal
 
 from .clock import clock
 from .schema import (
@@ -24,48 +20,15 @@ from .schema import (
 
 
 @dataclass(frozen=True)
-class AdmissionInstance(Mapping[str, Any]):
+class AdmissionInstance:
     """One producer instance's immutable contribution to a run budget."""
 
     instance: str
     max_operations: int
 
-    @overload
-    def __getitem__(self, key: Literal["instance"]) -> str: ...
-
-    @overload
-    def __getitem__(self, key: Literal["max_operations"]) -> int: ...
-
-    @overload
-    def __getitem__(self, key: str) -> Any: ...
-
-    def __getitem__(self, key: str) -> Any:
-        """Return one field through the legacy mapping interface."""
-        if key == "instance":
-            return self.instance
-        if key == "max_operations":
-            return self.max_operations
-        raise KeyError(key)
-
-    def __iter__(self) -> Iterator[str]:
-        """Iterate fields in their stable wire order."""
-        return iter(("instance", "max_operations"))
-
-    def __len__(self) -> int:
-        """Return the fixed number of admission fields."""
-        return 2
-
     def to_payload(self) -> dict[str, Any]:
         """Return the catalogue and handoff representation."""
         return {"instance": self.instance, "max_operations": self.max_operations}
-
-
-if TYPE_CHECKING:
-
-    def _assert_admission_mapping_types(entry: AdmissionInstance) -> None:
-        """Pin the legacy literal-key value types for static consumers."""
-        assert_type(entry["instance"], str)
-        assert_type(entry["max_operations"], int)
 
 
 @dataclass(frozen=True)
@@ -99,20 +62,10 @@ class RunManifest:
                 dict(sorted((str(key), str(value)) for key, value in self.target.items()))
             ),
         )
-        admissions: list[AdmissionInstance] = []
-        for item in self.admission_instances:
-            if isinstance(item, AdmissionInstance):
-                admissions.append(item)
-            elif isinstance(item, Mapping):
-                admissions.append(
-                    AdmissionInstance(
-                        instance=item["instance"],
-                        max_operations=item["max_operations"],
-                    )
-                )
-            else:
-                raise TypeError("admission_instances entries must be mappings")
-        object.__setattr__(self, "admission_instances", tuple(admissions))
+        admissions = tuple(self.admission_instances)
+        if not all(isinstance(item, AdmissionInstance) for item in admissions):
+            raise TypeError("admission_instances entries must be AdmissionInstance")
+        object.__setattr__(self, "admission_instances", admissions)
 
     def _wire_identity(self) -> dict[str, Any]:
         """Return the fields shared by the catalogue and handoff projections."""
@@ -171,16 +124,6 @@ class ProfilingRun:
     def operations(self) -> frozenset[str]:
         """Return the operations selected by the manifest."""
         return self.manifest.operations
-
-    @property
-    def expires_at(self) -> str:
-        """Return the normalized configured expiry for compatibility."""
-        return self.manifest.expires_at.isoformat() if self.manifest.expires_at else ""
-
-    @property
-    def expires_at_utc(self) -> datetime | None:
-        """Return the configured absolute expiry."""
-        return self.manifest.expires_at
 
     @property
     def max_operations(self) -> int:
@@ -379,46 +322,6 @@ class Measurement:
     def run_id(self) -> str:
         """Return the retained manifest's run id."""
         return self.run_manifest.run_id
-
-    @property
-    def run_operations(self) -> frozenset[str]:
-        """Compatibility view of the retained manifest's operations."""
-        return self.run_manifest.operations
-
-    @property
-    def run_target(self) -> Mapping[str, str]:
-        """Compatibility view of the retained immutable target."""
-        return self.run_manifest.target
-
-    @property
-    def run_max_operations(self) -> int:
-        """Compatibility view of the retained manifest budget."""
-        return self.run_manifest.max_operations
-
-    @property
-    def run_continuous(self) -> bool:
-        """Compatibility view of the retained continuous flag."""
-        return self.run_manifest.continuous
-
-    @property
-    def run_config_version(self) -> int:
-        """Compatibility view of the retained manifest version."""
-        return self.run_manifest.config_version
-
-    @property
-    def run_source(self) -> str:
-        """Compatibility view of the retained control source."""
-        return self.run_manifest.source
-
-    @property
-    def run_expires_at(self) -> datetime | None:
-        """Compatibility view of the retained configured expiry."""
-        return self.run_manifest.expires_at
-
-    @property
-    def run_admission_instances(self) -> tuple[AdmissionInstance, ...]:
-        """Compatibility view of the retained admission instances."""
-        return self.run_manifest.admission_instances
 
     def offset_us(self, mono_ns: int | None = None) -> int:
         """Return microseconds since this measurement started."""

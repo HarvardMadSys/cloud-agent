@@ -5,9 +5,7 @@ the exclusive workspace, and a lifecycle check -- each with at most one
 holder, recorded as the :class:`Hold` its ``begin_*`` method returned. Next
 to them are records of what happened (the last start failed, the container
 was lost), the barriers that wait for unfinished archive work, and the label
-of the run the group is in. The A2 spec
-(``docs/agents/specs/2026-11-05-group-lifecycle-state.zh-CN.md``) derives
-which combinations are reachable and why.
+of the run the group is in.
 
 Every method ends in ``_locked``: the caller holds ``SharedSessionState.lock``,
 whose condition the state notifies when a transition another caller may wait
@@ -36,9 +34,9 @@ The admission rows exclude every state where these differ (A2 spec §4). The inv
 the A2 spec proves (:meth:`GroupLifecycleState.check_invariants`) are logged
 with the combination counts (``violation:<name>`` parts).
 
-Tests switch on :func:`set_strict_checks`: a violated precondition then raises
-``AssertionError``, and every transition asserts that its caller holds the
-lock and, once it is done, that the proven invariants hold
+Tests switch on strict checks (``_Checks.strict``): a violated precondition then
+raises ``AssertionError``, and every transition asserts that its caller holds
+the lock and, once it is done, that the proven invariants hold
 (:class:`LifecycleInvariantError`).
 """
 
@@ -70,11 +68,6 @@ class _Checks:
     """Whether violations raise and every transition is checked (tests and debugging)."""
 
     strict = False
-
-
-def set_strict_checks(enabled: bool) -> None:
-    """Raise on a violated precondition and check every transition, or only log."""
-    _Checks.strict = enabled
 
 
 class LifecycleInvariantError(AssertionError):

@@ -5,16 +5,11 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FileActivityRowApi, FileOperationApi } from '@/lib/api/agents/context';
-import { FILE_ACTIVITY_FILTERS, FILE_ACTIVITY_SORTS } from '@/lib/api/agents/fileActivity';
 import {
-  FILTER_LABEL,
-  KIND_LABEL,
-  SORT_LABEL,
   filterCount,
   lineChurn,
   operationChurn,
   operationKey,
-  rowCounts,
   rowHasUnsettled,
   splitPath,
 } from '@/components/features/agents/context/fileActivityPresent';
@@ -158,32 +153,11 @@ describe('operationChurn', () => {
   });
 });
 
-describe('rowCounts and unsettled', () => {
-  it('keeps the four counts in their own fields', () => {
-    expect(rowCounts(row({ images: 2 }))).toEqual({
-      reads: 2,
-      writes: 1,
-      searches: 0,
-      images: 2,
-    });
-  });
-
+describe('unsettled', () => {
   it('flags failed and unanswered operations', () => {
     expect(rowHasUnsettled(row())).toBe(false);
     expect(rowHasUnsettled(row({ failed: 1 }))).toBe(true);
     expect(rowHasUnsettled(row({ not_recorded: 2 }))).toBe(true);
-  });
-});
-
-describe('labels', () => {
-  it('names every sort and filter the API can return', () => {
-    for (const sort of FILE_ACTIVITY_SORTS) expect(SORT_LABEL[sort]).toMatch(/^files\.sort\./);
-    for (const filter of FILE_ACTIVITY_FILTERS) {
-      expect(FILTER_LABEL[filter]).toMatch(/^files\.filter\./);
-    }
-    for (const kind of ['read', 'write', 'edit', 'search', 'image'] as const) {
-      expect(KIND_LABEL[kind]).toMatch(/^files\.op\./);
-    }
   });
 });
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useT } from '@/components/providers';
+import { failure, say } from '@/lib/i18n/translate';
 import { isComposerSubmit } from '../composer/composerKeys';
 import {
   composerCommandMatches,
@@ -22,7 +23,7 @@ export const GOAL_COMMAND_PREFIX = '/goal ';
  * — so those are the two things they pass in. Everything else about the
  * command, including the rule for what is one, is the same on both.
  */
-export interface GoalCommandWiring {
+interface GoalCommandWiring {
   /** The text in the box right now. */
   value: string;
   /**
@@ -214,7 +215,7 @@ export function useGoalCommand({
       // clearing then would delete something this command never owned.
       setValue((current) => (current === submitted ? '' : current));
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : t('goal.commandFailed'));
+      onError(say(t, failure(cause, 'goal.commandFailed')));
     } finally {
       setBusy(false);
     }

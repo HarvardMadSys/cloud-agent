@@ -35,7 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
@@ -45,9 +45,12 @@ from cloud_agent.source_control.github_user_token import forget_revoked_token, u
 
 if TYPE_CHECKING:
     from cloud_agent.ports import SourceControlRepository
+    from cloud_agent.source_control.github_app import GitHubAppCredentials
 
 logger = get_logger(__name__)
 
+# Always `fullmatch`: the pattern ends in `$`, which `match` also lets match
+# before a final newline, so `owner/name\n` would pass as `owner/name`.
 _REPO_RE = re.compile(REPO_PATTERN)
 
 _ALLOWLIST_VAR = "AGENT_REPO_ALLOWLIST"
@@ -85,7 +88,7 @@ def allowed_repos(env: dict[str, str] | None = None) -> list[str]:
 
 def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
     """Whether ``repo`` is one this deployment is configured to work on."""
-    if not _REPO_RE.match(repo or ""):
+    if not _REPO_RE.fullmatch(repo or ""):
         return False
     candidate = repo.lower()
     owner = candidate.split("/", 1)[0]
@@ -93,7 +96,7 @@ def repo_is_allowed(repo: str, env: dict[str, str] | None = None) -> bool:
 
 
 async def _connected_repos(
-    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    user_id: str, *, store: SourceControlRepository, app_credentials: GitHubAppCredentials
 ) -> tuple[set[str], bool, bool]:
     """Return verified repositories, reconnection need and lookup completeness.
 
@@ -114,20 +117,17 @@ async def _connected_repos(
     token = await user_access_token(user_id, store=store, app_credentials=app_credentials)
     if token is None:
         return set(), True, True
-    cache_one = getattr(app_credentials, "cached_user_installation_repositories", None)
-    remember_one = getattr(app_credentials, "remember_user_installation_repositories", None)
     semaphore = asyncio.Semaphore(_INSTALLATION_LOOKUP_CONCURRENCY)
 
     async def repositories(installation_id: int) -> list[str]:
-        cached_one = cache_one(user_id, installation_id) if callable(cache_one) else None
+        cached_one = app_credentials.cached_user_installation_repositories(user_id, installation_id)
         if cached_one is not None:
             return list(cached_one)
         async with semaphore:
             names = await app_credentials.writable_repositories_for_user(
                 token.value, installation_id
             )
-        if callable(remember_one):
-            remember_one(user_id, installation_id, names)
+        app_credentials.remember_user_installation_repositories(user_id, installation_id, names)
         return names
 
     results = await asyncio.gather(
@@ -136,9 +136,7 @@ async def _connected_repos(
     )
     if any(isinstance(result, UserAuthorizationRevoked) for result in results):
         await forget_revoked_token(user_id, token, store=store)
-        forget_user = getattr(app_credentials, "forget_user", None)
-        if callable(forget_user):
-            forget_user(user_id)
+        app_credentials.forget_user(user_id)
         return set(), True, True
     repos: set[str] = set()
     complete = True
@@ -155,14 +153,18 @@ async def _connected_repos(
                 extra={"event": "agent_github_user_repositories_unavailable"},
             )
             continue
-        repos.update(name for name in result if _REPO_RE.match(name or ""))
+        repos.update(name for name in result if _REPO_RE.fullmatch(name or ""))
     if complete:
         app_credentials.remember_user_repositories(user_id, installation_ids, sorted(repos))
     return repos, False, complete
 
 
 async def _connected_repo(
-    repo: str, user_id: str, *, store: SourceControlRepository, app_credentials: Any
+    repo: str,
+    user_id: str,
+    *,
+    store: SourceControlRepository,
+    app_credentials: GitHubAppCredentials,
 ) -> tuple[bool, bool, bool]:
     """Verify one target in constant upstream work.
 
@@ -196,17 +198,15 @@ async def _connected_repo(
     if installation_id not in installation_ids:
         return False, False, True
 
-    cache_installation = getattr(app_credentials, "cached_user_installation_repositories", None)
-    cached_installation = (
-        cache_installation(user_id, installation_id) if callable(cache_installation) else None
+    cached_installation = app_credentials.cached_user_installation_repositories(
+        user_id, installation_id
     )
     if cached_installation is not None and any(
         name.casefold() == repo.casefold() for name in cached_installation
     ):
         return True, False, True
-    cache_permission = getattr(app_credentials, "cached_user_repository_permission", None)
-    cached_permission = (
-        cache_permission(user_id, installation_id, repo) if callable(cache_permission) else None
+    cached_permission = app_credentials.cached_user_repository_permission(
+        user_id, installation_id, repo
     )
     if cached_permission is not None:
         return bool(cached_permission), False, True
@@ -214,15 +214,11 @@ async def _connected_repo(
         allowed = await app_credentials.user_can_push_repository(token.value, repo)
     except UserAuthorizationRevoked:
         await forget_revoked_token(user_id, token, store=store)
-        forget_user = getattr(app_credentials, "forget_user", None)
-        if callable(forget_user):
-            forget_user(user_id)
+        app_credentials.forget_user(user_id)
         return False, True, True
     except Exception:
         return False, False, False
-    remember_permission = getattr(app_credentials, "remember_user_repository_permission", None)
-    if callable(remember_permission):
-        remember_permission(user_id, installation_id, repo, allowed)
+    app_credentials.remember_user_repository_permission(user_id, installation_id, repo, allowed)
     return allowed, False, True
 
 
@@ -230,7 +226,7 @@ async def repos_for_user(
     user_id: str,
     *,
     store: SourceControlRepository | None = None,
-    app_credentials: Any = None,
+    app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> list[str]:
     """Every repository this user may target, from both sources of entitlement.
@@ -251,17 +247,22 @@ async def repos_for_user(
     """
     # Only concrete entries seed the list a picker shows; a wildcard is a rule,
     # not a repository, and `require_entitled_repo` matches it separately.
-    repos: set[str] = {entry for entry in allowed_repos(env) if not entry.endswith("/*")}
+    # Keyed without case, as GitHub compares names: an entry the allowlist
+    # lowercased and the same repository from the connection are one choice,
+    # spelled as GitHub spells it, not two that save state under two names.
+    repos: dict[str, str] = {
+        entry.casefold(): entry for entry in allowed_repos(env) if not entry.endswith("/*")
+    }
     if store is None or app_credentials is None:
-        return sorted(repos)
+        return sorted(repos.values())
     try:
         connected, _, _ = await _connected_repos(
             user_id, store=store, app_credentials=app_credentials
         )
     except Exception:
-        return sorted(repos)
-    repos.update(connected)
-    return sorted(repos)
+        return sorted(repos.values())
+    repos.update((name.casefold(), name) for name in connected)
+    return sorted(repos.values())
 
 
 async def require_entitled_repo(
@@ -269,11 +270,11 @@ async def require_entitled_repo(
     user_id: str,
     *,
     store: SourceControlRepository | None = None,
-    app_credentials: Any = None,
+    app_credentials: GitHubAppCredentials | None = None,
     env: dict[str, str] | None = None,
 ) -> None:
     """Verify access, distinguishing a definitive refusal from temporary unavailability."""
-    if not _REPO_RE.match(repo or ""):
+    if not _REPO_RE.fullmatch(repo or ""):
         raise RepoNotAllowed(f"repo must be 'owner/name', got {repo!r}")
     # The allowlist half first, so an `owner/*` rule is honoured without needing
     # to enumerate every repository under that owner.
@@ -284,17 +285,9 @@ async def require_entitled_repo(
     complete = True
     if store is not None and app_credentials is not None:
         try:
-            if callable(getattr(app_credentials, "installation_id_for", None)) and callable(
-                getattr(app_credentials, "user_can_push_repository", None)
-            ):
-                authorized, reconnect, complete = await _connected_repo(
-                    repo, user_id, store=store, app_credentials=app_credentials
-                )
-            else:
-                connected, reconnect, complete = await _connected_repos(
-                    user_id, store=store, app_credentials=app_credentials
-                )
-                authorized = any(entry.casefold() == repo.casefold() for entry in connected)
+            authorized, reconnect, complete = await _connected_repo(
+                repo, user_id, store=store, app_credentials=app_credentials
+            )
         except Exception:
             raise RepoAccessUnavailable("Repository access is temporarily unavailable.") from None
     if authorized:

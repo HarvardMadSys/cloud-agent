@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
@@ -24,15 +23,18 @@ import {
   ApplicationSettingsHeader,
   categoryTabId,
   useApplicationSettings,
+  type ApplicationSettingsState,
 } from './ApplicationSettings';
 import CloudLabSettings from './CloudLabSettings';
+import GitHubAppSetupCard, { GITHUB_APP_CATEGORY } from './GitHubAppSetupCard';
 import { ProvidedModelsPanel } from './ProvidedModels';
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
 import { SettingsSearch } from './SettingsSearchPanel';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 import { useRuntimeVersions } from './useRuntimeVersions';
-import { isLegacyDeploymentHash, legacyDeploymentSetting } from './legacyDeploymentLinks';
-import { HOSTED_CATEGORIES, applicationCategoryName } from './settingsOrganization';
+import { HOSTED_CATEGORIES } from './settingsOrganization';
+import { groupSettingsTabs, SANDBOX_SERVERS_GROUP, settingsTabGroup } from './settingsGroups';
+import { SandboxServersGuide, SettingsSectionNav } from './SettingsSectionNav';
 import {
   buildSettingsSearchItems,
   providedModelsSearchItem,
@@ -43,17 +45,35 @@ import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 import { GlobalSettingsCard, type NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 
-/** The application settings category shown on the Agent versions tab. */
-const AGENT_VERSIONS_CATEGORY = 'Agent versions';
-
 const OTHER_SETTINGS_TABS = [
-  { id: 'versions', label: 'Agent versions' },
   { id: 'sandbox', label: 'Sandbox' },
+  { id: 'versions', label: 'Agent versions' },
   { id: 'cloudlab', label: 'CloudLab' },
 ] as const;
 
-/** The Models tab sits after Sandbox, among the tabs that are not application settings. */
-const MODELS_TAB_AFTER = 2;
+/** The tabs whose own settings this page saves. */
+type SaveTab = 'versions' | 'sandbox';
+
+/** A message about a save, with the tab it was made on. */
+type TabMessage = { tab: SaveTab; message: string };
+
+/**
+ * What a save is about, on its tab: a sandbox setting, the archive card or an
+ * agent's version. Each keeps the last refusal of its own save.
+ */
+function saveSubject(tab: SaveTab, item: string): string {
+  return `${tab}:${item}`;
+}
+
+/** Why the server refused the last save of each setting, card or agent on `tab`. */
+function refusalsOn(tab: string, refusals: Record<string, TabMessage>): [string, string][] {
+  return Object.entries(refusals).flatMap(([subject, refusal]) =>
+    refusal.tab === tab ? [[subject, refusal.message]] : [],
+  );
+}
+
+const ALERT_CLASS =
+  'mt-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400';
 
 export default function AdminSettingsPage() {
   const { state } = useAuth();
@@ -70,6 +90,46 @@ export default function AdminSettingsPage() {
 /** The saved agent package registry, which the version menus are read from. */
 function savedRegistry(settings: AgentAdminSettings | null): string {
   return String(settings?.values.runtime_registry_url ?? '');
+}
+
+/** The application settings a tab shows above its own, each in a card of its own. */
+function HostedApplicationSettings({
+  settings,
+  tab,
+  selected,
+}: {
+  settings: ApplicationSettingsState;
+  tab: string;
+  selected: boolean;
+}) {
+  const hosted = [...HOSTED_CATEGORIES].filter(
+    ([category, place]) => place.tab === tab && settings.groups.has(category),
+  );
+  return (
+    <>
+      {hosted.map(([category, { title }]) => (
+        <section key={category} className="ui-card mt-6 p-4 sm:p-6" aria-label={title}>
+          <ApplicationSettingsHeader settings={settings} title={title} />
+          <ApplicationSettingsFeedback settings={settings} />
+          <ApplicationSettingsCategory
+            settings={settings}
+            category={category}
+            active={selected}
+            showHeading={false}
+          />
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** Opens every collapsed section around a search result, so it can take focus. */
+function openEnclosingDetails(target: HTMLElement) {
+  let details = target.closest('details');
+  while (details) {
+    details.open = true;
+    details = details.parentElement?.closest('details') ?? null;
+  }
 }
 
 function AccessDenied() {
@@ -99,8 +159,14 @@ function SettingsView() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A failed read of the Sandbox and Agent versions settings. Retry reads again.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Why the server refused each setting's, card's or agent's last save, shown
+  // on its tab until its own next save. Reading again, or saving something
+  // else, does not answer it.
+  const [refusals, setRefusals] = useState<Record<string, TabMessage>>({});
+  // What the last save did, shown on the tab it was made on.
+  const [notice, setNotice] = useState<TabMessage | null>(null);
   const mounted = useRef(true);
   const writing = useRef(false);
   const revoked = useRef(false);
@@ -119,20 +185,28 @@ function SettingsView() {
     [selectUrlTab],
   );
 
-  const fail = useCallback((cause: unknown) => {
-    if (cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)) {
-      revoked.current = true;
-      request.current?.abort();
-      sequence.current += 1;
-      setPool(null);
-      setArchiveSettings(null);
-      setNotice(null);
-      setError(null);
-      setDenied(true);
-    } else {
-      setError(getErrorMessage(cause));
-    }
+  /** Whether `cause` says admin access is gone; then nothing is read or shown any more. */
+  const revokedBy = useCallback((cause: unknown) => {
+    if (!(cause instanceof APIError && (cause.statusCode === 401 || cause.statusCode === 403)))
+      return false;
+    revoked.current = true;
+    request.current?.abort();
+    sequence.current += 1;
+    setPool(null);
+    setArchiveSettings(null);
+    setNotice(null);
+    setLoadError(null);
+    setRefusals({});
+    setDenied(true);
+    return true;
   }, []);
+
+  const fail = useCallback(
+    (cause: unknown) => {
+      if (!revokedBy(cause)) setLoadError(getErrorMessage(cause));
+    },
+    [revokedBy],
+  );
 
   const applicationSettings = useApplicationSettings({
     onAccessDenied: fail,
@@ -142,31 +216,37 @@ function SettingsView() {
   const applicationCategories = [...applicationSettings.groups.keys()].filter(
     (category) => !HOSTED_CATEGORIES.has(category),
   );
-  const settingsTabs = [
+  const tabGroups = groupSettingsTabs([
     ...(applicationCategories.length
       ? applicationCategories.map((category) => ({ id: categoryTabId(category), label: category }))
       : [{ id: 'application', label: 'Application' }]),
-    ...OTHER_SETTINGS_TABS.slice(0, MODELS_TAB_AFTER),
+    ...OTHER_SETTINGS_TABS,
     // The models this deployment provides, in the administrator's language.
     { id: 'models', label: t('adminModels.tab') },
-    ...OTHER_SETTINGS_TABS.slice(MODELS_TAB_AFTER),
-  ];
+  ]);
+  // Every tab in the order the navigation shows them, which the arrow keys follow.
+  const settingsTabs = tabGroups.flatMap(({ tabs }) => tabs);
   // Preserve a requested category in the URL while its definitions are loading.
-  // Missing, legacy, or unknown tabs display the first available category.
+  // Missing or unknown tabs display the first available category. A category's
+  // tab id is percent-encoded, and a link's query may come back decoded.
   let requestedTab = queryTab;
   if (queryTab?.startsWith('application-')) {
     try {
-      const category = applicationCategoryName(decodeURIComponent(queryTab.slice(12)));
-      requestedTab = HOSTED_CATEGORIES.get(category)?.tab ?? categoryTabId(category);
+      requestedTab = categoryTabId(decodeURIComponent(queryTab.slice(12)));
     } catch {
       // A malformed category link falls back to the first available page.
     }
   }
-  const selectedTab = settingsTabs.find(({ id }) => id === requestedTab)?.id ?? settingsTabs[0].id;
+  // Without a requested tab, open the first application settings tab, never a
+  // tab such as Models that reads the server when it is shown.
+  const firstApplicationTab = settingsTabs.find(({ id }) => id.startsWith('application'))!;
+  const selectedTab =
+    settingsTabs.find(({ id }) => id === requestedTab)?.id ?? firstApplicationTab.id;
   const activeCategory = applicationCategories.find(
     (category) => categoryTabId(category) === selectedTab,
   );
   const showApplication = selectedTab === 'application' || activeCategory !== undefined;
+  const selectedGroup = settingsTabGroup(tabGroups, selectedTab);
   const selectedTabIndex = settingsTabs.findIndex(({ id }) => id === selectedTab);
 
   useLayoutEffect(() => {
@@ -176,18 +256,8 @@ function SettingsView() {
   });
 
   useEffect(() => {
-    const button = tabButtons.current[selectedTabIndex];
-    const navigation = button?.parentElement;
-    if (button && navigation) {
-      const bounds = button.getBoundingClientRect();
-      const viewport = navigation.getBoundingClientRect();
-      // Reveal horizontally clipped tabs without undoing a field link's vertical scroll.
-      if (bounds.left < viewport.left) navigation.scrollLeft += bounds.left - viewport.left;
-      else if (bounds.right > viewport.right)
-        navigation.scrollLeft += bounds.right - viewport.right;
-    }
     if (selectedTab === 'cloudlab') setCloudLabVisited(true);
-  }, [selectedTab, selectedTabIndex]);
+  }, [selectedTab]);
 
   const selectTab = (tab: string) => {
     setSearchTarget(null);
@@ -210,7 +280,7 @@ function SettingsView() {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
-      setError(null);
+      setLoadError(null);
     } catch (cause) {
       if (!mounted.current || controller.signal.aborted || current !== sequence.current) return;
       fail(cause);
@@ -259,6 +329,8 @@ function SettingsView() {
   }, [load]);
 
   const save = async <Result,>(
+    tab: SaveTab,
+    item: string,
     action: () => Promise<Result>,
     apply: (next: Result) => void,
     message: string | null,
@@ -266,7 +338,8 @@ function SettingsView() {
     if (writing.current || revoked.current) return;
     writing.current = true;
     setBusy(true);
-    setError(null);
+    const subject = saveSubject(tab, item);
+    setRefusals(({ [subject]: _answered, ...others }) => others);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
     request.current?.abort();
@@ -275,9 +348,13 @@ function SettingsView() {
       const next = await action();
       if (!mounted.current) return;
       apply(next);
-      setNotice(message);
+      setNotice(message === null ? null : { tab, message });
     } catch (cause) {
-      if (mounted.current) fail(cause);
+      if (mounted.current && !revokedBy(cause))
+        setRefusals((current) => ({
+          ...current,
+          [subject]: { tab, message: getErrorMessage(cause) },
+        }));
     } finally {
       writing.current = false;
       if (mounted.current) setBusy(false);
@@ -290,6 +367,7 @@ function SettingsView() {
   ).flatMap(({ name, host }) => (host && host.status !== 'disabled' ? [{ name, host }] : []));
   const definitions = pool?.host_setting_definitions ?? [];
   const showHostStatus = selectedTab === 'versions' || selectedTab === 'sandbox';
+  const tabRefusals = refusalsOn(selectedTab, refusals);
   const versionMenu = runtimeMenu(servers.map(({ host }) => host));
   const searchItems = [
     ...buildSettingsSearchItems({
@@ -318,32 +396,12 @@ function SettingsView() {
   };
 
   useEffect(() => {
-    // Deployment setup is no longer a settings section. A link into it opens the
-    // setting that manages that item, or the page itself when no setting does.
-    const replaceLegacyHash = () => {
-      const hash = window.location.hash;
-      const snapshot = applicationSettings.snapshot;
-      // Whether the managing setting exists is known once definitions load.
-      if (!isLegacyDeploymentHash(hash) || !snapshot) return;
-      const key = legacyDeploymentSetting(hash);
-      const editable = key !== null && snapshot.definitions.some((field) => field.key === key);
-      const url = new URL(window.location.href);
-      url.hash = editable ? `application-setting-${encodeURIComponent(key)}` : '';
-      window.history.replaceState(window.history.state, '', url);
-      // replaceState fires no hashchange; announce the field link to the settings hook.
-      if (editable) window.dispatchEvent(new HashChangeEvent('hashchange'));
-    };
-    replaceLegacyHash();
-    window.addEventListener('hashchange', replaceLegacyHash);
-    return () => window.removeEventListener('hashchange', replaceLegacyHash);
-  }, [applicationSettings.snapshot]);
-
-  useEffect(() => {
     if (!searchTarget || !content.current || denied) return;
     const root = content.current;
     const focusTarget = () => {
       const target = document.getElementById(searchTarget);
       if (!target || !root.contains(target) || target.closest('[hidden]')) return false;
+      openEnclosingDetails(target);
       let control = target.matches('input, select, textarea, button, [tabindex]')
         ? target
         : target.querySelector<HTMLElement>('input, select, textarea, button');
@@ -372,268 +430,244 @@ function SettingsView() {
       <section className={ADMIN_PAGE}>
         <AdminPageHeader
           section="Settings"
-          description="Configure application defaults, agent versions, and sandbox behavior."
+          description="Configure the workspace, its integrations, and the defaults every sandbox server uses."
         />
         <AdminNavigation current="settings" />
-        <>
-          <p className="mt-6 max-w-2xl text-sm leading-6 text-muted">
-            Override sandbox settings for one server in{' '}
-            <Link
-              href="/admin/hosts"
-              className="font-medium text-accent underline underline-offset-2"
-            >
-              Servers
-            </Link>
-            .
-          </p>
-          <SettingsSearch
-            items={searchItems}
-            loading={loading || applicationSettings.loading}
-            onInteract={() => setSearchTarget(null)}
-            onSelect={selectSearchResult}
+        <SettingsSearch
+          items={searchItems}
+          loading={loading || applicationSettings.loading}
+          onInteract={() => setSearchTarget(null)}
+          onSelect={selectSearchResult}
+        />
+        <div className="lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-8">
+          <SettingsSectionNav
+            groups={tabGroups}
+            selected={selectedTab}
+            onSelect={selectTab}
+            tabButtons={tabButtons}
+            focusedTab={focusedTab}
           />
-          <div
-            role="tablist"
-            aria-label="Settings sections"
-            className="mt-6 flex w-full gap-1 overflow-x-auto rounded-xl border border-border bg-surface-muted p-1 sm:flex-wrap sm:overflow-x-visible"
-          >
-            {settingsTabs.map(({ id, label }, index) => (
-              <button
-                key={id}
-                ref={(element) => {
-                  tabButtons.current[index] = element;
-                }}
-                type="button"
-                role="tab"
-                id={`admin-settings-tab-${id}`}
-                aria-controls={`admin-settings-panel-${id}`}
-                aria-selected={selectedTab === id}
-                tabIndex={selectedTab === id ? 0 : -1}
-                onFocus={(event) => {
-                  focusedTab.current = event.currentTarget;
-                }}
-                onBlur={() => {
-                  focusedTab.current = null;
-                }}
-                onClick={() => selectTab(id)}
-                onKeyDown={(event) => {
-                  const nextTabs: Partial<Record<string, number>> = {
-                    ArrowRight: (index + 1) % settingsTabs.length,
-                    ArrowLeft: (index - 1 + settingsTabs.length) % settingsTabs.length,
-                    Home: 0,
-                    End: settingsTabs.length - 1,
-                  };
-                  const nextIndex = nextTabs[event.key];
-                  if (nextIndex === undefined) return;
-                  event.preventDefault();
-                  selectTab(settingsTabs[nextIndex].id);
-                  tabButtons.current[nextIndex]?.focus();
-                }}
-                className={`min-h-11 shrink-0 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light ${
-                  selectedTab === id
-                    ? 'bg-surface text-foreground shadow-subtle'
-                    : 'text-muted hover:bg-surface-hover hover:text-foreground'
-                }`}
+          <div className="min-w-0">
+            <SandboxServersGuide visible={selectedGroup === SANDBOX_SERVERS_GROUP} />
+            {showHostStatus && loadError && (
+              <div
+                role="alert"
+                className={`${ALERT_CLASS} flex items-center justify-between gap-4`}
               >
-                {label}
-              </button>
-            ))}
-          </div>
-          {showHostStatus && error && (
-            <div
-              role="alert"
-              className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-            >
-              <span>{error}</span>
-              <button
-                type="button"
-                onClick={() => void load()}
-                disabled={busy}
-                className="shrink-0 font-medium underline disabled:opacity-40"
-              >
-                Retry
-              </button>
-            </div>
-          )}
-          {showHostStatus && notice && (
-            <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
-              {notice}
-            </p>
-          )}
-          {showHostStatus && loading && (
-            <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
-              Loading settings…
-            </p>
-          )}
-          {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
-          <section
-            role={applicationCategories.length ? undefined : 'tabpanel'}
-            id={applicationCategories.length ? undefined : 'admin-settings-panel-application'}
-            aria-labelledby={
-              applicationCategories.length ? undefined : 'admin-settings-tab-application'
-            }
-            hidden={!showApplication}
-            tabIndex={applicationCategories.length ? undefined : 0}
-            className="ui-card mt-6 p-4 sm:p-6"
-            aria-label="Application settings"
-          >
-            <ApplicationSettingsHeader settings={applicationSettings} title={activeCategory} />
-            <ApplicationSettingsFeedback settings={applicationSettings} />
-            {applicationCategories.map((category) => {
-              const id = categoryTabId(category);
-              return (
-                <div
-                  key={category}
-                  role="tabpanel"
-                  id={`admin-settings-panel-${id}`}
-                  aria-labelledby={`admin-settings-tab-${id}`}
-                  hidden={selectedTab !== id}
-                  tabIndex={0}
-                  className="mt-6"
+                <span>{loadError}</span>
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  disabled={busy}
+                  className="shrink-0 font-medium underline disabled:opacity-40"
                 >
-                  <ApplicationSettingsCategory
-                    settings={applicationSettings}
-                    category={category}
-                    active={selectedTab === id}
-                    showHeading={false}
-                  />
-                </div>
-              );
-            })}
-            {applicationSettings.snapshot && applicationCategories.length === 0 && (
-              <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
-                No application settings are available.
+                  Retry
+                </button>
+              </div>
+            )}
+            {tabRefusals.map(([subject, refusal]) => (
+              <p key={subject} role="alert" className={`${ALERT_CLASS} break-words`}>
+                {refusal}
+              </p>
+            ))}
+            {notice?.tab === selectedTab && (
+              <p role="status" className="mt-6 text-sm text-gray-600 dark:text-gray-300">
+                {notice.message}
               </p>
             )}
-          </section>
-          <div
-            role="tabpanel"
-            id="admin-settings-panel-versions"
-            aria-labelledby="admin-settings-tab-versions"
-            hidden={selectedTab !== 'versions'}
-            tabIndex={0}
-          >
-            {applicationSettings.groups.has(AGENT_VERSIONS_CATEGORY) && (
-              <section
-                className="ui-card mt-6 p-4 sm:p-6"
-                aria-label="Where agent versions come from"
-              >
-                <ApplicationSettingsHeader
-                  settings={applicationSettings}
-                  title="Where agent versions come from"
-                />
-                <ApplicationSettingsFeedback settings={applicationSettings} />
-                <ApplicationSettingsCategory
-                  settings={applicationSettings}
-                  category={AGENT_VERSIONS_CATEGORY}
-                  active={selectedTab === 'versions'}
-                  showHeading={false}
-                />
-              </section>
+            {showHostStatus && loading && (
+              <p role="status" className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+                Loading settings…
+              </p>
             )}
-            {pool && (
-              <AgentVersions
-                menu={versionMenu}
-                servers={servers}
-                selected={pool.runtime_versions ?? {}}
-                busy={busy}
-                onChange={(runtime, version) =>
-                  void save(
-                    () => setAgentRuntimeVersion(runtime, version || null),
-                    (next) => {
-                      setPool(next);
-                      // A version chosen by hand withdraws an update.
-                      void updates.reload();
-                    },
-                    version
-                      ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
-                      : `New ${agentName(runtime)} sandboxes use each server's default version.`,
-                  )
-                }
-                updates={updates.items}
-                registryWaitingOn={updates.waitingOn}
-                updateBusy={updates.busy}
-                updateError={updates.error}
-                onUpdate={(runtime, version) => void updates.update(runtime, version)}
-                releases={releases}
-                onRollback={(runtime, version) =>
-                  void save(
-                    () => setAgentRuntimeVersion(runtime, version),
-                    (next) => {
-                      setPool(next);
-                      void updates.reload();
-                    },
-                    `New ${agentName(runtime)} sandboxes use ${version ?? "each server's default version"} again. Existing sessions keep their version.`,
-                  )
-                }
+            {/* Keep inactive panels mounted so switching tabs preserves unsaved edits. */}
+            <section
+              role={applicationCategories.length ? undefined : 'tabpanel'}
+              id={applicationCategories.length ? undefined : 'admin-settings-panel-application'}
+              aria-labelledby={
+                applicationCategories.length ? undefined : 'admin-settings-tab-application'
+              }
+              hidden={!showApplication}
+              tabIndex={applicationCategories.length ? undefined : 0}
+              className="ui-card mt-6 p-4 sm:p-6"
+              aria-label="Application settings"
+            >
+              <ApplicationSettingsHeader settings={applicationSettings} title={activeCategory} />
+              <ApplicationSettingsFeedback settings={applicationSettings} />
+              {applicationCategories.map((category) => {
+                const id = categoryTabId(category);
+                return (
+                  <div
+                    key={category}
+                    role="tabpanel"
+                    id={`admin-settings-panel-${id}`}
+                    aria-labelledby={`admin-settings-tab-${id}`}
+                    hidden={selectedTab !== id}
+                    tabIndex={0}
+                    className="mt-6"
+                  >
+                    {category === GITHUB_APP_CATEGORY && (
+                      <GitHubAppSetupCard snapshot={applicationSettings.snapshot} />
+                    )}
+                    <ApplicationSettingsCategory
+                      settings={applicationSettings}
+                      category={category}
+                      active={selectedTab === id}
+                      showHeading={false}
+                    />
+                  </div>
+                );
+              })}
+              {applicationSettings.snapshot && applicationCategories.length === 0 && (
+                <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-muted">
+                  No application settings are available.
+                </p>
+              )}
+            </section>
+            <div
+              role="tabpanel"
+              id="admin-settings-panel-versions"
+              aria-labelledby="admin-settings-tab-versions"
+              hidden={selectedTab !== 'versions'}
+              tabIndex={0}
+            >
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="versions"
+                selected={selectedTab === 'versions'}
               />
-            )}
-          </div>
-          <div
-            role="tabpanel"
-            id="admin-settings-panel-sandbox"
-            aria-labelledby="admin-settings-tab-sandbox"
-            hidden={selectedTab !== 'sandbox'}
-            tabIndex={0}
-          >
-            {pool &&
-              (definitions.length > 0 ? (
-                <GlobalSettingsCard
-                  title="Sandbox"
-                  definitions={definitions}
-                  values={pool.host_settings ?? {}}
+              {pool && (
+                <AgentVersions
+                  menu={versionMenu}
                   servers={servers}
+                  selected={pool.runtime_versions ?? {}}
                   busy={busy}
-                  // No notice: each setting's own line says how far a saved
-                  // value has reached, and keeps saying it as servers take it up.
-                  onChange={(key, value) =>
-                    void save(() => setAgentHostSettings({ [key]: value }), setPool, null)
+                  onChange={(runtime, version) =>
+                    void save(
+                      'versions',
+                      runtime,
+                      () => setAgentRuntimeVersion(runtime, version || null),
+                      (next) => {
+                        setPool(next);
+                        // A version chosen by hand withdraws an update.
+                        void updates.reload();
+                      },
+                      version
+                        ? `New ${agentName(runtime)} sandboxes use ${version}. Existing sessions keep their version.`
+                        : `New ${agentName(runtime)} sandboxes use each server's default version.`,
+                    )
+                  }
+                  updates={updates.items}
+                  registryWaitingOn={updates.waitingOn}
+                  updateBusy={updates.busy}
+                  updateError={updates.error}
+                  onUpdate={(runtime, version) => void updates.update(runtime, version)}
+                  releases={releases}
+                  onRollback={(runtime, version) =>
+                    void save(
+                      'versions',
+                      runtime,
+                      () => setAgentRuntimeVersion(runtime, version),
+                      (next) => {
+                        setPool(next);
+                        void updates.reload();
+                      },
+                      `New ${agentName(runtime)} sandboxes use ${version ?? "each server's default version"} again. Existing sessions keep their version.`,
+                    )
                   }
                 />
-              ) : (
-                <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
-                  No sandbox settings are available.
-                </p>
-              ))}
-            {archiveSettings && (
-              <SandboxArchiveSettingsCard
-                key={archiveEditorReset}
-                settings={archiveSettings}
-                hosts={servers.map(({ host }) => host)}
-                busy={busy}
-                onSave={(update) =>
-                  void save(
-                    () => updateSandboxArchiveSettings(update),
-                    (next) => {
-                      setArchiveSettings(next);
-                      // A successful idempotent retry may keep the same DB
-                      // revision. Reset the editor explicitly instead of
-                      // relying on a revision-key remount.
-                      setArchiveEditorReset((current) => current + 1);
-                    },
-                    update.enabled !== archiveSettings.enabled
-                      ? update.enabled
-                        ? 'Sandbox archives enabled.'
-                        : 'Sandbox archives disabled.'
-                      : 'Sandbox archive settings saved.',
-                  )
-                }
+              )}
+            </div>
+            <div
+              role="tabpanel"
+              id="admin-settings-panel-sandbox"
+              aria-labelledby="admin-settings-tab-sandbox"
+              hidden={selectedTab !== 'sandbox'}
+              tabIndex={0}
+            >
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="sandbox"
+                selected={selectedTab === 'sandbox'}
               />
-            )}
+              {pool &&
+                (definitions.length > 0 ? (
+                  <GlobalSettingsCard
+                    title="Sandbox"
+                    definitions={definitions}
+                    values={pool.host_settings}
+                    servers={servers}
+                    busy={busy}
+                    // No notice: each setting's own line says how far a saved
+                    // value has reached, and keeps saying it as servers take it up.
+                    onChange={(key, value) =>
+                      void save(
+                        'sandbox',
+                        key,
+                        () => setAgentHostSettings({ [key]: value }),
+                        setPool,
+                        null,
+                      )
+                    }
+                  />
+                ) : (
+                  <p className="mt-8 text-sm text-gray-500 dark:text-gray-400">
+                    No sandbox settings are available.
+                  </p>
+                ))}
+              {archiveSettings && (
+                <SandboxArchiveSettingsCard
+                  key={archiveEditorReset}
+                  settings={archiveSettings}
+                  hosts={servers.map(({ host }) => host)}
+                  busy={busy}
+                  onSave={(update) =>
+                    void save(
+                      'sandbox',
+                      'archive',
+                      () => updateSandboxArchiveSettings(update),
+                      (next) => {
+                        setArchiveSettings(next);
+                        // A successful idempotent retry may keep the same DB
+                        // revision. Reset the editor explicitly instead of
+                        // relying on a revision-key remount.
+                        setArchiveEditorReset((current) => current + 1);
+                      },
+                      update.enabled !== archiveSettings.enabled
+                        ? update.enabled
+                          ? 'Sandbox archives enabled.'
+                          : 'Sandbox archives disabled.'
+                        : 'Sandbox archive settings saved.',
+                    )
+                  }
+                />
+              )}
+            </div>
+            <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail}>
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="models"
+                selected={selectedTab === 'models'}
+              />
+            </ProvidedModelsPanel>
+            <div
+              role="tabpanel"
+              id="admin-settings-panel-cloudlab"
+              aria-labelledby="admin-settings-tab-cloudlab"
+              hidden={selectedTab !== 'cloudlab'}
+              tabIndex={0}
+            >
+              <HostedApplicationSettings
+                settings={applicationSettings}
+                tab="cloudlab"
+                selected={selectedTab === 'cloudlab'}
+              />
+              {(cloudLabVisited || selectedTab === 'cloudlab') && (
+                <CloudLabSettings onAccessDenied={fail} />
+              )}
+            </div>
           </div>
-          <ProvidedModelsPanel selected={selectedTab === 'models'} onAccessDenied={fail} />
-          <div
-            role="tabpanel"
-            id="admin-settings-panel-cloudlab"
-            aria-labelledby="admin-settings-tab-cloudlab"
-            hidden={selectedTab !== 'cloudlab'}
-            tabIndex={0}
-          >
-            {(cloudLabVisited || selectedTab === 'cloudlab') && (
-              <CloudLabSettings onAccessDenied={fail} />
-            )}
-          </div>
-        </>
+        </div>
       </section>
     </div>
   );

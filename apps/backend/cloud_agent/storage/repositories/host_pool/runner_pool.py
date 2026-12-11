@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
@@ -17,13 +16,10 @@ from cloud_agent.storage._sql.hosts import (
 from cloud_agent.storage._sql.jobs import first_unfinished_turn
 from cloud_agent.storage._sql.move_out import MOVABLE_GROUP_SQL, UNMOVABLE_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
-from cloud_agent_shared.sandbox_restore import SANDBOX_RESTORE_CAPABILITY
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -34,12 +30,11 @@ class RunnerPoolMixin(HostPoolBase):
     """Read the runner pool and where turns run."""
 
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
-        """The host row an attempt ran on, or ``None`` when it had none.
+        """The host row an attempt ran on, or ``None`` when it has none.
 
-        ``None`` covers both "this attempt predates host reporting" and "the
-        host it ran on was forgotten" — the FK is ``ON DELETE SET NULL``, so
-        both present as the same absence, and both mean the caller falls back
-        to the single-host configuration.
+        The enrolled host that claimed an attempt is named on it; ``None``
+        means that host has since been forgotten (the FK is ``ON DELETE SET
+        NULL``), and there is no sandbox manager left to reach for it.
         """
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -73,9 +68,9 @@ class RunnerPoolMixin(HostPoolBase):
             return None
         host = self._host_row_to_dict(row)
         # A retained sandbox remains hard-pinned even if its host row was
-        # administratively forgotten. Returning a placeholder (with no sandbox manager
-        # URL) makes sandbox manager routing fail closed instead of falling back to a
-        # different machine's single-host environment setting.
+        # administratively forgotten. The placeholder keeps the owner's name
+        # with no sandbox manager URL, so sandbox manager routing fails closed
+        # instead of reaching any other machine.
         host["host"] = row["owner_host"]
         return host
 
@@ -92,15 +87,16 @@ class RunnerPoolMixin(HostPoolBase):
         One transaction because all three are shown side by side: read
         separately, a switch landing between them renders a page whose list and
         whose header name different hosts, which reads as a bug in the thing
-        the operator is using to fix a bug. The version selection joined that
-        for the same reason — a page offering a menu that no longer contains
-        the selection it displays is the same failure wearing a different hat.
+        the operator is using to fix a bug. The version selection is read with
+        them for the same reason — a page offering a menu that no longer
+        contains the selection it displays is the same failure wearing a
+        different hat.
 
         **Repeatable read, and read-only.** The pool is the page an operator
         reads while changing things, so a claim, a pin and a drain landing
-        between the policy read and the host read used to be able to produce a
-        list that never existed: slots already spent shown against a pin not
-        yet switched. One snapshot for all of it removes that class of answer,
+        between the policy read and the host read could produce a list that
+        never existed: slots already spent shown against a pin not yet
+        switched. One snapshot for all of it removes that class of answer,
         and ``observed_at`` is the database's own instant for the same
         snapshot, so the ages the page renders are measured from the moment the
         data was taken rather than from whenever the client's clock says.
@@ -151,20 +147,27 @@ class RunnerPoolMixin(HostPoolBase):
         policies, and any newly claimed group while this lock is held belongs
         to one of the placement hosts this snapshot already includes.
 
-        ``release_follows_control_plane`` marks a Host of a managed compute
-        allocation. The control plane rolls such a Host forward itself once it
-        runs the new release, so the rollout cannot wait for it first.
+        ``release_follows_control_plane`` marks a Host the control plane rolls
+        forward itself once it runs the new release, so the rollout cannot wait
+        for it first: one of a present compute allocation that it manages, or
+        that it only observes (an attached SSH server) but installed, which
+        its deployment profile naming a commit shows. An observation-only
+        import has no such profile and is waited for like any other Host.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
-                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id FOR SHARE"
+                "SELECT active_host, runtime_versions FROM agent_runner_policy WHERE id"
             )
             rows = await conn.fetch(
                 f"""
                 SELECT {QUALIFIED_HOST_COLUMNS},
-                       COALESCE(a.management_mode = 'manage'
-                                AND a.desired_state = 'present'
-                                AND a.release_committed_at IS NULL, FALSE)
+                       COALESCE(a.desired_state = 'present'
+                                AND a.release_committed_at IS NULL
+                                AND (a.management_mode = 'manage'
+                                     OR COALESCE(a.deployment_profile->>'deployment_sha', '')
+                                        <> ''),
+                                FALSE)
                            AS release_follows_control_plane
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id = h.compute_node_id
@@ -202,10 +205,11 @@ class RunnerPoolMixin(HostPoolBase):
         No user content, job identifiers or credentials leave this projection.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             archive_row = await conn.fetchrow(
                 """
                 SELECT sandbox_archive_settings, sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             try:
@@ -222,8 +226,7 @@ class RunnerPoolMixin(HostPoolBase):
                 WITH waiting AS (
                     SELECT g.host AS owner, t.execution_profile,
                            COALESCE(g.state = {GroupState.COLD.sql}, FALSE) AS cold,
-                           g.container_id IS NULL AS uncontained,
-                           COALESCE(j.metadata->'requires', '[]'::jsonb) AS requires
+                           g.container_id IS NULL AS uncontained
                     FROM agent_jobs j
                     JOIN agent_threads t ON t.id = j.thread_id
                     LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id
@@ -241,27 +244,18 @@ class RunnerPoolMixin(HostPoolBase):
                           SELECT 1 FROM jsonb_array_elements_text(h.capabilities) c
                           WHERE c LIKE 'shared-sandbox-deployment:%'
                       )
-                      AND (
-                          NOT $4::boolean
-                          OR (
-                              h.sandbox_archive_settings_applied_revision = $5
-                              AND h.capabilities @> $6::jsonb
-                          )
-                      )
+                      AND (NOT $4::boolean OR h.sandbox_archive_settings_applied_revision = $5)
                 )
                 SELECT COUNT(*) AS queued,
                        COUNT(*) FILTER (WHERE NOT EXISTS (
                            SELECT 1 FROM serving h
-                           WHERE waiting.requires <@ h.capabilities
-                             AND (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
+                           WHERE (waiting.execution_profile = 'trusted-v1' OR h.sandbox_runtime = $2)
                              AND (
                                  (waiting.owner IS NOT NULL AND NOT waiting.cold
                                   AND h.host = waiting.owner)
                                  OR (waiting.cold AND $4::boolean
-                                     AND h.capabilities @> $7::jsonb
                                      AND (waiting.uncontained OR h.host <> waiting.owner))
                                  OR (waiting.owner IS NULL
-                                     AND h.capabilities @> '["native-fork-at-anchor-v1"]'::jsonb
                                      AND ($1 = '' OR h.capabilities ? ('shared-sandbox-deployment:' || $1))
                                      AND ((SELECT active_host FROM agent_runner_policy WHERE id) IS NULL
                                           OR h.host = (SELECT active_host FROM agent_runner_policy WHERE id)))
@@ -275,13 +269,11 @@ class RunnerPoolMixin(HostPoolBase):
                 queue_alert_after_s,
                 archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
-                json.dumps([SANDBOX_RESTORE_CAPABILITY]),
                 timeout=10,
             )
         return {key: int(row[key]) for key in ("queued", "unavailable", "running")}
 
     async def list_runner_hosts(self) -> list[dict[str, Any]]:
-        """Return every host seen polling, most recent poll first."""
+        """Return every host in the pool, the one heard from most recently first."""
         hosts, _, _, _ = await self.runner_pool()
         return hosts

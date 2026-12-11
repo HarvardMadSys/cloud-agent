@@ -5,15 +5,21 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { AgentMark } from './AgentMarks';
 import { AGENT_IDS, AGENT_NAMES, EXAMPLES } from './demoScript';
-import { CheckIcon, PullRequestIcon } from './ProductWindow';
+import { SupporterLogo } from './SupporterLogos';
 
 const SECTION = 'mx-auto max-w-[1200px] px-[18px] pt-[72px] sm:px-7 md:pt-[84px] lg:pt-28';
+/** Phones go below 30px, so a line such as “Free LLM inference.” still fits at 320px. */
 const HEADING =
-  'mt-3.5 text-[clamp(30px,3.4vw,42px)] font-semibold leading-[1.1] tracking-[-0.035em] text-foreground';
-const LEDE = 'mt-4 max-w-[420px] text-[16.5px] leading-relaxed text-muted';
+  'mt-3.5 text-[clamp(26px,8vw,30px)] font-semibold leading-[1.1] tracking-[-0.035em] text-foreground sm:text-[clamp(30px,3.4vw,42px)]';
+const LEDE = 'mt-4 max-w-[420px] text-pretty text-[16.5px] leading-relaxed text-muted';
 const CARD = 'rounded-[10px] border border-border-strong/50 bg-surface shadow-card';
-const MINI_BUTTON =
-  'inline-flex h-6 items-center rounded-md border border-border-strong/60 px-2 text-[11.5px] font-medium';
+/** Every card's picture has the same width, centred in its frame. */
+const PICTURE = 'mx-auto w-full max-w-[360px]';
+/** One row of a small list drawn in a card: a label, and a value or tag at its end. */
+const ROW = 'flex min-h-8 items-center gap-2 rounded-[7px] px-[9px] py-1 leading-tight';
+/** A row's text wraps to a second line in a narrow card instead of being cut short. */
+const WRAP = 'min-w-0 line-clamp-2 text-balance';
+const TAG = 'shrink-0 whitespace-nowrap font-mono text-[10.5px] not-italic';
 
 function Eyebrow({ number, children }: { number?: string; children: ReactNode }) {
   return (
@@ -84,7 +90,7 @@ export function ContinuitySection() {
       className={`${SECTION} grid items-center gap-10 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] min-[1101px]:gap-[72px]`}
     >
       <div>
-        <Eyebrow number="02">{t('landing.continueEyebrow')}</Eyebrow>
+        <Eyebrow number="03">{t('landing.continueEyebrow')}</Eyebrow>
         <h2 id="landing-continue" className={HEADING}>
           {t('landing.continueTitleLead')}
           <br />
@@ -164,210 +170,291 @@ function Shot({ children }: { children: ReactNode }) {
   return (
     <div
       aria-hidden="true"
-      className="flex h-[150px] flex-col justify-center overflow-hidden rounded-[14px] border border-border bg-surface-muted p-4 sm:h-[172px]"
+      className="flex h-[172px] flex-col justify-center overflow-hidden rounded-[14px] border border-border bg-surface-muted p-4"
     >
       {children}
     </div>
   );
 }
 
-function AgentsShot() {
-  return (
-    <div className={`${CARD} grid grid-cols-2 gap-0.5 p-1.5 text-[12.5px]`}>
-      {AGENT_IDS.map((agent, index) => (
-        <span
-          key={agent}
-          className={`flex h-[30px] items-center gap-[7px] whitespace-nowrap rounded-[7px] px-[9px] ${index === 0 ? 'bg-foreground text-surface' : 'text-muted'}`}
-        >
-          <AgentMark agent={agent} className="h-3.5 w-3.5" />
-          {AGENT_NAMES[agent]}
-        </span>
-      ))}
-    </div>
-  );
-}
+type Feature = { shot: ReactNode; title: TranslationKey; detail: TranslationKey };
 
-function ModelsShot() {
+/** Cards of a picture, a title and a line of detail. */
+function FeatureGrid({ items, className }: { items: Feature[]; className: string }) {
   const t = useT();
-  const rows = ['Anthropic', 'OpenAI', 'FreeInference'];
   return (
-    <div className={`${CARD} p-[5px] text-[12.5px]`}>
-      {rows.map((name, index) => (
-        <div
-          key={name}
-          className={`flex h-8 items-center justify-between gap-2 whitespace-nowrap rounded-[7px] px-[9px] ${index === 0 ? 'bg-surface-hover font-medium text-foreground' : 'text-muted'}`}
-        >
-          {name}
-          <em className="font-mono text-[10.5px] not-italic text-status-success">
-            {t('landing.stackModelVerified')}
-          </em>
+    <div className={`mt-11 grid grid-cols-1 gap-x-5 gap-y-8 ${className}`}>
+      {items.map((item) => (
+        <div key={item.title}>
+          <Shot>{item.shot}</Shot>
+          <h3 className="mt-4 text-balance text-base font-semibold tracking-[-0.015em] text-foreground">
+            {t(item.title)}
+          </h3>
+          <p className="mt-1.5 text-pretty text-sm leading-relaxed text-muted">{t(item.detail)}</p>
         </div>
       ))}
     </div>
   );
 }
 
-function EnvironmentShot() {
+/**
+ * A section's eyebrow and two-line heading, with its lede beside them on wider
+ * screens. `accent` sets the heading's second line in the accent colour, as the
+ * hero sets its own: the sections of the two features the hero names use it.
+ */
+function SectionHeader(props: {
+  id: string;
+  number: string;
+  eyebrow: TranslationKey;
+  lead: TranslationKey;
+  tail: TranslationKey;
+  lede: TranslationKey;
+  accent?: boolean;
+}) {
   const t = useT();
   return (
-    <div className={`${CARD} flex flex-col gap-1.5 px-3 py-[11px]`}>
-      <span className="text-[11px] text-muted">{t('landing.stackEnvironmentScript')}</span>
-      <code className="block whitespace-pre rounded-[7px] bg-surface-hover px-[9px] py-[7px] font-mono text-[11px] leading-[1.7] text-foreground">
-        {'npm ci\nnpx playwright install'}
-      </code>
-      <span className="flex justify-between font-mono text-[11px] text-muted">
-        <span>DATABASE_URL</span>
-        <span>••••••••</span>
-      </span>
+    <div className="flex flex-col items-start gap-3.5 md:flex-row md:flex-wrap md:items-end md:justify-between md:gap-x-10">
+      {/* The heading keeps its lines; a lede that does not fit beside it goes below. */}
+      <div className="md:shrink-0">
+        <Eyebrow number={props.number}>{t(props.eyebrow)}</Eyebrow>
+        <h2 id={props.id} className={HEADING}>
+          {t(props.lead)}
+          <br />
+          <span className={props.accent ? 'text-accent' : undefined}>{t(props.tail)}</span>
+        </h2>
+      </div>
+      <p className="max-w-[420px] text-pretty text-[16.5px] leading-relaxed text-muted">
+        {t(props.lede)}
+      </p>
     </div>
   );
 }
 
-function ToolsShot() {
+function MemoryShot() {
   const t = useT();
   return (
-    <div className={`${CARD} flex flex-col gap-[9px] px-3 py-[11px]`}>
-      <span className="flex items-center justify-between text-xs text-muted">
-        issue-tracker
-        <em className="inline-flex items-center gap-1.5 text-[11px] not-italic text-status-success">
-          <i className="h-1.5 w-1.5 rounded-full bg-status-success" />
-          {t('landing.stackToolsConnected')}
-        </em>
-      </span>
-      <div className="flex flex-col gap-[7px] rounded-lg border border-status-warning/30 bg-status-warning/5 px-2.5 py-[9px]">
-        <span className="text-[11.5px] text-status-warning">{t('landing.stackToolsWaiting')}</span>
-        <code className="font-mono text-[11.5px] text-foreground">create_issue</code>
-        <div className="flex gap-1.5">
-          <span className={MINI_BUTTON}>{t('landing.stackToolsDeny')}</span>
-          <span className={`${MINI_BUTTON} border-foreground bg-foreground text-surface`}>
-            {t('landing.stackToolsAllow')}
-          </span>
-        </div>
+    <div className={`${CARD} ${PICTURE} p-[5px] text-[12.5px]`}>
+      <div className={`${ROW} justify-between bg-surface-hover font-medium text-foreground`}>
+        <span className={WRAP}>{t('landing.learnMemoryRule1')}</span>
+        <em className={`${TAG} text-status-success`}>{t('landing.learnMemorySaved')}</em>
+      </div>
+      <div className={`${ROW} text-muted`}>
+        <span className={WRAP}>{t('landing.learnMemoryRule2')}</span>
+      </div>
+      <div
+        className={`${ROW} justify-between border border-dashed border-border-strong/60 text-muted opacity-60`}
+      >
+        <span className={`${WRAP} line-through`}>{t('landing.learnMemoryRule3')}</span>
+        <em className={TAG}>{t('landing.learnMemoryArchived')}</em>
       </div>
     </div>
   );
 }
 
-const STACK: { shot: ReactNode; title: TranslationKey; detail: TranslationKey }[] = [
-  { shot: <AgentsShot />, title: 'landing.stackAgent', detail: 'landing.stackAgentDetail' },
-  { shot: <ModelsShot />, title: 'landing.stackModel', detail: 'landing.stackModelDetail' },
-  {
-    shot: <EnvironmentShot />,
-    title: 'landing.stackEnvironment',
-    detail: 'landing.stackEnvironmentDetail',
-  },
-  { shot: <ToolsShot />, title: 'landing.stackTools', detail: 'landing.stackToolsDetail' },
+/** The memories that go ahead of a request, and the short request after them. */
+function ContextShot() {
+  const t = useT();
+  const memories: TranslationKey[] = ['landing.learnMemoryRule1', 'landing.learnMemoryRule2'];
+  return (
+    <div className={`${CARD} ${PICTURE} p-[5px] text-[12.5px]`}>
+      {memories.map((key) => (
+        <div key={key} className={`${ROW} text-muted`}>
+          <em className={`${TAG} w-[52px] text-accent`}>{t('landing.learnContextMemory')}</em>
+          <span className={WRAP}>{t(key)}</span>
+        </div>
+      ))}
+      <div className={`${ROW} bg-surface-hover font-medium text-foreground`}>
+        <em className={`${TAG} w-[52px] text-muted`}>{t('landing.learnContextRequest')}</em>
+        <span className={WRAP}>{t('landing.learnPromptDraft')}</span>
+      </div>
+    </div>
+  );
+}
+
+function PromptShot() {
+  const t = useT();
+  return (
+    <div className={`${PICTURE} flex flex-col gap-2`}>
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 truncate rounded-full border border-border-strong/50 bg-surface px-3 py-1.5 text-xs text-muted shadow-card">
+          {t('landing.learnPromptDraft')}
+        </span>
+        <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-accent/40 px-2 text-[11.5px] font-medium text-accent">
+          {t('landing.learnPromptRewrite')}
+        </span>
+      </div>
+      <div className={`${CARD} flex flex-col gap-1.5 px-3 py-2.5`}>
+        <b className="text-[11px] font-medium text-accent">{t('landing.learnPromptObjective')}</b>
+        <i className="h-[5px] w-4/5 rounded-full bg-border" />
+        <b className="mt-1 text-[11px] font-medium text-accent">
+          {t('landing.learnPromptCriteria')}
+        </b>
+        <i className="h-[5px] w-3/5 rounded-full bg-border" />
+        <i className="h-[5px] w-2/3 rounded-full bg-border" />
+      </div>
+    </div>
+  );
+}
+
+/** A generic companion, not the product's own avatar art, beside its work areas and a tip. */
+function PortraitShot() {
+  const t = useT();
+  const areas: TranslationKey[] = ['landing.learnPortraitArea1', 'landing.learnPortraitArea2'];
+  return (
+    <div className={`${PICTURE} flex items-center gap-3.5`}>
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-accent/10 ring-1 ring-accent/30">
+        <span className="flex h-8 w-6 items-center justify-center gap-1 rounded-full border border-border-strong/70 bg-surface">
+          <i className="h-1 w-1 rounded-full bg-foreground" />
+          <i className="h-1 w-1 rounded-full bg-foreground" />
+        </span>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-2">
+        <span className="flex flex-wrap gap-1.5">
+          {areas.map((key) => (
+            <span
+              key={key}
+              className="inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-surface px-2 text-[11px] text-muted"
+            >
+              <i className="h-1.5 w-1.5 rounded-full bg-accent" />
+              {t(key)}
+            </span>
+          ))}
+        </span>
+        <span className="flex flex-col gap-0.5 rounded-lg border border-status-warning/30 bg-status-warning/5 px-2.5 py-2">
+          <b className="text-xs font-medium text-foreground">{t('landing.learnPortraitTip')}</b>
+          <span className="text-balance text-[11px] leading-snug text-muted">
+            {t('landing.learnPortraitTipReason')}
+          </span>
+        </span>
+      </span>
+    </div>
+  );
+}
+
+const MEMORY: Feature[] = [
+  { shot: <MemoryShot />, title: 'landing.learnMemory', detail: 'landing.learnMemoryDetail' },
+  { shot: <ContextShot />, title: 'landing.learnContext', detail: 'landing.learnContextDetail' },
 ];
 
-/** The agent, the model key, the environment and the tools are the owner's own. */
-export function StackSection() {
-  const t = useT();
+const AGENTABILITY: Feature[] = [
+  {
+    shot: <PortraitShot />,
+    title: 'landing.learnPortrait',
+    detail: 'landing.learnPortraitDetail',
+  },
+  { shot: <PromptShot />, title: 'landing.learnRewrite', detail: 'landing.learnRewriteDetail' },
+];
+
+/**
+ * Auto-memory, the first feature the hero names: the rules agents save as they
+ * work, kept current for them, and carried into every later request.
+ */
+export function MemorySection() {
   return (
-    <section aria-labelledby="landing-stack" className={SECTION}>
-      <div className="flex flex-col items-start gap-3.5 md:flex-row md:items-end md:justify-between md:gap-10">
-        <div>
-          <Eyebrow number="03">{t('landing.stackEyebrow')}</Eyebrow>
-          <h2 id="landing-stack" className={HEADING}>
-            {t('landing.stackTitle')}
-          </h2>
-        </div>
-        <p className="max-w-[360px] text-[16.5px] leading-relaxed text-muted">
-          {t('landing.stackLede')}
-        </p>
-      </div>
-      <div className="mt-11 grid gap-x-5 gap-y-8 sm:grid-cols-2 min-[1101px]:grid-cols-4">
-        {STACK.map((item) => (
-          <div key={item.title}>
-            <Shot>{item.shot}</Shot>
-            <h3 className="mt-4 text-base font-semibold tracking-[-0.015em] text-foreground">
-              {t(item.title)}
-            </h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-muted">{t(item.detail)}</p>
-          </div>
-        ))}
-      </div>
+    <section aria-labelledby="landing-memory" className={SECTION}>
+      <SectionHeader
+        id="landing-memory"
+        number="01"
+        eyebrow="landing.featureMemory"
+        lead="landing.learnTitleLead"
+        tail="landing.learnTitleTail"
+        lede="landing.learnLede"
+        accent
+      />
+      <FeatureGrid items={MEMORY} className="sm:grid-cols-2" />
     </section>
   );
 }
 
-/** The work is visible, and publishing is the owner's call. */
-export function ReviewSection() {
-  const t = useT();
-  const { number, added, removed, files } = EXAMPLES[0].pr;
-  const checks: TranslationKey[] = [
-    'landing.reviewTests',
-    'landing.reviewAgent',
-    'landing.reviewChecks',
-  ];
-  const points: TranslationKey[] = [
-    'landing.reviewPoint1',
-    'landing.reviewPoint2',
-    'landing.reviewPoint3',
-  ];
+/**
+ * Agentability, the second: how the portrait and Rewrite prompt help the owner
+ * get better at directing agents.
+ */
+export function AgentabilitySection() {
   return (
-    <section
-      aria-labelledby="landing-review"
-      className={`${SECTION} grid items-center gap-10 min-[1101px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] min-[1101px]:gap-[72px]`}
-    >
-      <div
-        aria-hidden="true"
-        className="order-last rounded-[18px] bg-[#0a0a0a] p-5 text-white sm:p-[30px] min-[1101px]:order-none dark:bg-surface-raised dark:ring-1 dark:ring-border"
-      >
-        <p className="flex items-center gap-2 font-mono text-xs text-neutral-400 dark:text-muted">
-          <PullRequestIcon />
-          {t('landing.demo.draftPr', { number })}
-        </p>
-        <div className="mt-4 rounded-[10px] bg-surface px-[22px] py-5 text-foreground shadow-card">
-          <b className="mt-1.5 block text-[17px] font-semibold tracking-[-0.015em]">
-            {t('landing.demo.example1.title')}
-          </b>
-          <span className="mt-2 flex gap-3 font-mono text-[11.5px] text-muted">
-            <span>
-              <span className="text-status-success">+{added}</span>{' '}
-              <span className="text-accent">−{removed}</span>
-            </span>
-            <span>{t('landing.demo.fileCount', { count: files })}</span>
-          </span>
-          <span className="mt-4 flex flex-col gap-2 border-t border-border pt-3.5">
-            {checks.map((key) => (
-              <span key={key} className="flex items-center gap-[9px] text-[13px] text-muted">
-                <CheckIcon className="text-status-success" />
-                {t(key)}
-              </span>
-            ))}
-          </span>
-          <span className="mt-[18px] flex gap-1.5">
-            <span className={`${MINI_BUTTON} h-7 px-[11px] text-[12.5px]`}>
-              {t('landing.demo.review')}
-            </span>
-            <span
-              className={`${MINI_BUTTON} h-7 border-foreground bg-foreground px-[11px] text-[12.5px] text-surface`}
-            >
-              {t('landing.demo.watchMerge')}
-            </span>
-          </span>
+    <section aria-labelledby="landing-agentability" className={SECTION}>
+      <SectionHeader
+        id="landing-agentability"
+        number="02"
+        eyebrow="landing.featureAgentability"
+        lead="landing.agentabilityTitleLead"
+        tail="landing.agentabilityTitleTail"
+        lede="landing.agentabilityLede"
+        accent
+      />
+      <FeatureGrid items={AGENTABILITY} className="sm:grid-cols-2" />
+    </section>
+  );
+}
+
+/** A task's sandbox, on the deployment's servers and at no cost to its owner. */
+function SandboxShot() {
+  const t = useT();
+  return (
+    <div className={`${CARD} ${PICTURE} p-[5px] text-[12.5px]`}>
+      <div className={`${ROW} justify-between bg-surface-hover font-medium text-foreground`}>
+        <span className="min-w-0 truncate font-mono text-[11.5px]">your-org/web</span>
+        <em className={`${TAG} inline-flex items-center gap-1.5 text-status-success`}>
+          <i className="h-1.5 w-1.5 rounded-full bg-status-success" />
+          {t('landing.freeSandboxReady')}
+        </em>
+      </div>
+      <div className={`${ROW} justify-between text-muted`}>
+        <span className="shrink-0 whitespace-nowrap">{t('landing.freeSandboxHost')}</span>
+        <span className={`${WRAP} text-right text-foreground`}>
+          {t('landing.freeSandboxHostValue')}
+        </span>
+      </div>
+      <div className={`${ROW} justify-between text-muted`}>
+        <span className="shrink-0 whitespace-nowrap">{t('landing.freeSandboxCost')}</span>
+        <em className={`${TAG} text-status-success`}>{t('landing.freeSandboxCostValue')}</em>
+      </div>
+    </div>
+  );
+}
+
+/** The model picker: a model the deployment provides, free, before the owner's own key. */
+function ModelsShot() {
+  const t = useT();
+  return (
+    <div className={`${PICTURE} flex flex-col gap-2.5`}>
+      <span className="font-mono text-[11px] text-muted">{t('landing.freeModelPick')}</span>
+      <div className={`${CARD} p-[5px] text-[12.5px]`}>
+        <div className={`${ROW} justify-between bg-surface-hover font-medium text-foreground`}>
+          <span className={WRAP}>{t('landing.freeModelProvided')}</span>
+          <em className={`${TAG} text-status-success`}>{t('landing.freeModelFree')}</em>
         </div>
-        <p className="mt-[18px] text-[13px] text-neutral-400 dark:text-muted">
-          {t('landing.reviewAfter')}
-        </p>
+        <div className={`${ROW} justify-between text-muted`}>
+          <span className={WRAP}>{t('landing.freeModelOwnKey')}</span>
+          <em className={TAG}>{t('landing.freeModelOptional')}</em>
+        </div>
       </div>
-      <div>
-        <Eyebrow number="01">{t('landing.reviewEyebrow')}</Eyebrow>
-        <h2 id="landing-review" className={HEADING}>
-          {t('landing.reviewTitleLead')}
-          <br />
-          {t('landing.reviewTitleTail')}
-        </h2>
-        <p className={LEDE}>{t('landing.reviewLede')}</p>
-        <ul className="mt-[26px] flex flex-col gap-3">
-          {points.map((key) => (
-            <li key={key} className="flex items-center gap-[11px] text-[15px] text-foreground">
-              <CheckIcon className="shrink-0 text-status-success" />
-              {t(key)}
-            </li>
-          ))}
-        </ul>
-      </div>
+    </div>
+  );
+}
+
+const FREE: Feature[] = [
+  { shot: <SandboxShot />, title: 'landing.freeSandbox', detail: 'landing.freeSandboxDetail' },
+  { shot: <ModelsShot />, title: 'landing.freeModel', detail: 'landing.freeModelDetail' },
+];
+
+/**
+ * What a task costs its owner. The sandbox runs on the deployment's servers;
+ * the model is free where the deployment provides one. The page is the same on
+ * every deployment, so the second claim says where it holds.
+ */
+export function FreeSection() {
+  return (
+    <section aria-labelledby="landing-free" className={SECTION}>
+      <SectionHeader
+        id="landing-free"
+        number="04"
+        eyebrow="landing.freeEyebrow"
+        lead="landing.freeTitleLead"
+        tail="landing.freeTitleTail"
+        lede="landing.freeLede"
+      />
+      <FeatureGrid items={FREE} className="sm:grid-cols-2" />
     </section>
   );
 }
@@ -393,11 +480,56 @@ export function ClosingSection({
           >
             {t('landing.closingTitle')}
           </h2>
-          <p className="mt-2 font-mono text-[12.5px] text-neutral-400 dark:text-muted">
+          <p className="mt-2 break-keep font-mono text-[12.5px] text-neutral-400 dark:text-muted">
             {t(signupOpen ? 'landing.closingSteps' : 'landing.closingStepsSignIn')}
           </p>
         </div>
         <div className="flex flex-wrap gap-3">{actions}</div>
+      </div>
+    </section>
+  );
+}
+
+// Who supports the project, each shown by its logo. Organization names are
+// proper nouns and stay as written in every language; they name each link for
+// screen readers. Heights differ so the marks look the same size: the SEAS
+// logo has three lines of text beside its shield.
+const SUPPORTERS = [
+  { id: 'seas', name: 'Harvard SEAS', href: 'https://seas.harvard.edu/', size: 'h-9 sm:h-11' },
+  { id: 'nvidia', name: 'NVIDIA', href: 'https://www.nvidia.com/', size: 'h-[18px] sm:h-[22px]' },
+  { id: 'google', name: 'Google', href: 'https://about.google/', size: 'h-6 sm:h-7' },
+  { id: 'lambda', name: 'Lambda', href: 'https://lambda.ai/', size: 'h-[22px] sm:h-[26px]' },
+] as const;
+
+export function AcknowledgementsSection() {
+  const t = useT();
+  return (
+    <section
+      aria-labelledby="landing-acknowledgements"
+      className="mx-auto max-w-[1200px] px-[18px] pb-14 sm:px-7 lg:pb-20"
+    >
+      <div className="flex flex-col items-center gap-3 border-t border-border pt-8 text-center">
+        <h2
+          id="landing-acknowledgements"
+          className="font-mono text-xs tracking-[0.02em] text-muted"
+        >
+          {t('landing.acknowledgementsTitle')}
+        </h2>
+        <ul className="flex flex-wrap items-center justify-center gap-x-10 gap-y-5 sm:gap-x-14">
+          {SUPPORTERS.map(({ id, name, href, size }) => (
+            <li key={id}>
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ui-focus-ring block rounded-md p-1 text-foreground/70 transition-colors hover:text-foreground"
+              >
+                <SupporterLogo supporter={id} className={size} />
+                <span className="sr-only">{name}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

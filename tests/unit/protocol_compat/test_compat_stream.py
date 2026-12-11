@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from cloud_agent_shared.protocol_compat.gate import prepare
+from cloud_agent_shared.protocol_compat.responses_chat import ResponsesStreamTranslator
 from cloud_agent_shared.protocol_compat.stream import (
     ClientStream,
     client_error,
@@ -238,3 +239,48 @@ def test_errors_take_each_client_shape_with_only_the_given_message():
     }
     body = client_error("responses", 502, "unreachable")
     assert body["error"]["type"] == "server_error" and body["error"]["message"] == "unreachable"
+
+
+def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
+    """Text and arguments built from thousands of tiny deltas come out whole and unchanged."""
+    pieces = [
+        ("ab", "\r\n", "é", "🙂", '"q"', "\\", "\u2028", "x\ry")[i % 8] for i in range(20_000)
+    ]
+    text, arguments = "".join(pieces), "".join(reversed(pieces))
+    payloads = [_chunk({"content": piece, "reasoning_content": piece}) for piece in pieces]
+    payloads.append(
+        _chunk({"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "f"}}]})
+    )
+    payloads += [
+        _chunk({"tool_calls": [{"index": 0, "function": {"arguments": piece}}]})
+        for piece in reversed(pieces)
+    ]
+    payloads.append(_chunk(finish="tool_calls"))
+    events = _run("responses", payloads)
+
+    by_type: dict[str, list[dict]] = {}
+    for event in events:
+        by_type.setdefault(event["type"], []).append(event)
+    assert "".join(e["delta"] for e in by_type["response.output_text.delta"]) == text
+    assert [e["text"] for e in by_type["response.output_text.done"]] == [text]
+    assert [e["arguments"] for e in by_type["response.function_call_arguments.done"]] == [arguments]
+    message, call = by_type["response.completed"][0]["response"]["output"]
+    assert message["content"][0]["text"] == text
+    assert call["arguments"] == arguments
+
+
+def test_long_reasoning_is_carried_whole_into_the_assistant_message():
+    """Reasoning is not output, but the persisted message keeps every delta of it."""
+    pieces = [("think ", "\r\n", "🙂", "\\")[i % 4] for i in range(20_000)]
+    translator = ResponsesStreamTranslator(
+        response_id="r", created_at=1, model="m", request_body={}
+    )
+    for piece in pieces:
+        list(translator.feed(f"data: {json.dumps(_chunk({'reasoning_content': piece}))}\n\n"))
+    list(translator.feed(f"data: {json.dumps(_chunk({'content': 'done'}, finish='stop'))}\n\n"))
+    list(translator.finalize())
+    assert translator.assistant_message == {
+        "role": "assistant",
+        "content": "done",
+        "reasoning_content": "".join(pieces),
+    }

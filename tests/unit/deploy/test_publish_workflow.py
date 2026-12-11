@@ -183,14 +183,20 @@ def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
 
 
 def test_the_matrix_is_the_one_ci_verifies() -> None:
-    """Both workflows consume projections of the reviewed catalog."""
+    """Both workflows consume projections of the reviewed catalog.
+
+    The same cells, field for field, except the runner: CI may build them on
+    the self-hosted pools, and publication builds each on a hosted VM.
+    """
     mine = job("artifacts")["strategy"]["matrix"]["artifact"]
     assert yaml.safe_load(CI.read_text())["jobs"]["artifacts"]["strategy"]["matrix"][
         "artifact"
     ] == ("${{ fromJSON(needs.changes.outputs.artifacts) }}")
-    expected = [entry.matrix_cell() for entry in artifact_catalog.artifacts()]
-    assert mine == expected
-    assert image_matrix("all") == expected
+    assert mine == [entry.matrix_cell(publish=True) for entry in artifact_catalog.artifacts()]
+    verified = image_matrix("all")
+    assert [cell["name"] for cell in mine] == [cell["name"] for cell in verified]
+    for published, checked in zip(mine, verified, strict=True):
+        assert {**published, "runner": ""} == {**checked, "runner": ""}, published["name"]
     assert generate_artifact_contracts.stale_outputs() == []
     assert job("artifacts")["strategy"]["fail-fast"] is False
 
@@ -300,6 +306,58 @@ def test_the_human_tag_names_the_cell_and_the_commit() -> None:
     )
 
 
+def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
+    """A Host is given a sandbox digest only if this attestation names it.
+
+    Signed by dev's copy of this workflow, and only for the commit the run was
+    started for, since that is the commit its certificate names; the control
+    plane accepts nothing else (`sandbox_provenance.py`). After the smoke, so
+    only an image that started is attested; before the tag, so a tag names an
+    attested image.
+    """
+    attest = step("Attest the sandbox's build provenance")
+    assert attest["uses"] == (
+        "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+    )
+    assert attest["with"] == {
+        "subject-name": "${{ env.PUBLISH_REPOSITORY }}",
+        "subject-digest": "${{ env.IMAGE_DIGEST }}",
+    }
+    condition = " ".join(str(attest["if"]).split())
+    for clause in (
+        "matrix.artifact.name == 'sandbox'",
+        "github.ref == 'refs/heads/dev'",
+        "github.sha == needs.commit.outputs.sha",
+    ):
+        assert clause in condition, clause
+    assert not attest.get("continue-on-error")
+    recorded = str(step("Record the digest")["run"])
+    assert 'echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"' in recorded
+    assert position("Start it") < position("Attest the sandbox") < position("Tag the digest")
+
+
+def test_the_sandbox_s_tag_names_the_digest_its_attestation_names() -> None:
+    """Hosts find a commit's sandbox by its `sandbox-<sha>` tag, then need an
+    attestation for the digest the tag names. `imagetools create` copies an
+    image index as it is, and the build pushes one because buildx attaches its
+    own provenance by default: measured on a release, the tag and the pushed
+    digest agree. A build told `provenance: false` would push a single
+    manifest, which `imagetools create` wraps in a new index of its own, under
+    a digest nothing attests, and every Host would be refused.
+    """
+    for fragment in (
+        "Build ${{ matrix.artifact.name }} and push it by digest",
+        "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
+    ):
+        options = step(fragment)["with"]
+        assert "provenance" not in options, fragment
+        assert "attests" not in options, fragment
+    tag = str(step("Tag the digest")["run"])
+    assert "imagetools create --tag" in tag and '"${IMAGE_REF}"' in tag
+    # An annotation would make it write a new index, as a manifest would.
+    assert "--annotation" not in tag
+
+
 def test_cleanup_is_scoped_to_this_cell_and_always_runs() -> None:
     cleanup = step("Drop this run's")
     assert cleanup["if"] == "always()"
@@ -344,7 +402,7 @@ def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "DOCKER_CALLS": str(calls),
         "EXISTING_CONTAINERS": " ".join(existing),
-        "GITHUB_REPOSITORY": "HarvardMadSys/hybridInference-cloud-agent",
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_ENV": str(github_env),
@@ -366,13 +424,14 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
     """A release must not consume layer or cache-mount state another job left.
 
     CI's trusted cells keep a persistent `ci-<runner>` builder under `_work`
-    on these same runners, and that state outlives whoever wrote it. The
+    on the self-hosted runners, and that state outlives whoever wrote it. The
     publisher therefore creates its own builder, configured under this job's
-    RUNNER_TEMP, and never reuses or self-heals into an existing one. The only
-    layers it reuses are the release cache's, read from the registry.
+    RUNNER_TEMP, and never reuses or self-heals into an existing one, on
+    whatever runner it lands. The only layers it reuses are the release
+    cache's, read from the registry.
     """
     outputs, calls = run_builder_step(tmp_path, existing=[])
-    builder = "publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-1-123-2-sandbox"
+    builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
     assert outputs["BUILDER"] == builder
     assert outputs["BUILDX_CONFIG"] == str(tmp_path / "job-temp" / "buildx")
     assert not (tmp_path / "persistent-runner").exists(), "touched the runner's _work state"
@@ -382,11 +441,11 @@ def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Pa
 
 
 def test_a_cell_sweeps_only_its_own_runners_orphaned_publish_builders(tmp_path: Path) -> None:
-    prefix = "buildx_buildkit_publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-1-"
+    prefix = "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-1-"
     orphan = f"{prefix}99-1-web-root0"
     kept = [
         "buildx_buildkit_ci-image-verify-x64-10",
-        "buildx_buildkit_publish-harvardmadsys-hybridinference-cloud-agent-image-verify-x64-2-7-1-tunnel0",
+        "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-2-7-1-tunnel0",
         f"{prefix}b-7-1-tunnel0",
     ]
     _, calls = run_builder_step(tmp_path, existing=[orphan, *kept])
@@ -463,13 +522,42 @@ def test_no_other_workflow_touches_the_release_cache() -> None:
         assert "type=registry" not in text, path.name
 
 
+def test_every_uv_installed_here_is_ci_s_pinned_one_and_none_is_restored() -> None:
+    """Not whichever release setup-uv would fetch today, and nothing cached.
+
+    Each job runs uv with its credentials. The Actions cache is no input either:
+    CI's push jobs, some of them on the shared self-hosted machines, can write
+    dev's cache, and an entry they wrote would be restored here.
+    """
+    installs = [
+        (name, candidate)
+        for name, body in workflow()["jobs"].items()
+        for candidate in body["steps"]
+        if str(candidate.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert sorted(name for name, _ in installs) == ["acceptance", "artifacts", "publish"]
+    for name, install in installs:
+        assert install["with"]["version"] == "${{ env.UV_VERSION }}", name
+        assert install["with"]["enable-cache"] is False, name
+    assert workflow()["env"]["UV_VERSION"] == yaml.safe_load(CI.read_text())["env"]["UV_VERSION"]
+    document = str(workflow())
+    assert "actions/cache" not in document
+    assert "type=gha" not in document
+
+
 # ------------------------------------------------------------------- publish
 
 
 def test_write_permissions_sit_only_where_writing_happens() -> None:
     assert workflow()["permissions"] == {"contents": "read"}
     assert job("commit")["permissions"] == {"contents": "read", "actions": "read"}
-    assert job("artifacts")["permissions"] == {"contents": "read", "packages": "write"}
+    # `id-token` and `attestations` are for signing the sandbox's provenance.
+    assert job("artifacts")["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
     assert job("ci")["permissions"] == {"actions": "read"}
     assert job("publish")["permissions"] == {"contents": "write"}
 
@@ -557,8 +645,9 @@ def test_the_acceptance_may_pull_the_release_but_never_write_one() -> None:
     assert sorted(registries) == ["docker.io", "ghcr.io"], (
         "the stack pulls Postgres and nginx from Docker Hub and the release's own images from GHCR"
     )
-    assert "ARM64" in str(job("acceptance")["runs-on"]), (
-        "the acceptance starts the control and web images, which are built for arm64"
+    assert job("acceptance")["runs-on"] == ["ubuntu-24.04-arm"], (
+        "the acceptance starts the control and web images, which are built for arm64, and "
+        "writes the documents `publish` attaches, so it runs on a hosted VM"
     )
 
 

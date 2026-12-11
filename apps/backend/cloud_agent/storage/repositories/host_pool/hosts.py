@@ -21,6 +21,7 @@ from cloud_agent.storage._sql.compute_admission import (
 from cloud_agent.storage._sql.hosts import (
     COVERED_GROUP_SQL,
     HOST_RETAINED_GROUP,
+    cancel_enroll_tokens,
     lock_revocation_rows,
     release_late_covered_sandboxes,
     revoke_host_credentials,
@@ -32,6 +33,7 @@ from cloud_agent.storage._sql.move_out import (
     move_out_possible,
 )
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import (
     HostPoolBase,
     _changed_settings,
@@ -294,6 +296,14 @@ class HostAdminMixin(HostPoolBase):
         host disappears, so its expiry marks that chat LOST and fails
         already-queued descendants instead. Covered stopped groups still move.
 
+        A removal deletes the enrollment tokens issued for the host's name
+        (``cancel_enroll_tokens``), when it is requested and again when the
+        host is revoked. Registering upserts and clears a pending removal, so
+        a token left over from before would otherwise cancel a waiting
+        removal, or enrol a removed machine again. A token issued while the
+        removal waits enrols the machine until the removal completes; after
+        that, enrolling it again takes a new one.
+
         Disabling rather than deleting. The row is what
         ``agent_attempts.host_id`` points at, and what an operator reads when
         asking where a job ran; #1158's ``forget`` is still there for the
@@ -353,6 +363,7 @@ class HostAdminMixin(HostPoolBase):
                     host,
                     leaves_unmoved,
                 )
+                await cancel_enroll_tokens(conn, [host])
                 return "moving_out"
             # A running turn may leave a group running here that this count
             # did not see: one it is restoring, or a covered one it claimed
@@ -383,6 +394,7 @@ class HostAdminMixin(HostPoolBase):
                 moving,
                 leaves_unmoved,
             )
+            await cancel_enroll_tokens(conn, [host])
             return "moving_out" if moving else "draining"
         return "ok"
 
@@ -453,19 +465,18 @@ class HostAdminMixin(HostPoolBase):
         """Mark enrolled hosts that stopped heartbeating as ``offline``.
 
         Only *enrolled* hosts — ones holding a credential — are candidates.
-        A host that joined by polling never promised to heartbeat, and marking
-        it offline would stop the claims of a machine that is working
-        perfectly, which is the whole pre-G deployment.
+        A compute node's placeholder row has none until its machine enrolls:
+        it is waiting for a machine, not missing heartbeats.
 
         ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
         registered and then never came up ages out of ``enrolling`` too,
         instead of sitting there looking like it is mid-setup forever.
 
-        **``draining`` is not a candidate, and that is the point.** It was, and
-        the result was that an operator's drain undid itself: this pass moved
-        ``draining → offline``, and the next heartbeat moved ``offline →
-        online``, because a machine returning from a partition is supposed to
-        come back without an operator. A drained host that goes quiet and
+        **``draining`` is not a candidate, and that is the point.** Were it
+        one, an operator's drain would undo itself: this pass would move
+        ``draining → offline``, and the next heartbeat ``offline → online``,
+        because a machine returning from a partition is supposed to come back
+        without an operator. A drained host that goes quiet and
         returns would silently rejoin the claim pool — quietly taking work the
         operator had just decided it must not take. Drain is an instruction,
         not an observation, so nothing here overwrites it; ``remove`` is what
@@ -494,18 +505,21 @@ class HostAdminMixin(HostPoolBase):
     async def set_active_runner_host(self, *, host: str | None) -> bool:
         """Pin new-chat placement to one host, or unpin with ``None``.
 
-        Returns ``False`` when ``host`` names a machine that has never polled —
-        pinning to one would park every chat without a sandbox on a host that
-        may not exist. Existing groups remain on their owning hosts.
+        Returns ``False`` when ``host`` names a machine the pool does not know,
+        or one compute admission does not admit — pinning to one would park
+        every chat without a sandbox on a host that may not exist. Existing
+        groups remain on their owning hosts.
 
-        Takes the policy row exclusively *first*, then the host row it is about
-        to point at. Every writer here uses that order, and the claim takes the
-        policy row shared, so the paths serialize with no cycle to deadlock on:
+        Takes the policy lock exclusively *first*, with the policy row, then the
+        host row it is about to point at. Every writer here uses that order, and
+        the claim holds the policy lock shared, so the paths serialize with no
+        cycle to deadlock on:
         a claim past its own read finishes before this commits, one that has
         not reached it waits and then sees this value, and a concurrent removal
         of the host being pinned cannot slip in between the check and the write.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             await conn.execute("SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE")
             await lock_compute_topology(conn)
             # Checked before anything is written — and locked, not merely read:
@@ -560,6 +574,7 @@ class HostAdminMixin(HostPoolBase):
         policy. Same policy row, same order as the switch, so the two serialize.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             active = await conn.fetchval(
                 "SELECT active_host FROM agent_runner_policy WHERE id FOR UPDATE"
             )

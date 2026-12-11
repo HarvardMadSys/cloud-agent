@@ -48,12 +48,7 @@ afterEach(() => {
 
 describe('request-time saved appearance settings', () => {
   it('uses the saved response and fetches without caching', async () => {
-    const fetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        branding: { appName: 'Saved app', orgName: '', orgUrl: '', statusUrl: '' },
-      }),
-    });
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => saved() });
     vi.stubGlobal('fetch', fetch);
     expect((await readRuntimeSiteConfig()).branding.appName).toBe('Saved app');
     expect(fetch).toHaveBeenCalledWith('http://control-plane:8000/v1/agent/site-config', {
@@ -74,12 +69,7 @@ describe('request-time saved appearance settings', () => {
           json: async () => {
             if (failure === 'json') throw new SyntaxError('invalid response');
             return {
-              branding: {
-                appName: 'Saved app',
-                orgName: '',
-                orgUrl: 'https://%',
-                statusUrl: '',
-              },
+              branding: { ...saved().branding, orgUrl: 'https://%' },
             };
           },
         });

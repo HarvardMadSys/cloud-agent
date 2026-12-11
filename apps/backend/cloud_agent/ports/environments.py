@@ -93,6 +93,10 @@ class EnvironmentBindingRepository(Protocol):
         """Decrypt only a fixed authorized execution snapshot."""
         ...
 
+    async def require_binding_access(self, user_id: str, binding_id: str) -> None:
+        """Refuse a team binding whose owner left, or left and rejoined, that team."""
+        ...
+
     async def refresh_runtime_environment(
         self, user_id: str, binding_id: str, expected_revision: int
     ) -> dict[str, Any]:
@@ -109,10 +113,6 @@ class EnvironmentBindingRepository(Protocol):
         self, user_id: str, binding_id: str, job_id: str
     ) -> BoundEnvironment:
         """Read execution variables and consume explicit one-turn recovery."""
-        ...
-
-    async def get_job_environment(self, job_id: str) -> BoundEnvironment | None:
-        """Resolve a turn's immutable owned configuration, for masking."""
         ...
 
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
@@ -183,10 +183,8 @@ class EnvironmentRunRepository(Protocol):
         host: str,
         credential_hash: str,
         attestation: dict[str, Any],
-        *,
-        snapshot_capable: bool = False,
     ) -> dict[str, Any] | None:
-        """Claim a queued test, or a prebuild for a snapshot-capable host."""
+        """Claim a queued test or prebuild."""
         ...
 
     async def update_environment_run(

@@ -12,6 +12,7 @@ import type {
   ComputeConnection,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { renewalPolicy } from '@/test/compute';
 
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -134,18 +135,11 @@ function autoscaling(over: Partial<CloudLabAutoscalingSnapshot> = {}): CloudLabA
       },
       deployment_profiles: ['profile-a', 'profile-b', 'profile-spare'],
       sandbox_storage_path: '/mnt/cloud-agent',
-      renewal_policy: {
+      renewal_policy: renewalPolicy({
         enabled: true,
-        renew_before_seconds: 3600,
-        extend_to_horizon_seconds: 14400,
-        stop_new_groups_before_seconds: 1800,
-        stop_claims_before_seconds: 300,
         reason: 'Keep the staging pool available',
-        rotation_enabled: false,
-        max_node_age_seconds: 604800,
         node_types: ['m510'],
-        node_type_binding: 'phystype',
-      },
+      }),
       slot_policy: {
         formula_version: 1,
         cpu_reservation_fraction: 0.75,
@@ -348,7 +342,7 @@ describe('CloudLab auto-scaling panel', () => {
     });
   });
 
-  it('uses catalog preferences for older policies without marking the form edited', async () => {
+  it('uses catalog preferences for a policy without node types without marking the form edited', async () => {
     const current = autoscaling();
     delete current.policy.configuration.node_types;
     delete current.policy.configuration.node_type_binding;
@@ -541,7 +535,7 @@ describe('CloudLab auto-scaling panel', () => {
     const moveOut = screen.getByLabelText(
       'Move sandboxes to other servers before expiry (minutes, 0 = never)',
     );
-    // A stored policy that predates the setting shows the server's default.
+    // The policy's default: two hours.
     expect(moveOut).toHaveValue(120);
     fireEvent.change(moveOut, { target: { value: '90' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save auto-scaling' }));
@@ -589,7 +583,7 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByText(/Select at least 2 available deployment profiles/)).toBeInTheDocument();
   });
 
-  it('pauses a legacy enabled pool with degraded credentials without adding inherited defaults', async () => {
+  it('pauses an enabled pool without node types with degraded credentials without adding inherited defaults', async () => {
     const active = autoscaling();
     active.policy.enabled = true;
     delete active.policy.configuration.node_types;
@@ -628,7 +622,7 @@ describe('CloudLab auto-scaling panel', () => {
     );
   });
 
-  it('requires verified credentials when preferences are edited while pausing a legacy pool', async () => {
+  it('requires verified credentials when preferences are edited while pausing a pool without node types', async () => {
     const active = autoscaling();
     active.policy.enabled = true;
     delete active.policy.configuration.node_types;
@@ -863,5 +857,22 @@ describe('CloudLab auto-scaling panel', () => {
     });
 
     expect(project).toHaveValue('UNSAVED-DRAFT');
+  });
+
+  it('reads neither the policy nor node availability while the page is hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await screen.findByLabelText('CloudLab project');
+
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledOnce();
+    expect(api.getCloudLabPreferredNodes).toHaveBeenCalledOnce();
+
+    hidden.mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(7);
+    expect(api.getCloudLabPreferredNodes).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
   });
 });

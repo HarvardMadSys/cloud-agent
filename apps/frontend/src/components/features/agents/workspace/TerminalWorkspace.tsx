@@ -4,6 +4,8 @@ import '@/styles/terminal.css';
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import {
   createAgentTerminal,
   deleteAgentTerminal,
@@ -11,11 +13,9 @@ import {
   type AgentTerminalApi,
 } from '@/lib/api/agents';
 
+import { SubscriptionSignIn, type SubscriptionSignInTarget } from './SubscriptionSignIn';
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
-
-// Compatibility fallback for sandbox managers that predate advertised limits.
-const DEFAULT_MAX_SESSIONS = 4;
 
 // xterm's cell box for this pane's font (13px monospace, 1.25 line height),
 // and the chrome around it: the pane's padding, borders and header, xterm's
@@ -66,6 +66,19 @@ interface TerminalWorkspaceProps {
   workspaceKey?: string;
   active: boolean;
   ready?: boolean;
+  /**
+   * The chat runs its agent on the owner's own subscription: offer the sign-in
+   * that runs the agent's own login, as the chat's agent, in a terminal here.
+   */
+  signIn?: SubscriptionSignInTarget;
+  /**
+   * A sign-in the page asked for, such as the one on a turn that failed for
+   * want of it: started here once a terminal can open, then reported handled.
+   */
+  signInRequest?: number;
+  onSignInRequestHandled?: (request: number) => void;
+  /** A sign-in opened here succeeded: the login it runs exited 0. */
+  onSignedIn?: () => void;
 }
 
 export function TerminalWorkspace({
@@ -73,10 +86,17 @@ export function TerminalWorkspace({
   workspaceKey = jobId,
   active,
   ready = true,
+  signIn,
+  signInRequest,
+  onSignInRequestHandled,
+  onSignedIn,
 }: TerminalWorkspaceProps) {
+  const t = useT();
   const [sessions, setSessions] = useState<AgentTerminalApi[]>([]);
   const [exitedIds, setExitedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [maxSessions, setMaxSessions] = useState(DEFAULT_MAX_SESSIONS);
+  // The sandbox manager's limits, unknown (and so not applied here) until the
+  // listing answers. The sandbox manager enforces its own regardless.
+  const [maxSessions, setMaxSessions] = useState(Number.POSITIVE_INFINITY);
   const [maxInputBytes, setMaxInputBytes] = useState<number | undefined>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   // The pane someone just opened or picked, which takes keyboard focus.
@@ -86,7 +106,11 @@ export function TerminalWorkspace({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The workspace whose listing has answered, so that its cap is known.
+  const [listedWorkspace, setListedWorkspace] = useState<string | null>(null);
+  // Translated as it is shown, so the listing below needs no `t`, and a
+  // change of language says a failure already on screen again.
+  const [error, setError] = useState<Message | null>(null);
   const loadedWorkspaceRef = useRef<string | null>(null);
   const currentWorkspaceRef = useRef(workspaceKey);
   const workspaceGenerationRef = useRef(0);
@@ -94,6 +118,9 @@ export function TerminalWorkspace({
   jobIdRef.current = jobId;
   const mountedRef = useRef(false);
   const sectionRef = useRef<HTMLElement | null>(null);
+  // The sign-in terminals opened here, until they exit.
+  const signInIdsRef = useRef(new Set<string>());
+  const handledSignInRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -115,13 +142,14 @@ export function TerminalWorkspace({
     workspaceGenerationRef.current += 1;
     setSessions([]);
     setExitedIds(new Set());
-    setMaxSessions(DEFAULT_MAX_SESSIONS);
+    setMaxSessions(Number.POSITIVE_INFINITY);
     setMaxInputBytes(undefined);
     setVisibleIds([]);
     setFocusId(null);
     focusTabRef.current = null;
     setError(null);
     setLoadFailed(false);
+    setListedWorkspace(null);
     setLoading(false);
     setBusy(false);
     loadedWorkspaceRef.current = null;
@@ -154,22 +182,13 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     loadedWorkspaceRef.current = requestWorkspace;
     setLoading(true);
-    void listAgentTerminals(jobId, { includeLimits: true })
+    void listAgentTerminals(jobId)
       .then((response) => {
         if (!requestIsCurrent(requestWorkspace, generation)) return;
-        const items = Array.isArray(response) ? response : response.terminals;
-        const maximum = Array.isArray(response) ? undefined : response.max_sessions;
-        const inputMaximum = Array.isArray(response) ? undefined : response.max_input_bytes;
-        setMaxInputBytes(
-          typeof inputMaximum === 'number' && Number.isInteger(inputMaximum) && inputMaximum >= 4
-            ? inputMaximum
-            : undefined,
-        );
-        setMaxSessions(
-          typeof maximum === 'number' && Number.isInteger(maximum) && maximum > 0
-            ? maximum
-            : DEFAULT_MAX_SESSIONS,
-        );
+        const items = response.terminals;
+        setMaxInputBytes(response.max_input_bytes);
+        setMaxSessions(response.max_sessions);
+        setListedWorkspace(requestWorkspace);
         setSessions((current) => {
           const listed = new Set(items.map((item) => item.id));
           // Creating no longer waits for this request, so a terminal opened
@@ -187,7 +206,7 @@ export function TerminalWorkspace({
         if (requestIsCurrent(requestWorkspace, generation)) {
           loadedWorkspaceRef.current = null;
           setLoadFailed(true);
-          setError(cause instanceof Error ? cause.message : 'Could not load terminals');
+          setError(failure(cause, 'terminal.loadFailed'));
         }
       })
       .finally(() => {
@@ -236,7 +255,7 @@ export function TerminalWorkspace({
     setLoadFailed(false);
   }
 
-  async function create(mode: 'new' | 'split', paneIndex = 0) {
+  async function create(mode: 'new' | 'split', paneIndex = 0, signingIn = false) {
     if (!canCreate || busy) return;
     const requestJobId = jobId;
     const requestWorkspace = workspaceKey;
@@ -244,13 +263,16 @@ export function TerminalWorkspace({
     setBusy(true);
     setError(null);
     try {
-      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current));
+      const session = await createAgentTerminal(requestJobId, estimateSize(sectionRef.current), {
+        signIn: signingIn,
+      });
       if (!requestIsCurrent(requestWorkspace, generation)) {
         void deleteAgentTerminal(requestJobId, session.id).catch(() => {
           // The old workspace may already have been reclaimed.
         });
         return;
       }
+      if (signingIn) signInIdsRef.current.add(session.id);
       setSessions((current) => {
         const next = [...current, session];
         // The sandbox manager made room the same way: the oldest ended shells go first.
@@ -275,12 +297,54 @@ export function TerminalWorkspace({
       setFocusId(session.id);
     } catch (cause: unknown) {
       if (requestIsCurrent(requestWorkspace, generation)) {
-        setError(cause instanceof Error ? cause.message : 'Could not create terminal');
+        setError(failure(cause, 'terminal.createFailed'));
       }
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
   }
+
+  /**
+   * Show the sign-in still running here, or start one. Two logins at once
+   * would race for the same callback and the same login file. False when
+   * neither can happen yet.
+   */
+  function signInHere(): boolean {
+    const open = sessions.find(
+      (session) => signInIdsRef.current.has(session.id) && !hasExited(session, exitedIds),
+    );
+    if (open) {
+      const pane = visibleIds.indexOf(open.id);
+      select(pane < 0 ? 0 : pane, open.id, 'terminal');
+      return true;
+    }
+    if (!canCreate || busy) return false;
+    void create('new', 0, true);
+    return true;
+  }
+
+  // A sign-in the page asked for starts once, as soon as it can: after this
+  // workspace's listing has answered, so that its cap is known, and while a
+  // slot is free.
+  const startSignIn = useRef(signInHere);
+  startSignIn.current = signInHere;
+  const offersSignIn = Boolean(signIn);
+  const listed = listedWorkspace === workspaceKey;
+  useEffect(() => {
+    if (signInRequest === undefined || handledSignInRef.current === signInRequest) return;
+    if (!offersSignIn || !listed || !startSignIn.current()) return;
+    handledSignInRef.current = signInRequest;
+    onSignInRequestHandled?.(signInRequest);
+  }, [
+    signInRequest,
+    offersSignIn,
+    listed,
+    canCreate,
+    busy,
+    sessions,
+    exitedIds,
+    onSignInRequestHandled,
+  ]);
 
   async function kill(terminalId: string) {
     if (busy) return;
@@ -289,23 +353,30 @@ export function TerminalWorkspace({
     const generation = workspaceGenerationRef.current;
     setBusy(true);
     setError(null);
+    // A login closed before it finished is no sign-in, whatever it reports as
+    // it ends, including while the close is still on its way.
+    const signingIn = signInIdsRef.current.delete(terminalId);
     try {
       await deleteAgentTerminal(requestJobId, terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       setSessions((current) => current.filter((session) => session.id !== terminalId));
     } catch (cause: unknown) {
+      // Not closed after all: it is still the login it was.
+      if (signingIn) signInIdsRef.current.add(terminalId);
       if (!requestIsCurrent(requestWorkspace, generation)) return;
       try {
-        const refreshed = await listAgentTerminals(requestJobId);
+        const refreshed = (await listAgentTerminals(requestJobId)).terminals;
         if (!requestIsCurrent(requestWorkspace, generation)) return;
         if (!refreshed.some((session) => session.id === terminalId)) {
           setSessions(refreshed);
           return;
         }
       } catch {
-        // Preserve the original kill error when reconciliation is unavailable.
+        // Preserve the original kill error when reconciliation is unavailable,
+        // unless the owner has moved to another workspace while it was out.
+        if (!requestIsCurrent(requestWorkspace, generation)) return;
       }
-      setError(cause instanceof Error ? cause.message : 'Could not kill terminal');
+      setError(failure(cause, 'terminal.killFailed'));
     } finally {
       if (requestIsCurrent(requestWorkspace, generation)) setBusy(false);
     }
@@ -315,7 +386,10 @@ export function TerminalWorkspace({
     setExitedIds((current) =>
       current.has(terminalId) ? current : new Set(current).add(terminalId),
     );
+    const signedIn = signInIdsRef.current.delete(terminalId);
     if (exitCode !== 0) return;
+    // A sign-in terminal runs only the agent's login, which exits 0 once it succeeds.
+    if (signedIn) onSignedIn?.();
     // `exit` or Ctrl-D closes the terminal, as it would close a terminal
     // window. A shell that failed or was stopped stays open so its last
     // words can be read.
@@ -342,20 +416,28 @@ export function TerminalWorkspace({
   return (
     <section
       ref={sectionRef}
-      aria-label="Workspace terminal"
+      aria-label={t('terminal.region')}
       className="flex h-full min-h-0 flex-col overflow-y-auto"
     >
+      <SubscriptionSignIn
+        signIn={signIn}
+        canCreate={canCreate}
+        busy={busy}
+        onSignIn={() => {
+          signInHere();
+        }}
+      />
       {error ? (
         <p
           role="alert"
           className="mb-2 shrink-0 rounded-lg bg-red-50 dark:bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400"
         >
-          {error}
+          {say(t, error)}
           {/* A terminal opened while the listing was out hides the empty
               state's Retry, and nothing more opens until the listing lands. */}
           {loadFailed && visible.length ? (
             <button type="button" onClick={retryLoad} className="ml-2 underline">
-              Retry
+              {t('common.retry')}
             </button>
           ) : null}
         </p>
@@ -414,11 +496,10 @@ export function TerminalWorkspace({
             </svg>
           </span>
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            {loading || awaitingInitialLoad ? 'Loading terminals…' : 'No open terminals'}
+            {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}
           </p>
           <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500 dark:text-gray-400">
-            Terminal changes appear in this workspace&apos;s Git and Files views, but do not
-            automatically update an existing pull request.
+            {t('terminal.emptyNote')}
           </p>
           {loadFailed ? (
             <button
@@ -426,12 +507,12 @@ export function TerminalWorkspace({
               onClick={retryLoad}
               className="mt-4 inline-flex items-center rounded-md border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-3 py-2 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
             >
-              Retry
+              {t('common.retry')}
             </button>
           ) : (
             <button
               type="button"
-              aria-label="New terminal"
+              aria-label={t('terminal.new')}
               onClick={() => void create('new')}
               disabled={!canCreate || busy}
               className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-gray-900 dark:bg-gray-100 px-3 py-2 text-xs font-medium text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-white disabled:opacity-50"
@@ -439,15 +520,13 @@ export function TerminalWorkspace({
               <span aria-hidden="true" className="text-base leading-none">
                 +
               </span>
-              {busy ? 'Starting…' : 'New terminal'}
+              {t(busy ? 'terminal.starting' : 'terminal.new')}
             </button>
           )}
         </div>
       )}
       {visible.length ? (
-        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-gray-400 dark:text-gray-500">
-          Changes appear in Git and Files, but do not automatically update an existing pull request.
-        </p>
+        <p className="mt-2 shrink-0 px-1 text-[10px] leading-4 text-muted">{t('terminal.note')}</p>
       ) : null}
     </section>
   );

@@ -77,6 +77,32 @@ async def test_release_of_a_server_the_provider_never_created_finishes_locally(m
     assert observation["scope_complete"] is True
 
 
+def _marks_absent(h) -> None:
+    """Begin the retirement as storage does: the server is no longer wanted."""
+    h.repository.begin_retirement.side_effect = lambda **_: h.allocation.update(
+        desired_state="absent"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_pending_experiment_without_its_complete_scope_is_not_released(monkeypatch):
+    """CloudLab may still place a node for a pending experiment: retiring it
+    needs the complete node scope first, rather than releasing it unscanned."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.allocation.update(nodes=[], hosts=[], scope_complete=False, observed_state="pending")
+    _marks_absent(h)
+    h.provider.inspect.return_value = observed(state="pending").model_copy(
+        update={"nodes": (), "scope_complete": False}
+    )
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_identity_changed"
+    h.repository.commit_release.assert_not_awaited()
+    h.provider.release.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_incomplete_scope_still_blocks_release_of_an_identified_server(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)

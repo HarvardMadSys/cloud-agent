@@ -188,6 +188,44 @@ describe('Server setup', () => {
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
   });
 
+  // A control in a closed section cannot be focused: the browser would show
+  // nothing and Save would silently do nothing.
+  it('opens the collapsed tunnel credentials a manual setup still needs', async () => {
+    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Manual setup' }));
+    for (const [label, value] of [
+      ['Profile ID', 'primary-kata'],
+      ['Display name', 'Primary Kata host'],
+      ['Reviewed release revision', 'a'.repeat(40)],
+      ['Host environment', 'SANDBOX=kata'],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.change(screen.getByLabelText('Release bundle'), {
+      target: { files: [new File(['bundle'], 'release.tar.gz')] },
+    });
+    const credentials = screen.getByText('Tunnel credentials').closest('details');
+    expect(credentials).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByRole('button', { name: 'Save server setup' }));
+    expect(credentials).toHaveAttribute('open');
+    expect(api.saveComputeDeploymentProfile).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.getComputeAutomaticSetup).toHaveBeenCalled());
+  });
+
+  it('opens the collapsed SSH port an automatic setup refuses', async () => {
+    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
+    );
+    fillAutomaticSetup();
+    fireEvent.change(screen.getByLabelText('Control-plane SSH port'), { target: { value: '' } });
+    const port = screen.getByText('Custom SSH port').closest('details');
+    expect(port).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
+    expect(port).toHaveAttribute('open');
+    expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
+  });
+
   it('preserves the intent after a failed response and changes it for changed inputs', async () => {
     vi.mocked(api.createAutomaticComputeSetup).mockRejectedValue(
       new Error('Connection timed out.'),
@@ -353,16 +391,11 @@ function localParameters() {
 }
 
 it('automatic setup needs only a control machine and submits no inference machine', async () => {
-  // Defaults saved by an older release, with an inference machine, are not sent.
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
     available: true,
     deployment_sha: 'c'.repeat(40),
     blocked_reasons: [],
-    defaults: {
-      ...savedParameters,
-      gateway: { connection_id: 'old', address: 'old.example.org', username: 'old', port: 22 },
-      gateway_port: 8080,
-    } as never,
+    defaults: localParameters(),
   });
   const saved = vi.fn();
   render(<ComputeSetup connections={[connections[0]]} onSaved={saved} />);

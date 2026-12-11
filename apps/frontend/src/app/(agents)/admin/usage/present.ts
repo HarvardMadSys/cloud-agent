@@ -10,7 +10,7 @@ import type { AdminUsageFilters } from '@/lib/api/adminUsage';
 /** The longest identity an exact filter accepts; longer keys cannot be linked. */
 export const MAX_FILTER_LENGTH = 256;
 
-export interface UsagePreset {
+interface UsagePreset {
   key: string;
   label: string;
   days: number;
@@ -41,7 +41,7 @@ export function windowFor(days: number, now: Date = new Date()): AdminUsageFilte
   };
 }
 
-export interface QuerySelection {
+interface QuerySelection {
   /** The selection to read, or null when the URL asked for nothing usable. */
   filters: AdminUsageFilters | null;
   /** Why the URL could not be used, when it carried something this page cannot. */
@@ -107,7 +107,7 @@ export function presetKey(filters: AdminUsageFilters, now: Date = new Date()): s
   return 'custom';
 }
 
-export interface RunsTarget {
+interface RunsTarget {
   dimension: 'user_id' | 'model' | 'day';
   value?: string | null;
   since?: string;

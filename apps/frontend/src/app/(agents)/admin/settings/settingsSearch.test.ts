@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { HostSettingDefinition } from '@/lib/api/admin';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 
-import { buildSettingsSearchItems, searchSettingsItems } from './settingsSearchIndex';
+import {
+  buildSettingsSearchItems,
+  searchSettingsItems,
+  type SettingsSearchItem,
+} from './settingsSearchIndex';
 import { accountProviderSnapshot } from './settingsTestFixtures';
 
 const snapshot: AgentAdminSettings = {
@@ -17,6 +21,24 @@ const snapshot: AgentAdminSettings = {
       kind: 'string',
       default: 'private-default-value',
       secret: true,
+    },
+    {
+      key: 'web_base_url',
+      label: 'Web app URL',
+      description: 'The address people open the app at.',
+      category: 'Sign-in',
+      kind: 'string',
+      default: '',
+      secret: false,
+    },
+    {
+      key: 'trust_proxy_headers',
+      label: 'Trust forwarded client addresses',
+      description: 'Record the address a reverse proxy forwards.',
+      category: 'Security',
+      kind: 'boolean',
+      default: false,
+      secret: false,
     },
     {
       key: 'runtime_registry_url',
@@ -39,13 +61,6 @@ const snapshot: AgentAdminSettings = {
   ],
   values: { control_signing_secret: null, 'future.setting': 73129 },
   secret_configured: { control_signing_secret: true },
-  bootstrap: [
-    {
-      key: 'AGENT_DATABASE_URL',
-      label: 'Database connection',
-      description: 'Supplied before the service starts.',
-    },
-  ],
 };
 
 const hostDefinition: HostSettingDefinition = {
@@ -74,13 +89,34 @@ describe('settings search', () => {
   it('searches merged and original application categories, related groups, and descriptions', () => {
     const catalog = items();
     const token = catalog.find((item) => item.applicationKey === 'control_signing_secret');
-    expect(searchSettingsItems(catalog, 'identity access security')).toEqual([token]);
+    expect(searchSettingsItems(catalog, 'security signing')).toEqual([token]);
     expect(searchSettingsItems(catalog, 'encryption keys credential requests')).toEqual([token]);
     expect(token).toMatchObject({
-      tab: 'application-Identity%20%26%20access',
+      tab: 'application-Security',
       targetId: 'application-setting-control_signing_secret',
-      section: 'Identity & access',
+      section: 'Security',
     });
+    const address = catalog.find((item) => item.applicationKey === 'web_base_url');
+    expect(searchSettingsItems(catalog, 'general sign in public addresses')).toEqual([address]);
+    expect(address).toMatchObject({ tab: 'application-General', section: 'General' });
+  });
+
+  it('says which results sit under a collapsed Advanced section, and finds them all by it', () => {
+    const catalog = items();
+    const advanced = searchSettingsItems(catalog, 'advanced');
+    expect(advanced.map((item) => [item.id, item.section])).toEqual([
+      ['application:trust_proxy_headers', 'Security · Advanced'],
+      ['host:terminal_max_sessions', 'Sandbox · Advanced'],
+      ['archive:max_archive_bytes', 'Sandbox archives · Advanced'],
+      ['archive:multipart_threshold_bytes', 'Sandbox archives · Advanced'],
+      ['archive:multipart_part_bytes', 'Sandbox archives · Advanced'],
+    ]);
+    // A result still opens the setting itself; the page expands its section.
+    expect(advanced[0]).toMatchObject({
+      tab: 'application-Security',
+      targetId: 'application-setting-trust_proxy_headers',
+    });
+    expect(catalog.find((item) => item.id === 'archive:s3_uri')?.section).toBe('Sandbox archives');
   });
 
   it('normalizes case, underscores, and punctuation and requires every query token', () => {
@@ -94,6 +130,34 @@ describe('settings search', () => {
     expect(searchSettingsItems(catalog, 'github unmatched-term')).toEqual([]);
     expect(searchSettingsItems(catalog, '   ')).toEqual([]);
     expect(searchSettingsItems(catalog, '__...--')).toEqual([]);
+  });
+
+  it('lists a setting the query names before ones that only mention it, as Enter opens the first', () => {
+    const item = (id: string, label: string, description: string): SettingsSearchItem => ({
+      id,
+      label,
+      description,
+      section: 'Sandbox',
+      tab: 'sandbox',
+      targetId: id,
+    });
+    const sandboxIdle = item(
+      'sandbox',
+      'Sandbox idle timeout',
+      'Stops it once no terminal is open.',
+    );
+    const terminalIdle = item('terminal', 'Terminal idle timeout', 'Closes a terminal left idle.');
+    const plan = item(
+      'plan',
+      'Muse Code on owners’ plans',
+      'Turning it off: see the release notes.',
+    );
+    const lease = item('lease', 'Turn lease', 'How long a server holds a turn.');
+    const catalog = [sandboxIdle, terminalIdle, plan, lease];
+    expect(searchSettingsItems(catalog, 'terminal idle')).toEqual([terminalIdle, sandboxIdle]);
+    expect(searchSettingsItems(catalog, 'Turn lease')).toEqual([lease, plan]);
+    // Equal matches keep the page's order.
+    expect(searchSettingsItems(catalog, 'idle timeout')).toEqual([sandboxIdle, terminalIdle]);
   });
 
   it('routes the agent package registry to the Agent versions tab', () => {
@@ -118,10 +182,6 @@ describe('settings search', () => {
 
   it('routes host, agent version, archive, and CloudLab metadata to their controls', () => {
     const catalog = items();
-    // Deployment notes are not settings; they never become a search destination.
-    expect(searchSettingsItems(catalog, 'agent_database_url')).toEqual([]);
-    expect(searchSettingsItems(catalog, 'Database connection')).toEqual([]);
-    expect(catalog.some((item) => item.id.startsWith('bootstrap:'))).toBe(false);
     expect(searchSettingsItems(catalog, 'terminal_max_sessions')).toEqual([
       expect.objectContaining({ tab: 'sandbox', targetId: 'host-setting-terminal_max_sessions' }),
     ]);

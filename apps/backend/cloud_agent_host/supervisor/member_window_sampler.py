@@ -63,7 +63,7 @@ class WindowSampler:
         """
         now = time.monotonic()
         # Each due census leaves the lock with its window's handle, sampler and
-        # number, grouped by the container it enters, so the guest exec happens
+        # number, grouped by the container it enters, so the guest request happens
         # outside it.
         due: dict[str, builtins.list[DueCensus]] = {}
         with self._state.lock:
@@ -145,13 +145,10 @@ class WindowSampler:
         They are still there: the window's own cursor keeps the journal from
         rotating while the window is open.
         """
-        read = getattr(self._manager, "member_window_journal_delta", None)
-        if read is None:
-            return 0
         spec = self._spec_holding(window)
         if spec is None:
             return 0
-        return window.consume_journal(read, spec, cursor)
+        return window.consume_journal(self._manager.member_window_journal_delta, spec, cursor)
 
     def _spec_holding(self, window: MemberWindow) -> Any | None:
         """The sandbox whose member holds ``window``, or None once it was dropped.

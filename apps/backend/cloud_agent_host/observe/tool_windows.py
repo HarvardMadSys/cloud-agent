@@ -1,32 +1,10 @@
-"""Per-tool-call windows and the evidence honestly attributable to them.
+"""Per-tool-call windows, the timing they give a turn, and their boundary marks.
 
-The current shared-retained topology records timing for every bounded call and
-may attach UID-filtered guest process accounting. The whole-container sampler
-arithmetic remains here for historical rows and lower-level validation, but a
-shared member never receives its group's Docker totals.
-
-Measured on production over 278 calls: the median tool call is 35 ms, 97 %
-finish inside a second, and the sampler reads once a second. Most calls begin
-and end between two readings, so there is nothing to hand them. Crediting such
-a call with the whole second's delta because it happened to fall inside that
-second would invent a number, and an invented number here is worse than a
-blank: the entire point of this signal is finding the one call that ate the
-machine, and noise at that scale hides it.
-
-Two rules follow, and the rest of this module is their implementation.
-
-**A call is measured only from readings taken inside it.** Fewer than two, and
-the call reports no numbers at all. Two or more, and the delta between the
-first and last of them is what the call consumed — a *lower* bound, since the
-head and tail of the window lie outside those readings, which is why each row
-also carries the span its readings actually covered.
-
-**A reading inside two calls at once belongs to neither exclusively.** Runtimes
-issue tool calls in parallel and the sandbox counters do not separate them. A
-call that shared its readings carries them in the ``shared`` fields, with the
-number of calls it shared with, and never in the ``exclusive`` ones — so a
-reader that only knows about exclusive numbers shows nothing rather than
-showing an overstatement.
+A member's turn shares its container with its siblings, so no call is measured
+from the container's counters: a shared member never receives its group's
+Docker totals. Each bounded call gets a row with its timing, to which the
+guest observer may add the UID-filtered process accounting it charged to that
+call (``guest_observer``).
 
 Timestamps are taken in the sandbox manager's turn loop, where the harness line was read.
 That is a different clock from the one the turn footer has shown until now,
@@ -49,8 +27,6 @@ from typing import TYPE_CHECKING, Any, Literal
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-from cloud_agent_host.observe.resources import Sample, _delta, _readable
-
 #: Windows kept per attempt. A turn issuing more than this reports the
 #: overflow through ``truncated`` — a cap nobody is told about reads exactly
 #: like a turn that made fewer calls.
@@ -72,15 +48,15 @@ MAX_TOOL_USE_ID = 200
 MAX_TOOL_MARK_BYTES = 1024 * 1024
 
 
-#: Legacy non-Kata fallback for boundary marks, relative to the state mount.
-#: Kata sends the same bounded fields to the guest-root observer instead; the
-#: agent-writable fallback is never trusted there.
+#: The non-Kata file for boundary marks, relative to the state mount. Kata
+#: sends the same bounded fields to the guest-root observer instead; the
+#: agent-writable file is never trusted there.
 TOOL_MARK_FILE = "tool-marks.log"
 TOOL_MARK_SANDBOX_PATH = f"/agent-state/{TOOL_MARK_FILE}"
 
 #: The immutable image helper used by Claude's command hooks.  ``exec``-ing
 #: this binary gives the eBPF census one recognizable instrumentation process
-#: instead of the former shell + date + sed process tree.
+#: instead of a shell + date + sed process tree.
 TOOL_MARK_HELPER = "/usr/local/libexec/freeinference-tool-mark"
 
 #: What the hook is allowed to have extracted. Bounding the charset is what
@@ -127,7 +103,7 @@ class ToolMark:
     ``host_mono`` places the mark on the sandbox manager's monotonic axis, where the
     message-level windows live. ``guest_mono_ns`` is the guest's own reading
     and is present only for a mark the trusted guest observer journaled; a
-    legacy mark read back from the agent-writable file carries a converted
+    file mark read back from the agent-writable file carries a converted
     wall clock and no guest reading.
     """
 
@@ -315,10 +291,10 @@ class ToolWindowTracker:
         announcing it is still in the pipe. How far the bracket lagged is
         reported per call for diagnosis instead.
 
-        A legacy mark comes from the agent-writable file with a wall clock
-        converted onto the sampler's axis, and keeps the old rule: both marks
-        must land inside the message window that brackets the call, so a
-        clock that stepped mid-turn cannot move a call somewhere it never ran.
+        A file mark comes from the agent-writable file with a wall clock
+        converted onto the sampler's axis, so both marks must land inside the
+        message window that brackets the call: a clock that stepped mid-turn
+        cannot move a call somewhere it never ran.
 
         A window that never closed is left alone whichever marks it has. Its
         open row is the record of a turn that ended mid-call; the pair is
@@ -326,7 +302,7 @@ class ToolWindowTracker:
         """
         retained = {window.tool_use_id for window in self._windows if window is not None}
         guest: dict[str, list[ToolMark]] = {}
-        legacy: dict[str, list[ToolMark]] = {}
+        filed: dict[str, list[ToolMark]] = {}
         unknown = 0
         for mark in marks:
             if mark.phase not in {"pre", "post"}:
@@ -334,7 +310,7 @@ class ToolWindowTracker:
             if mark.tool_use_id not in retained:
                 unknown += 1
                 continue
-            bucket = guest if mark.from_guest else legacy
+            bucket = guest if mark.from_guest else filed
             bucket.setdefault(mark.tool_use_id, []).append(mark)
         outcomes: list[MarkOutcome] = []
         call_seq = 0
@@ -344,7 +320,7 @@ class ToolWindowTracker:
             call_seq += 1
             # The guest journal is the authority wherever it spoke; the file
             # is only read where there is no observer to speak.
-            candidates = guest.get(window.tool_use_id) or legacy.get(window.tool_use_id) or []
+            candidates = guest.get(window.tool_use_id) or filed.get(window.tool_use_id) or []
             outcome, adopted = _adopt(window, call_seq, candidates)
             outcomes.append(outcome)
             if adopted is not None:
@@ -369,7 +345,7 @@ class ToolWindowTracker:
 def _milliseconds(seconds: float) -> int | None:
     """``seconds`` in whole milliseconds, or ``None`` when that is no number.
 
-    A legacy mark's clock is whatever the agent-writable file says, and one
+    A file mark's clock is whatever the agent-writable file says, and one
     too far from the window has no lag a report can carry.
     """
     value = seconds * 1000
@@ -444,82 +420,22 @@ def _adopt(
     return outcome("applied", **evidence), adopted
 
 
-def _row(window: ToolWindow, call_seq: int) -> dict[str, Any]:
-    """The unmeasured row: what every call reports before any reading is found."""
-    return {
-        "call_seq": call_seq,
-        "tool_use_id": window.tool_use_id,
-        "tool_name": window.tool,
-        "timing_source": window.source,
-        "duration_ms": window.duration_ms,
-        "sample_count": 0,
-        "overlap_n": 1,
-        "measured_span_ms": None,
-        "cpu_usec_exclusive": None,
-        "cpu_usec_shared": None,
-        "mem_peak_exclusive_bytes": None,
-        "mem_peak_shared_bytes": None,
-    }
+def tool_call_rows(windows: list[ToolWindow]) -> list[dict[str, Any]]:
+    """One row per tool call, in the order issued, with its timing.
 
-
-def _overlap_count(window: ToolWindow, windows: list[ToolWindow], start: float, end: float) -> int:
-    """How many calls were open across the span these readings cover.
-
-    Deliberately generous: a call whose window touches the span at all counts.
-    Over-reporting an overlap costs a number its ``exclusive`` label, which is
-    the safe direction — under-reporting one would present a delta two calls
-    produced as the work of one.
+    A call that never returned is a row too, with no duration: dropping it
+    would read as a turn that made fewer calls.
     """
-    shared = 1
-    for other in windows:
-        if other is window:
-            continue
-        if other.opened_mono <= end and (other.closed_mono is None or other.closed_mono >= start):
-            shared += 1
-    return shared
-
-
-def attribute(
-    samples: list[Sample],
-    windows: list[ToolWindow],
-    *,
-    windows_complete: bool = True,
-) -> list[dict[str, Any]]:
-    """One row per tool call, carrying only what its own readings support.
-
-    The rows are returned for every call, measured or not. A call with no
-    readings inside it is the common case and its row is the record of that:
-    ``sample_count = 0`` with null counters is the difference between "this
-    call was too short to measure" and "this call used nothing", and only the
-    first of those is ever true here.
-    """
-    # A dropped window may overlap every retained call. Without its boundary,
-    # no retained row can honestly call a sandbox-wide delta exclusive.
-    readings = [sample for sample in samples if _readable(sample)] if windows_complete else []
-    rows: list[dict[str, Any]] = []
-    for index, window in enumerate(windows, start=1):
-        row = _row(window, index)
-        rows.append(row)
-        if window.closed_mono is None:
-            continue
-        inside = [s for s in readings if window.opened_mono <= s.mono <= window.closed_mono]
-        row["sample_count"] = len(inside)
-        if len(inside) < 2:
-            continue
-        start, end = inside[0].mono, inside[-1].mono
-        overlap = _overlap_count(window, windows, start, end)
-        memory = [s.mem_bytes for s in inside if s.mem_bytes is not None]
-        cpu = _delta(inside, "cpu_usec")
-        peak = max(memory) if memory else None
-        row["overlap_n"] = overlap
-        row["measured_span_ms"] = max(0, round((end - start) * 1000))
-        if overlap == 1:
-            row["cpu_usec_exclusive"] = cpu
-            row["mem_peak_exclusive_bytes"] = peak
-        else:
-            row["cpu_usec_shared"] = cpu
-            row["mem_peak_shared_bytes"] = peak
-    return rows
+    return [
+        {
+            "call_seq": call_seq,
+            "tool_use_id": window.tool_use_id,
+            "tool_name": window.tool,
+            "timing_source": window.source,
+            "duration_ms": window.duration_ms,
+        }
+        for call_seq, window in enumerate(windows, start=1)
+    ]
 
 
 def tool_time_ms(windows: list[ToolWindow]) -> int | None:
@@ -559,9 +475,8 @@ def hook_settings(mark_path: str) -> dict[str, Any]:
     Passive by contract. The shell ``exec`` replaces itself with one immutable
     image helper, which timestamps before reading stdin and always exits zero.
     In Kata that helper sends the mark to the guest-root observer; trusted
-    non-Kata development falls back to the bounded legacy state file. If an
-    older image lacks the helper the shell exits zero and the call simply stays
-    message-level.
+    non-Kata development falls back to the bounded mark file. Without the
+    helper the shell exits zero and the call simply stays message-level.
     """
     if mark_path != TOOL_MARK_SANDBOX_PATH:
         raise ValueError("tool mark path must use the fixed sandbox state location")
@@ -597,7 +512,7 @@ class ToolMarkReader:
     a resident session writes every turn's marks to the same file, and reading
     from the top would give turn two the boundaries of turn one.
 
-    Legacy marks carry a wall clock while samples carry a monotonic one. The
+    File marks carry a wall clock while samples carry a monotonic one. The
     offset between them is taken once, here, and the tracker refuses any mark
     that lands outside the window it is meant to narrow. Kata does not use
     this reader: its guest-root journal carries monotonic marks directly.
@@ -689,7 +604,7 @@ __all__ = [
     "ToolMarkReader",
     "ToolWindow",
     "ToolWindowTracker",
-    "attribute",
     "hook_settings",
+    "tool_call_rows",
     "tool_time_ms",
 ]

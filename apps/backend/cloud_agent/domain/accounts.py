@@ -20,7 +20,7 @@ transaction that read the row it judges, and the routes only translate.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -39,15 +39,10 @@ AdminAction = Literal[
     "resume",
 ]
 
-ADMISSION_STATUSES: tuple[str, ...] = get_args(AdmissionStatus)
-ADMIN_ACTIONS: tuple[str, ...] = get_args(AdminAction)
-
 #: The longest application purpose and review reason. The columns enforce it.
 MAX_PURPOSE_CHARS = 2000
 MAX_REASON_CHARS = 2000
 
-#: Actions that take Agent use away and therefore stop the owner's work.
-ACCESS_ENDING_ACTIONS = frozenset({"revoke", "suspend", "delete"})
 #: Actions that give Agent use or administration, refused while an earlier
 #: revocation's cleanup is still open.
 ACCESS_GRANTING_ACTIONS = frozenset({"approve", "grant_admin"})
@@ -123,6 +118,9 @@ class AccountRecord:
     #: The email was proven by a link sent to it, or set by the operator, not
     #: merely accepted because email verification is off.
     email_proven: bool = False
+    #: ``<issuer> <subject>`` of the identity provider account it is linked to,
+    #: if any (``domain.sign_in_provider``).
+    provider_key: str | None = None
 
     @property
     def label(self) -> str:
@@ -162,6 +160,22 @@ def permissions_for(record: AccountRecord) -> list[str]:
 def may_sign_in(record: AccountRecord) -> bool:
     """Whether the account may hold a session: verified, and neither suspended nor deleted."""
     return record.identity_verified and record.status == "active"
+
+
+def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider"]) -> bool:
+    """Whether the account could still sign in once its phone, or its provider link, is gone.
+
+    A password signs in only with a login name or a verified email to give
+    with it. An owner may remove one way in only while another remains:
+    without one, nobody could sign in to the account again.
+    """
+    if record.has_password and (
+        record.login_name is not None or (record.email is not None and record.email_verified)
+    ):
+        return True
+    if without == "phone":
+        return record.provider_key is not None
+    return record.phone is not None
 
 
 def _refuse(message: str, code: str = "invalid_transition") -> AccountTransitionRefused:
@@ -292,7 +306,7 @@ def plan_admin_action(
 
     Args:
         record: The account as read under its row lock.
-        action: One of :data:`ADMIN_ACTIONS`.
+        action: One of :data:`AdminAction`.
         reason: The administrator's public reason; kept only for reject/revoke.
         actor_account_id: The acting administrator's own account, or ``None``
             for the deployment's infrastructure token.
@@ -366,10 +380,7 @@ def refuse_undone_by_admin_list(record: AccountRecord, action: str, listed: set[
 
 
 __all__ = [
-    "ACCESS_ENDING_ACTIONS",
     "ACCESS_GRANTING_ACTIONS",
-    "ADMIN_ACTIONS",
-    "ADMISSION_STATUSES",
     "MAX_PURPOSE_CHARS",
     "MAX_REASON_CHARS",
     "UNDONE_BY_ADMIN_LIST",
@@ -386,6 +397,7 @@ __all__ = [
     "SelfDeleteRefused",
     "WaitlistNotResubmittable",
     "deletion_edit",
+    "keeps_a_way_in",
     "may_sign_in",
     "permissions_for",
     "plan_admin_action",

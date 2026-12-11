@@ -27,7 +27,6 @@ const SOURCES = [
   'cli_compact_boundary',
   'codex_context_compaction',
   'codex_thread_compacted',
-  'pi_compaction_raw',
   'opencode_session_compacted',
   'turn_settings',
   'request_usage',
@@ -70,7 +69,7 @@ export function filterEvents<T extends { event: ContextEventApi }>(
 }
 
 /** An event row, with the reported compaction it shows when it is one. */
-export interface EventItem {
+interface EventItem {
   event: ContextEventApi;
   /** The view's record of the same compaction, with the requests observed around it. */
   compaction: ContextCompactionApi | null;
@@ -124,8 +123,8 @@ function after(a: ContextEventApi, b: ContextEventApi): boolean {
 /**
  * The events, each compaction joined to the view's record of it by evidence
  * identity (attempt and sequence, else stored event), and every reported
- * compaction the events do not carry (an older recording, or one past the
- * listed events) added once, in its place. Nothing is inferred from a drop.
+ * compaction the events do not carry, such as one past the listed events,
+ * added once, in its place. Nothing is inferred from a drop.
  */
 export function mergeCompactions(
   events: ContextEventApi[],

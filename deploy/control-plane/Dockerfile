@@ -16,23 +16,26 @@
 # Keep build inputs out of the runtime filesystem except for the explicit,
 # credential-free archive consumed by automatic Server setup. Its revision is
 # the same argument used by this image's OCI label below.
-FROM python:3.12-slim AS host-release
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS host-release
 ARG SOURCE_COMMIT=unknown
 COPY deploy/release/build_host_bundle.py /builder/build_host_bundle.py
 RUN --mount=type=bind,source=.,target=/source,ro \
     python /builder/build_host_bundle.py --root /source --source-commit "${SOURCE_COMMIT}" \
     --output /compute-host-release --allow-unknown
 
-FROM python:3.12-slim AS base
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # Build-time only for asyncpg/cryptography wheels that may need compiling on
-# architectures without one, plus git for the publish path's plumbing.
+# architectures without one, plus git for the publish path's plumbing and
+# pg_dump for Admin -> Database's backup download (Debian's client dumps any
+# server up to its own major version, the bundled 16 included).
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get install -y --no-install-recommends \
         git \
         openssh-client \
+        postgresql-client \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -80,7 +83,7 @@ RUN uv sync --frozen --no-dev --no-editable \
 # deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
 # built by hand says `unknown`, and a resolver refuses it.
 ARG SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="control"
 
@@ -92,5 +95,12 @@ EXPOSE 8000
 # address is `AGENT_TRUST_PROXY_HEADERS`, decided by the deployment that knows
 # whether a proxy it controls actually overwrites the header — baking it in
 # here would let any caller write the admin audit trail's client IP.
+#
+# The access log stays on. The edge logs only what a browser sends through it,
+# and only where the edge runs; the hosts reach this listener over their
+# tunnels and the web app's server over the Compose network, so this log is
+# the only record of their requests. Compose rotates it (`x-logging`). The
+# keep-alive timeout stays uvicorn's default, 5 s, above the edge's upstream
+# keepalive_timeout, so the edge always closes an idle connection first.
 CMD ["uvicorn", "cloud_agent.app:create_app", "--factory", \
      "--host", "0.0.0.0", "--port", "8000"]

@@ -13,8 +13,8 @@ changing a stored row. A row's id is deterministic, so a row sent twice is the
 same row.
 
 A row is content-free: no stderr, no URL, no command line, no environment. A
-program's stderr may hold its keys. See
-``docs/agents/specs/2026-11-04-sandbox-incidents.md``.
+program's stderr may hold its keys. See "Sandbox incidents" in
+``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

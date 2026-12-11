@@ -303,10 +303,7 @@ async def goal_after_terminal(
     And only the goal the round was created for, by the identity rule the round
     count uses (``j.goal_id = t.goal_id``). Replacing the objective withdraws
     the queued rounds, but one already running carries on under the old
-    identity, and its ending is no verdict on the goal that replaced it. An
-    active goal always has an identity, so a round that carries none -- left
-    from before identities, on a conversation that had no goal then -- pauses
-    nothing.
+    identity, and its ending is no verdict on the goal that replaced it.
 
     Unlike the owner-facing ``pause_goal``, this is not revision-fenced: a
     reaper has no revision to offer, and a revision it invented would be a

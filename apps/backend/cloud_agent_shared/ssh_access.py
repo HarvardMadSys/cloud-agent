@@ -6,7 +6,7 @@ each resident member may log in to with which key. The host remembers the
 newest state it was sent, so a late delivery cannot reopen what a newer one
 closed, and it writes keys only for the member whose turn a state starts, so
 every key in a member's sandbox is one its running turn masks. See
-``docs/agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md``.
+"SSH servers" in ``docs/developer/operations.md``.
 
 Every value here ends up in an nftables element, an OpenSSH configuration file
 or a ``known_hosts`` line, so each is validated to a shape that cannot carry a
@@ -28,8 +28,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from cloud_agent_shared.egress import PROTECTED_IPV4
 from cloud_agent_shared.secret_redaction import MASKED
-
-SSH_ACCESS_CAPABILITY = "ssh-access-v1"
 
 #: What an agent types after ``ssh``. No dot, so it never shadows a real host
 #: name such as ``github.com``.
@@ -254,7 +252,6 @@ __all__ = [
     "HOST_KEY_TYPES",
     "MAX_SLOT_ID",
     "SERVER_NAME",
-    "SSH_ACCESS_CAPABILITY",
     "USERNAME",
     "SshAccess",
     "SshAccessError",

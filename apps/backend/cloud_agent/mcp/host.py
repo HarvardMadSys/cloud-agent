@@ -5,9 +5,9 @@ the owner's credential on it and posted it upstream, because the *runtime* owned
 the protocol: the CLI spoke MCP, and the relay was a pipe with a filter in it.
 
 That only works while every server speaks the shape the CLI speaks. A generic
-connection can be a legacy SSE server, a stateless-era server that refuses
-``initialize``, a stdio program, or a server that answers a tool call with
-``InputRequiredResult`` and expects the caller to come back with the answers.
+connection can be a stateless-era server that refuses ``initialize``, a stdio
+program, or a server that answers a tool call with ``InputRequiredResult`` and
+expects the caller to come back with the answers.
 None of those are a pipe. So the platform speaks the protocol itself and
 presents one surface to the runtimes -- which is also what makes "all five
 coding agents" a statement about adapters rather than about five separate
@@ -34,7 +34,6 @@ import base64
 import contextlib
 import hashlib
 import json
-import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -48,11 +47,10 @@ from cloud_agent.mcp.models import (
     McpConnection,
     Transport,
 )
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
     TransportError,
-    connect_legacy_sse,
     connect_streamable,
 )
 
@@ -66,6 +64,11 @@ MAX_CONTENT_BLOCKS = 64
 SESSION_CLOSE_TIMEOUT_S = 2.0
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
+#: The longest one discovery may take, connecting included, whatever the
+#: per-request timeout allows. A catalogue is many requests across four
+#: surfaces, each bounded by the connection's own timeout, and a server that
+#: answered each just in time could otherwise hold a test open for hours.
+DISCOVERY_TIMEOUT_S = 240.0
 _CLEANUP_CONCURRENCY = 8
 
 #: Content types the platform can carry through unchanged.
@@ -226,9 +229,6 @@ class Session:
     transport: Any
     handshake: protocol.Handshake
     snapshot: CapabilitySnapshot | None = None
-    #: The legacy stream reader, when the transport has one, so it can be
-    #: cancelled on close instead of leaking a task per reconnection.
-    stream_task: Any = None
     #: Server requests that arrived with no handler, kept so a caller can see
     #: them rather than have them silently dropped.
     pending_questions: list[dict[str, Any]] = field(default_factory=list)
@@ -245,11 +245,7 @@ class Session:
     @property
     def reusable(self) -> bool:
         """Whether a later call can still use this transport."""
-        return (
-            not self._closed
-            and not self._retired
-            and (self.stream_task is None or not self.stream_task.done())
-        )
+        return not self._closed and not self._retired
 
     async def aclose(self) -> None:
         """Finish bounded cleanup even when the disconnecting caller is cancelled."""
@@ -265,19 +261,12 @@ class Session:
     async def _cleanup(self) -> None:
         """Bound graceful termination separately from releasing local resources."""
         self._closed = True
-        try:
-            for method in ("terminate", "aclose"):
-                operation = getattr(self.transport, method, None)
-                if operation is not None:
-                    with contextlib.suppress(Exception, asyncio.CancelledError):
-                        async with asyncio.timeout(SESSION_CLOSE_TIMEOUT_S):
-                            await operation()
-        finally:
-            if self.stream_task is not None:
-                self.stream_task.cancel()
+        for method in ("terminate", "aclose"):
+            operation = getattr(self.transport, method, None)
+            if operation is not None:
                 with contextlib.suppress(Exception, asyncio.CancelledError):
                     async with asyncio.timeout(SESSION_CLOSE_TIMEOUT_S):
-                        await self.stream_task
+                        await operation()
 
     async def retire(self) -> None:
         """Stop reuse after rotation while letting already dispatched calls finish."""
@@ -370,7 +359,8 @@ class McpHost:
     Stateless between calls except for the sessions it holds: a caller asks for
     a session by key, and gets the same one back while the key still matches.
     That is what keeps a stateless-era server's ``subscriptions/listen`` stream
-    -- or a legacy server's GET stream -- from being reopened on every call.
+    -- or a handshake-era server's GET stream -- from being reopened on every
+    call.
     """
 
     def __init__(
@@ -390,7 +380,7 @@ class McpHost:
         closed. The record is not the session: the socket cannot be handed back
         by a table, and no attempt is made to pretend otherwise.
         """
-        self._policy = policy or EgressPolicy()
+        self._policy = policy or protected_policy()
         self._limits = limits or HostLimits()
         self._store = store
         self._sessions: dict[str, Session] = {}
@@ -417,6 +407,10 @@ class McpHost:
     def session(self, key: SessionKey) -> Session | None:
         """The live session for one member, if any."""
         return self._sessions.get(key.handle())
+
+    def session_keys(self) -> list[SessionKey]:
+        """The key of every session open now."""
+        return [session.key for session in self._sessions.values()]
 
     def forget(self, key: SessionKey) -> None:
         """Drop a session record without closing it, for a superseded owner."""
@@ -471,10 +465,8 @@ class McpHost:
                 # session; only routine credential refresh drains in-flight calls.
                 await existing.aclose()
         await self._reap_superseded(key)
-        transport, handshake, stream_task = await self._connect(connection, secret=secret)
-        session = Session(
-            key=key, transport=transport, handshake=handshake, stream_task=stream_task
-        )
+        transport, handshake = await self._connect(connection, secret=secret)
+        session = Session(key=key, transport=transport, handshake=handshake)
         if self._closed:
             await session.aclose()
             raise HostError("the MCP host is shutting down")
@@ -653,7 +645,7 @@ class McpHost:
 
     async def _connect(
         self, connection: McpConnection, *, secret: str | None
-    ) -> tuple[Any, protocol.Handshake, Any]:
+    ) -> tuple[Any, protocol.Handshake]:
         """Build and connect the transport one connection's config implies."""
         config = connection.config
         if config.transport is Transport.STDIO:
@@ -675,11 +667,7 @@ class McpHost:
             allow_plain_http=self._policy.allow_plain_http,
         )
         try:
-            if config.transport is Transport.HTTP_SSE:
-                legacy_transport, handshake, task = await connect_legacy_sse(remote)
-                return legacy_transport, handshake, task
-            transport, handshake = await connect_streamable(remote)
-            return transport, handshake, None
+            return await connect_streamable(remote)
         except TransportError as exc:
             raise HostError(str(exc), kind=exc.kind) from exc
         except (JsonRpcError, protocol.ProtocolError) as exc:
@@ -697,16 +685,33 @@ class McpHost:
         key: SessionKey,
         capability_revision: int,
     ) -> tuple[Session, CapabilitySnapshot]:
-        """Open a session if needed and read everything the server offers."""
-        session = await self.open(connection, secret=secret, key=key)
-        async with session.using():
-            snapshot = await protocol.discover(
-                session.transport,
-                session.handshake,
-                connection_id=connection.connection_id,
-                config_revision=connection.config_revision,
-                capability_revision=capability_revision,
-            )
+        """Open a session if needed and read everything the server offers.
+
+        Connecting and reading share one deadline, :data:`DISCOVERY_TIMEOUT_S`.
+        A session cut off by it is closed rather than kept: a request was
+        abandoned mid-flight, and nothing says what state that left it in.
+        """
+        deadline = asyncio.timeout(DISCOVERY_TIMEOUT_S)
+        try:
+            async with deadline:
+                session = await self.open(connection, secret=secret, key=key)
+                async with session.using():
+                    snapshot = await protocol.discover(
+                        session.transport,
+                        session.handshake,
+                        connection_id=connection.connection_id,
+                        config_revision=connection.config_revision,
+                        capability_revision=capability_revision,
+                    )
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            await self.close(key)
+            raise HostError(
+                f"the server did not finish listing what it offers within "
+                f"{DISCOVERY_TIMEOUT_S:g} seconds",
+                kind="unreachable",
+            ) from exc
         session.snapshot = snapshot
         return session, snapshot
 
@@ -1029,11 +1034,6 @@ def decode_arguments(payload: str) -> dict[str, Any]:
     return document if isinstance(document, dict) else {}
 
 
-def new_invocation_id() -> str:
-    """A fresh identifier for a held call."""
-    return uuid.uuid4().hex
-
-
 __all__ = [
     "MAX_CONTENT_BLOCKS",
     "MAX_CONTENT_BYTES",
@@ -1049,5 +1049,4 @@ __all__ = [
     "arguments_digest",
     "decode_arguments",
     "encode_arguments",
-    "new_invocation_id",
 ]

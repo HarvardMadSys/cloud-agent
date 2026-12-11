@@ -9,6 +9,30 @@ import { EventList, EventRow } from './ChatMessages';
 import type { AgentEvent } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
+// What a rendering draws, counted where rows render: replies and opened
+// reasoning through Markdown, tool chips through their summary.
+const drawn = vi.hoisted(() => ({ markdown: [] as string[], summarized: new Set<unknown>() }));
+vi.mock('@/components/ui/Markdown', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/components/ui/Markdown')>();
+  return {
+    ...original,
+    Markdown: (props: Parameters<typeof original.Markdown>[0]) => {
+      drawn.markdown.push(props.text);
+      return original.Markdown(props);
+    },
+  };
+});
+vi.mock('./toolSummary', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./toolSummary')>();
+  return {
+    ...original,
+    toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
+      drawn.summarized.add(args[0]);
+      return original.toolSummary(...args);
+    },
+  };
+});
+
 afterEach(cleanup);
 
 function toolsFixture(count = 300) {
@@ -69,7 +93,10 @@ describe('transcript disclosure rendering work', () => {
   it('does not serialize or mount closed tool details while the surrounding draft changes', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     render(<Conversation events={events} presentation="standard" />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(events.length);
+    // The run shows its latest two chips and folds the rest into one chip,
+    // while every call keeps its reading anchor.
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
     const show = screen.getByRole('button', { name: 'Show tool calls' });
     const detailsId = show.getAttribute('aria-controls')!;
     expect(document.getElementById(detailsId)).toHaveAttribute('hidden');
@@ -124,6 +151,7 @@ describe('transcript disclosure rendering work', () => {
     fireEvent.click(showProcess);
     const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
     reasoning.open = true;
+    fireEvent(reasoning, new Event('toggle'));
     fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
     expect(serialize).toHaveBeenCalledTimes(events.length);
     expect(within(reasoning).getByText('each file')).toBeVisible();
@@ -197,5 +225,111 @@ describe('transcript disclosure rendering work', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: inspect-file-0' }));
     expect(firstInspect).toHaveBeenCalledTimes(1);
     expect(latestInspect).toHaveBeenCalledWith(latest, 'conversation');
+  });
+
+  it('draws again only the rows a streamed event changed', () => {
+    const inspect = vi.fn();
+    const rows: AgentEvent[] = Array.from({ length: 60 }, (_, index): AgentEvent[] => [
+      { kind: 'message', text: `Reply ${index}`, attemptNo: 1, sourceEventId: index * 3 + 1 },
+      { kind: 'thinking', text: `Thought ${index}`, attemptNo: 1, sourceEventId: index * 3 + 2 },
+      {
+        kind: 'tool_use',
+        tool: 'Bash',
+        detail: `ls ${index}`,
+        resultState: 'received',
+        output: ['ok'],
+        attemptNo: 1,
+        sourceEventId: index * 3 + 3,
+      },
+    ]).flat();
+    // As the job page draws its turn: a new row function on every render.
+    const list = (events: AgentEvent[]) => (
+      <EventList
+        events={events}
+        jobId="job"
+        presentation="standard"
+        onInspectEvent={inspect}
+        renderEvent={(event, _index, blockKey) => (
+          <EventRow
+            event={event}
+            blockKey={blockKey}
+            jobId="job"
+            presentation="standard"
+            onInspectEvent={inspect}
+          />
+        )}
+      />
+    );
+    const view = render(list(rows));
+    drawn.markdown = [];
+    drawn.summarized.clear();
+
+    // The last call's result arrives, and a reply follows it.
+    const last = rows.length - 1;
+    const answered = { ...rows[last], output: ['ok', 'done'] } as AgentEvent;
+    const reply: AgentEvent = {
+      kind: 'message',
+      text: 'Reply 60',
+      attemptNo: 1,
+      sourceEventId: 999,
+    };
+    view.rerender(list([...rows.slice(0, last), answered, reply]));
+
+    expect(drawn.markdown).toEqual(['Reply 60']);
+    expect([...drawn.summarized]).toEqual([answered]);
+    expect(screen.getByText('Reply 60')).toBeVisible();
+    expect(screen.getAllByRole('listitem')).toHaveLength(60);
+  });
+  it('draws again only the subagent whose call a streamed event changed', () => {
+    const start = (id: string, description: string, sourceEventId: number): AgentEvent => ({
+      kind: 'tool_use',
+      tool: 'Agent',
+      id,
+      detail: description,
+      input: { description, prompt: description },
+      resultState: 'waiting',
+      sourceEventId,
+    });
+    const read = (parentToolUseId: string, sourceEventId: number): AgentEvent => ({
+      kind: 'tool_use',
+      tool: 'Read',
+      detail: `${parentToolUseId} ${sourceEventId}`,
+      input: { file_path: `${parentToolUseId}-${sourceEventId}.ts` },
+      resultState: 'waiting',
+      parentToolUseId,
+      sourceEventId,
+    });
+    const rows = [
+      start('be', 'Review the backend', 1),
+      start('fe', 'Review the frontend', 2),
+      ...[3, 5, 7].map((id) => read('be', id)),
+      ...[4, 6, 8].map((id) => read('fe', id)),
+    ];
+    const list = (events: AgentEvent[]) => (
+      <EventList
+        events={events}
+        jobId="job"
+        presentation="standard"
+        showActivityDetails={false}
+        renderEvent={renderEvent}
+      />
+    );
+    const view = render(list(rows));
+    drawn.summarized.clear();
+
+    // The frontend subagent's latest call returns.
+    const last = rows.length - 1;
+    const answered = { ...rows[last], resultState: 'received', output: ['ok'] } as AgentEvent;
+    view.rerender(list([...rows.slice(0, last), answered]));
+
+    // The frontend subagent's run draws again; the backend's is left as it was.
+    const backend = rows.filter(
+      (event) => event.kind === 'tool_use' && (event.id === 'be' || event.parentToolUseId === 'be'),
+    );
+    expect(drawn.summarized.has(answered)).toBe(true);
+    expect([...drawn.summarized].filter((event) => backend.includes(event as AgentEvent))).toEqual(
+      [],
+    );
+    expect(screen.getByTitle('Read: fe-8.ts · Result received')).toBeInTheDocument();
   });
 });

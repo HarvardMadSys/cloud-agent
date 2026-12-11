@@ -90,9 +90,39 @@ async def _emails(owners: Any, user_ids: Iterable[str]) -> dict[str, str | None]
     return dict(await asyncio.gather(*(one(user_id) for user_id in unique)))
 
 
-def _display_name(first_name: str, last_name: str, email: str | None) -> str:
+async def _account_names(owners: Any, emails: dict[str, str | None]) -> dict[str, str]:
+    """Read the account's own name for each person who has no email.
+
+    An account that signs in with a username has no email to show, and without
+    this a roster names it by its id. One whose email could not be read is not
+    asked again, and a name that cannot be read is left out.
+    """
+    limit = asyncio.Semaphore(_EMAIL_CONCURRENCY)
+
+    async def one(user_id: str) -> tuple[str, str]:
+        async with limit:
+            try:
+                return user_id, await owners.user_name(user_id)
+            except OwnerDirectoryError:
+                return user_id, ""
+
+    without_email = [user_id for user_id, email in emails.items() if email == ""]
+    return dict(await asyncio.gather(*(one(user_id) for user_id in without_email)))
+
+
+async def _identities(
+    owners: Any, user_ids: Iterable[str]
+) -> tuple[dict[str, str | None], dict[str, str]]:
+    """Emails for display, and account names for the people who have none."""
+    emails = await _emails(owners, user_ids)
+    return emails, await _account_names(owners, emails)
+
+
+def _display_name(
+    first_name: str, last_name: str, email: str | None, account_name: str = ""
+) -> str:
     name = " ".join(part for part in (first_name, last_name) if part)
-    return name or email or ""
+    return name or email or account_name
 
 
 async def _require_admitted(owners: Any, user_id: str, *, message: str, code: str) -> None:
@@ -104,11 +134,16 @@ async def member_responses(
     owners: Any, actor: str, members: list[MemberRecord]
 ) -> list[TeamMemberResponse]:
     """Attach display names, emails and companions to the roster."""
-    emails = await _emails(owners, (member.user_id for member in members))
+    emails, names = await _identities(owners, (member.user_id for member in members))
     return [
         TeamMemberResponse(
             user_id=member.user_id,
-            display_name=_display_name(member.first_name, member.last_name, emails[member.user_id]),
+            display_name=_display_name(
+                member.first_name,
+                member.last_name,
+                emails[member.user_id],
+                names.get(member.user_id, ""),
+            ),
             email=emails[member.user_id],
             avatar_data_url=generate_user_avatar(member.user_id).data_url,
             role=member.role,
@@ -123,13 +158,16 @@ async def applicant_responses(
     owners: Any, applicants: list[ApplicantRecord]
 ) -> list[JoinRequestResponse]:
     """Show each applicant the way the owner needs to recognize them."""
-    emails = await _emails(owners, (applicant.user_id for applicant in applicants))
+    emails, names = await _identities(owners, (applicant.user_id for applicant in applicants))
     return [
         JoinRequestResponse(
             id=applicant.id,
             user_id=applicant.user_id,
             display_name=_display_name(
-                applicant.first_name, applicant.last_name, emails[applicant.user_id]
+                applicant.first_name,
+                applicant.last_name,
+                emails[applicant.user_id],
+                names.get(applicant.user_id, ""),
             ),
             email=emails[applicant.user_id],
             avatar_data_url=generate_user_avatar(applicant.user_id).data_url,
@@ -150,7 +188,7 @@ async def own_request_responses(
         for request in requests
         if not (request.inviter_first_name or request.inviter_last_name)
     )
-    emails = await _emails(owners, unnamed)
+    emails, names = await _identities(owners, unnamed)
     return [
         OwnJoinRequestResponse(
             id=request.id,
@@ -160,6 +198,7 @@ async def own_request_responses(
                 request.inviter_first_name,
                 request.inviter_last_name,
                 emails.get(request.inviter_user_id),
+                names.get(request.inviter_user_id, ""),
             ),
             state=request.state,
             created_at=request.created_at,
@@ -256,23 +295,31 @@ async def transfer_ownership(
 
 
 def _person(
-    user_id: str, first_name: str, last_name: str, emails: dict[str, str | None]
+    user_id: str,
+    first_name: str,
+    last_name: str,
+    emails: dict[str, str | None],
+    names: dict[str, str],
 ) -> TeamPerson:
     email = emails.get(user_id)
     return TeamPerson(
         user_id=user_id,
-        display_name=_display_name(first_name, last_name, email),
+        display_name=_display_name(first_name, last_name, email, names.get(user_id, "")),
         email=email,
         avatar_data_url=generate_user_avatar(user_id).data_url,
     )
 
 
-def _summary(team: AdminTeamRecord, emails: dict[str, str | None]) -> AdminTeamSummary:
+def _summary(
+    team: AdminTeamRecord, emails: dict[str, str | None], names: dict[str, str]
+) -> AdminTeamSummary:
     return AdminTeamSummary(
         id=team.id,
         name=team.name,
         state=team.state,
-        owner=_person(team.owner_user_id, team.owner_first_name, team.owner_last_name, emails),
+        owner=_person(
+            team.owner_user_id, team.owner_first_name, team.owner_last_name, emails, names
+        ),
         member_count=team.member_count,
         admin_count=team.admin_count,
         pending_request_count=team.pending_request_count,
@@ -283,8 +330,8 @@ def _summary(team: AdminTeamRecord, emails: dict[str, str | None]) -> AdminTeamS
 
 async def admin_team_summaries(owners: Any, teams: list[AdminTeamRecord]) -> list[AdminTeamSummary]:
     """Name each team's owner; an email that cannot be read is left out."""
-    emails = await _emails(owners, (team.owner_user_id for team in teams))
-    return [_summary(team, emails) for team in teams]
+    emails, names = await _identities(owners, (team.owner_user_id for team in teams))
+    return [_summary(team, emails, names) for team in teams]
 
 
 async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDetailResponse:
@@ -293,7 +340,7 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
     Asks the directory about the people listed only, which the store bounds:
     departures past the latest few are counted, not named.
     """
-    emails = await _emails(
+    emails, names = await _identities(
         owners,
         [
             detail.team.owner_user_id,
@@ -302,10 +349,12 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
         ],
     )
     return AdminTeamDetailResponse(
-        team=_summary(detail.team, emails),
+        team=_summary(detail.team, emails, names),
         members=[
             AdminTeamMember(
-                **_person(member.user_id, member.first_name, member.last_name, emails).model_dump(),
+                **_person(
+                    member.user_id, member.first_name, member.last_name, emails, names
+                ).model_dump(),
                 role=member.role,
                 state=member.state,
                 joined_at=member.joined_at,
@@ -316,7 +365,7 @@ async def admin_team_detail(owners: Any, detail: AdminTeamDetail) -> AdminTeamDe
         join_requests=[
             JoinRequestResponse(
                 **_person(
-                    request.user_id, request.first_name, request.last_name, emails
+                    request.user_id, request.first_name, request.last_name, emails, names
                 ).model_dump(),
                 id=request.id,
                 state=request.state,
@@ -334,7 +383,7 @@ async def admin_audit_events(
     owners: Any, events: list[AdminAuditRecord]
 ) -> list[AdminTeamAuditEvent]:
     """Name each event's actor and target the way the roster names them."""
-    emails = await _emails(
+    emails, names = await _identities(
         owners,
         [
             *(event.actor_user_id for event in events),
@@ -346,11 +395,15 @@ async def admin_audit_events(
             id=event.id,
             action=event.action,  # type: ignore[arg-type]
             actor=_person(
-                event.actor_user_id, event.actor_first_name, event.actor_last_name, emails
+                event.actor_user_id, event.actor_first_name, event.actor_last_name, emails, names
             ),
             target_user=(
                 _person(
-                    event.target_user_id, event.target_first_name, event.target_last_name, emails
+                    event.target_user_id,
+                    event.target_first_name,
+                    event.target_last_name,
+                    emails,
+                    names,
                 )
                 if event.target_user_id
                 else None

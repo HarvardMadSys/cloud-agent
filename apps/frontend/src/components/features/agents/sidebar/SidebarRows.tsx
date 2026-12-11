@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { useEffect, useState, type HTMLAttributes } from 'react';
 import { useT } from '@/components/providers';
 import { projectLabel, projectTitle } from './conversations';
-import { CONVERSATION_STATE_KEYS, getConversationState } from './conversationState';
+import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { activityLabel } from './relativeTime';
 import type { ConversationReader } from './sidebarReadQueue';
 import { useConversationList, type SidebarConversation } from './useConversationList';
@@ -39,9 +39,14 @@ function DropIndicator({ position }: { position?: 'before' | 'after' }) {
     />
   ) : null;
 }
-/** Mouse actions reveal on hover; touch actions stay visible and easy to reach. */
+/**
+ * Mouse actions reveal on hover; touch actions stay visible and easy to reach.
+ * A disabled action is dimmed only where it shows: a bare `disabled:opacity-60`
+ * outranks `opacity-0`, and drew a hidden action over the row's title and time
+ * (an archived row's Archive, or all three while a delete is being confirmed).
+ */
 const ROW_ACTION =
-  'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100';
+  'ui-focus-ring absolute top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-foreground focus:opacity-100 disabled:cursor-wait group-hover:disabled:opacity-60 group-focus-within:disabled:opacity-60 max-md:h-11 max-md:w-11 max-md:opacity-100 max-md:disabled:opacity-60 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:disabled:opacity-60';
 /**
  * At rest an unpinned desktop row gives the timestamp its own flex item, so
  * only reserve space for actions on hover or focus. Keep the narrower padding
@@ -91,7 +96,7 @@ export function TaskRow({
   const t = useT();
   const { key, job, jobIds } = row;
   const isActive = key === activeKey;
-  const conversationState = getConversationState(job);
+  const { conversationState } = job;
   const inProgress = conversationState === 'running' || conversationState === 'queued';
   const stateLabel = t(CONVERSATION_STATE_KEYS[conversationState]);
   const review = useSessionReview(job);
@@ -108,6 +113,10 @@ export function TaskRow({
       <DropIndicator position={reorderProps?.['data-drop-position']} />
       <Link
         href={`/${job.id}`}
+        // No prefetch. Every route is dynamic and none has a `loading.tsx`, so
+        // it would fetch only the route tree: no data and none of the page's
+        // JavaScript, for a request to the web server per row in view.
+        prefetch={false}
         onClick={() => onRead(row)}
         aria-label={
           flat
@@ -187,7 +196,7 @@ export function TaskRow({
         onClick={() => onSetPinned(key, job.id, job.repo, !job.pinnedAt)}
         className={`${ROW_ACTION} right-[60px] max-md:right-[92px] [@media(pointer:coarse)]:right-[92px] ${
           job.pinnedAt
-            ? 'opacity-100'
+            ? 'opacity-100 disabled:opacity-60'
             : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
         } ${pinning === key ? 'motion-safe:animate-pulse' : ''}`}
       >

@@ -58,9 +58,9 @@ class MemberLaunch:
 
         A version an admin updated to after the image was built is copied in
         the first time; one the image has is not. The MCP helpers are
-        refreshed from the host when resuming a retained container, so an
-        older image's wrappers' replacements arrive without replacing its
-        session state.
+        refreshed from the host when resuming a retained container, so this
+        host's wrappers replace the ones its image shipped without replacing
+        its session state.
         """
         if runtime.runtime_version:
             context.manager.ensure_downloaded_runtime(

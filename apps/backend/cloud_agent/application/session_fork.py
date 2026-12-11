@@ -51,7 +51,9 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from cloud_agent.ports import (
@@ -226,9 +228,7 @@ async def materialize_session_fork(
             source_job["user_id"], source_job["environment_binding_id"]
         )
         if environment.required:
-            # The forked launch needs no snapshot fields; an older broker
-            # would refuse them.
-            launch_common["environment"] = environment_payload(environment, ())
+            launch_common["environment"] = environment_payload(environment)
             await sandbox_manager.prepare_environment(source_thread_id, environment)
     coordinator_token = secrets.token_urlsafe(32)
     claimed = await job_store.session_fork.claim_session_fork_materialization(
@@ -332,9 +332,9 @@ _PREPARE_REFUSALS: dict[str, tuple[str, str]] = {
         "historical_snapshot_unavailable",
         "Native Fork requires a successfully completed assistant turn.",
     ),
-    "not_shared_live": (
+    "no_sandbox_group": (
         "native_fork_unavailable",
-        "This chat does not use a shared-native sandbox.",
+        "This chat has no sandbox to fork.",
     ),
     "native_fork_unavailable": (
         "native_fork_unavailable",
@@ -385,6 +385,16 @@ def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
     Raises:
         Refused: a conflict naming the first rule the anchor fails.
     """
+    if not runtime_forks(str(job.get("runtime") or "")):
+        raise Refused("conflict", "fork_unsupported", "This chat's agent cannot be forked.")
+    if is_subscription_source(job.get("model_connection_id")):
+        # A Fork child is a new chat, which needs its own sign-in before its
+        # CLI can start, and a Fork starts the child's at once.
+        raise Refused(
+            "conflict",
+            "fork_unsupported",
+            "A turn on your own subscription cannot be forked yet.",
+        )
     if job["state"] not in TERMINAL_STATES:
         raise Refused(
             "conflict",
@@ -402,16 +412,6 @@ def refuse_ineligible_anchor(job: dict[str, Any]) -> None:
             "conflict",
             "native_context_unavailable",
             "This historical chat has no shared native-session sandbox.",
-        )
-    sandbox = job.get("thread_sandbox") or {}
-    if sandbox.get("shared_live") is not True:
-        raise Refused(
-            "conflict",
-            "native_fork_unavailable",
-            (
-                "This historical retained chat predates shared native-session "
-                "forks. Start a new chat to use same-workspace Fork."
-            ),
         )
 
 

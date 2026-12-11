@@ -1,4 +1,4 @@
-import type { AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { latestJob } from '../conversationJob';
 
@@ -11,7 +11,7 @@ export function mergeThreadHistory(
   if (held?.thread_id !== page.thread_id) return page;
   const jobs = new Map(held.jobs.map((job) => [job.id, job]));
   for (const job of page.jobs) {
-    if ((jobs.get(job.id)?.revision ?? 0) <= (job.revision ?? 0)) jobs.set(job.id, job);
+    if ((jobs.get(job.id)?.revision ?? 0) <= job.revision) jobs.set(job.id, job);
   }
   const messages = new Map(held.messages.map((message) => [message.id, message]));
   for (const message of page.messages) {
@@ -19,10 +19,8 @@ export function mergeThreadHistory(
     if (!previous || previous.content.length <= message.content.length)
       messages.set(message.id, message);
   }
-  const orderedJobs = [...jobs.values()].sort(
-    (left, right) => (left.turn_no ?? 1) - (right.turn_no ?? 1),
-  );
-  const turns = new Map(orderedJobs.map((job) => [job.id, job.turn_no ?? 1]));
+  const orderedJobs = [...jobs.values()].sort((left, right) => left.turn_no - right.turn_no);
+  const turns = new Map(orderedJobs.map((job) => [job.id, job.turn_no]));
   const phase = (message: AgentThreadApi['messages'][number]) =>
     message.role === 'user' && !message.mid_turn ? 0 : 1;
   return {
@@ -51,7 +49,7 @@ async function withCurrent(reads: AgentReadScope, snapshot: AgentThreadApi | nul
   return {
     ...snapshot,
     jobs: [...snapshot.jobs.filter((job) => job.id !== currentId), current].sort(
-      (a, b) => (a.turn_no ?? 1) - (b.turn_no ?? 1),
+      (a, b) => a.turn_no - b.turn_no,
     ),
   };
 }
@@ -130,13 +128,58 @@ export function createThreadHistoryReader(reads: AgentReadScope) {
   };
 }
 
-/** Replay the two mutable turns to cover IDs allocated before their writes commit. */
-export function resumeAfter(held: readonly AgentThreadEventApi[]): number {
+/** A conversation's event log as of its last complete read. */
+export interface HeldThreadLog {
+  threadId: string;
+  reads: AgentReadScope;
+  events: AgentThreadEventApi[];
+  /** Where the next read of the conversation's events resumes (`resumeAfter`). */
+  after: number;
+}
+
+/** How far a turn had got: 2 once it had ended, 1 once a host had claimed it, 0 otherwise. */
+function progress(state: string): number {
+  if (state === 'succeeded' || state === 'failed' || state === 'cancelled') return 2;
+  return state === 'running' ? 1 : 0;
+}
+
+/**
+ * Where the next read of a conversation's events resumes after the log `held`,
+ * given `rows`: its turns as read before the log's events were.
+ *
+ * An id is drawn when an event is written and seen when it commits, so an
+ * earlier id can still be committing when a later one is read. A turn that had
+ * ended is past that: every writer of an attempt's events locks the running
+ * attempt until it commits, and the attempt ends under that lock in the
+ * transaction that moves its turn on, so all of a turn's events are stored
+ * before it ends. A conversation runs one turn at a time, so a later turn's
+ * events come after them. The newest turn the log holds decides what to read
+ * again: none once it had ended, it alone once it had been claimed (every turn
+ * before it had ended), and otherwise it and the turn before it, which may have
+ * ended during that read.
+ */
+export function resumeAfter(
+  held: readonly AgentThreadEventApi[],
+  rows: readonly AgentJobApi[],
+): number {
+  let newest: AgentThreadEventApi | undefined;
+  let last = 0;
+  for (const event of held) {
+    if (!newest || event.turn_no > newest.turn_no) newest = event;
+    last = Math.max(last, event.id);
+  }
+  if (!newest) return 0;
+  const jobId = newest.job_id;
+  const reached = Math.max(
+    0,
+    ...rows.filter((row) => row.id === jobId).map((row) => progress(row.state)),
+  );
+  if (reached === 2) return last;
   const turns = [...new Set(held.map((event) => event.turn_no))].sort((a, b) => b - a);
-  const from = turns[1] ?? turns[0];
+  const from = reached === 1 ? turns[0] : (turns[1] ?? turns[0]);
   let first = Infinity;
   for (const event of held) {
     if (event.turn_no >= from && event.id < first) first = event.id;
   }
-  return Number.isFinite(first) ? first - 1 : 0;
+  return first - 1;
 }

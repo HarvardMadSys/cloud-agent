@@ -64,8 +64,6 @@ class GitHubRelayFacet(LaunchFacet):
                     "GIT_COMMITTER_EMAIL": self.author_email,
                 }
             )
-        if self.coauthor:
-            env["FREEINFERENCE_GIT_COAUTHOR"] = self.coauthor
         if not self.credential:
             return env
         env.update(

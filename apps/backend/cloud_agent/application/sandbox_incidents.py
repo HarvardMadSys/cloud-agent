@@ -5,7 +5,7 @@ A host reports what went wrong in its sandboxes with each heartbeat
 shows the ones that break a turn in the running turns they concern, and turns
 what a chat has not been told into the note its next prompt carries. The
 browser note is here too: it is the same kind of statement about the sandbox
-the agent runs in. See ``docs/agents/specs/2026-11-04-sandbox-incidents.md``.
+the agent runs in. See "Sandbox incidents" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from cloud_agent_shared.sandbox_incidents import (
     SandboxIncident,
     base_kind,
 )
-from cloud_agent_shared.shared_protocol import SANDBOX_BROWSER_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -163,20 +162,18 @@ class SandboxNotes:
         )
 
 
-async def sandbox_notes(
-    store: SandboxIncidentRepository, claim: Mapping[str, Any], capabilities: Sequence[str]
-) -> SandboxNotes:
+async def sandbox_notes(store: SandboxIncidentRepository, claim: Mapping[str, Any]) -> SandboxNotes:
     """What this claim tells the agent about its sandbox; marks what it told.
 
-    The browser note at a chat's first turn on a host whose image has the
-    browser. The incidents the chat has not been told, at any turn: the mark
-    moves the chat's cursor only once this attempt's ``turn_started`` event is
-    stored, which the runner writes once the prompt was dispatched, so a
-    claim whose prompt never went out tells them again.
+    The browser note at a chat's first turn. The incidents the chat has not
+    been told, at any turn: the mark moves the chat's cursor only once this
+    attempt's ``turn_started`` event is stored, which the runner writes once
+    the prompt was dispatched, so a claim whose prompt never went out tells
+    them again.
     """
     thread_id = str(claim["thread_id"])
     attempt_id = int(claim["attempt_id"])
-    browser = int(claim.get("turn_no") or 1) <= 1 and SANDBOX_BROWSER_CAPABILITY in capabilities
+    browser = int(claim.get("turn_no") or 1) <= 1
     try:
         untold = await store.untold_incidents(thread_id=thread_id, kinds=_TOLD_KINDS, limit=50)
         if untold is None:
@@ -204,7 +201,6 @@ async def sandbox_notes(
 
 __all__ = [
     "BROWSER_NOTE",
-    "SANDBOX_BROWSER_CAPABILITY",
     "SandboxNotes",
     "incident_line",
     "record_heartbeat_incidents",

@@ -10,11 +10,19 @@ tested directly rather than through a server.
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
-from cloud_agent.mcp.models import ExecutionLocation, LaunchSpec, Transport
+from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
+    ExecutionLocation,
+    InvalidEnvironmentName,
+    LaunchSpec,
+    Transport,
+)
 
 
 class TestNetPolicy:
@@ -68,60 +76,11 @@ class TestNetPolicy:
         assert httpx.URL(endpoint.origin).host == endpoint.host
         assert net_policy.dial_host(endpoint.host) == endpoint.host
 
-    @pytest.mark.parametrize(
-        ("base", "other", "expected"),
-        [
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:443/messages?session=1#tools",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:443/mcp",
-                "https://[2606:4700:4700::1111]/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]:8443/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                True,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1111]:8443/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "https://[2606:4700:4700::1001]/messages",
-                False,
-            ),
-            (
-                "https://[2606:4700:4700::1111]/mcp",
-                "http://[2606:4700:4700::1111]/messages",
-                False,
-            ),
-        ],
-    )
-    def test_ipv6_same_origin_uses_scheme_host_and_effective_port(
-        self, base: str, other: str, expected: bool
-    ) -> None:
-        """Default ports match, while a different host, scheme or port does not."""
-        assert net_policy.normalize_url(base).same_origin(other) is expected
-
     @pytest.mark.parametrize("port", ["", ":443", ":8443"])
-    def test_ipv6_redirects_and_resources_accept_the_same_authority(self, port: str) -> None:
-        """Credential origin and resource checks use valid bracketed authorities."""
+    def test_ipv6_resources_accept_the_same_authority(self, port: str) -> None:
+        """Resource checks use valid bracketed authorities."""
         endpoint = net_policy.normalize_url(f"https://[2606:4700:4700::1111]{port}/mcp")
         target = f"{endpoint.origin}/mcp/messages?session=1"
-        redirect = net_policy.validate_redirect(
-            endpoint,
-            target,
-            net_policy.EgressPolicy(),
-            hops=1,
-            credential_origin=endpoint.origin,
-        )
-        assert httpx.URL(redirect.url).host == endpoint.host
         assert net_policy.resource_covers(endpoint.url, target)
 
     @pytest.mark.parametrize(
@@ -309,18 +268,6 @@ class TestNetPolicy:
         policy = net_policy.EgressPolicy(allowed_hosts=frozenset({"bridge.internal"}))
         assert net_policy.check_addresses("bridge.internal", ["10.0.0.5"], policy) == ("10.0.0.5",)
 
-    def test_credential_headers_cannot_be_overridden_into_a_redirect(self) -> None:
-        """A redirect leaving the credential's origin is refused, not followed."""
-        endpoint = net_policy.normalize_url("https://mcp.example.com/mcp")
-        with pytest.raises(net_policy.EndpointRejected):
-            net_policy.validate_redirect(
-                endpoint,
-                "https://evil.example.net/mcp",
-                net_policy.EgressPolicy(),
-                hops=1,
-                credential_origin=endpoint.origin,
-            )
-
     def test_strips_control_headers_a_connection_may_not_set(self) -> None:
         """Host, Cookie and forwarding headers are ours, not a user's."""
         cleaned = net_policy.sanitize_headers(
@@ -434,7 +381,6 @@ class TestConfigImport:
             """
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
 
     def test_one_bad_entry_does_not_lose_the_others(self) -> None:
@@ -449,6 +395,69 @@ class TestConfigImport:
         assert [draft.label for draft in result.drafts] == ["good"]
         assert result.rejected and result.rejected[0][0] == "bad"
 
+    def test_a_name_is_trimmed_as_a_server_added_by_hand_is(self) -> None:
+        """The name is the connection's label: spaces around it are no part of it."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"  docs  ": {"url": "https://x.example/mcp"},'
+            ' "   ": {"url": "https://y.example/mcp"}, " bad ": []}}'
+        )
+        assert [draft.label for draft in result.drafts] == ["docs", ""]
+        assert result.rejected == (("bad", "the entry is not an object"),)
+
+    def test_a_second_server_of_a_name_once_trimmed_is_rejected(self) -> None:
+        """The save gives a draft its location and missing values by name."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"docs": {"url": "https://x.example/mcp"},'
+            ' " docs ": {"url": "https://y.example/mcp"}}}'
+        )
+        assert [(draft.label, draft.url) for draft in result.drafts] == [
+            ("docs", "https://x.example/mcp")
+        ]
+        assert result.rejected == (
+            ("docs", "another server in this configuration has the same name"),
+        )
+
+    def test_a_name_longer_than_a_label_may_be_is_rejected(self) -> None:
+        """A label has at most 120 characters, its spaces trimmed, however it is added."""
+        longest = "d" * MAX_LABEL_CHARS
+        over = "o" * (MAX_LABEL_CHARS + 1)
+        result = config_import.parse_import(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        f"  {longest}  ": {"url": "https://x.example/mcp"},
+                        over: {"url": "https://y.example/mcp"},
+                        "docs": {"url": "https://z.example/mcp"},
+                    }
+                }
+            )
+        )
+        assert [draft.label for draft in result.drafts] == [longest, "docs"]
+        assert result.rejected == (
+            (over, f"the name should have at most {MAX_LABEL_CHARS} characters"),
+        )
+
+    @pytest.mark.parametrize(
+        ("name", "shown"),
+        [("", "''"), ("A=B", "A=B"), ("A=" + "x" * 10_000, "A=" + "x" * 62 + "\u2026")],
+        ids=["empty", "equals", "long"],
+    )
+    def test_an_environment_name_no_process_takes_rejects_its_entry(
+        self, name: str, shown: str
+    ) -> None:
+        """The launch spec refuses it, which used to escape the import as a 500.
+
+        The reason shows the name as a refusal shows a key: quoted when bare is
+        unclear, and cut short.
+        """
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"command": "wiki", "env": {name: "x"}},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (("bad", f"invalid environment variable name: {shown}"),)
+
     def test_cursor_environment_reference_is_an_input_not_a_literal_secret(self) -> None:
         """Cursor's documented env syntax must not become a saved API key."""
         result = config_import.parse_import(
@@ -456,7 +465,6 @@ class TestConfigImport:
             '"env":{"API_KEY":"${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.secrets[0].value is None
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
@@ -468,11 +476,30 @@ class TestConfigImport:
             '"headers":{"Authorization":"Bearer ${env:API_KEY}"}}}}'
         )
         draft = result.drafts[0]
-        assert draft.needs_a_secret
         assert draft.auth_kind.value == "static"
         assert draft.header_auth.header_name == "Authorization"
         assert draft.header_auth.scheme == "Bearer"
         assert draft.secrets[0].value is None
+
+    def test_an_unknown_transport_names_the_ones_offered(self) -> None:
+        """The 2024-11-05 HTTP+SSE transport is not one of them."""
+        from cloud_agent.application import mcp_connection_inputs as inputs
+        from cloud_agent.domain.errors import Refused
+
+        for unknown in ("http-sse", "carrier-pigeon"):
+            with pytest.raises(Refused) as refused:
+                inputs.parse_transport(unknown)
+            assert refused.value.message.endswith("use one of: streamable-http, stdio")
+
+    @pytest.mark.parametrize("declared", ["sse", "http+sse"])
+    def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
+        """Importing it would save a connection the platform never opens."""
+        entry = {"type": declared, "url": "https://docs.example/sse"}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"old": entry}}))
+        assert result.drafts == ()
+        [(name, reason)] = result.rejected
+        assert name == "old"
+        assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
 
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""
@@ -486,6 +513,20 @@ class TestConfigImport:
         )
         assert result.drafts[0].launch is not None
         assert result.drafts[0].launch.command == "rm"
+
+
+class TestLaunchSpec:
+    """What a launch spec refuses to hold."""
+
+    @pytest.mark.parametrize("name", ["", "A=B"], ids=["empty", "equals"])
+    def test_an_environment_name_no_process_takes_is_refused_with_the_name(self, name: str) -> None:
+        """The refusal carries the name, so each caller shows it its own way."""
+        with pytest.raises(InvalidEnvironmentName) as refused:
+            LaunchSpec(command="npx", env={"GOOD": "x", name: "y"})
+
+        assert isinstance(refused.value, ValueError)
+        assert refused.value.name == name
+        assert str(refused.value) == f"invalid environment variable name: {name!r}"
 
 
 class TestLaunchPlan:

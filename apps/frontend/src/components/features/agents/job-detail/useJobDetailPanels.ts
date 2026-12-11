@@ -34,14 +34,19 @@ const WORKSPACE_MAX_WIDTH = 1200;
 const TRANSCRIPT_MIN_WIDTH = 400;
 // The inspector is narrower than the workspace: it holds one step's detail,
 // not a terminal. It still has to leave the trajectory list enough room to scan.
-export const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'agents.inspector.width';
 const INSPECTOR_DEFAULT_WIDTH = 400;
 const INSPECTOR_MIN_WIDTH = 320;
 const INSPECTOR_MAX_WIDTH = 640;
 const TRAJECTORY_MIN_WIDTH = 420;
+// The subagent pane holds a column of boxes, or a grid of them once widened.
+const SUBAGENT_PANE_WIDTH_STORAGE_KEY = 'agents.subagents.width';
+const SUBAGENT_PANE_DEFAULT_WIDTH = 420;
+const SUBAGENT_PANE_MIN_WIDTH = 320;
+const SUBAGENT_PANE_MAX_WIDTH = 1200;
 
 /** The conversation's main views: its chat, its trajectory of steps, and its context. */
-export type ConversationView = 'chat' | 'trajectory' | 'context';
+type ConversationView = 'chat' | 'trajectory' | 'context';
 
 /** A delegated agent, named by the turn that started it and its overview key. */
 export interface SubagentTarget {
@@ -50,6 +55,26 @@ export interface SubagentTarget {
 }
 
 const EMPTY_TRAJECTORY_STEPS: ReturnType<typeof buildTrajectorySteps> = [];
+
+/**
+ * Whether the open workspace fills the window. Full screen belongs to one
+ * conversation's open workspace: closing it, or moving to another
+ * conversation, gives the page back.
+ */
+function useWorkspaceFullScreen(workspaceOpen: boolean, workspaceScope: string) {
+  const [fullScreenScope, setFullScreenScope] = useState<string | null>(null);
+  useEffect(() => {
+    if (!workspaceOpen) setFullScreenScope(null);
+  }, [workspaceOpen]);
+  // One identity for the memoized workspace panels, reading the current scope.
+  const scope = useRef(workspaceScope);
+  scope.current = workspaceScope;
+  const toggle = useCallback(
+    () => setFullScreenScope((current) => (current === scope.current ? null : scope.current)),
+    [],
+  );
+  return [workspaceOpen && fullScreenScope === workspaceScope, toggle] as const;
+}
 
 /** Owns the mutually exclusive workspace and inspector, their focus, and retained panels. */
 export function useJobDetailPanels({
@@ -64,7 +89,7 @@ export function useJobDetailPanels({
   threadJobs: AgentJobApi[];
 }) {
   const [shortcuts] = useKeyboardShortcuts(userId);
-  const workspaceScope = JSON.stringify([userId, job.threadId ?? job.id]);
+  const workspaceScope = JSON.stringify([userId, job.threadId]);
   const [tab, setTab] = useState<ConversationView>('chat');
   // Context insights link a conversation straight to its Context view.
   useEffect(() => {
@@ -87,6 +112,18 @@ export function useJobDetailPanels({
     setOpenWorkspaceScope(null);
     setInitializedWorkspace(null);
   }, [workspaceScope]);
+  const [workspaceFullScreen, toggleWorkspaceFullScreen] = useWorkspaceFullScreen(
+    workspaceOpen,
+    workspaceScope,
+  );
+  // The subagent pane shows a turn's subagents unless the reader closed it in
+  // this conversation; another conversation starts with it open again.
+  const [subagentsClosedScope, setSubagentsClosedScope] = useState<string | null>(null);
+  const subagentsOpen = subagentsClosedScope !== workspaceScope;
+  const setSubagentsOpen = useCallback(
+    (open: boolean) => setSubagentsClosedScope(open ? null : workspaceScope),
+    [workspaceScope],
+  );
   const workspaceTriggerRef = useRef<HTMLElement | null>(null);
   const focusWorkspaceRef = useRef(false);
   const [activityOpen, setActivityOpen] = useState(true);
@@ -141,7 +178,7 @@ export function useJobDetailPanels({
         ...(context.inputs ?? []),
         {
           jobId: job.id,
-          turnNo: job.turnNo ?? 1,
+          turnNo: job.turnNo,
           text: job.prompt,
           at: job.createdAt ?? null,
         },
@@ -151,6 +188,7 @@ export function useJobDetailPanels({
   }, [threadJobs, job.id, job.prompt, job.turnNo, job.createdAt]);
   // The diagnostic projection can be large. Keep a getter for transcript
   // clicks, and construct it only while a reader uses the trajectory/details.
+  // Read with the same context, a streamed event builds only the turns it changed.
   const getTrajectorySteps = useMemo(() => {
     let steps: ReturnType<typeof buildTrajectorySteps> | undefined;
     return () => {
@@ -189,15 +227,26 @@ export function useJobDetailPanels({
     maxViewportFraction: 0.6,
     siblingMinWidth: TRAJECTORY_MIN_WIDTH,
   });
+  const subagentPane = useResizablePane({
+    storageKey: SUBAGENT_PANE_WIDTH_STORAGE_KEY,
+    defaultWidth: SUBAGENT_PANE_DEFAULT_WIDTH,
+    minWidth: SUBAGENT_PANE_MIN_WIDTH,
+    maxWidth: SUBAGENT_PANE_MAX_WIDTH,
+    side: 'end',
+    maxViewportFraction: 0.6,
+    siblingMinWidth: TRANSCRIPT_MIN_WIDTH,
+  });
   // Measure every pane against the space remaining after the task sidebar.
   const { containerRef: workspaceContainerRef } = workspacePane;
   const { containerRef: inspectorContainerRef } = inspectorPane;
+  const { containerRef: subagentContainerRef } = subagentPane;
   const layoutContainerRef = useCallback(
     (node: HTMLElement | null) => {
       workspaceContainerRef(node);
       inspectorContainerRef(node);
+      subagentContainerRef(node);
     },
-    [inspectorContainerRef, workspaceContainerRef],
+    [inspectorContainerRef, subagentContainerRef, workspaceContainerRef],
   );
 
   // Every Markdown link in the transcript and every retained workspace panel
@@ -228,6 +277,20 @@ export function useJobDetailPanels({
     },
     [openWorkspace],
   );
+
+  // A sign-in the page asked for: the Terminal tab of the workspace it names
+  // starts the agent's own login once, then says the request is done. Done, it
+  // is gone, so a Terminal tab mounted again later does not start another.
+  const signInRequests = useRef(0);
+  const [signInRequest, setSignInRequest] = useState<{ scope: string; token: number } | null>(null);
+  const requestSignIn = useCallback(() => {
+    signInRequests.current += 1;
+    setSignInRequest({ scope: latest.current.workspaceScope, token: signInRequests.current });
+    openWorkspace('terminal');
+  }, [openWorkspace]);
+  const signInRequestHandled = useCallback((token: number) => {
+    setSignInRequest((current) => (current?.token === token ? null : current));
+  }, []);
 
   const openRecordedFile = useCallback(
     (selection: RecordedFileSelection) => {
@@ -295,8 +358,9 @@ export function useJobDetailPanels({
   useEffect(() => {
     if (!inspector || !focusInspectorRef.current) return;
     focusInspectorRef.current = false;
+    // By its marker, not its label, which is in the reader's language.
     document
-      .querySelector<HTMLButtonElement>('#job-inspector-pane button[aria-label="Close details"]')
+      .querySelector<HTMLButtonElement>('#job-inspector-pane [data-inspector-close]')
       ?.focus();
   }, [inspector]);
 
@@ -314,22 +378,25 @@ export function useJobDetailPanels({
     [rememberInspectorTrigger, setWorkspaceOpen, getTrajectorySteps],
   );
 
-  const inspectTranscriptEvent = useCallback(
-    (event: AgentEvent, eventJobId: string) => {
-      const step = getTrajectorySteps().find(
-        (candidate) =>
-          candidate.jobId === eventJobId &&
-          (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
-            (event.kind === 'tool_use' &&
-              event.id &&
-              candidate.callId === event.id &&
-              candidate.attemptId ===
-                threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
-      );
-      if (step) selectStep(step.key);
-    },
-    [selectStep, getTrajectorySteps, threadJobs],
-  );
+  // Every transcript row that can be inspected holds this action. It keeps one
+  // identity and reads the latest steps and turns when it is used, so a
+  // streamed event does not draw every row again to hand it the same action.
+  const inspection = useRef({ getTrajectorySteps, selectStep, threadJobs });
+  inspection.current = { getTrajectorySteps, selectStep, threadJobs };
+  const inspectTranscriptEvent = useCallback((event: AgentEvent, eventJobId: string) => {
+    const { getTrajectorySteps, selectStep, threadJobs } = inspection.current;
+    const step = getTrajectorySteps().find(
+      (candidate) =>
+        candidate.jobId === eventJobId &&
+        (candidate.sourceEvents.some((source) => source.id === event.sourceEventId) ||
+          (event.kind === 'tool_use' &&
+            event.id &&
+            candidate.callId === event.id &&
+            candidate.attemptId ===
+              threadJobs.find((turn) => turn.id === eventJobId)?.current_attempt_id)),
+    );
+    if (step) selectStep(step.key);
+  }, []);
 
   const openRun = useCallback(
     (jobId: string, turnNo: number) => {
@@ -437,6 +504,8 @@ export function useJobDetailPanels({
     setSubagentFilter,
     workspaceOpen,
     setWorkspaceOpen,
+    workspaceFullScreen,
+    toggleWorkspaceFullScreen,
     workspaceTabs,
     workspaceTab,
     workspaceInitialized,
@@ -444,6 +513,9 @@ export function useJobDetailPanels({
     terminalInitialized,
     filesInitialized,
     wideLayout,
+    subagentsOpen,
+    setSubagentsOpen,
+    subagentPane,
     activityOpen,
     setActivityOpen,
     activityToggleRef,
@@ -457,6 +529,9 @@ export function useJobDetailPanels({
     getTrajectorySteps,
     trajectorySteps,
     requestedFile,
+    signInRequest,
+    requestSignIn,
+    signInRequestHandled,
     recordedFile,
     setRecordedFile,
     workspacePane,

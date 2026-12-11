@@ -21,7 +21,7 @@ import { config } from '@/config/env';
 const API_BASE = config.apiBase;
 
 /** How the platform speaks to one server. */
-export type McpTransport = 'streamable-http' | 'http-sse' | 'stdio';
+export type McpTransport = 'streamable-http' | 'stdio';
 
 /**
  * Where a server runs, decided by what was added: `remote` for an address,
@@ -116,7 +116,7 @@ export interface McpConnectionApi {
   argv: string[];
   auth_kind: McpAuthKind;
   status: McpConnectionStatus;
-  enabled?: boolean;
+  enabled: boolean;
   error_kind: McpConnectionErrorKind;
   error_detail: string | null;
   account_label: string | null;
@@ -222,7 +222,7 @@ export interface McpAuthorizeApi {
   needs_client_id: boolean;
   message: string;
   /** The configured callback to register with a provider that requires an OAuth app. */
-  redirect_uri?: string | null;
+  redirect_uri: string | null;
 }
 
 /** Check an untrusted sign-in destination immediately before browser navigation. */
@@ -260,7 +260,7 @@ export function validateMcpAuthorizationUrl(value: string): string {
 export interface McpBindingApi {
   connection_id: number;
   /** `sandbox`: a program that runs with the agent; its calls are not held for approval. */
-  location?: McpLocation;
+  location: McpLocation;
   connection_label: string;
   alias: string;
   enabled: boolean;
@@ -301,11 +301,11 @@ export interface McpBindingRequest {
 export interface McpInvocationApi {
   id: number;
   job_id: string;
-  /** The attempt that raised the call; absent on older control planes. */
-  attempt_id?: number | null;
+  /** The attempt that raised the call. */
+  attempt_id: number | null;
   thread_id: string;
-  /** Conversation title, absent on older control planes. */
-  thread_title?: string | null;
+  /** Conversation title, null while the conversation has none. */
+  thread_title: string | null;
   connection_id: number;
   connection_label: string | null;
   capability_name: string;
@@ -316,7 +316,7 @@ export interface McpInvocationApi {
   capability_annotations: Record<string, unknown>;
   status: McpInvocationStatus;
   /** Server-owned permission save, independent of this page staying open. */
-  always_allow_status?: 'pending' | 'applied' | 'discarded' | null;
+  always_allow_status: 'pending' | 'applied' | 'discarded' | null;
   arguments_digest: string;
   /** Null when the platform could not decode the stored body. */
   arguments: Record<string, unknown> | null;
@@ -330,9 +330,8 @@ export interface McpInvocationApi {
 
 export interface McpInvocationsApi {
   invocations: McpInvocationApi[];
-  /** Optional during rolling upgrades from the unpaginated response. */
-  has_more?: boolean;
-  next_before_id?: number | null;
+  has_more: boolean;
+  next_before_id: number | null;
 }
 
 /** Add one connection by hand. A secret here is written, never echoed back. */
@@ -365,6 +364,8 @@ export interface McpInvocationQuery {
   pendingOnly?: boolean;
   limit?: number;
   beforeId?: number;
+  /** Cancels the request: a poll passes its own, so hiding the page ends the read. */
+  signal?: AbortSignal;
 }
 
 /** Every MCP connection this user has added, with the offered templates. */
@@ -573,7 +574,9 @@ export async function listMcpInvocations(query: McpInvocationQuery): Promise<Mcp
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   if (query.beforeId !== undefined) params.set('before_id', String(query.beforeId));
   return jsonOrThrow(
-    await fetchWithAuth(API_BASE, `/v1/agent/mcp/invocations?${params.toString()}`),
+    await fetchWithAuth(API_BASE, `/v1/agent/mcp/invocations?${params.toString()}`, {
+      signal: query.signal,
+    }),
   );
 }
 

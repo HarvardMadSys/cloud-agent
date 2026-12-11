@@ -7,6 +7,7 @@
 // provider.
 //
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { clearComposerDrafts } from '@/components/features/agents/composer/useComposerDraft';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { ACCOUNT_SWITCHED_EVENT, AUTH_EXPIRED_EVENT, pinAccount } from '@/lib/api/client';
@@ -221,7 +222,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await endSession();
     sessionEpoch.current += 1;
     reading.current = false;
+    // Nor do the account's unsent drafts stay behind for that person.
     clearSideChatDrafts(state.user?.id);
+    clearComposerDrafts(state.user?.id);
     clearAccountResources();
     accountId.current = undefined;
     setState(SIGNED_OUT);

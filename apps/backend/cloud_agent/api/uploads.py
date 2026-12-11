@@ -17,6 +17,7 @@ did not write it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 from typing import TYPE_CHECKING, Any, Protocol
@@ -50,6 +51,11 @@ router = APIRouter(prefix="/v1/agent/uploads", tags=["agent-uploads"])
 #: owner check runs, so the request's own size is limited in front of this
 #: service — the shipped nginx configs allow this route 8 MiB.
 _MAX_ENCODED = (MAX_ATTACHMENT_FILE_BYTES // 3 + 1) * 4 + 16
+#: Base64 characters decoded per call, a whole number of quanta. binascii holds
+#: the GIL for a whole call, so one call on a 5 MiB file would stall the event
+#: loop for its entire decode even from a worker thread; between slices the
+#: loop can take the GIL back.
+_DECODE_SLICE = 256 * 1024
 
 
 class _UploadsStorage(Protocol):
@@ -70,6 +76,28 @@ class CreateUpload(BaseModel):
     )
 
 
+def _decode_upload(content: str) -> bytes:
+    """``base64.b64decode(content, validate=True)``, in slices where that is exact.
+
+    Strict base64 allows padding only in its last two characters. A body of
+    whole quanta with no earlier padding therefore decodes slice by slice to
+    the same bytes, and a slice that is not base64 is refused as the whole
+    would be. Every other body, refusals included, takes the one-call path.
+    """
+    size = len(content)
+    if (
+        size <= _DECODE_SLICE
+        or size % 4
+        or not content.isascii()
+        or content.find("=", 0, size - 2) != -1
+    ):
+        return base64.b64decode(content, validate=True)
+    return b"".join(
+        binascii.a2b_base64(content[start : start + _DECODE_SLICE], strict_mode=True)
+        for start in range(0, size, _DECODE_SLICE)
+    )
+
+
 def upload_http_error(exc: AttachmentError) -> HTTPException:
     """Map a domain refusal to a useful owner-facing error."""
     return typed_error(400, "invalid_upload", str(exc))
@@ -84,7 +112,8 @@ async def create_upload(
     """Stage one file for a task the owner has not submitted yet."""
     try:
         path = safe_attachment_path(body.path)
-        content = base64.b64decode(body.content_base64, validate=True)
+        # Off the event loop: a 5 MiB file takes about 10 ms to decode.
+        content = await asyncio.to_thread(_decode_upload, body.content_base64)
     except AttachmentError as exc:
         raise upload_http_error(exc) from exc
     except (binascii.Error, ValueError) as exc:

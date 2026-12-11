@@ -1,6 +1,6 @@
 """The runtime pins are the whole of what a sandbox image installs, and exact.
 
-The five defaults are a source-level shared-protocol contract, and the image
+The six defaults are a source-level shared-protocol contract, and the image
 carries exactly them: another version of an agent is downloaded at runtime
 from Admin → Settings → Agent versions, never baked in by one host's build.
 Three things have to stay true, and each otherwise fails silently:
@@ -18,7 +18,7 @@ Three things have to stay true, and each otherwise fails silently:
   fact. An unverified pin lets `latest` produce an image whose label is a lie.
 
 Read from the files rather than duplicated here on purpose: a list of the five
-runtimes copied into this test would be a sixth place to forget.
+runtimes copied into this test would be a seventh place to forget.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from cloud_agent_host.runtimes import registered_runtimes
+from cloud_agent_shared.runtime_catalog import release_runtimes
 
 REPO = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
@@ -44,9 +45,6 @@ _ARG_PIN = re.compile(r"^ARG ([A-Z0-9_]+_VERSION)=(\S+)$", re.MULTILINE)
 #: `ARG NAME_VERSIONS=...` — a menu argument a build could set apart from its pin.
 _ARG_MENU = re.compile(r"^ARG ([A-Z0-9_]+_VERSIONS)=", re.MULTILINE)
 
-#: `NAME="$(env_or_dotenv NAME)"` — a configuration read of a runtime version.
-_SCRIPT_READ = re.compile(r"env_or_dotenv ([A-Z0-9_]+_VERSIONS?)\)")
-
 #: `check claude "${CLAUDE_CODE_VERSION}"` at the end of the image build.
 _VERIFIED = re.compile(r'check \S+ "\$\{([A-Z0-9_]+_VERSION)\}"')
 
@@ -56,19 +54,6 @@ _INSTALL = re.compile(r'install-runtimes\.sh \S+ \S+ \S+ "\$\{([A-Z0-9_]+_VERSIO
 
 def _pins() -> dict[str, str]:
     return dict(_ARG_PIN.findall(DOCKERFILE.read_text()))
-
-
-def test_the_deploy_script_passes_no_runtime_version_to_the_build() -> None:
-    """A version only one host's build received is one no other side attests."""
-    script = SANDBOX_HOST.read_text()
-
-    assert _SCRIPT_READ.findall(script) == [], (
-        "deploy/host/sandbox_host.sh reads a runtime version from the host's "
-        "configuration; the image's versions are the Dockerfile's reviewed pins"
-    )
-    assert "--build-arg" not in script, (
-        "deploy/host/sandbox_host.sh passes a build argument to the sandbox image"
-    )
 
 
 def test_every_pin_is_verified_against_the_installed_binary() -> None:
@@ -297,6 +282,7 @@ def _image_version_check() -> str:
         ("codex-cli 0.145.0", "0.145.0", True),
         ("0.73.1", "0.73.1", True),
         ("v1.18.9", "1.18.9", True),
+        ("grok 1.0.92 (5d1c0ae)", "1.0.92", True),
         ("2.1.220 (Claude Code)", "2.1", False),
         ("2.1.220 (Claude Code)", "1.220", False),
         ("codex-cli 10.145.0", "0.145.0", False),
@@ -339,6 +325,80 @@ def test_a_binary_must_report_its_version_as_a_whole_token(
 # ── The menu ─────────────────────────────────────────────────────────────
 
 
+def _grok_download() -> str:
+    """install-runtimes.sh's Grok Build branch, which needs no root on its own."""
+    script = INSTALL_RUNTIMES.read_text()
+    start = script.index('elif [ "${runtime_id}" = grok ]; then\n')
+    start = script.index("\n", start) + 1
+    return script[start : script.index("    else\n        npm install", start)]
+
+
+def _run_grok_download(
+    tmp_path: Path, version: str, architecture: str
+) -> tuple[subprocess.CompletedProcess[str], list[str], Path]:
+    """Run the branch against a curl that serves only the mirror, with the wrong bytes."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    curl_log = tmp_path / "curl.log"
+    (fake_bin / "curl").write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$3" >> "$CURL_LOG"\n'
+        'case "$3" in https://releases.example/*) exit 22 ;; esac\n'
+        'printf "not the release\\n" > "$2"\n'
+    )
+    (fake_bin / "dpkg").write_text(f"#!/bin/sh\necho {architecture}\n")
+    for tool in ("curl", "dpkg"):
+        (fake_bin / tool).chmod(0o755)
+    prefix = tmp_path / "prefix"
+    result = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -euo pipefail; prefix="$1"; version="$2"; package="$3"\n' + _grok_download(),
+            "-",
+            str(prefix),
+            version,
+            "https://releases.example/cli",
+        ],
+        env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "CURL_LOG": str(curl_log)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    downloads = curl_log.read_text().splitlines() if curl_log.exists() else []
+    return result, downloads, prefix / "bin/grok"
+
+
+@pytest.mark.parametrize(("architecture", "artifact"), [("amd64", "x86_64"), ("arm64", "aarch64")])
+def test_a_grok_release_is_refused_unless_its_digest_matches(
+    tmp_path: Path, architecture: str, artifact: str
+) -> None:
+    """xAI's installer checks no digest; the image must, from either host."""
+    result, downloads, binary = _run_grok_download(tmp_path, "1.0.92", architecture)
+
+    assert result.returncode != 0
+    assert "FAILED" in result.stdout + result.stderr
+    # The release host failed, so the mirror xAI's installer uses was tried.
+    assert downloads == [
+        f"https://releases.example/cli/grok-1.0.92-linux-{artifact}",
+        f"https://storage.googleapis.com/grok-build-public-artifacts/cli/grok-1.0.92-linux-{artifact}",
+    ]
+    # Never made executable, so the version check never runs what came down.
+    assert not os.access(binary, os.X_OK)
+
+
+@pytest.mark.parametrize(("version", "architecture"), [("1.0.93", "amd64"), ("1.0.92", "riscv64")])
+def test_a_grok_release_without_a_recorded_digest_is_not_downloaded(
+    tmp_path: Path, version: str, architecture: str
+) -> None:
+    """A new pin, or a new architecture, needs its digest reviewed first."""
+    result, downloads, _ = _run_grok_download(tmp_path, version, architecture)
+
+    assert result.returncode != 0
+    assert f"no Grok Build {version} release digest for {architecture}" in result.stderr
+    assert downloads == []
+
+
 def test_the_image_has_no_menu_argument_apart_from_its_pins() -> None:
     """A menu a build could set separately would label versions nobody reviewed."""
     menus = _ARG_MENU.findall(DOCKERFILE.read_text())
@@ -373,7 +433,8 @@ def test_every_menu_label_is_its_pin() -> None:
 def test_every_menu_is_labelled() -> None:
     """An unlabelled menu is a host that reports one option and holds several."""
     dockerfile = DOCKERFILE.read_text()
-    for runtime_id in registered_runtimes():
+    # A vendor release no image carries has no menu: test_sandbox_image_labels.
+    for runtime_id in set(registered_runtimes()) - set(release_runtimes()):
         for suffix in ("version", "versions"):
             assert re.search(
                 rf"org\.freeinference\.runtime\.{re.escape(runtime_id)}\.{suffix}="

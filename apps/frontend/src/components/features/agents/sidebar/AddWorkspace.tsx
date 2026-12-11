@@ -17,7 +17,15 @@ import {
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
+
+/** The panel's own tab stops, in the order Tab walks them. */
+function tabStops(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
+    (element) => !element.matches(':disabled'),
+  );
+}
 
 /** Add an accessible repository to this account's sidebar without creating a task. */
 export function AddWorkspace({
@@ -40,7 +48,7 @@ export function AddWorkspace({
   const [data, setData] = useState<{
     userId?: string;
     config?: AgentConfigApi;
-    error?: string;
+    error?: Message;
   }>({});
   const open = Boolean(openFor && openFor === userId);
   const style = useAnchoredPopover(open, trigger, panel, {
@@ -67,7 +75,7 @@ export function AddWorkspace({
         if (!cancelled) setData({ userId, config });
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setData({ userId, error: cause instanceof Error ? cause.message : '' });
+        if (!cancelled) setData({ userId, error: failure(cause, 'composer.loadConfigFailed') });
       });
     return () => {
       cancelled = true;
@@ -136,6 +144,17 @@ export function AddWorkspace({
             style={style}
             className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)]`}
             onKeyDown={(event) => {
+              if (event.key === 'Tab') {
+                // The panel is portalled, away from its button. Tab past its
+                // last control, or Shift+Tab before its first, leaves it as the
+                // composer's pickers do: it closes, and the tab order resumes
+                // from the button (Shift+Tab stops on the button itself).
+                const stops = tabStops(panel.current!);
+                if (document.activeElement !== (event.shiftKey ? stops[0] : stops.at(-1))) return;
+                if (event.shiftKey) event.preventDefault();
+                close();
+                return;
+              }
               if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
               event.preventDefault();
               const choices = [
@@ -176,7 +195,7 @@ export function AddWorkspace({
               )}
               {error !== undefined && (
                 <p role="alert" className={`${MENU_EMPTY} text-status-error`}>
-                  {error || t('composer.loadConfigFailed')}{' '}
+                  {say(t, error)}{' '}
                   <button
                     type="button"
                     className="underline"

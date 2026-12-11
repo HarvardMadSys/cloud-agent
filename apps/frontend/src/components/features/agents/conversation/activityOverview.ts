@@ -90,6 +90,18 @@ function isLaunch(event: ToolUseEvent): boolean {
   return ['agent', 'task', 'spawn_agent'].includes(toolKey(event));
 }
 
+/**
+ * Whether a call starts a subagent: the runtime's own delegation, not an MCP
+ * tool that shares its name. A run of calls keeps it in view however long the
+ * run grows, since it is where a subagent's work begins.
+ */
+export function startsSubagent(event: ToolUseEvent): boolean {
+  return (
+    isLaunch(event) &&
+    parseToolActivity(event.tool, event.input, event.mcpServer)?.kind === 'delegation'
+  );
+}
+
 function replyOf(event: ToolUseEvent): DelegationReply | undefined {
   return recordedDelegationReply({
     tool: event.tool,
@@ -319,16 +331,88 @@ export function turnActivityOverview(events: AgentEvent[]): ActivityOverview {
   return overview;
 }
 
+function sameCall(left: ToolUseEvent, right: ToolUseEvent): boolean {
+  return (
+    left === right ||
+    (left.id === right.id &&
+      left.attemptNo === right.attemptNo &&
+      left.sourceEventId === right.sourceEventId)
+  );
+}
+
 /** The subagent a delegating call started, if that call is the one that started it. */
 export function subagentStartedBy(
   overview: ActivityOverview,
   event: ToolUseEvent,
 ): OverviewSubagent | undefined {
-  return overview.subagents.find(
-    ({ sourceEvent }) =>
-      sourceEvent === event ||
-      (sourceEvent.id === event.id &&
-        sourceEvent.attemptNo === event.attemptNo &&
-        sourceEvent.sourceEventId === event.sourceEventId),
-  );
+  return overview.subagents.find(({ sourceEvent }) => sameCall(sourceEvent, event));
+}
+
+/** The recorded state of a delegated agent; never inferred from its transcript. */
+export function subagentStatus(agent: OverviewSubagent): string | undefined {
+  const state = agent.activity.states.at(-1)?.status;
+  if (state) return state;
+  const reply = agent.reply;
+  if (reply?.state === 'received') return reply.status ?? 'completed';
+  if (reply?.state === 'waiting') return 'running';
+  if (reply?.state === 'failed' || reply?.state === 'cancelled') return reply.state;
+  return undefined;
+}
+
+/**
+ * What a delegated agent returned to the main agent: its delegation's reply,
+ * or else, as Codex reports a finished agent's answer or its error, the
+ * message of its last state that has one.
+ */
+export function subagentReturn(agent: OverviewSubagent): DelegationReply | undefined {
+  const stateAnswer = agent.activity.states.findLast((state) => state.message);
+  if (agent.reply || !stateAnswer) return agent.reply;
+  return {
+    state: stateAnswer.status === 'errored' ? 'failed' : 'received',
+    text: stateAnswer.message,
+  };
+}
+
+/** A top-level call that started a subagent, and the calls that subagent made after it. */
+export interface SubagentLaunch {
+  /** Indices of the subagent's calls, in the order they were recorded. */
+  calls: number[];
+  /** The subagent the call started, when its record says enough to show one. */
+  agent?: OverviewSubagent;
+}
+
+/**
+ * Where a transcript's subagent calls belong: under the call that started
+ * their subagent. Keyed by the index of each top-level call that starts one.
+ * A subagent's call names its owner, the starting call (Claude) or the thread
+ * it started (Codex); a call whose owner is not a starting call earlier in
+ * the same attempt stays where it was recorded.
+ */
+export function subagentLaunches(events: AgentEvent[]): Map<number, SubagentLaunch> {
+  const launches = new Map<number, SubagentLaunch>();
+  for (const [index, event] of events.entries()) {
+    if (event.kind === 'tool_use' && !event.parentToolUseId && startsSubagent(event)) {
+      launches.set(index, { calls: [] });
+    }
+  }
+  if (!launches.size) return launches;
+  const overview = turnActivityOverview(events);
+  const owners = new Map<string, number>();
+  const owner = (attemptNo: number | undefined, id: string) =>
+    JSON.stringify([attemptNo ?? null, id]);
+  for (const [index, launch] of launches) {
+    const event = events[index] as ToolUseEvent;
+    const agents = overview.subagents.filter(({ sourceEvent }) => sameCall(sourceEvent, event));
+    launch.agent = agents[0];
+    for (const id of [event.id, ...agents.flatMap(({ activity }) => activity.targets)]) {
+      if (id && !owners.has(owner(event.attemptNo, id)))
+        owners.set(owner(event.attemptNo, id), index);
+    }
+  }
+  for (const [index, event] of events.entries()) {
+    if (event.kind !== 'tool_use' || !event.parentToolUseId) continue;
+    const launch = owners.get(owner(event.attemptNo, event.parentToolUseId));
+    if (launch !== undefined && launch < index) launches.get(launch)?.calls.push(index);
+  }
+  return launches;
 }

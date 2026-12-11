@@ -1,17 +1,6 @@
 'use client';
 
-import {
-  createContext,
-  Fragment,
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Fragment, memo, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import toast from 'react-hot-toast';
 
 import { Markdown } from '@/components/ui/Markdown';
@@ -19,6 +8,7 @@ import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
 export { ThreadTurn } from './ThreadTurn';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
+import type { Translator } from '@/lib/i18n/translate';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import {
   eventBlockKey,
@@ -26,96 +16,20 @@ import {
   type ConversationTurnDescription,
 } from './conversationTurnNavigation';
 import type { AgentEvent } from '../types';
-import { ToolActivityDetails } from './ToolActivityDetails';
+import { ReasoningGroup, ReasoningMessage } from './ReasoningMessage';
+import { subagentLaunches, subagentStatus, type SubagentLaunch } from './activityOverview';
+import { SubagentCall } from './SubagentCall';
+import type { InspectTranscriptEvent, ToolUseEvent } from './ToolCallChip';
+import { RichToolActivity, ToolActivity, type ToolActivityItem } from './ToolRun';
+import { Chevron } from './activityIcons';
+import { CopyIcon, ForkIcon, RewindIcon } from './messageIcons';
 import { parseToolActivity, recordedAgentStates, recordedTasks } from './toolActivity';
-import { toolNeedsAttention, toolSummary } from './toolSummary';
+import { toolNeedsAttention } from './toolSummary';
 import type { TranscriptPresentation } from './transcriptPresentation';
+import { ProcessDisclosureState, type DisclosureState } from './transcriptDisclosure';
+import { drawsSame } from './drawsSame';
 
-export type InspectTranscriptEvent = (event: AgentEvent, jobId: string) => void;
-
-/** The subagent a delegating call started, when its own conversation can be shown. */
-export type SubagentOfCall = (
-  jobId: string,
-  event: Extract<AgentEvent, { kind: 'tool_use' }>,
-) => { title: string; open: () => void } | undefined;
-
-/**
- * Supplied by the page around the main conversation, so a delegating call can
- * switch to the subagent it started. Absent elsewhere, including inside a
- * subagent's own conversation.
- */
-export const SubagentLinks = createContext<SubagentOfCall | null>(null);
-
-function SubagentSwitch({
-  event,
-  jobId,
-  compact = false,
-}: {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  jobId?: string;
-  compact?: boolean;
-}) {
-  const subagentOf = useContext(SubagentLinks);
-  const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
-  if (!subagent) return null;
-  return (
-    <button
-      type="button"
-      onClick={subagent.open}
-      aria-label={`Switch subagent: ${subagent.title}`}
-      title="Switch to this subagent"
-      className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
-    >
-      {compact ? null : 'Switch to subagent'}
-      <Chevron />
-    </button>
-  );
-}
-
-function Chevron({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={`h-4 w-4 ${className}`}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m9 18 6-6-6-6" />
-    </svg>
-  );
-}
-
-function ToolIcon({ tool }: { tool: string }) {
-  const normalized = tool.toLowerCase();
-  let path =
-    'M14.7 6.3a5 5 0 0 0-6.4 6.4l-5 5a2.12 2.12 0 0 0 3 3l5-5a5 5 0 0 0 6.4-6.4l-3 3-3-3 3-3Z';
-  if (['read', 'search', 'grep', 'glob'].some((name) => normalized.includes(name))) {
-    path =
-      'M12 6.25c-2.5-2-6.5-2-9 0v12c2.5-2 6.5-2 9 0 2.5-2 6.5-2 9 0v-12c-2.5-2-6.5-2-9 0Zm0 0v12';
-  } else if (
-    ['bash', 'command', 'exec', 'shell', 'terminal'].some((name) => normalized.includes(name))
-  ) {
-    path =
-      'm7 8 4 4-4 4m6 0h4M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z';
-  } else if (['edit', 'write', 'patch'].some((name) => normalized.includes(name))) {
-    path =
-      'M16.86 4.49a1.5 1.5 0 0 1 2.12 0l.53.53a1.5 1.5 0 0 1 0 2.12L8.53 18.12 4 19.5l1.38-4.53L16.86 4.49Z';
-  }
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d={path} />
-    </svg>
-  );
-}
+export type { InspectTranscriptEvent } from './ToolCallChip';
 
 // What a first run's milestones mean, said once: on the first turn of the
 // owner's first conversation, and never again. The rest need no gloss.
@@ -143,10 +57,7 @@ function LifecycleRow({
   // no tick, muted, and clearly a passthrough of what the runtime said.
   if (!milestone) {
     return (
-      <div
-        data-block-key={blockKey}
-        className="flex items-center gap-2.5 py-1 text-xs text-gray-400 dark:text-gray-500"
-      >
+      <div data-block-key={blockKey} className="flex items-center gap-2.5 py-1 text-xs text-muted">
         <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         <span className="font-mono">{label}</span>
       </div>
@@ -182,314 +93,179 @@ function LifecycleRow({
   return (
     <div data-block-key={blockKey} className="pb-2">
       {row}
-      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-gray-400 dark:text-gray-500">
-        {t(caption)}
-      </p>
+      <p className="ml-[26px] mt-0.5 text-xs leading-relaxed text-muted">{t(caption)}</p>
     </div>
   );
 }
 
-type ToolActivityItem = {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  blockKey?: string;
+/** One row of a transcript: an event, a run of reasoning and calls, or a subagent's start. */
+type TranscriptRow = {
+  key: string;
+  node: ReactNode;
+  foldable: boolean;
+  process: boolean;
+  count: number;
+  attemptNo?: number;
 };
 
-type DisclosureState = {
-  expanded: boolean;
+/** What every row of one list is drawn with. */
+type RowContext = {
+  events: AgentEvent[];
+  jobId: string;
   presentation?: TranscriptPresentation;
-};
-
-// A compact process body is unmounted while folded. Its small state store
-// remembers the reader's disclosures without retaining the transcript DOM.
-const ProcessDisclosureState = createContext<Map<string, DisclosureState> | null>(null);
-
-function useToolDisclosure(key: string, presentation?: TranscriptPresentation) {
-  const states = useContext(ProcessDisclosureState);
-  const [expanded, setExpanded] = useState(() => {
-    const saved = states?.get(key);
-    return saved && saved.presentation === presentation
-      ? saved.expanded
-      : presentation === 'detailed';
-  });
-  const previousPresentation = useRef(presentation);
-  useEffect(() => {
-    if (previousPresentation.current === presentation) return;
-    previousPresentation.current = presentation;
-    setExpanded(presentation === 'detailed');
-  }, [presentation]);
-  useEffect(() => {
-    states?.set(key, { expanded, presentation });
-  }, [states, key, expanded, presentation]);
-  return [expanded, setExpanded] as const;
-}
-
-function toolResultLabel(event: ToolActivityItem['event'], t: ReturnType<typeof useT>): string {
-  return t(
-    event.resultState === 'unknown'
-      ? 'transcript.callUnknown'
-      : event.resultState === 'cancelled'
-        ? 'transcript.callInterrupted'
-        : event.outputIsError || event.resultState === 'failed'
-          ? 'transcript.callFailed'
-          : event.resultState === 'not_recorded'
-            ? 'transcript.callNotRecorded'
-            : event.resultState === 'waiting'
-              ? 'transcript.callWaiting'
-              : event.resultState === 'received' || event.output !== undefined
-                ? 'transcript.callReceived'
-                : 'transcript.callNotRecorded',
-  );
-}
-
-function RichToolActivity({
-  event,
-  blockKey,
-  presentation,
-  jobId,
-  onInspectEvent,
-}: {
-  event: Extract<AgentEvent, { kind: 'tool_use' }>;
-  blockKey?: string;
-  presentation?: TranscriptPresentation;
-  jobId?: string;
+  completed: boolean;
   onInspectEvent?: InspectTranscriptEvent;
-}) {
-  const t = useT();
-  const disclosureId = useId();
-  const [detailsExpanded, setDetailsExpanded] = useToolDisclosure(
-    `call:${blockKey ?? disclosureId}`,
-    presentation,
-  );
-  const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
-  const resultLabel = toolResultLabel(event, t);
-  if (activity && presentation !== 'compact') {
-    return (
-      <section
-        data-block-key={blockKey}
-        aria-label={activity.kind === 'tasks' ? 'Task activity' : 'Subagent activity'}
-        className={`my-2 min-w-0 rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800 ${event.parentToolUseId ? 'ml-4 border-l-2' : ''}`}
+  /** Calls drawn under the call that started their subagent, not where they were recorded. */
+  nested: ReadonlySet<number>;
+  isCompactActivity: (event: AgentEvent, index: number) => boolean;
+};
+
+/** The reasoning and calls that draw as one run from `start`, and the index after its last. */
+function collectRun(
+  { events, jobId, completed, nested, isCompactActivity }: RowContext,
+  start: number,
+) {
+  const first = events[start];
+  const owner = first.kind === 'tool_use' ? first.parentToolUseId : undefined;
+  const foldable = processMayFold(first);
+  const tools: ToolActivityItem[] = [];
+  const reasoning: { event: Extract<AgentEvent, { kind: 'thinking' }>; blockKey: string }[] = [];
+  let end = start;
+  for (; end < events.length; end += 1) {
+    // A subagent's call drawn under the call that started it leaves no gap.
+    if (nested.has(end)) continue;
+    const event = events[end];
+    if (
+      !isCompactActivity(event, end) ||
+      event.attemptNo !== first.attemptNo ||
+      // Completed activity can fold around a call that still needs attention.
+      // Keep the same partitions in every mode so reading anchors stay put.
+      (completed && processMayFold(event) !== foldable) ||
+      (event.kind === 'tool_use' ? event.parentToolUseId : undefined) !== owner
+    )
+      break;
+    const blockKey = eventBlockKey(jobId, event, end);
+    if (event.kind === 'thinking') reasoning.push({ event, blockKey });
+    else if (event.kind === 'tool_use') tools.push({ event, blockKey });
+  }
+  return { tools, reasoning, end };
+}
+
+/** A run of reasoning and calls, as one row. */
+function runRow(
+  { events, jobId, presentation, onInspectEvent }: RowContext,
+  start: number,
+  { tools, reasoning }: ReturnType<typeof collectRun>,
+): TranscriptRow {
+  const firstReasoning = reasoning[0];
+  return {
+    key: eventBlockKey(jobId, events[start], start),
+    node: (
+      <Fragment>
+        {firstReasoning ? (
+          <div key="reasoning" data-block-key={firstReasoning.blockKey} className="relative">
+            {/* The group owns its anchors outside the collapsed disclosure;
+                the shared view keeps standalone and grouped reasoning identical. */}
+            <ReasoningGroup events={reasoning.map((item) => item.event)} />
+            {/* Grouped reasoning keeps each reading anchor at its shared section. */}
+            {reasoning.slice(1).map((item) => (
+              <span
+                key={item.blockKey}
+                data-block-key={item.blockKey}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+              />
+            ))}
+          </div>
+        ) : null}
+        {tools.length > 0 ? (
+          <ToolActivity key="tools" tools={tools} {...{ presentation, jobId, onInspectEvent }} />
+        ) : null}
+      </Fragment>
+    ),
+    foldable: tools.every(({ event: tool }) => processMayFold(tool)),
+    process: true,
+    count: tools.length + reasoning.length,
+    attemptNo: events[start].attemptNo,
+  };
+}
+
+/** A call that started a subagent, as a row with the calls its subagent made under it. */
+function subagentRow(
+  { events, jobId, presentation, onInspectEvent }: RowContext,
+  index: number,
+  launch: SubagentLaunch,
+  rich: boolean,
+): TranscriptRow {
+  const event = events[index] as ToolUseEvent;
+  const blockKey = eventBlockKey(jobId, event, index);
+  const calls = launch.calls.map((call) => ({
+    event: events[call] as ToolUseEvent,
+    blockKey: eventBlockKey(jobId, events[call], call),
+  }));
+  return {
+    key: blockKey,
+    node: (
+      <SubagentCall
+        event={event}
+        blockKey={blockKey}
+        calls={calls}
+        status={launch.agent && subagentStatus(launch.agent)}
+        rich={rich}
+        {...{ presentation, jobId, onInspectEvent }}
+      />
+    ),
+    foldable: [event, ...calls.map((call) => call.event)].every(processMayFold),
+    process: true,
+    count: 1 + calls.length,
+    attemptNo: event.attemptNo,
+  };
+}
+
+/** Neighbouring process rows of one attempt share a section, which compact folds once completed. */
+function processSections(
+  rows: TranscriptRow[],
+  completed: boolean,
+  presentation?: TranscriptPresentation,
+): ReactNode[] {
+  const content: ReactNode[] = [];
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (!row.process) {
+      content.push(<Fragment key={row.key}>{row.node}</Fragment>);
+      continue;
+    }
+    const process = [row];
+    while (
+      index + 1 < rows.length &&
+      rows[index + 1].process &&
+      (!completed || rows[index + 1].foldable === row.foldable) &&
+      rows[index + 1].attemptNo === row.attemptNo
+    ) {
+      process.push(rows[++index]);
+    }
+    content.push(
+      <ProcessSection
+        key={row.key}
+        enabled={completed && presentation === 'compact' && process.every((item) => item.foldable)}
+        count={process.reduce((count, item) => count + item.count, 0)}
       >
-        <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-gray-700">
-          <ToolIcon tool={event.tool} />
-          <span className="text-[13px] font-medium text-gray-700 dark:text-gray-300">
-            {activity.kind === 'tasks' ? 'Tasks' : 'Subagent'}
-          </span>
-          {onInspectEvent && jobId ? (
-            <button
-              type="button"
-              onClick={() => onInspectEvent(event, jobId)}
-              aria-label={t('transcript.inspectTool', { summary: toolSummary(event) })}
-              className="ui-focus-ring min-w-0 truncate rounded text-left text-xs text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
-            >
-              {toolSummary(event)}
-            </button>
-          ) : (
-            <span className="break-all font-mono text-[11px] text-gray-500 dark:text-gray-400">
-              {toolSummary(event)}
-            </span>
-          )}
-          <span
-            className={`ml-auto text-[11px] ${event.outputIsError || event.resultState === 'failed' ? 'text-red-700 dark:text-red-300' : 'text-gray-500 dark:text-gray-400'}`}
-          >
-            {resultLabel}
-          </span>
-          {activity.kind === 'delegation' ? <SubagentSwitch event={event} jobId={jobId} /> : null}
-        </div>
-        <div className="space-y-1.5 px-3 py-2">
-          <ToolActivityDetails
-            activity={activity}
-            output={event.output?.join('\n')}
-            isError={event.outputIsError}
-          />
-          <details
-            className="group"
-            open={detailsExpanded}
-            onToggle={(event) => setDetailsExpanded(event.currentTarget.open)}
-          >
-            <summary className="cursor-pointer text-xs text-gray-500 dark:text-gray-400">
-              Call details
-            </summary>
-            {detailsExpanded ? (
-              <>
-                <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-gray-950 p-3 font-mono text-xs text-gray-200">
-                  {event.input === undefined ? event.detail : JSON.stringify(event.input, null, 2)}
-                </pre>
-                {event.output !== undefined ? (
-                  <pre
-                    className={`mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md p-3 font-mono text-xs ${event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'}`}
-                  >
-                    {event.output.join('\n')}
-                  </pre>
-                ) : null}
-              </>
-            ) : null}
-          </details>
-        </div>
-      </section>
+        {process.map((item) => (
+          <Fragment key={item.key}>{item.node}</Fragment>
+        ))}
+      </ProcessSection>,
     );
   }
-  return (
-    <ToolActivity tools={[{ event, blockKey }]} {...{ presentation, jobId, onInspectEvent }} />
-  );
+  return content;
 }
 
-function ToolActivityBody({
-  tools,
-  presentation,
-  jobId,
-  onInspectEvent,
-}: {
-  tools: ToolActivityItem[];
-  presentation?: TranscriptPresentation;
-  jobId?: string;
-  onInspectEvent?: InspectTranscriptEvent;
-}) {
-  const t = useT();
-  const detailsId = useId();
-  const [expanded, setExpanded] = useToolDisclosure(
-    `tools:${tools[0]?.blockKey ?? detailsId}`,
-    presentation,
-  );
-  const label = tools.length === 1 ? 'tool call' : 'tool calls';
-
-  return (
-    <div className={`my-1 min-w-0 ${tools[0]?.event.parentToolUseId ? 'ml-4' : ''}`}>
-      <div className="flex min-w-0 items-center gap-2 py-1 text-xs text-gray-500 dark:text-gray-400">
-        <ul
-          role="list"
-          aria-label="Tool calls"
-          tabIndex={0}
-          className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto rounded-md focus-visible:outline-crimson"
-        >
-          {tools.map(({ event, blockKey }, index) => {
-            // Compact shows the tool alone; richer views add what it ran on.
-            const label = presentation === 'compact' ? event.tool : toolSummary(event);
-            return (
-              <li
-                key={blockKey ?? index}
-                data-block-key={blockKey}
-                title={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-gray-100 px-2 py-1 dark:bg-gray-800"
-              >
-                <ToolIcon tool={event.tool} />
-                {event.parentToolUseId ? (
-                  <span
-                    title={`Delegated by ${event.parentToolUseId}`}
-                    className="text-[10px] text-gray-600 dark:text-gray-400"
-                  >
-                    Subagent tool
-                  </span>
-                ) : null}
-                {onInspectEvent && jobId ? (
-                  <button
-                    type="button"
-                    onClick={() => onInspectEvent(event, jobId)}
-                    aria-label={t('transcript.inspectTool', { summary: toolSummary(event) })}
-                    className="ui-focus-ring max-w-80 truncate rounded text-left font-medium text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
-                  >
-                    {label}
-                  </button>
-                ) : (
-                  <span className="max-w-80 truncate font-medium text-gray-700 dark:text-gray-300">
-                    {label}
-                  </span>
-                )}
-                {event.diffStat ? (
-                  <span className="max-w-20 truncate font-mono" title={event.diffStat}>
-                    {event.diffStat}
-                  </span>
-                ) : null}
-                <span
-                  className={
-                    event.outputIsError || event.resultState === 'failed'
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-gray-500 dark:text-gray-400'
-                  }
-                >
-                  {toolResultLabel(event, t)}
-                </span>
-                <SubagentSwitch event={event} jobId={jobId} compact />
-              </li>
-            );
-          })}
-        </ul>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={detailsId}
-          onClick={() => setExpanded((value) => !value)}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-crimson dark:hover:bg-white/10 dark:hover:text-gray-100"
-        >
-          <Chevron className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
-          {expanded ? `Hide ${label}` : `Show ${label}`}
-        </button>
-      </div>
-      <div
-        id={detailsId}
-        hidden={!expanded}
-        className="mt-1 space-y-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-800"
-      >
-        {expanded &&
-          tools.map(({ event, blockKey }, index) => {
-            const call =
-              event.input === undefined
-                ? event.detail
-                : typeof event.input === 'string'
-                  ? event.input
-                  : JSON.stringify(event.input, null, 2);
-            return (
-              <section
-                key={blockKey ?? index}
-                className="space-y-2 border-b border-gray-200 pb-3 last:border-b-0 last:pb-0 dark:border-gray-700"
-              >
-                <p className="flex items-center gap-1.5 text-xs font-medium text-gray-700 dark:text-gray-300">
-                  <ToolIcon tool={event.tool} />
-                  <span>
-                    {event.tool} · Call {index + 1}
-                  </span>
-                </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Tool call</p>
-                <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-gray-100 px-3 py-2.5 font-mono text-xs leading-relaxed text-gray-700 dark:bg-gray-900 dark:text-gray-300">
-                  {call}
-                </pre>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Result</p>
-                {event.output !== undefined ? (
-                  <pre
-                    className={`max-h-72 overflow-auto whitespace-pre-wrap rounded-md px-3 py-2.5 font-mono text-xs leading-relaxed ${
-                      event.outputIsError ? 'bg-red-950 text-red-100' : 'bg-gray-950 text-gray-200'
-                    }`}
-                  >
-                    {event.output.join('\n') || 'No output text recorded.'}
-                  </pre>
-                ) : (
-                  <p className="text-xs text-gray-400 dark:text-gray-500">
-                    {event.resultState && event.resultState !== 'waiting'
-                      ? toolResultLabel(event, t)
-                      : 'Waiting for the tool result…'}
-                  </p>
-                )}
-              </section>
-            );
-          })}
-      </div>
-    </div>
-  );
-}
-
-const ToolActivity = memo(
-  ToolActivityBody,
-  (previous, next) =>
-    previous.presentation === next.presentation &&
-    previous.jobId === next.jobId &&
-    previous.onInspectEvent === next.onInspectEvent &&
-    previous.tools.length === next.tools.length &&
-    previous.tools.every(
-      (tool, index) =>
-        tool.event === next.tools[index].event && tool.blockKey === next.tools[index].blockKey,
-    ),
-);
-
-/** Consecutive reasoning and calls share one activity group. */
+/**
+ * Consecutive reasoning and calls share one activity group. A call that
+ * started a subagent whose calls are here is a row of its own, with those
+ * calls drawn under it instead of where they were recorded; one whose
+ * subagent made none here, such as while the subagent pane shows its work,
+ * stays a chip among the calls around it.
+ */
 export function EventList({
   events,
   jobId,
@@ -510,25 +286,38 @@ export function EventList({
   completed?: boolean;
   onInspectEvent?: InspectTranscriptEvent;
 }) {
-  const rows: {
-    key: string;
-    node: ReactNode;
-    foldable: boolean;
-    process: boolean;
-    count: number;
-    attemptNo?: number;
-  }[] = [];
+  const rows: TranscriptRow[] = [];
   const richActivity =
     presentation === 'detailed' || (presentation !== 'compact' && showActivityDetails);
-  const isCompactActivity = (event: AgentEvent): boolean =>
-    event.kind === 'thinking' ||
-    (event.kind === 'tool_use' &&
-      (!richActivity || !parseToolActivity(event.tool, event.input, event.mcpServer)));
+  const launches = new Map(
+    [...subagentLaunches(events)].filter(([, { calls }]) => calls.length > 0),
+  );
+  const context: RowContext = {
+    events,
+    jobId,
+    presentation,
+    completed,
+    onInspectEvent,
+    nested: new Set([...launches.values()].flatMap(({ calls }) => calls)),
+    isCompactActivity: (event, index) =>
+      event.kind === 'thinking' ||
+      (event.kind === 'tool_use' &&
+        !launches.has(index) &&
+        (!richActivity || !parseToolActivity(event.tool, event.input, event.mcpServer))),
+  };
 
   for (let index = 0; index < events.length; index += 1) {
+    if (context.nested.has(index)) continue;
     const event = events[index];
-    const blockKey = eventBlockKey(jobId, event, index);
-    if (!isCompactActivity(event)) {
+    const launch = launches.get(index);
+    if (launch) {
+      rows.push(subagentRow(context, index, launch, richActivity));
+    } else if (context.isCompactActivity(event, index)) {
+      const run = collectRun(context, index);
+      rows.push(runRow(context, index, run));
+      index = run.end - 1;
+    } else {
+      const blockKey = eventBlockKey(jobId, event, index);
       rows.push({
         key: blockKey,
         node:
@@ -546,107 +335,9 @@ export function EventList({
         count: 1,
         attemptNo: event.attemptNo,
       });
-      continue;
     }
-    const parentToolUseId = event.kind === 'tool_use' ? event.parentToolUseId : undefined;
-    const foldable = processMayFold(event);
-    const tools: ToolActivityItem[] = [];
-    const reasoning: {
-      event: Extract<AgentEvent, { kind: 'thinking' }>;
-      index: number;
-      blockKey: string;
-    }[] = [];
-    let nextIndex = index;
-    while (nextIndex < events.length) {
-      const next = events[nextIndex];
-      if (
-        !isCompactActivity(next) ||
-        next.attemptNo !== event.attemptNo ||
-        // Completed activity can fold around a call that still needs attention.
-        // Keep the same partitions in every mode so reading anchors stay put.
-        (completed && processMayFold(next) !== foldable) ||
-        (next.kind === 'tool_use' ? next.parentToolUseId : undefined) !== parentToolUseId
-      )
-        break;
-      const nextBlockKey = eventBlockKey(jobId, next, nextIndex);
-      if (next.kind === 'thinking') {
-        reasoning.push({ event: next, index: nextIndex, blockKey: nextBlockKey });
-      } else if (next.kind === 'tool_use') {
-        tools.push({ event: next, blockKey: nextBlockKey });
-      }
-      nextIndex += 1;
-    }
-    index = nextIndex - 1;
-    const firstReasoning = reasoning[0];
-    const reasoningBlocks = reasoning.flatMap(
-      ({ event: thought }) => thought.reasoningBlocks ?? [{ text: thought.text }],
-    );
-    rows.push({
-      key: blockKey,
-      node: (
-        <Fragment>
-          {firstReasoning ? (
-            <div key="reasoning" data-block-key={firstReasoning.blockKey} className="relative">
-              {/* The group owns its anchors outside the collapsed disclosure;
-                  the shared view keeps standalone and grouped reasoning identical. */}
-              <ReasoningMessage
-                event={{
-                  ...firstReasoning.event,
-                  text: reasoningBlocks.map((block) => block.text).join('\n\n'),
-                  reasoningBlocks,
-                }}
-              />
-              {/* Grouped reasoning keeps each reading anchor at its shared section. */}
-              {reasoning.slice(1).map((item) => (
-                <span
-                  key={item.blockKey}
-                  data-block-key={item.blockKey}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
-                />
-              ))}
-            </div>
-          ) : null}
-          {tools.length > 0 ? (
-            <ToolActivity key="tools" tools={tools} {...{ presentation, jobId, onInspectEvent }} />
-          ) : null}
-        </Fragment>
-      ),
-      foldable: tools.every(({ event: tool }) => processMayFold(tool)),
-      process: true,
-      count: tools.length + reasoning.length,
-      attemptNo: event.attemptNo,
-    });
   }
-  const content: ReactNode[] = [];
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (!row.process) {
-      content.push(<Fragment key={row.key}>{row.node}</Fragment>);
-      continue;
-    }
-    const process = [row];
-    while (
-      index + 1 < rows.length &&
-      rows[index + 1].process &&
-      (!completed || rows[index + 1].foldable === row.foldable) &&
-      rows[index + 1].attemptNo === row.attemptNo
-    ) {
-      process.push(rows[++index]);
-    }
-    content.push(
-      <ProcessDisclosure
-        key={row.key}
-        enabled={completed && presentation === 'compact' && process.every((item) => item.foldable)}
-        count={process.reduce((count, item) => count + item.count, 0)}
-      >
-        {process.map((item) => (
-          <Fragment key={item.key}>{item.node}</Fragment>
-        ))}
-      </ProcessDisclosure>,
-    );
-  }
-  return <>{content}</>;
+  return <>{processSections(rows, completed, presentation)}</>;
 }
 
 /** Fold classified process rows; input, replies and incomplete/error records stay readable. */
@@ -729,65 +420,22 @@ function ProcessDisclosure({
   );
 }
 
-export function CopyIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <rect x="9" y="9" width="11" height="11" rx="2" />
-      <path strokeLinecap="round" d="M5 15V7a2 2 0 0 1 2-2h8" />
-    </svg>
-  );
-}
+// A section whose rows draw as they did is left as it was: a streamed event
+// changes the newest rows, not the sections before them.
+const ProcessSection = memo(
+  ProcessDisclosure,
+  (previous, next) =>
+    previous.enabled === next.enabled &&
+    previous.count === next.count &&
+    drawsSame(previous.children, next.children),
+);
 
-export function ForkIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <circle cx="6" cy="5" r="2" />
-      <circle cx="18" cy="5" r="2" />
-      <circle cx="6" cy="19" r="2" />
-      <path strokeLinecap="round" d="M6 7v10m12-10v3a4 4 0 0 1-4 4h-4" />
-    </svg>
-  );
-}
-
-export function RewindIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth={2}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M9 15 3 9l6-6M3 9h12a6 6 0 0 1 0 12h-3"
-      />
-    </svg>
-  );
-}
-
-export async function copyMessage(content: string) {
+async function copyMessage(content: string, t: Translator) {
   try {
     await navigator.clipboard.writeText(content);
-    toast.success('Message copied');
+    toast.success(t('transcript.copied'));
   } catch {
-    toast.error('Could not copy the message');
+    toast.error(t('transcript.copyFailed'));
   }
 }
 
@@ -817,7 +465,7 @@ export function MessageActionButton({
 }
 
 /** Actions stay visible on touch; hover and keyboard focus reveal them on desktop. */
-export function MessageActions({
+function MessageActions({
   align = 'start',
   className = '',
   children,
@@ -838,13 +486,14 @@ export function MessageActions({
 }
 
 /** Compact messages keep Copy beside the content without reserving an action row. */
-export function MessageContent({
+function MessageContent({
   text,
   presentation,
 }: {
   text: string;
   presentation?: TranscriptPresentation;
 }) {
+  const t = useT();
   if (presentation !== 'compact') return <Markdown text={text} />;
   return (
     <div className="flex items-start gap-2">
@@ -853,9 +502,9 @@ export function MessageContent({
       </div>
       <button
         type="button"
-        aria-label="Copy message"
-        title="Copy message"
-        onClick={() => void copyMessage(text)}
+        aria-label={t('transcript.copyMessage')}
+        title={t('transcript.copyMessage')}
+        onClick={() => void copyMessage(text, t)}
         className="ui-focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 transition-opacity hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <CopyIcon />
@@ -878,13 +527,17 @@ export function AssistantMessage({
   blockKey?: string;
   presentation?: TranscriptPresentation;
 }) {
+  const t = useT();
   const actions =
     presentation !== 'compact' || extraActions ? (
       <MessageActions>
         {presentation !== 'compact' ? (
-          <MessageActionButton label="Copy message" onClick={() => void copyMessage(text)}>
+          <MessageActionButton
+            label={t('transcript.copyMessage')}
+            onClick={() => void copyMessage(text, t)}
+          >
             <CopyIcon />
-            Copy
+            {t('transcript.copy')}
           </MessageActionButton>
         ) : null}
         {extraActions}
@@ -916,6 +569,7 @@ export function UserMessage({
   busy?: boolean;
   onRewind?: () => void;
 }) {
+  const t = useT();
   return (
     <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall
@@ -925,9 +579,9 @@ export function UserMessage({
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">
-          <MessageActionButton label="Edit & rewind" onClick={onRewind} disabled={busy}>
+          <MessageActionButton label={t('transcript.rewind')} onClick={onRewind} disabled={busy}>
             <RewindIcon />
-            Edit & rewind
+            {t('transcript.rewind')}
           </MessageActionButton>
         </MessageActions>
       ) : null}
@@ -935,69 +589,7 @@ export function UserMessage({
   );
 }
 
-function ReasoningMessage({
-  event,
-  blockKey,
-}: {
-  event: Extract<AgentEvent, { kind: 'thinking' }>;
-  blockKey?: string;
-}) {
-  const states = useContext(ProcessDisclosureState);
-  const details = useRef<HTMLDetailsElement | null>(null);
-  const disclosureKey = `reasoning:${blockKey ?? event.sourceEventId ?? 'group'}`;
-  const rememberDetails = useCallback(
-    (element: HTMLDetailsElement | null) => {
-      if (element === null && details.current) {
-        states?.set(disclosureKey, { expanded: details.current.open });
-      }
-      details.current = element;
-    },
-    [states, disclosureKey],
-  );
-  const blocks = (event.reasoningBlocks ?? [{ text: event.text, channel: undefined }]).filter(
-    (block) => block.text.trim(),
-  );
-  if (blocks.length) {
-    return (
-      <details
-        ref={rememberDetails}
-        open={states?.get(disclosureKey)?.expanded}
-        data-block-key={blockKey}
-        aria-label="Agent reasoning"
-        className="group my-2 w-fit max-w-full rounded-lg border border-gray-200 bg-gray-50 transition-colors hover:border-gray-300 open:w-full dark:border-white/10 dark:bg-white/[0.025] dark:hover:border-white/20"
-      >
-        <summary className="flex cursor-pointer list-none items-center gap-2 py-1.5 pl-2.5 pr-3 text-[13px] text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
-          <Chevron className="transition-transform group-open:rotate-90" />
-          Reasoning
-        </summary>
-        <div className="space-y-3 border-t border-gray-200 px-3 py-3 text-gray-600 dark:border-white/10 dark:text-gray-400">
-          {blocks.map((block, index) => (
-            <div key={`${block.channel ?? 'text'}:${index}`}>
-              {blocks.length > 1 && block.channel ? (
-                <p className="mb-1 text-xs font-medium">
-                  {block.channel === 'summary' ? 'Summary' : 'Detailed reasoning'}
-                </p>
-              ) : null}
-              <Markdown text={block.text} />
-            </div>
-          ))}
-        </div>
-      </details>
-    );
-  }
-  return (
-    <div
-      data-block-key={blockKey}
-      aria-label="Agent reasoning"
-      className="flex items-center gap-2.5 py-2 text-[13px] text-gray-400 dark:text-gray-500"
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600" />
-      Agent is reasoning
-    </div>
-  );
-}
-
-export function EventRow({
+function EventRowView({
   event,
   onFork,
   busy,
@@ -1033,9 +625,9 @@ export function EventRow({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label="Fork from here" onClick={onFork} disabled={busy}>
+            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
               <ForkIcon />
-              Fork from here
+              {t('transcript.forkHere')}
             </MessageActionButton>
           ) : undefined
         }
@@ -1060,7 +652,7 @@ export function EventRow({
         <summary
           className={`cursor-pointer px-3 py-2 text-[13px] ${event.isError ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-gray-400'}`}
         >
-          Unmatched tool result
+          {t('transcript.unmatchedResult')}
           {event.cancelled
             ? ` · ${t('transcript.callInterrupted')}`
             : event.isError
@@ -1086,6 +678,9 @@ export function EventRow({
   return null;
 }
 
+/** One transcript row, drawn again only when its own props change (see `RichToolActivity`). */
+export const EventRow = memo(EventRowView);
+
 export function HistoryTurn({
   turn,
   rewindAnchorJobId,
@@ -1097,6 +692,7 @@ export function HistoryTurn({
   presentation,
   onInspectEvent,
   results,
+  className,
 }: {
   turn: ConversationTurnDescription;
   rewindAnchorJobId?: string;
@@ -1109,18 +705,17 @@ export function HistoryTurn({
   onInspectEvent?: InspectTranscriptEvent;
   /** Recorded artifacts stay within this turn's navigation boundary. */
   results?: ReactNode;
+  /** For the turn's section, such as how the browser may skip laying it out. */
+  className?: string;
 }) {
-  // What the transcript renders is decided once, by the turn description the
-  // navigation rail also reads.
+  // Rendered once, from the turn description the navigation rail also reads.
+  const t = useT();
   const { jobId } = turn;
-  const lastEventMessageIndex = turn.events.reduce(
-    (last, event, index) => (event.kind === 'message' ? index : last),
-    -1,
-  );
+  const lastEventMessageIndex = turn.events.findLastIndex((event) => event.kind === 'message');
   const lastFallbackMessageId = turn.fallbackResponses.at(-1)?.id;
 
   return (
-    <section aria-label={`Turn ${turn.displayNo}`} data-turn-key={turn.key}>
+    <section aria-label={`Turn ${turn.displayNo}`} data-turn-key={turn.key} className={className}>
       {turn.promptCard !== null ? (
         <UserMessage text={turn.promptCard} blockKey={`${jobId}:prompt`} />
       ) : null}
@@ -1181,13 +776,13 @@ export function HistoryTurn({
       </div>
       {results}
       {onOpenRun ? (
-        <div className="mb-4 mt-2 flex justify-end text-[11px] text-gray-400 dark:text-gray-500">
+        <div className="mb-4 mt-2 flex justify-end text-[11px] text-muted">
           <button
             type="button"
             onClick={() => onOpenRun(turn.jobId, turn.displayNo)}
-            className="rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            className="inline-flex items-center rounded px-1.5 py-0.5 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
-            View execution
+            {t('transcript.viewExecution')}
           </button>
         </div>
       ) : null}

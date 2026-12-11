@@ -20,14 +20,15 @@ import {
   rememberReturn,
 } from '../githubReturn';
 import { useComposerConfig } from './useComposerConfig';
-import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { useOfferedEffort } from './effort';
 import { EffortPicker } from './EffortPicker';
-import { useT } from '@/components/providers';
-import { useAuth } from '@/components/providers/AuthProvider';
+import { useAuth, useT } from '@/components/providers';
+import { failure, say } from '@/lib/i18n/translate';
 import { useComposerDraft } from './useComposerDraft';
 import { Picker } from './Picker';
+import { PromptRewrite } from './PromptRewrite';
 import { RepositoryPicker } from './RepositoryPicker';
+import { RunButton } from './RunButton';
 import { DeferredCreateRepositoryDialog } from './DeferredCreateRepositoryDialog';
 import { ComposerDialogLoading } from './ComposerDialogLoading';
 import { ComposerPlusMenu } from './ComposerPlusMenu';
@@ -45,6 +46,8 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
+import { ComposerModeNotices, SubscriptionModeOffer } from './SubscriptionMode';
+import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
@@ -52,7 +55,6 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import {
   TemporaryWorkspaceConfirm,
   useTemporaryWorkspaceAcknowledgement,
@@ -85,13 +87,6 @@ function selectableRepos(config: AgentConfigApi | null): string[] {
   return config?.github_connected ? config.repos : [];
 }
 
-/** Product names for the agent picker; the submitted runtime stays its id. */
-function runtimeLabels(config: AgentConfigApi | null): Record<string, string> {
-  return Object.fromEntries(
-    (config?.runtimes ?? []).map((runtime) => [runtime, connectionAgentName(runtime)]),
-  );
-}
-
 /** A refreshed config must still admit this workspace before a task can run. */
 function canRunInRepository(config: AgentConfigApi | null, repo: string, refreshing: boolean) {
   if (!config || refreshing || config.github_load_status === 'unavailable') return false;
@@ -117,7 +112,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, []);
   // Restore this account's unsent text and settings on any return to New task.
-  // The older GitHub receipt remains a scoped fallback for an existing trip.
+  // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
     const saved = readNewTaskDraft(draftStore.value);
     const returning = peekComposerDraft(userId);
@@ -179,13 +174,16 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [branches, setBranches] = useState<string[]>([]);
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState(draft?.runtime ?? '');
-  const composerModel = useComposerModel(draft, runtime);
+  // Models on a connection, or the owner's own plan with an agent's vendor.
+  const modes = useComposerMode(config, draft, taskBox);
+  const { mode, runtime, setRuntime } = modes;
+  const composerModel = useComposerModel(draft, runtime, mode);
   const { draftFields, requestFields, adoptModels, missingModel, picker, modelControl } =
     composerModel;
   const { model, connectionId } = composerModel.choice;
   const [effort, setEffort] = useState(draft?.effort ?? '');
   const [submitting, setSubmitting] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const attachments = useAttachments(t, config?.attachment_limits);
   const mcp = useComposerMcp(t);
@@ -197,6 +195,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     JSON.stringify({
       task,
       repo: where,
+      ...modes.draftFields,
       runtime,
       ...draftFields,
       effort,
@@ -242,7 +241,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         current && cfg.runtimes.includes(current) ? current : (cfg.runtimes[0] ?? ''),
       );
     },
-    [adoptModels],
+    [adoptModels, setRuntime],
   );
 
   // The one place a repository is chosen for the owner: they opened the page
@@ -294,7 +293,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       setRepoPickerFromTask(true);
       setRepoPickerOpen(true);
     }
-  }, [config, draft, initialRepo]);
+  }, [config, draft, initialRepo, setRuntime]);
 
   useEffect(() => {
     if (draft) forgetComposerDraft(userId);
@@ -309,7 +308,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     applyConfig,
     (cause) => {
       setConfig((current) => (current?.github_load_status === 'unavailable' ? current : null));
-      setError(cause instanceof Error ? cause.message : tRef.current('composer.loadConfigFailed'));
+      setError(say(tRef.current, failure(cause, 'composer.loadConfigFailed')));
     },
     githubUnavailable,
   );
@@ -352,15 +351,12 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     };
   }, [config?.github_connected, repo, temporary, draft]);
 
-  // `mcp_runtimes` has been reported by /config since MCP landed and read by
-  // nothing; an older control plane omits it, and not knowing is not the same
-  // as knowing the runtime cannot.
-  const mcpRuntimes = config?.mcp_runtimes;
+  // Until /config answers, nothing says the runtime cannot take MCP servers.
   const mcpBlockedReason =
-    runtime && mcpRuntimes && !mcpRuntimes.includes(runtime)
+    runtime && config && !config.mcp_runtimes.includes(runtime)
       ? t('attach.mcpUnsupported', { runtime })
       : undefined;
-  const pluginsSupported = config?.plugin_runtimes?.includes(runtime) ?? false;
+  const pluginsSupported = config?.plugin_runtimes.includes(runtime) ?? false;
   const incompatiblePlugins = plugins.some((plugin) => !validPluginForRuntime(runtime, plugin));
   const pluginBlockedReason = !pluginsSupported
     ? t('plugins.unsupported', { runtime })
@@ -380,7 +376,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   // Connected, and GitHub has given the App no repository yet: a step still to
   // take, not a connection to make again.
   const noRepositories = config?.github_connected === true && config.repos.length === 0;
-  const busy = submitting || goalCommand.busy || Boolean(repo && environmentStatus === 'loading');
+  const busy =
+    submitting || goalCommand.busy || rewriting || Boolean(repo && environmentStatus === 'loading');
   const missingRepository = config?.github_connected === true && !repo;
   const canRun =
     canRunInRepository(config, repo, configRefreshing) &&
@@ -398,8 +395,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   /**
    * Go to GitHub for one step and come back here with the draft intact.
    *
-   * Straight to GitHub rather than by way of the Integrations page, which used
-   * to be where the trip ended — away from the task the owner was writing.
+   * Straight to GitHub, and back here rather than to the integrations
+   * settings, away from the task the owner was writing.
    */
   async function goToGitHub(kind: 'connect' | 'manage') {
     setLeaving(kind);
@@ -424,7 +421,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       }
       router.push('/settings/integrations');
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('composer.loadConfigFailed'));
+      setError(say(t, failure(cause, 'composer.loadConfigFailed')));
     }
     setLeaving(null);
   }
@@ -505,8 +502,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // Defaults are resolved by the server. Only an explicit picker change
       // belongs in the request, so retries are independent of library edits.
       ...(chosenSkills !== null ? { skill_ids: chosenSkills.map((skill) => skill.id) } : {}),
-      // Staged uploads, named by id. Omitted when nothing is attached so the
-      // request keeps the shape it had before this feature existed.
+      // Staged uploads, named by id; none attached sends none.
       ...(attachments.ids.length ? { attachment_ids: attachments.ids } : {}),
       // Omitted gives the task no servers at all, which is the right default:
       // connecting a server and letting a task call it are separate choices.
@@ -518,7 +514,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       // is already working toward it rather than learning about it later.
       ...(goal ? { goal } : {}),
       runtime,
-      // The model with its source, when that is the owner's own connection.
+      // The model with its source: the owner's own connection or a provided one.
       ...requestFields,
       // Sent as a ref; the platform pins it to a commit at creation, because
       // a branch moves and the publisher applies onto a fixed one.
@@ -582,7 +578,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       draftStore.acknowledge(snapshot);
       if (mounted.current) router.push(`/${job.id}`);
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : t('composer.startFailed'));
+      setError(say(t, failure(cause, 'composer.startFailed')));
       setSubmitting(false);
     }
   }
@@ -627,7 +623,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       </div>
 
-      <ModelConnectionNotice config={config} />
+      <ComposerModeNotices config={config} modes={modes} />
 
       {locked ? (
         <div className="mt-5">
@@ -727,10 +723,17 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           id={NEW_TASK_PROMPT_ID}
           disabled={locked}
           aria-labelledby={headingId}
-          aria-describedby={keyboardHintId}
+          aria-describedby={modes.describedBy(keyboardHintId)}
           className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
+        <PromptRewrite
+          {...composerModel.rewrite}
+          value={task}
+          disabled={locked || submitting}
+          onApply={setTask}
+          onActiveChange={setRewriting}
+        />
         <EnvironmentPicker
           key={repo}
           repo={temporary ? '' : repo}
@@ -806,8 +809,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               compact
               label={t('composer.agent')}
               value={runtime}
-              options={config?.runtimes ?? []}
-              optionLabels={runtimeLabels(config)}
+              options={modes.agents}
+              optionLabels={modes.agentLabels}
               onChange={setRuntime}
             />
             <Picker
@@ -823,34 +826,16 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               label={t('composer.reasoning')}
               value={effort}
               offer={effortChoice.offer}
+              connectionId={connectionId}
               dropped={effortChoice.dropped}
               onChange={effortChoice.choose}
             />
-            <button
-              type="button"
+            <RunButton
               disabled={!canRun}
-              onClick={() => void run()}
-              title={
-                missingRepository
-                  ? t('composer.chooseRepository')
-                  : missingModel
-                    ? t('composer.chooseModel')
-                    : t('composer.runTitle')
-              }
-              className="ui-button ui-button-primary ml-auto shrink-0 rounded-lg px-3.5 text-[13px]"
-            >
-              {submitting || goalCommand.busy ? t('composer.starting') : t('composer.run')}
-              <svg
-                aria-hidden="true"
-                className="h-3.5 w-3.5"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m0 0-6-6m6 6-6 6" />
-              </svg>
-            </button>
+              starting={submitting || goalCommand.busy}
+              missing={missingRepository ? 'repository' : missingModel ? 'model' : null}
+              onRun={() => void run()}
+            />
           </div>
         </div>
       </div>
@@ -881,6 +866,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
         {t('composer.keyboardHint')}
       </p>
+
+      {/* Few owners bring their own plan: the way in is one quiet line. */}
+      <SubscriptionModeOffer modes={modes} hidden={locked} />
 
       {userId ? (
         <UserHomeInsights
@@ -959,9 +947,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
       {skillLibrary.error ? (
         <div className="mt-3 text-center text-sm text-red-600 dark:text-red-400" role="alert">
-          {skillLibrary.error} You can still start a task with your account defaults.{' '}
+          {t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}{' '}
           <button type="button" onClick={() => void skillLibrary.reload()} className="underline">
-            Retry loading skills
+            {t('skills.retryLoading')}
           </button>
         </div>
       ) : null}

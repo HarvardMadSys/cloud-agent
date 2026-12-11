@@ -7,11 +7,15 @@ process, or heartbeat orchestration.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field, fields
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import ValidationError
+
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, validate_sandbox_plugins
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer, parse_sandbox_mcp_servers
@@ -31,10 +35,6 @@ class ClaimUnreachable(Exception):
     """
 
 
-class WorkWaitUnsupported(Exception):
-    """The control plane has no wait endpoint, so an idle host polls instead."""
-
-
 def _snapshot_ref(raw: Any) -> EnvironmentSnapshotRef | None:
     """A snapshot only saves time: one this host cannot read is simply not used."""
     if not isinstance(raw, dict):
@@ -42,6 +42,38 @@ def _snapshot_ref(raw: Any) -> EnvironmentSnapshotRef | None:
     try:
         return EnvironmentSnapshotRef.model_validate(raw)
     except ValueError:
+        return None
+
+
+logger = logging.getLogger("cloud_agent_host.claimed_job")
+
+
+def _kept_login(raw: object) -> KeptLogin | None:
+    """The claim's kept sign-in; ``None``, with a warning, where this host cannot read it.
+
+    A control plane newer than this host may keep another agent's sign-in, or
+    say something of one this host does not know. The turn then runs on its
+    chat's own sign-in, as with nothing kept, instead of failing its claim.
+    Only where the claim was not understood is logged: its file is the
+    owner's credential.
+    """
+    if not raw:
+        return None
+    try:
+        return KeptLogin.model_validate(raw)
+    except ValidationError as exc:
+        logger.warning(
+            "the claim's kept sign-in was not understood; the turn runs on its chat's own",
+            extra={
+                "event": "kept_login_not_understood",
+                "fields": sorted(
+                    {
+                        ".".join(str(part) for part in error["loc"]) or "kept_login"
+                        for error in exc.errors(include_url=False, include_input=False)
+                    }
+                ),
+            },
+        )
         return None
 
 
@@ -81,6 +113,10 @@ class ClaimedJob:
     # only for an environment test, which runs no agent. Its key is the
     # member's credential.
     model_connection: ModelConnectionAccess | None = field(default=None, repr=False)
+    # On a subscription whose sign-in the deployment keeps across its owner's
+    # chats: what is kept for the owner, the login file included, put in the
+    # chat before its CLI starts (cloud_agent_host.kept_logins). None otherwise.
+    kept_login: KeptLogin | None = field(default=None, repr=False)
     # Explicit CLI plugins installed in this chat's private member state.
     plugins: list[dict[str, str]] = field(default_factory=list)
     # Read-only, single-repo, short-lived: what the runner clones with. Never
@@ -89,9 +125,8 @@ class ClaimedJob:
     # The branch this conversation started from. The claim carries it in
     # metadata under ``_agent_base_ref`` (``cloud_agent.schemas.jobs``);
     # the column stores only the pinned commit, because a branch moves.
-    # None when the conversation named none, or the claim predates sending
-    # metadata. The checkout pins the name locally: a shallow clone has no
-    # remote-tracking branch to diff against.
+    # None when the conversation named none. The checkout pins the name
+    # locally: a shallow clone has no remote-tracking branch to diff against.
     base_ref: str | None = None
     parent_job_id: str | None = None
     turn_no: int = 1
@@ -106,8 +141,7 @@ class ClaimedJob:
     sandbox_mcp_servers: tuple[SandboxMcpServer, ...] = ()
     # The CLI version the control plane stamped on this attempt, resolved from
     # the thread's pin, the deployment's selection, or this host's default.
-    # ``None`` from a control plane that predates selection — the image's
-    # symlinked default then applies, which is what that control plane means.
+    # ``None`` means the image's symlinked default.
     runtime_version: str | None = None
     # Durable shared-container membership. It is absent only until the first
     # claimed turn reserves its sandbox; every executable claim uses this
@@ -115,8 +149,7 @@ class ClaimedJob:
     thread_sandbox: dict[str, Any] | None = None
     # How many uploads this whole conversation holds, counted by the control
     # plane. Zero means skip the fetch, which is every turn of every task that
-    # attached nothing. Absent from a control plane that predates uploads, and
-    # absent means the same thing as none.
+    # attached nothing.
     thread_attachment_count: int = 0
     # How many this turn itself added. A retained container already holds the
     # earlier turns' files, so only a new container or a turn that attached
@@ -128,7 +161,7 @@ class ClaimedJob:
     @classmethod
     def from_response(cls, body: dict[str, Any]) -> ClaimedJob:
         """Build from the claim endpoint's response."""
-        raw_plugins = body.get("plugins", [])
+        raw_plugins = body["plugins"]
         if not isinstance(raw_plugins, list) or len(raw_plugins) > MAX_SANDBOX_PLUGINS:
             raise ValueError("claim plugins must be a bounded list")
         plugins = validate_sandbox_plugins(body["runtime"], raw_plugins)
@@ -153,26 +186,26 @@ class ClaimedJob:
             model_connection=ModelConnectionAccess.model_validate(body["model_connection"])
             if body.get("model_connection")
             else None,
+            kept_login=_kept_login(body.get("kept_login")),
             plugins=plugins,
             runtime=body["runtime"],
             model=body["model"],
             execution_profile=body.get("execution_profile") or "trusted-v1",
-            # Absent from a control plane that predates the control, which is
-            # the same thing as Auto — no separate "unknown" state to carry.
-            reasoning_effort=body.get("reasoning_effort"),
+            # Null is Auto.
+            reasoning_effort=body["reasoning_effort"],
             worker_token=body["worker_token"],
             clone_token=body.get("clone_token") or None,
             base_ref=_claim_base_ref(body.get("metadata")),
             mcp_bindings=list(body.get("mcp_bindings") or []),
-            sandbox_mcp_servers=parse_sandbox_mcp_servers(body.get("sandbox_mcp_servers")),
-            runtime_version=body.get("runtime_version") or None,
+            sandbox_mcp_servers=parse_sandbox_mcp_servers(body["sandbox_mcp_servers"]),
+            runtime_version=body["runtime_version"] or None,
             thread_sandbox=(
                 dict(body["thread_sandbox"])
                 if isinstance(body.get("thread_sandbox"), dict)
                 else None
             ),
-            thread_attachment_count=int(body.get("thread_attachment_count") or 0),
-            turn_attachment_count=int(body.get("turn_attachment_count") or 0),
+            thread_attachment_count=int(body["thread_attachment_count"]),
+            turn_attachment_count=int(body["turn_attachment_count"]),
             context_injections=_context_injections(body.get("context_injections")),
         )
 

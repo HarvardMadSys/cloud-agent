@@ -31,6 +31,7 @@ from email_validator import EmailNotValidError, validate_email
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.config import (
+    EMAIL_CODE_MAX_ATTEMPTS,
     RESET_PASSWORD_TTL_S,
     VERIFY_EMAIL_TTL_S,
     local_session_ttl_s,
@@ -59,7 +60,6 @@ if TYPE_CHECKING:
         IdentifierKind,
         LocalAccountRepository,
         PasswordLogin,
-        SessionOwner,
     )
 
 #: Login names as HybridInference accepts them: 3-32 lowercase letters,
@@ -115,7 +115,6 @@ class AccountSuspended(_AccountRefusal):
     def __init__(self, message: str | None = None, *, account_id: str | None = None) -> None:
         """Keep the administrator's message for the sign-in page."""
         super().__init__(message or "This account is suspended.", account_id=account_id)
-        self.admin_message = message
 
 
 class AccountDeleted(_AccountRefusal):
@@ -124,6 +123,10 @@ class AccountDeleted(_AccountRefusal):
 
 class InvalidToken(Exception):
     """An emailed token that is unknown, expired, used or superseded."""
+
+
+class InvalidEmailCode(Exception):
+    """A verification code that is wrong, expired, used or superseded, or checked too often."""
 
 
 @dataclass(frozen=True)
@@ -141,6 +144,14 @@ class SignUpOutcome:
 
     account: AccountRecord | None
     waits_for_approval: bool
+
+
+@dataclass(frozen=True)
+class EmailLink:
+    """An emailed link not yet followed: what following it does, and for which account."""
+
+    purpose: Literal["verify_email", "bind_email"]
+    account_id: str
 
 
 @dataclass(frozen=True)
@@ -263,12 +274,18 @@ class LocalAccountFlows:
         *,
         pending_normalized: str | None = None,
     ) -> None:
-        """Issue a single-use token and mail its link to ``email``."""
+        """Issue a single-use token and mail its link to ``email``.
+
+        A verification link also has a six-digit code, mailed with it, which
+        proves the mailbox as the link does (:meth:`redeem_email_code`). Its
+        mail shows it where the transport can.
+        """
         token = tokens.new_email_token()
         purpose = {
             "verify_email": "verify_email",
             "bind_email": "bind_email",
         }.get(kind, "reset_password")
+        code = tokens.new_email_code() if purpose == "verify_email" else ""
         await self._accounts.issue_email_token(
             account_id=account_id,
             purpose=purpose,  # type: ignore[arg-type]
@@ -276,9 +293,12 @@ class LocalAccountFlows:
             ttl_s=RESET_PASSWORD_TTL_S if purpose == "reset_password" else VERIFY_EMAIL_TTL_S,
             pending_email=email if purpose == "bind_email" else None,
             pending_email_normalized=pending_normalized,
+            code_hash=tokens.email_code_hash(account_id, code) if code else None,
         )
         page = "/reset-password" if purpose == "reset_password" else "/verify-email"
-        self._send(AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}")))
+        self._send(
+            AccountMail(kind=kind, to=email, link=self.link(f"{page}#token={token}"), code=code)
+        )
 
     async def sign_up(
         self,
@@ -319,16 +339,28 @@ class LocalAccountFlows:
         )
         if not created:
             existing = await self._accounts.password_login(normalized)
-            if (
-                existing is not None
-                and existing.account.status != "deleted"
-                and existing.account.email
-            ):
-                await self.mail_token(existing.account.id, existing.account.email, "account_exists")
+            if existing is not None:
+                await self._answer_taken_address(existing.account)
             return SignUpOutcome(account=None, waits_for_approval=False)
         if not verified_now:
             await self.mail_token(account_id, display, "verify_email")
         return await self.after_verified_identity(account_id, applied=use_case is not None)
+
+    async def _answer_taken_address(self, account: AccountRecord) -> None:
+        """Answer a sign-up with an address an account already has: mail the address.
+
+        The address gets a reset link (``account_exists``) rather than a
+        second account. While the address is not yet proven, whoever signed
+        up with it first chose the account's password, and a verification
+        link they had sent to it would prove the address for that password.
+        Someone signing up with the address now is likely its holder, who
+        would take that earlier link for their own: it stops working, so the
+        reset link is the one way in left to them.
+        """
+        if not account.email_proven:
+            await self._accounts.consume_email_tokens(account_id=account.id, purpose="verify_email")
+        if account.status != "deleted" and account.email:
+            await self.mail_token(account.id, account.email, "account_exists")
 
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
         """Apply the approval policy once an identity is (or may be) verified.
@@ -435,11 +467,40 @@ class LocalAccountFlows:
             raise InvalidCredentials(login.account.id)
         return current
 
+    async def open_email_link(self, token: str) -> EmailLink:
+        """The verification or address-binding link a token is, spending nothing.
+
+        The caller asks who follows it before :meth:`redeem_email_link`: the
+        link proves the mailbox, not that its follower is the account's own.
+
+        Raises:
+            InvalidToken: Unknown, expired, used or superseded, or a reset link.
+        """
+        if not tokens.looks_like_email_token(token):
+            raise InvalidToken
+        found = await self._accounts.open_email_token(token_hash=tokens.email_token_hash(token))
+        if found is None:
+            raise InvalidToken
+        purpose, account_id = found
+        if purpose == "reset_password":
+            raise InvalidToken
+        return EmailLink(purpose=purpose, account_id=account_id)
+
+    async def password_matches(self, account_id: str, password: str) -> bool:
+        """Whether ``password`` is the account's; ``False`` for an account without one.
+
+        Takes as long either way, as a sign-in does.
+        """
+        return await verify_password(
+            password, await self._accounts.stored_password_hash(account_id)
+        )
+
     async def redeem_email_link(self, token: str) -> Redeemed:
         """Redeem a verification or address-binding link. Raises :class:`InvalidToken`.
 
         A binding link makes its address the account's email and tells the
-        address it replaced, as HybridInference's ``verify_email`` does.
+        address it replaced, as HybridInference's ``verify_email`` does. Who
+        may follow it is the caller's to ask first (:meth:`open_email_link`).
         """
         if not tokens.looks_like_email_token(token):
             raise InvalidToken
@@ -470,6 +531,41 @@ class LocalAccountFlows:
     async def verify_email(self, token: str) -> None:
         """Redeem a verification link. Raises :class:`InvalidToken`."""
         await self.redeem_email_link(token)
+
+    async def code_account(self, email: str) -> str | None:
+        """The account a verification code typed with ``email`` would be for, or ``None``.
+
+        An address that does not parse, has no account or belongs to a
+        deleted one names none. The caller asks who typed the code before
+        :meth:`redeem_email_code`, as for a link, and answers the same for an
+        address that names no account.
+        """
+        login = await self._find(email)
+        if login is None or login.account.status == "deleted":
+            return None
+        return login.account.id
+
+    async def redeem_email_code(self, account_id: str, code: str) -> None:
+        """Verify the account's address with the code its verification mail showed.
+
+        The code is its link's: it proves the mailbox as following the link
+        does, and is spent, superseded and expires with it. Each check counts,
+        and after :data:`~cloud_agent.accounts.config.EMAIL_CODE_MAX_ATTEMPTS`
+        the code matches nothing more; its link still works.
+
+        Raises:
+            InvalidEmailCode: Wrong, expired, used or superseded, or checked
+                too often.
+        """
+        if not tokens.looks_like_email_code(code):
+            raise InvalidEmailCode
+        if not await self._accounts.verify_email_code(
+            account_id=account_id,
+            code_hash=tokens.email_code_hash(account_id, code),
+            max_attempts=EMAIL_CODE_MAX_ATTEMPTS,
+        ):
+            raise InvalidEmailCode
+        await self.after_verified_identity(account_id, applied=True)
 
     async def resend_verification(self, email: str) -> None:
         """Mail a fresh verification link if the address has an unverified account."""
@@ -519,19 +615,6 @@ class LocalAccountFlows:
                 self._send(AccountMail(kind="account_reclaimed", to=account.email))
         return reset.reclaimed
 
-    async def session_owner(self, token: str | None) -> SessionOwner | None:
-        """The live session behind a presented value, or ``None``."""
-        if not tokens.looks_like_session_token(token):
-            return None
-        assert token is not None
-        return await self._accounts.session_owner(tokens.session_hash(token))
-
-    async def sign_out(self, token: str | None) -> None:
-        """Revoke the presented session, if it is one."""
-        if tokens.looks_like_session_token(token):
-            assert token is not None
-            await self._accounts.revoke_session(tokens.session_hash(token), reason="signed_out")
-
     async def _find(self, email: str) -> PasswordLogin | None:
         try:
             _display, normalized = normalize_email(email)
@@ -545,9 +628,11 @@ __all__ = [
     "AccountDeleted",
     "AccountSuspended",
     "BlockedEmailDomain",
+    "EmailLink",
     "EmailNotVerified",
     "InvalidCredentials",
     "InvalidEmail",
+    "InvalidEmailCode",
     "InvalidLoginName",
     "InvalidToken",
     "LocalAccountFlows",

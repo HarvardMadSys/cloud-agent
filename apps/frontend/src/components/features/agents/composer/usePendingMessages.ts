@@ -22,7 +22,7 @@ import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '
  * The queue is where a message becomes a turn without the browser asking, so
  * this read is how the page learns it happened.
  */
-export const PENDING_QUEUE_POLL_MS = 2000;
+const PENDING_QUEUE_POLL_MS = 2000;
 
 /**
  * How often a page with a live turn and nothing waiting reads it.
@@ -47,7 +47,7 @@ export type QueueActionResult =
  * the page can follow only when the reader was looking at the conversation's
  * tip rather than at an older turn they chose.
  */
-export interface SentTurn {
+interface SentTurn {
   requested: boolean;
   after: string | null;
 }
@@ -233,10 +233,11 @@ export function usePendingMessages({
   const waiting = messages.length > 0 || inFlight > 0;
   // While the owner's change stream flows, a change to this queue, to the
   // conversation (its pause), or to one of its turns is pushed and read at
-  // once; the clock is then only a backstop.
+  // once; the clock is then only a backstop. A stored answer bumps the
+  // conversation too, which changes nothing the queue shows: a message moved
+  // into the turn is pushed as a change to the queue.
   const pushLive = useAgentPushLive();
-  const latestTurnActive =
-    latestJobState === 'queued' || latestJobState === 'running' || latestJobState === 'publishing';
+  const latestTurnActive = latestJobState === 'queued' || latestJobState === 'running';
   const interval = !threadId
     ? null
     : waiting || active || latestTurnActive || !loaded
@@ -252,7 +253,9 @@ export function usePendingMessages({
       if (
         change.resync ||
         change.queues.includes(threadId) ||
-        change.threads.some((thread) => thread.id === threadId) ||
+        change.threads.some(
+          (thread) => thread.id === threadId && !change.activityOnly.includes(thread.id),
+        ) ||
         change.jobs.some((job) => job.thread_id === threadId)
       )
         void refresh();

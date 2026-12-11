@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider, useLocale } from '@/components/providers/LocaleProvider';
 import {
   clearMemories,
   getMemories,
@@ -13,6 +13,9 @@ import {
 import { getInsights, type WorkInsights } from '@/lib/api/insights';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { APIError } from '@/lib/utils/errors';
+import { setPageHidden } from '@/test/pageVisibility';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { NEUTRAL_SITE_CONFIG } from '@/config/site';
 import { IntegrationsView } from './IntegrationsView';
@@ -42,6 +45,11 @@ vi.mock('@/lib/api/modelConnections', () => ({
   MAX_MODELS: 16,
   listModelConnections: () =>
     Promise.resolve({ configured: true, enabled: false, connections: [] }),
+}));
+// It lists the owner's kept sign-ins too; this owner has none.
+vi.mock('@/lib/api/subscriptionLogins', () => ({
+  listKeptSignIns: () => Promise.resolve([]),
+  forgetKeptSignIn: vi.fn(),
 }));
 
 vi.mock('@/lib/api/agents', () => ({
@@ -91,6 +99,7 @@ import {
   getAgentIntegrations,
 } from '@/lib/api/agents';
 import { listMcpConnections } from '@/lib/api/mcp';
+import { agentConfig } from '@/test/connectionConfig';
 
 const mockedGetIntegrations = getAgentIntegrations as unknown as ReturnType<typeof vi.fn>;
 const mockedDisconnect = disconnectAgentIntegration as unknown as ReturnType<typeof vi.fn>;
@@ -107,6 +116,7 @@ const insights: WorkInsights = {
       title: 'Include a validation command',
       reason: 'Recent tasks often require test fixes.',
       action: 'Add the expected test command to future requests.',
+      count: 2,
     },
   ],
 };
@@ -187,12 +197,14 @@ beforeEach(() => {
   });
   localStorage.clear();
   document.documentElement.lang = 'en';
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: [],
-    runtimes: ['codex'],
-    github_connected: true,
-    github_install_url: null,
-  });
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: [],
+      runtimes: ['codex'],
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(listSkills).mockResolvedValue([]);
   mockedListMcpConnections.mockResolvedValue({ connections: [], templates: [] });
   vi.mocked(getInsights).mockResolvedValue(insights);
@@ -492,6 +504,32 @@ describe('IntegrationsView', () => {
     }
   });
 
+  it('does not look again for GitHub while the page is hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      mockedGetIntegrations.mockResolvedValue({
+        providers: [unloadedGithub(), integrations.providers[1]],
+      });
+      await act(async () => {
+        render(<IntegrationsView />);
+      });
+      const calls = mockedGetIntegrations.mock.calls.length;
+      act(() => setPageHidden(true));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls);
+      act(() => setPageHidden(false));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      setPageHidden(false);
+      vi.useRealTimers();
+    }
+  });
+
   it('never lets an older re-check undo a disconnect made after it was sent', async () => {
     // A background re-check sent before a disconnect can be answered after the
     // reload that followed it. Applied in arrival order, it put the removed
@@ -709,6 +747,67 @@ describe('IntegrationsView', () => {
     expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
   });
 
+  it('ends the skeleton of a reload that a disconnect overtook', async () => {
+    // The disconnect's answer is the page's state, so the reload sent before
+    // it is dropped when it arrives; the skeleton that reload put up must not
+    // stay on with it, hiding every action until the page is reloaded.
+    let answerReload: (value: AgentIntegrationsApi) => void = () => undefined;
+    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(
+      new Promise<AgentIntegrationsApi>((resolve) => {
+        answerReload = resolve;
+      }),
+    );
+    vi.mocked(disconnectGitHubAccount).mockResolvedValue({
+      providers: [
+        { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
+        integrations.providers[1],
+      ],
+    });
+    const view = render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    view.rerender(<IntegrationsView connectedProvider="github" />);
+    expect(screen.getByLabelText('Loading GitHub')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    await act(async () => answerReload(integrations));
+
+    expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading connection status…')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
+  });
+
+  it('tries a failed disconnect again from its confirmation, not by reading the page again', async () => {
+    // "Try again" read the page again: the error went as if the disconnect
+    // had been handled, and the disconnect was never sent again.
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    vi.mocked(disconnectGitHubAccount)
+      .mockRejectedValueOnce(new Error('GitHub did not answer in time.'))
+      .mockResolvedValueOnce({
+        providers: [
+          { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
+          integrations.providers[1],
+        ],
+      });
+    render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Disconnect GitHub\?/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub disconnected.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(disconnectGitHubAccount).toHaveBeenCalledTimes(2);
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+  });
+
   it('asks before disconnecting GitHub or a GitLab account', async () => {
     const gitlab = {
       ...integrations.providers[1],
@@ -760,6 +859,157 @@ describe('IntegrationsView', () => {
     // None left: GitLab's is gone because it is connected, and the MCP section
     // no longer carries a placeholder pill.
     expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
+  });
+});
+
+describe('IntegrationsView in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderInChinese(view: React.ReactNode) {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    return render(<LocaleProvider>{view}</LocaleProvider>);
+  }
+
+  /** The account menu's language choice, which changes an open page in place. */
+  function LanguageMenu() {
+    const { setLocale } = useLocale();
+    return (
+      <>
+        <button type="button" onClick={() => setLocale('zh-CN')}>
+          简体中文
+        </button>
+        <button type="button" onClick={() => setLocale('en')}>
+          English
+        </button>
+      </>
+    );
+  }
+
+  /** The page in English, with a language menu to change it while it is open. */
+  function renderSwitchable(view: React.ReactNode) {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        {view}
+      </LocaleProvider>,
+    );
+  }
+
+  it('names the providers, their state and their actions in Chinese', async () => {
+    mockedGetIntegrations.mockResolvedValue({
+      providers: [
+        {
+          ...integrations.providers[0],
+          accounts: [
+            { id: 'gh-42', label: 'HarvardMadSys' },
+            { id: 'gh-43', label: 'realtmxi' },
+          ],
+          manage_url: 'https://github.com/apps/example/installations/new?state=manage',
+        },
+        integrations.providers[1],
+      ],
+    });
+    renderInChinese(<IntegrationsView connectedProvider="github" />);
+
+    // Listed as Chinese lists names, with 、 rather than English's comma.
+    expect(
+      await screen.findByText('已连接：HarvardMadSys、realtmxi · 2 个仓库'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: '代码托管' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
+    expect(screen.getByText('暂不支持在 GitLab 上运行 Agent 任务和合并请求。')).toBeInTheDocument();
+    expect(screen.getByText('即将推出')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '配置仓库' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '管理' }));
+    expect(screen.getByRole('menu', { name: '管理 GitHub' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: '断开 GitHub' }));
+    expect(screen.getByText('断开 GitHub？重新连接之前，Agent 将无法使用它。')).toBeVisible();
+  });
+
+  it('says GitHub is loading, or needs an admin, in Chinese', async () => {
+    let answer!: (value: AgentIntegrationsApi) => void;
+    mockedGetIntegrations.mockReturnValue(
+      new Promise<AgentIntegrationsApi>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderInChinese(<IntegrationsView />);
+
+    expect(await screen.findByLabelText('正在加载 GitHub')).toBeInTheDocument();
+    expect(screen.getAllByText('正在加载连接状态…')).toHaveLength(2);
+
+    await act(async () => answer({ providers: [] }));
+    expect(await screen.findByText('需要管理员配置')).toBeInTheDocument();
+    expect(screen.getByText('连接 GitHub，用于 Agent 任务并增强代码库上下文')).toBeInTheDocument();
+  });
+
+  it('says in Chinese that the connection status could not be read', async () => {
+    // Not an Error, so the page says what failed in its own words.
+    mockedGetIntegrations.mockRejectedValue('offline');
+    renderInChinese(<IntegrationsView />);
+
+    expect(await screen.findByText('无法加载集成。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(screen.getAllByText('无法获取连接状态')).toHaveLength(2);
+    expect(screen.getAllByText('不可用')).toHaveLength(2);
+  });
+
+  // A change of language re-renders the page from what it holds. Loading it
+  // again flashed the skeleton, cleared an error and asked the service twice.
+  it('changes language in place, without asking the service again', async () => {
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    renderSwitchable(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('已连接：HarvardMadSys · 2 个仓库')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在加载 GitHub')).not.toBeInTheDocument();
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a notice already on screen again in the new language', async () => {
+    mockedGetIntegrations.mockResolvedValue(integrations);
+    renderSwitchable(<IntegrationsView connectedProvider="github" />);
+    expect(await screen.findByRole('status')).toHaveTextContent('GitHub connected.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('已连接 GitHub。');
+  });
+
+  it("keeps an error on screen through a change of language, and the service's words as sent", async () => {
+    // Not an Error, so the page words it, and words it again in the new language.
+    mockedGetIntegrations.mockRejectedValueOnce('offline');
+    renderSwitchable(<IntegrationsView />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(1);
+
+    mockedGetIntegrations.mockRejectedValueOnce(new Error('GitHub did not answer in time.'));
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByText('GitHub did not answer in time.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('GitHub did not answer in time.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(mockedGetIntegrations).toHaveBeenCalledTimes(2);
+  });
+
+  it('words an error that came with no words of its own, in either language', async () => {
+    // An error body without a message: the client's error has an empty one.
+    mockedGetIntegrations.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
+    renderSwitchable(<IntegrationsView />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load integrations.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('无法加载集成。');
   });
 });
 

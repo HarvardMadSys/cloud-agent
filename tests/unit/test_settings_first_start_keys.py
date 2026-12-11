@@ -4,7 +4,7 @@
 supplies no host signing key, user credential key, compute credential key or
 sandbox manager credential, that first row gets random ones, so a new deployment starts without an operator
 inventing them. An existing row is never given one, empty or not. See
-docs/agents/specs/2026-11-04-first-install-keys.zh-CN.md.
+"Deployment keys" and "Saved settings" in ENVIRONMENT.md.
 """
 
 from __future__ import annotations
@@ -27,8 +27,6 @@ def isolated_settings(monkeypatch: pytest.MonkeyPatch):
     for definition in settings.SETTINGS:
         if definition.env:
             monkeypatch.delenv(definition.env, raising=False)
-    monkeypatch.delenv("AGENT_COMPUTE_CONFIG", raising=False)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", _ROOT)
     yield
     settings.reset_settings()
@@ -105,12 +103,13 @@ async def test_keys_the_environment_supplies_are_imported_not_replaced(monkeypat
 async def test_an_existing_row_is_never_given_a_key(monkeypatch) -> None:
     """An empty stored key stays empty; the setup status names it instead."""
     row = settings.initial_settings()
-    late = {setting.storage_key for setting in settings.MIGRATED_SETTINGS[:3]}
-    repository = Repository(revision=7, values={k: v for k, v in row.items() if k not in late})
+    # One key absent from the row altogether, the others stored empty.
+    absent = _KEYS[0]
+    repository = Repository(revision=7, values={k: v for k, v in row.items() if k != absent})
 
     await settings.initialize_settings(repository)
 
-    assert repository.seeds == 1, "the missing imports were still taken"
+    assert repository.seeds == 0, "an existing row was seeded again"
     assert all(settings.text_setting(key) == "" for key in _KEYS)
 
 
@@ -123,15 +122,6 @@ async def test_without_a_settings_root_nothing_is_generated(monkeypatch) -> None
     assert all(settings.text_setting(key) == "" for key in _KEYS)
     setup = settings.settings_response(repository.revision, repository.values)["setup"]
     assert setup["bootstrap_missing"][0]["key"] == "AGENT_SETTINGS_ENCRYPTION_KEY"
-
-
-async def test_a_legacy_session_secret_root_also_encrypts_the_generated_keys(monkeypatch) -> None:
-    monkeypatch.delenv("AGENT_SETTINGS_ENCRYPTION_KEY")
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "legacy-settings-root-of-32-bytes-or-more")
-
-    await settings.initialize_settings(Repository())
-
-    assert all(len(settings.text_setting(key)) >= 32 for key in _KEYS)
 
 
 async def test_a_racing_first_row_keeps_the_keys_it_stored() -> None:

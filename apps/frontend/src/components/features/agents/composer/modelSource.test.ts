@@ -15,22 +15,35 @@ import {
   turnChoice,
   turnModelPicker,
 } from './modelSource';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
 
 const A = 'mconn_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const B = 'mconn_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 
-const config = {
+const config = agentConfig({
   repos: [],
   runtimes: ['claude-code', 'codex', 'opencode'],
   model_connections: [
-    { id: A, name: 'Alpha', models: ['gpt-5'], model_runtimes: { 'gpt-5': ['codex', 'opencode'] } },
-    { id: B, name: 'Beta', models: ['gpt-5'], model_runtimes: { 'gpt-5': ['opencode'] } },
+    {
+      id: A,
+      name: 'Alpha',
+      models: ['gpt-5'],
+      model_runtimes: { 'gpt-5': ['codex', 'opencode'] },
+      model_efforts: undeclaredEfforts({ 'gpt-5': ['codex', 'opencode'] }),
+    },
+    {
+      id: B,
+      name: 'Beta',
+      models: ['gpt-5'],
+      model_runtimes: { 'gpt-5': ['opencode'] },
+      model_efforts: undeclaredEfforts({ 'gpt-5': ['opencode'] }),
+    },
   ],
   github_connected: true,
   github_install_url: null,
-} as AgentConfigApi;
+});
 
 describe('model choices', () => {
   it('gives every source of one model name its own identity', () => {
@@ -63,7 +76,7 @@ describe('model choices', () => {
     expect(offeredChoices(config, 'codex').map((choice) => choice.connectionId)).toEqual([A]);
   });
 
-  it('reads a legacy draft string as a model with no source, never as an encoded key', () => {
+  it('reads a stored model as a model with no source, never as an encoded key', () => {
     expect(storedChoice(`["${A}","gpt-5"]`, undefined)).toEqual({
       model: `["${A}","gpt-5"]`,
       connectionId: null,
@@ -125,6 +138,9 @@ describe('per-model availability', () => {
         models: ['verified', 'fresh'],
         // `fresh` was added after verification: it is listed, but not usable yet.
         model_runtimes: { verified: ['claude-code', 'codex', 'kilo', 'opencode', 'pi'] },
+        model_efforts: undeclaredEfforts({
+          verified: ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
+        }),
       },
     ],
   } as AgentConfigApi;
@@ -161,6 +177,11 @@ describe('models the deployment provides', () => {
       'house-fast': ['codex'],
       'house-open': ['codex'],
     },
+    model_efforts: undeclaredEfforts({
+      'gpt-5': ['codex', 'opencode'],
+      'house-fast': ['codex'],
+      'house-open': ['codex'],
+    }),
   };
   /** A second provided source, with two models. */
   const spentHouse = {
@@ -168,6 +189,7 @@ describe('models the deployment provides', () => {
     name: 'Spent house',
     models: ['house-spent', 'house-idle'],
     model_runtimes: { 'house-spent': ['codex'], 'house-idle': ['codex'] },
+    model_efforts: undeclaredEfforts({ 'house-spent': ['codex'], 'house-idle': ['codex'] }),
   };
   const provided = {
     ...config,
@@ -270,5 +292,88 @@ describe('models the deployment provides', () => {
       model: 'gpt-5',
       model_connection_id: P,
     });
+  });
+});
+
+describe('agents on the owner’s own subscriptions', () => {
+  const SUB = 'sub_claude-code';
+  const subscribed = {
+    ...config,
+    model_connections_enabled: true,
+    subscription_sources: [
+      {
+        id: SUB,
+        name: 'Claude',
+        agent: 'Claude Code',
+        models: ['opus', 'sonnet'],
+        model_runtimes: { opus: ['claude-code'], sonnet: ['claude-code'] },
+        model_efforts: {},
+      },
+    ],
+  } as AgentConfigApi;
+
+  it('lists its models for its own agent only, after the connections', () => {
+    expect(listedChoices(subscribed, 'claude-code')).toEqual([
+      { model: 'opus', connectionId: SUB },
+      { model: 'sonnet', connectionId: SUB },
+    ]);
+    expect(listedChoices(subscribed, 'codex')).toEqual([{ model: 'gpt-5', connectionId: A }]);
+  });
+
+  it('always says a model runs on the owner’s own plan', () => {
+    const picker = modelPicker(
+      subscribed,
+      listedChoices(subscribed, 'claude-code'),
+      NO_MODEL,
+      () => {},
+      t,
+    );
+    expect(picker.optionLabels.opus).toBe('opus · your Claude plan');
+    expect(choiceLabel(config, { model: 'opus', connectionId: SUB }, t)).toBe(
+      'opus · your own subscription',
+    );
+  });
+
+  // A connection of the owner's own also runs Claude Code.
+  const C = 'mconn_cccccccccccccccccccccccccccccccc';
+  const mixed = {
+    ...subscribed,
+    model_connections: [
+      ...config.model_connections,
+      {
+        id: C,
+        name: 'Gamma',
+        models: ['sonnet'],
+        model_runtimes: { sonnet: ['claude-code'] },
+        model_efforts: undeclaredEfforts({ sonnet: ['claude-code'] }),
+      },
+    ],
+  } as AgentConfigApi;
+
+  it('keeps each composer mode to its own kind of source', () => {
+    expect(listedChoices(mixed, 'claude-code', 'models')).toEqual([
+      { model: 'sonnet', connectionId: C },
+    ]);
+    expect(listedChoices(mixed, 'claude-code', 'subscription')).toEqual([
+      { model: 'opus', connectionId: SUB },
+      { model: 'sonnet', connectionId: SUB },
+    ]);
+    // With no mode, every kind: what a kept pick is checked against.
+    expect(listedChoices(mixed, 'claude-code')).toHaveLength(3);
+    expect(isModelUnavailable(mixed, 'claude-code', { model: 'opus', connectionId: SUB })).toBe(
+      false,
+    );
+  });
+
+  it('offers a conversation’s turns only the kind of source it runs on', () => {
+    const listed = (inherited: { model: string; connectionId: string }) => {
+      const picker = turnModelPicker(mixed, 'claude-code', inherited, () => {}, t, inherited)!;
+      return picker.options.map((key) => picker.optionLabels[key]);
+    };
+    expect(listed({ model: 'sonnet', connectionId: C })).toEqual(['sonnet · Gamma']);
+    expect(listed({ model: 'opus', connectionId: SUB })).toEqual([
+      'opus · your Claude plan',
+      'sonnet · your Claude plan',
+    ]);
   });
 });

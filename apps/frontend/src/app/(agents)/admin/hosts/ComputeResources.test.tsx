@@ -13,6 +13,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
+import { passingCheck, renewalPolicy } from '@/test/compute';
 
 import AddComputeServer from './AddComputeServer';
 import ComputeConnectionForm from './ComputeConnectionForm';
@@ -26,6 +27,7 @@ vi.mock('@/lib/api/compute', () => ({
   getComputeServers: vi.fn(),
   removeComputeServer: vi.fn(),
   getComputeOperations: vi.fn(),
+  checkComputeServer: vi.fn(),
   createComputeServer: vi.fn(),
   importComputeResource: vi.fn(),
   saveComputeDeploymentProfile: vi.fn(),
@@ -82,13 +84,13 @@ const catalog: ComputeCatalog = {
           key: 'host_key_source',
           label: 'SSH host-key checking',
           type: 'select',
-          default: 'none',
+          default: 'registration',
           advanced: true,
           deployment_only: true,
           modes: ['provision'],
           options: [
-            { value: 'none', label: 'Do not verify the CloudLab host' },
             { value: 'registration', label: 'Registered by the node at first boot' },
+            { value: 'known_hosts', label: 'Verified keys saved on the SSH key' },
           ],
         },
       ],
@@ -159,18 +161,7 @@ function allocation(over: Partial<ComputeAllocation> = {}): ComputeAllocation {
     allowed_actions: ['policy', 'extend', 'retire'],
     blocked_reasons: [],
     nodes: [{ id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
-    policy: {
-      enabled: false,
-      renew_before_seconds: 3600,
-      extend_to_horizon_seconds: 14400,
-      stop_new_groups_before_seconds: 1800,
-      stop_claims_before_seconds: 300,
-      rotation_enabled: false,
-      max_node_age_seconds: 604800,
-      node_types: [],
-      node_type_binding: 'phystype',
-      reason: '',
-    },
+    policy: renewalPolicy(),
     ...over,
   };
 }
@@ -194,6 +185,7 @@ beforeEach(() => {
     observed_at: '2026-10-04T08:00:00Z',
   });
   vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(api.checkComputeServer).mockResolvedValue({ check: passingCheck() });
   vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
     available: true,
     deployment_sha: 'c'.repeat(40),
@@ -222,38 +214,6 @@ function fillSshForm() {
 }
 
 describe('server acquisition UI', () => {
-  it('submits SSH credential references and leaves deployment selection to the server', async () => {
-    const next = operation();
-    vi.mocked(api.createComputeServer).mockResolvedValue({ operation: next });
-    const receive = renderAdd();
-    expect(screen.queryByLabelText('Agent deployment')).not.toBeInTheDocument();
-    expect(screen.queryByText('Deployment settings')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('');
-    expect(screen.getByLabelText('Sandbox storage path')).toBeRequired();
-    expect(screen.getByRole('region', { name: 'Sandbox storage' })).toBeVisible();
-    fillSshForm();
-    fireEvent.change(screen.getByLabelText('Sandbox storage path'), {
-      target: { value: ' /mnt/custom-data/ ' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
-    await waitFor(() => expect(receive).toHaveBeenCalledWith(next, true));
-    expect(api.createComputeServer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        provider_id: 'existing_ssh',
-        mode: 'attach',
-        connection_id: 'ssh-account',
-        configuration: { address: 'host.example' },
-        sandbox_storage_path: '/mnt/custom-data',
-      }),
-    );
-    expect(vi.mocked(api.createComputeServer).mock.calls[0][0]).not.toHaveProperty(
-      'deployment_profile',
-    );
-    expect(JSON.stringify(vi.mocked(api.createComputeServer).mock.calls)).not.toContain(
-      'verified-public-key',
-    );
-  });
-
   it('requests CloudLab using separate cloud and SSH connections, and only enabled providers', async () => {
     vi.mocked(api.createComputeServer).mockResolvedValue({ operation: operation() });
     renderAdd();
@@ -273,11 +233,17 @@ describe('server acquisition UI', () => {
           mode: 'provision',
           connection_id: 'cloudlab-account',
           ssh_connection_id: 'ssh-account',
-          configuration: { project: 'FAST25-AE', profile: 'small-lan', host_key_source: 'none' },
+          configuration: {
+            project: 'FAST25-AE',
+            profile: 'small-lan',
+            host_key_source: 'registration',
+          },
           sandbox_storage_path: '/mnt/cloudlab-data',
         }),
       ),
     );
+    // A machine CloudLab has yet to create cannot be checked before it is added.
+    expect(api.checkComputeServer).not.toHaveBeenCalled();
   });
 
   it("starts a new CloudLab server's storage where small-lan mounts its data disk", async () => {
@@ -320,52 +286,24 @@ describe('server acquisition UI', () => {
     expect(screen.getByLabelText('Sandbox storage path')).toHaveValue('/data/cloudlab');
   });
 
-  it('keeps verified host keys when an older catalog does not advertise unchecked CloudLab SSH', () => {
-    const providers = catalog.providers.map((provider) => {
-      if (provider.id !== 'cloudlab') return provider;
-      return {
-        ...provider,
-        fields: provider.fields.map((field) => {
-          if (field.key !== 'host_key_source') return field;
-          return {
-            ...field,
-            default: 'known_hosts',
-            options: [
-              { value: 'known_hosts', label: 'Verified list on the SSH connection' },
-              {
-                value: 'registration',
-                label: 'Registered by the node at first boot',
-              },
-            ],
-          };
-        }),
-      };
-    });
-    const oldCatalog: ComputeCatalog = { ...catalog, providers };
-    renderAdd(vi.fn(), oldCatalog, []);
+  it('asks for verified host keys unless the new CloudLab node registers its own', () => {
+    renderAdd(vi.fn(), catalog, []);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
+    const checking = screen.getByLabelText('SSH host-key checking');
+    expect(checking).toHaveTextContent('Registered by the node at first boot');
+    expect(screen.queryByLabelText('Verified host keys')).not.toBeInTheDocument();
+
+    chooseOption(checking, 'Verified keys saved on the SSH key');
     expect(screen.getByLabelText('Verified host keys')).toBeInTheDocument();
-    expect(
-      screen.queryByText('CloudLab SSH host identity will not be verified.'),
-    ).not.toBeInTheDocument();
   });
 
-  it('warns when connect-existing ignores a previously selected registration policy', () => {
-    renderAdd();
+  it('checks an existing CloudLab experiment against the keys saved on its SSH key', () => {
+    renderAdd(vi.fn(), catalog, []);
     fireEvent.click(screen.getByRole('radio', { name: /CloudLab/ }));
-    chooseOption(
-      screen.getByLabelText('SSH host-key checking'),
-      'Registered by the node at first boot',
-    );
-    expect(
-      screen.queryByText('CloudLab SSH host identity will not be verified.'),
-    ).not.toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('radio', { name: 'Connect existing' }));
 
-    expect(
-      screen.getByText('CloudLab SSH host identity will not be verified.'),
-    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('SSH host-key checking')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Verified host keys')).toBeInTheDocument();
   });
 
   it('prefills CloudLab fields from the provider catalog defaults', async () => {
@@ -397,7 +335,11 @@ describe('server acquisition UI', () => {
     await waitFor(() =>
       expect(api.createComputeServer).toHaveBeenCalledWith(
         expect.objectContaining({
-          configuration: { project: 'FAST25-AE', profile: 'small-lan', host_key_source: 'none' },
+          configuration: {
+            project: 'FAST25-AE',
+            profile: 'small-lan',
+            host_key_source: 'registration',
+          },
         }),
       ),
     );
@@ -512,7 +454,7 @@ describe('server acquisition UI', () => {
             profile: 'small-lan',
             group: 'research',
             bindings: {},
-            host_key_source: 'none',
+            host_key_source: 'registration',
           },
         }),
       ),
@@ -767,9 +709,6 @@ describe('server acquisition UI', () => {
     fireEvent.change(screen.getByLabelText('SSH private key'), { target: { value: 'ssh-key' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create server' }));
     await screen.findByText('SSH key rejected');
-    expect(
-      screen.getByText('CloudLab SSH host identity will not be verified.'),
-    ).toBeInTheDocument();
     expect(
       screen.queryByText('Validate this connection before deployment.'),
     ).not.toBeInTheDocument();
@@ -1984,7 +1923,7 @@ describe('resource dashboard', () => {
       connections: [cloudLabSshKey, connections[1]],
     });
     vi.mocked(api.getComputeServers).mockResolvedValue({
-      allocations: [allocation({ ssh_host_key_policy: 'unchecked' })],
+      allocations: [allocation({ ssh_host_key_policy: 'registration' })],
       hosts: [],
       active_host: null,
       observed_at: '2026-10-04T08:00:00Z',
@@ -1998,7 +1937,7 @@ describe('resource dashboard', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Access settings' }));
 
     expect(
-      within(dialog).getByText('SSH host-key checking is disabled for this CloudLab server.'),
+      within(dialog).getByText('This CloudLab server registers its SSH host key at first boot.'),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByText('Validate this connection before deployment.'),

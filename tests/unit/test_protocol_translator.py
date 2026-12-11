@@ -32,6 +32,7 @@ from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHO
 from cloud_agent_shared.request_prefix import read_record
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 _KEY = "fixture-upstream-key-0123456789"
@@ -51,7 +52,11 @@ def _chunk(content: str | None = None, finish: str | None = None) -> dict[str, A
 
 
 class _Upstream:
-    """A plain-HTTP Chat provider whose answer each test scripts."""
+    """A plain-HTTP Chat provider whose answer each test scripts.
+
+    It records each connection it accepts and each one that has ended, by the
+    client's port, and each request with the port it came on.
+    """
 
     def __init__(self) -> None:
         self.requests: list[dict[str, Any]] = []
@@ -59,6 +64,9 @@ class _Upstream:
             handler, _sse(_chunk("hi"), _chunk(None, "stop"))
         )
         self.closed_by_client = threading.Event()
+        self.connections: list[int] = []
+        self.ended: list[int] = []
+        self.changed = threading.Condition()
         upstream = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -74,11 +82,24 @@ class _Upstream:
                         "path": self.path,
                         "authorization": self.headers.get("authorization"),
                         "body": body,
+                        "port": self.client_address[1],
                     }
                 )
                 upstream.respond(self, body)
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        class Server(ThreadingHTTPServer):
+            def process_request_thread(self, request: Any, client_address: Any) -> None:
+                with upstream.changed:
+                    upstream.connections.append(client_address[1])
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    # Its socket is closed by now, whichever side ended it.
+                    with upstream.changed:
+                        upstream.ended.append(client_address[1])
+                        upstream.changed.notify_all()
+
+        self.server = Server(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -91,6 +112,25 @@ class _Upstream:
         handler.wfile.flush()
         time.sleep(hold_open)
         handler.close_connection = True
+
+    @staticmethod
+    def keep(handler: BaseHTTPRequestHandler, data: bytes = b"") -> None:
+        """Stream ``data`` (a finished answer by default), end it, and keep the connection."""
+        data = data or _sse(_chunk("hi"), _chunk(None, "stop"))
+        handler.send_response(200)
+        handler.send_header("content-type", "text/event-stream")
+        handler.send_header("transfer-encoding", "chunked")
+        handler.end_headers()
+        handler.wfile.write(b"%x\r\n%s\r\n0\r\n\r\n" % (len(data), data))
+        handler.wfile.flush()
+
+    def wait_until(self, seen: Callable[[], bool]) -> None:
+        with self.changed:
+            assert self.changed.wait_for(seen, timeout=10), "the provider never saw it"
+
+    def ports(self) -> list[int]:
+        """The connection each request so far came on."""
+        return [request["port"] for request in self.requests]
 
 
 @pytest.fixture
@@ -359,49 +399,370 @@ def test_a_cancel_before_the_provider_answers_closes_its_request(service, upstre
     _assert_seen_soon(seen, _cancel_after(port, binding, None))
 
 
+def _chunk_until_closed(handler, data: bytes, seen: list[float]) -> None:
+    """Stream ``data`` as one chunk of an answer never ended; wait for the client to close."""
+    handler.send_response(200)
+    handler.send_header("content-type", "text/event-stream")
+    handler.send_header("transfer-encoding", "chunked")
+    handler.end_headers()
+    handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+    handler.wfile.flush()
+    _wait_for_client_close(handler, seen)
+
+
 def test_a_cancel_closes_a_kept_alive_chunked_provider_stream(service, upstream):
     binding, port = service
     seen: list[float] = []
-
-    def chunked(handler, body):
-        handler.send_response(200)
-        handler.send_header("content-type", "text/event-stream")
-        handler.send_header("transfer-encoding", "chunked")
-        handler.end_headers()
-        data = _sse(_chunk("thinking"), done=False)
-        handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
-        handler.wfile.flush()
-        _wait_for_client_close(handler, seen)
-
-    upstream.respond = chunked
+    upstream.respond = lambda handler, body: _chunk_until_closed(
+        handler, _sse(_chunk("thinking"), done=False), seen
+    )
     _assert_seen_soon(seen, _cancel_after(port, binding, b"thinking"))
+
+
+def _whole(handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
+    """A non-streamed answer, with its length: the provider keeps the connection."""
+    del body
+    data = json.dumps(
+        {
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "done"},
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+    ).encode()
+    handler.send_response(200)
+    handler.send_header("content-type", "application/json")
+    handler.send_header("content-length", str(len(data)))
+    handler.end_headers()
+    handler.wfile.write(data)
 
 
 def test_a_non_streamed_request_is_answered_whole(service, upstream):
     binding, port = service
+    upstream.respond = _whole
+    status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding, stream=False))
+    assert status == 200 and "done" in text
+    assert "stream" not in upstream.requests[0]["body"]
 
-    def whole(handler, body):
-        data = json.dumps(
-            {
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": "done"},
-                        "finish_reason": "stop",
-                    }
-                ]
-            }
-        ).encode()
-        handler.send_response(200)
+
+# -- kept upstream connections ---------------------------------------------------
+
+
+@pytest.fixture
+def kept(monkeypatch):
+    """However slowly a test runs, no kept connection is too old to use."""
+    monkeypatch.setattr(compat_server, "MAX_IDLE_S", 3600.0)
+
+
+def _kept(handler: BaseHTTPRequestHandler, body: dict[str, Any]) -> None:
+    del body
+    _Upstream.keep(handler)
+
+
+def _completed(binding: Binding) -> str:
+    return "response.completed" if binding.client == "responses" else "message_stop"
+
+
+def _answered(port: int, binding: Binding, **changes: Any) -> str:
+    """One request, answered 200; the text the CLI got."""
+    status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding, **changes))
+    assert status == 200, text
+    return text
+
+
+@pytest.mark.parametrize("stream", [True, False], ids=["streamed", "whole"])
+def test_requests_one_after_another_share_one_upstream_connection(service, upstream, kept, stream):
+    binding, port = service
+    upstream.respond = _kept if stream else _whole
+    for _ in range(3):
+        assert (_completed(binding) if stream else "done") in _answered(
+            port, binding, stream=stream
+        )
+    assert len(upstream.connections) == 1
+    assert upstream.ports() == upstream.connections * 3
+    # Every request still carries the bound key, and nothing closed the connection.
+    assert [request["authorization"] for request in upstream.requests] == [f"Bearer {_KEY}"] * 3
+    assert upstream.ended == []
+
+
+def test_a_cancelled_request_closes_its_kept_connection_at_once(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    seen: list[float] = []
+    upstream.respond = lambda handler, body: _chunk_until_closed(
+        handler, _sse(_chunk("thinking"), done=False), seen
+    )
+    _assert_seen_soon(seen, _cancel_after(port, binding, b"thinking"))
+    upstream.wait_until(lambda: first in upstream.ended)
+    upstream.respond = _kept
+    _answered(port, binding)
+    # The cancelled request went out on the kept connection, never used again.
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_an_answer_that_ends_with_its_connection_is_not_kept(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    # Close-delimited, though the provider holds the connection open after it.
+    upstream.respond = lambda handler, body: upstream.stream(
+        handler, _sse(_chunk("hi"), _chunk(None, "stop")), hold_open=1.0
+    )
+    _answered(port, binding)
+    upstream.respond = _kept
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_an_error_answer_is_not_kept(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+
+    def limited(handler, body):
+        data = json.dumps({"error": {"message": "slow down"}}).encode()
+        handler.send_response(429)
         handler.send_header("content-type", "application/json")
         handler.send_header("content-length", str(len(data)))
         handler.end_headers()
         handler.wfile.write(data)
 
-    upstream.respond = whole
-    status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding, stream=False))
-    assert status == 200 and "done" in text
-    assert "stream" not in upstream.requests[0]["body"]
+    upstream.respond = limited
+    status, text = _call(port, _path(binding), token=_TOKEN, body=_body(binding))
+    assert status == 429 and "slow down" not in text
+    # Its body unread, the connection is closed, though the provider kept it.
+    upstream.wait_until(lambda: first in upstream.ended)
+    upstream.respond = _kept
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_a_stream_left_unfinished_after_done_is_not_kept(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    seen: list[float] = []
+    # ``[DONE]``, but never the closing chunk.
+    upstream.respond = lambda handler, body: _chunk_until_closed(
+        handler, _sse(_chunk("hi"), _chunk(None, "stop")), seen
+    )
+    assert _completed(binding) in _answered(port, binding)
+    upstream.wait_until(lambda: first in upstream.ended)
+    upstream.respond = _kept
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def _trickle_after_done(handler, data: bytes, cut_off: list[float]) -> None:
+    """Stream ``data`` as one chunk, then one byte every 20 ms until the client closes.
+
+    After 5 s the answer is ended, so a client that waited that long could keep
+    the connection. ``cut_off`` records when the client closed it first.
+    """
+    handler.send_response(200)
+    handler.send_header("content-type", "text/event-stream")
+    handler.send_header("transfer-encoding", "chunked")
+    handler.end_headers()
+    handler.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+    handler.wfile.flush()
+    connection = handler.connection
+    deadline = time.monotonic() + 5
+    try:
+        while time.monotonic() < deadline:
+            readable, _, _ = select.select([connection], [], [], 0.02)
+            if readable and not connection.recv(1, socket.MSG_PEEK):
+                break
+            handler.wfile.write(b"1\r\n:\r\n")
+            handler.wfile.flush()
+        else:
+            handler.wfile.write(b"0\r\n\r\n")
+            handler.wfile.flush()
+            return
+    except OSError:
+        pass
+    cut_off.append(time.monotonic())
+
+
+def test_a_stream_still_sending_after_done_is_cut_off_and_not_kept(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    cut_off: list[float] = []
+    # ``[DONE]``, then a byte every 20 ms: every read finds one within the socket's timeout.
+    upstream.respond = lambda handler, body: _trickle_after_done(
+        handler, _sse(_chunk("hi"), _chunk(None, "stop")), cut_off
+    )
+    started = time.monotonic()
+    assert _completed(binding) in _answered(port, binding)
+    answered = time.monotonic() - started
+    upstream.wait_until(lambda: first in upstream.ended)
+    # The service ended the stream long before the provider would have.
+    assert cut_off
+    assert answered < 2.0
+    upstream.respond = _kept
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_a_cut_off_falling_due_after_the_connection_was_kept_changes_nothing(
+    service, upstream, kept
+):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+
+    def slow(handler, body):
+        # The first drain's cut-off falls due while this request waits here.
+        del body
+        time.sleep(compat_server.DRAIN_TIMEOUT_S * 3)
+        _Upstream.keep(handler)
+
+    upstream.respond = slow
+    assert _completed(binding) in _answered(port, binding)
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+    assert upstream.ports() == [first] * 3
+    assert upstream.ended == []
+
+
+def test_the_drain_cutoff_leaves_when_idle_and_the_next_drain_starts_it(upstream, monkeypatch):
+    monkeypatch.setattr(compat_server, "MAX_IDLE_S", 0.2)
+    binding = _binding("responses")
+    server, port = _serve(binding)
+    try:
+        upstream.respond = _kept
+        _answered(port, binding)
+        pool = server.upstream
+        deadline = time.monotonic() + 10
+        while pool._cutter is not None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert pool._cutter is None
+        cut_off: list[float] = []
+        upstream.respond = lambda handler, body: _trickle_after_done(
+            handler, _sse(_chunk("hi"), _chunk(None, "stop")), cut_off
+        )
+        assert _completed(binding) in _answered(port, binding)
+        upstream.wait_until(lambda: len(upstream.ended) == 2)
+        assert cut_off
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_connection_the_provider_closed_while_idle_is_not_used(service, upstream, kept):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    (first,) = upstream.connections
+
+    def answer_then_close(handler, body):
+        _Upstream.keep(handler)
+        # An answer that keeps the connection, which the provider then lets go.
+        handler.close_connection = True
+
+    upstream.respond = answer_then_close
+    _answered(port, binding)
+    upstream.wait_until(lambda: first in upstream.ended)
+    upstream.respond = _kept
+    # Not sent on the closed connection, so not a 502.
+    _answered(port, binding)
+    assert upstream.ports()[1] == first
+    assert upstream.ports()[2] != first
+
+
+def test_a_connection_idle_past_the_bound_is_closed_not_used(service, upstream, kept, monkeypatch):
+    binding, port = service
+    upstream.respond = _kept
+    _answered(port, binding)
+    _answered(port, binding)
+    (first,) = upstream.connections
+    monkeypatch.setattr(compat_server, "MAX_IDLE_S", 0.0)
+    _answered(port, binding)
+    upstream.wait_until(lambda: first in upstream.ended)
+    assert upstream.ports() == [first, first, upstream.connections[1]]
+
+
+def test_requests_at_once_take_a_connection_each_and_a_few_are_kept(service, upstream, kept):
+    binding, port = service
+    most = compat_server.MAX_IDLE_CONNECTIONS
+    width = 2 * most
+    together = threading.Barrier(width, timeout=10)
+
+    def at_once(handler, body):
+        # Every request reaches the provider before any is answered.
+        together.wait()
+        _Upstream.keep(handler)
+
+    upstream.respond = at_once
+
+    def burst() -> list[int]:
+        statuses: list[int] = []
+
+        def one() -> None:
+            statuses.append(_call(port, _path(binding), token=_TOKEN, body=_body(binding))[0])
+
+        threads = [threading.Thread(target=one) for _ in range(width)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert statuses == [200] * width
+        return upstream.ports()[-width:]
+
+    first = burst()
+    assert len(set(first)) == width
+    upstream.wait_until(lambda: len(upstream.ended) >= width - most)
+    closed = set(upstream.ended)
+    assert len(closed) == width - most
+    second = burst()
+    assert len(set(second)) == width
+    assert set(second) & set(first) == set(first) - closed
+    assert len(upstream.connections) == width + width - most
+
+
+def test_the_relay_connection_is_kept_too(upstream, kept, monkeypatch):
+    binding = Binding.from_launch(
+        {
+            "AGENT_COMPAT_CLIENT": "responses",
+            "AGENT_COMPAT_UPSTREAM_URL": "http://agent-models:8000/api/v1",
+            "AGENT_COMPAT_UPSTREAM_RELAY": "1",
+            "AGENT_COMPAT_UPSTREAM_KEY": "amd.placeholder",
+            "AGENT_COMPAT_MODEL": "m",
+            "AGENT_COMPAT_TOKEN": _TOKEN,
+        },
+        ["cli"],
+    )
+
+    def relay(host, port, timeout=None):
+        assert (host, port) == ("agent-models", 8000)
+        return http.client.HTTPConnection("127.0.0.1", upstream.port, timeout=timeout)
+
+    monkeypatch.setattr(compat_server, "RELAY_CONNECTION", relay)
+    upstream.respond = _kept
+    server, port = _serve(binding)
+    try:
+        _answered(port, binding)
+        _answered(port, binding)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(upstream.connections) == 1
+    assert upstream.ports() == upstream.connections * 2
 
 
 #: What each CLI puts in its own effort field. Claude Code sends ``high`` at

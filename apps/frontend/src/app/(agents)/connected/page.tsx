@@ -8,15 +8,18 @@ import {
   markCallbackUsed,
   takeReturnPath,
 } from '@/components/features/agents/githubReturn';
+import { useT } from '@/components/providers';
 import { connectGitHub, connectGitLab } from '@/lib/api/agents';
 import type { AgentIntegrationProvider } from '@/lib/api/agents';
 import { describeProviderAuthorizationFailure } from '@/lib/authorizationOutcome';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 
 function ConnectedInner() {
+  const t = useT();
   const router = useRouter();
   const params = useSearchParams();
   const connectStarted = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const [install, setInstall] = useState<{ url: string; alreadyReaches: boolean } | null>(null);
   const providerParam = params?.get('provider');
   const provider: AgentIntegrationProvider = providerParam === 'gitlab' ? 'gitlab' : 'github';
@@ -26,10 +29,7 @@ function ConnectedInner() {
   // Read as an outcome, never displayed as sent: anyone can write this link.
   const oauthError = params?.get('error');
   const oauthErrorDescription = params?.get('error_description');
-  const oauthErrorMessage =
-    oauthError || oauthErrorDescription
-      ? describeProviderAuthorizationFailure(providerName, oauthError, oauthErrorDescription)
-      : null;
+  const oauthFailed = Boolean(oauthError || oauthErrorDescription);
 
   useEffect(() => {
     // React intentionally replays effects in development Strict Mode. OAuth
@@ -38,16 +38,14 @@ function ConnectedInner() {
     if (connectStarted.current) return;
     connectStarted.current = true;
 
-    if (oauthErrorMessage) {
-      setError(oauthErrorMessage);
-      return;
-    }
+    // Said below, from the link, in the reader's language.
+    if (oauthFailed) return;
     if (!code) {
-      setError(`${providerName} did not return an authorization code.`);
+      setError({ key: 'integrations.return.noCode', vars: { name: providerName } });
       return;
     }
     if (!state) {
-      setError(`${providerName} did not return the connection state.`);
+      setError({ key: 'integrations.return.noState', vars: { name: providerName } });
       return;
     }
 
@@ -87,22 +85,25 @@ function ConnectedInner() {
     }
 
     void completeConnection(code, state).catch((cause: unknown) =>
-      setError(cause instanceof Error ? cause.message : 'could not complete the connection'),
+      setError(failure(cause, 'integrations.return.failed')),
     );
-  }, [code, oauthErrorMessage, provider, providerName, router, state]);
+  }, [code, oauthFailed, provider, providerName, router, state]);
 
-  if (error) {
+  const reason = oauthFailed
+    ? describeProviderAuthorizationFailure(t, providerName, oauthError, oauthErrorDescription)
+    : error && say(t, error);
+  if (reason) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Could not connect {providerName}
+          {t('integrations.return.failedTitle', { name: providerName })}
         </h1>
-        <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">{error}</p>
+        <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">{reason}</p>
         <Link
           href="/settings/integrations"
           className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
         >
-          Back to integrations
+          {t('integrations.return.back')}
         </Link>
       </div>
     );
@@ -116,19 +117,29 @@ function ConnectedInner() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {install.alreadyReaches ? 'Use your own repositories too' : 'Install the GitHub App'}
+          {t(
+            install.alreadyReaches
+              ? 'integrations.return.ownRepos'
+              : 'integrations.return.installTitle',
+          )}
         </h1>
         <p className="max-w-md text-center text-sm text-gray-500 dark:text-gray-400">
-          {install.alreadyReaches
-            ? 'GitHub is connected, and the agent can already use repositories an organization gave the App. To choose repositories from your own account, install the App there too.'
-            : 'GitHub authorization succeeded, but this account has no GitHub App installation yet. Install it on your personal account or an organization, and choose the repositories the agent may work on.'}
+          {t(
+            install.alreadyReaches
+              ? 'integrations.return.ownReposBody'
+              : 'integrations.return.installBody',
+          )}
         </p>
         <div className="flex items-center gap-3">
           <a
             href={install.url}
             className="rounded-lg bg-crimson px-4 py-2 text-sm font-medium text-white hover:bg-crimson-dark"
           >
-            {install.alreadyReaches ? 'Install on my account' : 'Install GitHub App'}
+            {t(
+              install.alreadyReaches
+                ? 'integrations.return.installOwn'
+                : 'integrations.return.install',
+            )}
           </a>
           <button
             type="button"
@@ -137,7 +148,7 @@ function ConnectedInner() {
             }
             className="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
           >
-            Not now
+            {t('integrations.return.notNow')}
           </button>
         </div>
       </div>
@@ -146,7 +157,9 @@ function ConnectedInner() {
 
   return (
     <div className="flex h-full items-center justify-center">
-      <p className="text-sm text-gray-500 dark:text-gray-400">Connecting {providerName}…</p>
+      <p className="text-sm text-gray-500 dark:text-gray-400">
+        {t('integrations.return.connecting', { name: providerName })}
+      </p>
     </div>
   );
 }

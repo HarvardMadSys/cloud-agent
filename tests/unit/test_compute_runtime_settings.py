@@ -11,9 +11,6 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-)
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import (
     ComputeConfiguration,
@@ -48,54 +45,69 @@ def test_provider_can_be_enabled_changed_and_disabled_without_rebuilding_registr
         registry.get("cloudlab")
 
 
-def test_cloudlab_ssh_defaults_to_no_host_key_check_without_weakening_existing_ssh():
+def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh():
     configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")
     registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
     cloudlab = registry.get("cloudlab")
 
-    unchecked = cloudlab.configuration(
-        {"project": "research"}, "cloudlab-account", "management-key"
+    # A new experiment registers its host key at first boot by default.
+    provisioned = cloudlab.configuration(
+        {"project": "research"}, "cloudlab-account", "management-key", mode="provision"
     )
-    assert unchecked["ssh_credential_ref"] == "management-key"
-    assert unchecked["host_key_source"] == "known_hosts"
-    assert unchecked["ssh_known_hosts_ref"] == UNCHECKED_CLOUDLAB_HOST_KEY_REF
+    assert provisioned["ssh_credential_ref"] == "management-key"
+    assert provisioned["host_key_source"] == "registration"
+    assert "ssh_known_hosts_ref" not in provisioned
 
-    explicit_unchecked = cloudlab.configuration(
-        {"project": "research", "host_key_source": "none"},
-        "cloudlab-account",
-        "management-key",
+    # An existing experiment cannot register, so its key is checked against
+    # the verified keys saved on the SSH key.
+    attached = cloudlab.configuration(
+        {"project": "research"}, "cloudlab-account", "management-key", mode="attach"
     )
-    assert explicit_unchecked == unchecked
+    assert attached["host_key_source"] == "known_hosts"
+    assert attached["ssh_known_hosts_ref"] == "management-key:known_hosts"
+    # Both defaults are configurations the adapter accepts for their mode.
+    new_node = {"ssh_username": "agent", "profile_project": "templates", "profile_name": "node"}
+    accepted = cloudlab.provider.validate_config("provision", {**provisioned, **new_node})
+    assert accepted["host_key_source"] == "registration"
+    experiment = {"ssh_username": "agent", "external_id": "6f1c1fb8-4be3-4e4e-9d2c-3f4d1a2b3c4d"}
+    accepted = cloudlab.provider.validate_config("attach", {**attached, **experiment})
+    assert accepted["ssh_known_hosts_ref"] == "management-key:known_hosts"
 
     verified = cloudlab.configuration(
         {"project": "research", "host_key_source": "known_hosts"},
         "cloudlab-account",
         "management-key",
+        mode="provision",
     )
+    assert verified["host_key_source"] == "known_hosts"
     assert verified["ssh_known_hosts_ref"] == "management-key:known_hosts"
 
-    registered = cloudlab.configuration(
-        {"project": "research", "host_key_source": "registration"},
+    # Without a deployment SSH key nothing is sent to the node, and the
+    # deployment-only choice is dropped rather than judged.
+    observed = cloudlab.configuration(
+        {"project": "research", "host_key_source": "none"},
         "cloudlab-account",
-        "management-key",
+        None,
+        mode="attach",
     )
-    assert registered["host_key_source"] == "registration"
-    assert "ssh_known_hosts_ref" not in registered
+    assert observed == {"project": "research", "credential_ref": "cloudlab-account"}
 
     existing = registry.get("existing_ssh").configuration(
         {"address": "node.example", "username": "agent"},
         "management-key",
         None,
+        mode="attach",
     )
     assert existing["known_hosts_ref"] == "management-key:known_hosts"
 
     host_key_field = next(
         field for field in cloudlab.catalog()["fields"] if field["key"] == "host_key_source"
     )
-    assert host_key_field["default"] == "none"
+    assert host_key_field["default"] == "registration"
+    assert host_key_field["modes"] == ["provision"]
     assert [option["value"] for option in host_key_field["options"]] == [
-        "none",
         "registration",
+        "known_hosts",
     ]
     public_key = next(
         field
@@ -107,6 +119,27 @@ def test_cloudlab_ssh_defaults_to_no_host_key_check_without_weakening_existing_s
     assert public_key["modes"] == ["provision"]
     assert public_key["deployment_only"] is True
     assert public_key["default"] == "ssh-ed25519 AAAA"
+
+
+@pytest.mark.parametrize("mode", ["provision", "attach"])
+@pytest.mark.parametrize("source", ["none", "", "unchecked"])
+def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
+    """A request to turn host-key checking off is refused and names the fix."""
+    configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")
+    registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
+
+    with pytest.raises(ComputeRefusal) as refused:
+        registry.get("cloudlab").configuration(
+            {"project": "research", "host_key_source": source},
+            "cloudlab-account",
+            "management-key",
+            mode=mode,
+        )
+
+    assert refused.value.code == "host_key_check_required"
+    assert refused.value.status == 422
+    assert "Registered by the node at first boot" in str(refused.value)
+    assert "verified host keys" in str(refused.value)
 
 
 def test_key_only_connection_error_does_not_require_a_hidden_host_key_field():

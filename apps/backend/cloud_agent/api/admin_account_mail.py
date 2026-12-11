@@ -1,4 +1,4 @@
-"""Administrator mail to accounts: ``/v1/admin/account-mail`` (local mode).
+"""Administrator mail to accounts: ``/v1/admin/account-mail``.
 
 Adapted from HybridInference ``routers/admin/broadcast.py`` at
 ``8b49872d1dcbed5c4bc8132b026b6740c3437aa7`` (MIT License, Copyright (c)
@@ -12,6 +12,7 @@ receive it; see :mod:`cloud_agent.accounts.broadcast`.
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 
@@ -55,6 +56,15 @@ def _render(body: BroadcastPreviewRequest) -> RenderedBroadcast:
         raise typed_error(422, "invalid_message", str(exc)) from None
 
 
+#: What a preview says when sending would answer 503: the same condition as
+#: :func:`_require_mail`, which needs a transport and nothing else, since an
+#: announcement carries no sign-in link.
+NO_TRANSPORT = (
+    "Account mail is not configured, so this message cannot be sent, scheduled or tested. "
+    "Set up account email under Admin → Settings → Accounts."
+)
+
+
 def _require_mail(request: Request) -> None:
     if not account_mailer(request).configured:
         raise typed_error(503, "email_unavailable", "Account mail is not configured.")
@@ -65,6 +75,26 @@ def _require_deliverable(rendered: RenderedBroadcast) -> None:
     problem = delivery_refusal(broadcast_mail(rendered, to="preview@invalid"))
     if problem is not None:
         raise typed_error(422, "undeliverable_message", problem)
+
+
+#: How long ago a ``scheduled_at`` may be: the skew between the browser's
+#: clock and this server's, and the time spent confirming.
+SCHEDULE_GRACE = timedelta(minutes=1)
+
+
+def _require_to_come(body: CreateBroadcastRequest) -> None:
+    """Refuse a time already past: the next pass would send it at once, not then.
+
+    It takes the validated request, whose type holds ``scheduled_at`` in UTC,
+    so the comparison never meets a time without an offset.
+    """
+    scheduled_at = body.scheduled_at
+    if scheduled_at is not None and scheduled_at < datetime.now(UTC) - SCHEDULE_GRACE:
+        raise typed_error(
+            422,
+            "scheduled_in_past",
+            "Choose a time in the future, or leave Send at empty to send now.",
+        )
 
 
 @router.post(
@@ -83,7 +113,11 @@ async def preview(
         subject=rendered.subject,
         html=rendered.html,
         text=rendered.text,
-        delivery_problem=delivery_refusal(broadcast_mail(rendered, to="preview@invalid")),
+        delivery_problem=(
+            delivery_refusal(broadcast_mail(rendered, to="preview@invalid"))
+            if account_mailer(request).configured
+            else NO_TRANSPORT
+        ),
     )
 
 
@@ -126,6 +160,7 @@ async def create(
     _require_mail(request)
     rendered = _render(body)
     _require_deliverable(rendered)
+    _require_to_come(body)
     accounts = local_accounts(request)
     broadcast_id = secrets.token_hex(16)
     await accounts.create_broadcast(

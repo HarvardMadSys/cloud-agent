@@ -176,6 +176,71 @@ async def test_cookie_scope_and_redirect_keep_the_public_proxy_prefix(database_a
     assert audit.record_admin_action.call_args.kwargs["actor_id"] == "admin-token"
 
 
+#: The pgAdmin path where the web app's origin serves the API under ``/api``.
+API_ROOT = f"/api{ROOT}"
+
+
+async def redirected(database_api, monkeypatch, location: str) -> str:
+    """Where the browser is sent when pgAdmin answers its ``/browser/`` page with ``location``."""
+    client, _, result, _, _, _ = database_api
+    monkeypatch.setenv("AGENT_WEB_BASE_URL", "https://agents.example.org")
+    result["status"] = 302
+    result["headers"] = [("location", location)]
+    response = await client.get(f"{ROOT}/browser/", headers=ADMIN)
+    return response.headers["location"]
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        # A dot segment after the prefix, which the browser resolves.
+        f"{API_ROOT}/../settings",
+        # A relative address, which the browser resolves against the page.
+        "../../x",
+        # An escaped dot segment, which the browser resolves too.
+        f"{API_ROOT}/%2e%2e/x",
+        # Escaped slashes and backslashes, which a proxy in front may decode.
+        f"{API_ROOT}/..%2f..%2fsettings",
+        f"{API_ROOT}/..%5C..%5Csettings",
+        # Backslashes, which the browser reads as slashes.
+        f"{API_ROOT}/..\\..\\settings",
+        "\\..\\..\\settings",
+        f"https://agents.example.org\\@other.example{API_ROOT}/../settings",
+        # This origin, spelled another way.
+        f"https://AGENTS.example.org:443{API_ROOT}/../settings",
+        f"//user@agents.example.org{API_ROOT}/../settings",
+        f"https://agents%2Eexample.org{API_ROOT}/../settings",
+        f"http://2130706433{API_ROOT}/../settings",
+    ],
+)
+async def test_a_redirect_cannot_take_pgadmin_off_its_path(database_api, monkeypatch, location):
+    """After a redirect CSP checks the host but not the path, so the proxy keeps the path."""
+    assert await redirected(database_api, monkeypatch, location) == f"{API_ROOT}/"
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        # pgAdmin's own address from its root gains the prefix, and keeps its query.
+        ("/browser/?next=%2F..%2F", f"{API_ROOT}/browser/?next=%2F..%2F"),
+        ("http://pgadmin:5050/login?next=%2Fbrowser", f"{API_ROOT}/login?next=%2Fbrowser"),
+        (f"https://agents.example.org{API_ROOT}/browser/#tab", f"{API_ROOT}/browser/#tab"),
+        # A relative address resolves against the page the browser asked for.
+        ("login?next=%2F", f"{API_ROOT}/browser/login?next=%2F"),
+        ("../misc/ping", f"{API_ROOT}/misc/ping"),
+        # Another host's address passes unchanged; CSP refuses it by its host.
+        (
+            "https://login.example.com/authorize?state=1",
+            "https://login.example.com/authorize?state=1",
+        ),
+    ],
+)
+async def test_a_redirect_within_pgadmin_or_to_another_host_keeps_its_target(
+    database_api, monkeypatch, location, expected
+):
+    assert await redirected(database_api, monkeypatch, location) == expected
+
+
 #: The proxy's framing policy, which every proxied page carries as well.
 FRAMING_POLICY = "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
 PGADMIN_ONLY = (
@@ -242,6 +307,37 @@ async def test_the_proxys_own_answers_are_sandboxed(database_api, path, error, s
     assert "private diagnostics" not in response.text
     # Only the unreachable service was ever asked.
     assert len(seen) == (1 if status == 503 else 0)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "..%2Fsettings",
+        "browser/..%2F..%2Fsettings",
+        "%2e%2E/x",
+        "browser%5C..%5Cx",
+        "browser/.%2Fx",
+        "browser%2F..",
+    ],
+)
+async def test_a_dot_segment_is_refused_before_pgadmin_is_asked(database_api, path):
+    """A browser resolves dot segments before sending, and the edges refuse escaped ones.
+
+    One that reaches the Agent some other way is refused, not resolved by the
+    upstream URL into another pgAdmin page.
+    """
+    client, seen, _, _, _, _ = database_api
+    response = await client.get(f"{ROOT}/{path}", headers=ADMIN)
+    assert response.status_code == 404
+    assert response.headers["content-security-policy"] == "sandbox"
+    assert seen == []
+
+
+async def test_dots_within_a_name_are_no_dot_segment(database_api):
+    client, seen, _, _, _, _ = database_api
+    response = await client.get(f"{ROOT}/static/..x/.y/z../app.min.js", headers=ADMIN)
+    assert response.status_code == 200
+    assert seen[0].url.path == "/static/..x/.y/z../app.min.js"
 
 
 @pytest.mark.parametrize("configuration", ["unset", "malformed", "not named"])

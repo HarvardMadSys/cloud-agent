@@ -11,12 +11,14 @@ import {
 } from 'react';
 import type { AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { failure, type Message } from '@/lib/i18n/translate';
 import { createThreadHistoryReader } from './threadHistory';
 
 export interface ThreadHistoryControl {
   hasOlder: boolean;
   loading: boolean;
-  error: string | null;
+  /** Why the last older page did not load, said in the reader's language where it is shown. */
+  error: Message | null;
   loadOlder: () => void;
 }
 
@@ -32,7 +34,7 @@ export function useThreadHistory(
   const scope = useRef(identity);
   scope.current = identity;
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const pending = useRef(false);
   useEffect(() => {
     pending.current = false;
@@ -52,7 +54,7 @@ export function useThreadHistory(
       })
       .catch((cause: unknown) => {
         if (scope.current === request) {
-          setError(cause instanceof Error ? cause.message : 'Could not load older history');
+          setError(failure(cause, 'transcript.olderFailed'));
         }
       })
       .finally(() => {

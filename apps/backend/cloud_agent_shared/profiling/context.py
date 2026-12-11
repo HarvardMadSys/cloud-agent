@@ -232,25 +232,22 @@ def _manifest_deadline(manifest: RunManifest) -> float | None:
     return clock().monotonic() + remaining
 
 
-def _context_control_revision(context: Mapping[str, Any]) -> int:
+def _carried_control_revision(context: Mapping[str, Any]) -> int:
     """Return the configuration version an inherited selection was made under.
 
     Stated in the record rather than used to decide whether to collect: the
     selection already carries the manifest it belongs to, and this number is
-    only how a reader tells which version of the switch produced a sample. A
-    context that does not state one is a caller written before the field
-    existed, and reads as version 0.
+    only how a reader tells which version of the switch produced a sample. It
+    travels beside the run identity; a missing or unreadable value reads as 0,
+    the revision an environment-configured run states.
     """
+    raw = context.get("run")
+    if not isinstance(raw, Mapping):
+        return 0
     try:
-        return max(0, int(context.get("control_revision") or 0))
+        return max(0, int(raw.get("control_revision") or 0))
     except (TypeError, ValueError):
         return 0
-
-
-def _manifest_control_revision(context: Mapping[str, Any]) -> int:
-    """Return the hop-local control revision carried beside a run identity."""
-    raw = context.get("run")
-    return _context_control_revision(raw) if isinstance(raw, Mapping) else 0
 
 
 def _continued_run_manifest(
@@ -265,9 +262,8 @@ def _continued_run_manifest(
         return manifest
     if local is None:
         return None
-    # A caller written before the manifest travelled -- and the environment
-    # path, where the descriptor really is this process's own configuration.
-    # Nothing has been handed over, so the local run decides.
+    # The environment path: the static descriptor is this process's own
+    # configuration, the same one its parent read, so the local run decides.
     if str(context.get("run_id") or "") != local.run_id:
         return None
     admissions = _inherited_admissions(context, continuous=local.continuous)
@@ -352,12 +348,11 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
     mode = profile_mode()
     if mode == MODE_DISABLED:
         return None
-    carried = _inherited_manifest(context) if mode == MODE_ADMIN else None
-    if mode == MODE_ADMIN and "run" in context and carried is None:
-        # Admin continuations derive their authority from the carried identity.
-        # A malformed one is never reinterpreted as a legacy local selection.
+    # Admin continuations derive their authority from the carried identity, so
+    # a context without a well-formed one continues nothing.
+    manifest = _inherited_manifest(context) if mode == MODE_ADMIN else None
+    if mode == MODE_ADMIN and manifest is None:
         return None
-    manifest = carried if mode == MODE_ADMIN else None
     local = _load().run
     run_manifest = _continued_run_manifest(context, manifest, local)
     if run_manifest is None:
@@ -365,7 +360,7 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
     operation = str(context.get("operation") or "").strip()
     if not operation or operation not in run_manifest.operations:
         return None
-    inherited = _context_deadline(context, manifest=carried)
+    inherited = _context_deadline(context, manifest=manifest)
     if inherited is None:
         return None
     # Every ceiling applies and the earliest wins. The transport's own bound,
@@ -392,11 +387,7 @@ def attach_selection(context: Any, *, producer: str = DEFAULT_PRODUCER) -> Measu
         # paid for is part of the startup a user waits through.
         started_mono_ns=started_mono_ns,
         deadline_mono=deadline,
-        control_revision=(
-            _manifest_control_revision(context)
-            if manifest is not None
-            else _context_control_revision(context)
-        ),
+        control_revision=_carried_control_revision(context),
         producer=str(context.get("producer") or producer),
         producer_instance_id=str(context.get("producer_instance_id") or PRODUCER_INSTANCE_ID),
         clock_domain_id=str(context.get("clock_domain_id") or CLOCK_DOMAIN_ID),
@@ -424,8 +415,8 @@ def _candidate_operations(context: Mapping[str, Any]) -> frozenset[str]:
 
     A file path is a candidate over listing and opening until the read says
     which it was, so the context may name more than one. A context that names
-    only ``operation`` -- every caller written before candidates existed -- is
-    the single-operation case, and an empty set means "not stated".
+    only ``operation`` is the single-operation case, and an empty set means
+    "not stated".
     """
     raw = context.get("operations")
     if isinstance(raw, (list, tuple, set, frozenset)):
@@ -510,8 +501,8 @@ def start_stage_recording(
             # that is the point -- bounded by its own stated end.
             logger.debug("operation profiling continues a selection from a previous configuration")
     elif profile_mode() == MODE_ADMIN and "run" in context:
-        # A stated but malformed identity is not a legacy selection. Failing
-        # soft means recording nothing, not falling back to a local run.
+        # A stated but malformed identity is not a new selection. Failing soft
+        # means recording nothing, not falling back to the local run.
         return None
     elif local is not None and run_id == local.run_id:
         allowed = _resolved_operations(local, context)

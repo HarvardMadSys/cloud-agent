@@ -51,7 +51,8 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import oauth
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS
 from cloud_agent.mcp.models import AuthKind, ConnectionErrorKind
-from cloud_agent.mcp.net_policy import EgressPolicy
+from cloud_agent.mcp.net_policy import EgressPolicy, protected_policy
+from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.transports import (
     HttpMetadataFetcher,
     TransportError,
@@ -201,7 +202,7 @@ async def refresh_credential(
 
     try:
         token_request = _build_request(claimed, cipher=credential_cipher)
-        payload = await _post(token_request, policy=policy or EgressPolicy(), fetcher=fetcher)
+        payload = await _post(token_request, policy=policy or protected_policy(), fetcher=fetcher)
         tokens = oauth.parse_token_response(payload)
         merged = oauth.apply_refresh(
             {
@@ -382,7 +383,6 @@ def _build_request(row: Mapping[str, Any], *, cipher: CredentialCipher) -> oauth
         issuer=str(row["issuer"]),
         authorization_endpoint=str(row.get("authorization_endpoint") or row["issuer"]),
         token_endpoint=str(row["token_endpoint"]) if row.get("token_endpoint") else "",
-        revocation_endpoint=row.get("revocation_endpoint"),
         registration_endpoint=row.get("registration_endpoint"),
     )
     if not metadata.token_endpoint:
@@ -578,7 +578,7 @@ async def _post(
     except OSError as exc:
         # Resolution itself failed. Certain, because no socket was ever opened.
         raise RefreshRefused(
-            f"the token endpoint could not be resolved: {exc}",
+            f"the token endpoint could not be resolved: {network_failure(exc)}",
             kind=ConnectionErrorKind.UNREACHABLE.value,
         ) from exc
 
@@ -630,12 +630,12 @@ async def _post(
         ) from exc
     except _NOT_SENT_ERRORS as exc:
         raise RefreshRefused(
-            f"the token endpoint could not be reached: {exc}",
+            f"the token endpoint could not be reached: {network_failure(exc)}",
             kind=ConnectionErrorKind.UNREACHABLE.value,
         ) from exc
     except httpx.HTTPError as exc:
         raise RefreshRefused(
-            f"the token endpoint did not answer: {exc}",
+            f"the token endpoint did not answer: {network_failure(exc)}",
             kind=ConnectionErrorKind.UNREACHABLE.value,
             # The request was on the wire. A rotating issuer may have spent the
             # token it carried, so this is the refusal that keeps its lease.

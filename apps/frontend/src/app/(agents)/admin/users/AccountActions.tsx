@@ -12,7 +12,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { OwnedTeams } from './OwnedTeams';
 
-export const LABELS: Record<AccountAction, TranslationKey> = {
+const LABELS: Record<AccountAction, TranslationKey> = {
   approve: 'adminAccounts.action.approve',
   reject: 'adminAccounts.action.reject',
   revoke: 'adminAccounts.action.revoke',
@@ -69,7 +69,7 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
   const environments = result.handed_environments ?? [];
   const archives = result.retained_archives;
   const parts = [
-    t('adminAccounts.erase.rows', { count: rows }),
+    t(rows === 1 ? 'adminAccounts.erase.rowsOne' : 'adminAccounts.erase.rows', { count: rows }),
     archives.length ? t('adminAccounts.erase.archives', { count: archives.length }) : '',
     teams.length ? t('adminAccounts.erase.teams', { count: teams.length }) : '',
     environments.length

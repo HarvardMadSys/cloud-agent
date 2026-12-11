@@ -103,12 +103,80 @@ describe('jsonOrThrow', () => {
     });
   });
 
+  it('writes a status line that ends at the status when there is no reason phrase', async () => {
+    // HTTP/2 carries no reason phrase; "HTTP 413: " read as a sentence cut off.
+    const bare = new Response('<html>too large</html>', { status: 413 });
+    await expect(jsonOrThrow(bare)).rejects.toMatchObject({ message: 'HTTP 413' });
+    const phrased = new Response('<html>too large</html>', {
+      status: 413,
+      statusText: 'Payload Too Large',
+    });
+    await expect(jsonOrThrow(phrased)).rejects.toMatchObject({
+      message: 'HTTP 413: Payload Too Large',
+    });
+  });
+
   it('carries a FastAPI detail message through verbatim', async () => {
     const resp = jsonResponse(400, { detail: 'repo is not connected' });
 
     await expect(jsonOrThrow(resp)).rejects.toMatchObject({
       message: 'repo is not connected',
     });
+  });
+
+  it('says what a rejected request got wrong instead of printing the validation list', async () => {
+    // What the task search showed for a query over the API's 200 characters.
+    const resp = jsonResponse(422, {
+      detail: [
+        {
+          type: 'string_too_long',
+          loc: ['query', 'q'],
+          msg: 'String should have at most 200 characters',
+          input: 'secret-looking text the user typed',
+          ctx: { max_length: 200 },
+        },
+      ],
+    });
+
+    const error = await jsonOrThrow(resp).catch((cause: unknown) => cause);
+    expect(error).toMatchObject({
+      message: 'q: String should have at most 200 characters',
+      statusCode: 422,
+    });
+    expect(getErrorMessage(error)).not.toContain('secret-looking');
+    expect(getErrorMessage(error)).not.toContain('{');
+  });
+
+  it.each([
+    [
+      'names each field once, counting from one inside a list',
+      [
+        { loc: ['body', 'name'], msg: 'Value error, Server names are 2-32 characters' },
+        { loc: ['body', 'variables', 0], msg: 'Invalid variable name' },
+        { loc: ['body', 'variables', 0], msg: 'Invalid variable name' },
+        { loc: ['body', 'task_prompt'], msg: 'String should have at most 100000 characters' },
+      ],
+      'name: Server names are 2-32 characters; variables 1: Invalid variable name; ' +
+        'task prompt: String should have at most 100000 characters',
+    ],
+    [
+      'counts the fields past the third rather than listing them all',
+      ['a', 'b', 'c', 'd', 'e'].map((field) => ({ loc: ['body', field], msg: 'Field required' })),
+      'a: Field required; b: Field required; c: Field required (and 2 more)',
+    ],
+    [
+      'leaves a whole-body refusal unnamed',
+      [{ loc: ['body'], msg: 'Field required' }],
+      'Field required',
+    ],
+  ])('%s', async (_name, detail, message) => {
+    await expect(jsonOrThrow(jsonResponse(422, { detail }))).rejects.toMatchObject({ message });
+  });
+
+  it('still shows a list it does not recognize as it was sent', async () => {
+    const resp = jsonResponse(400, { detail: ['first', 'second'] });
+
+    await expect(jsonOrThrow(resp)).rejects.toMatchObject({ message: '["first","second"]' });
   });
 
   it('unwraps a structured error nested under FastAPI detail', async () => {
@@ -173,18 +241,6 @@ describe('jsonOrThrow', () => {
 
     expect(error).toMatchObject({ code: 'UNKNOWN_ERROR', message: detail, statusCode: status });
     expect(getErrorMessage(error)).toBe(detail);
-  });
-
-  it('shows gateway-era wording verbatim instead of a wrong sign-in code', async () => {
-    // The gateway's reset flow could answer this; this service's endpoints
-    // never send it. Whatever arrives, the server's own wording is what shows.
-    const reset = 'This password reset link has expired. Please request a new one';
-    const error = await jsonOrThrow(jsonResponse(400, { detail: reset })).catch(
-      (caught: unknown) => caught,
-    );
-
-    expect(error).toMatchObject({ code: 'UNKNOWN_ERROR', message: reset });
-    expect(getErrorMessage(error)).toBe(reset);
   });
 
   it('throws an APIError, so callers can narrow on it', async () => {

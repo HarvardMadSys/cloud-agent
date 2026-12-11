@@ -6,8 +6,10 @@ host. The MCP relay checks that in two statements and the GitHub relay in one;
 the property that a later edit breaks is that they stop agreeing. So these
 tests record the statements each relay sends and assert they are built from
 the fragments in :mod:`cloud_agent.storage._sql.fences`, and that the relay
-repositories spell none of the fence themselves. ``dbtest`` covers what each
-predicate does against a real database.
+repositories spell none of the fence themselves. Establishing a residency
+reads the same live attempt, so a turn the relays refuse cannot open the
+residency they would serve. ``dbtest`` covers what each predicate does against
+a real database.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import pytest
 
 from cloud_agent.storage._sql import fences
 from cloud_agent.storage._sql.mcp_residency import residency_fence_sql
+from cloud_agent.storage._sql.sandbox_transitions import ESTABLISH_RESIDENCY_MEMBERS_SQL
 from cloud_agent.storage.repositories import credential_queries, github_relay
 from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
@@ -107,6 +110,11 @@ def test_the_one_statement_fence_is_exactly_the_two_halves() -> None:
     assert fences.LIVE_ATTEMPT in whole
     assert fences.CURRENT_RUNNING_ATTEMPT in fences.LIVE_ATTEMPT
     assert fences.hot_residency_sql("$2") in fences.residency_caller_sql("$1", "$2")
+
+
+def test_a_residency_is_established_only_for_an_attempt_the_relays_serve() -> None:
+    """A stopped turn, or one on a removed host, opens no residency and gets no key."""
+    assert fences.LIVE_ATTEMPT in ESTABLISH_RESIDENCY_MEMBERS_SQL
 
 
 @pytest.mark.parametrize("module", [credential_queries, github_relay])

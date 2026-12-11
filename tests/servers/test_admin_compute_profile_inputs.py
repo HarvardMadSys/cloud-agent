@@ -146,9 +146,13 @@ async def test_admin_profile_identifiers_and_labels_are_still_trimmed(compute_ap
 )
 async def test_admin_profile_inputs_keep_their_limits(compute_api, changes):
     client, repo, _ = compute_api
+    # The fixture's own profile is stored already; a refused input adds or
+    # changes nothing beside it.
+    before = {key: dict(row) for key, row in repo.profiles.items()}
     response = await client.post(
         "/admin/agent/compute-deployment-profiles", headers=ADMIN, json=profile_body(**changes)
     )
 
     assert response.status_code == 422, response.text
-    assert repo.profiles == {}
+    assert repo.profiles == before
+    assert "byte-exact" not in repo.profiles

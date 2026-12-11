@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
+
+    from cloud_agent.domain.model_sign_in import ModelAccountClaim
 
 
 class ModelConnectionRepository(Protocol):
@@ -83,8 +86,24 @@ class ModelConnectionRepository(Protocol):
         """Atomically count ``count`` provider calls against the owner's hourly limit, or none."""
         ...
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Scan-only copies of the key revisions handed to one sandbox group, at most ``limit``."""
+    async def claim_model_account(
+        self, *, user_id: str, handle: str, seconds: int
+    ) -> ModelAccountClaim | None:
+        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
+
+        The claim carries the owner's handle, which stands for them at a
+        provider that makes accounts: the first claim stores ``handle``, and
+        every later one answers the stored one. A claim already held and not
+        yet expired answers ``None``.
+        """
+        ...
+
+    async def release_model_account(self, *, user_id: str, until: datetime) -> None:
+        """Give back the owner's claim that ends at ``until``, so that the next setup may start.
+
+        A claim with another end is a later setup's, taken after this one
+        expired, and stays.
+        """
         ...
 
     async def bind_residency(
@@ -95,12 +114,13 @@ class ModelConnectionRepository(Protocol):
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str,
+        scan_key_ciphertext: str | None,
     ) -> bool:
         """Record that a residency's process runs on this connection revision.
 
         And, atomically with it, keep ``scan_key_ciphertext`` -- the key's
         scan-only copy -- attributed to the membership's sandbox group.
+        ``None`` for a relayed residency, whose group is handed no key.
 
         Only for a hot, unexpired generation, and only while the connection is
         still the owner's, enabled, and at ``revision``, read under a lock a
@@ -115,8 +135,8 @@ class ModelConnectionRepository(Protocol):
     ) -> list[dict[str, Any]]:
         """End every open residency started on an older revision, or on a dead connection.
 
-        Returns ``thread_id``, ``generation``, ``host`` and ``grant_id`` per
-        released residency, for the caller to close its process.
+        Returns ``thread_id``, ``generation`` and ``host`` per released
+        residency, for the caller to close its process.
         """
         ...
 

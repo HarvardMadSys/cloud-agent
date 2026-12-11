@@ -12,15 +12,14 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
-
-if TYPE_CHECKING:  # pragma: no cover - annotations only
-    from pathlib import Path
-
 from deploy.release import release_env as re_
 
+#: The previous release's published manifest (see test_release_manifest.py).
+PREVIOUS_RELEASE = Path(__file__).resolve().parents[3] / "tests/fixtures/release_manifest_v1.json"
 COMMIT = "cba9a47" + "0" * 33
 
 
@@ -89,28 +88,19 @@ def full_manifest() -> dict[str, Any]:
     }
 
 
-def named(repository: str) -> dict[str, Any]:
-    """`full_manifest()` with every field that names the source repository set to one name."""
-    document = full_manifest()
-    document["source_repository"] = repository
-    document["recipe"]["url"] = f"https://github.com/{repository}/releases/download/x/r.tgz"
-    document["publisher_run_url"] = f"https://github.com/{repository}/actions/runs/1"
-    return document
+def test_the_previous_release_is_a_manifest_this_deployer_maps() -> None:
+    """A rollback may run the previous release with this release's recipe.
 
-
-@pytest.mark.parametrize(
-    "repository", ["HarvardMadSys/cloud-agent", "HarvardMadSys/hybridInference-cloud-agent"]
-)
-def test_a_release_under_either_name_of_the_repository_is_a_manifest(repository: str) -> None:
-    """The repository was renamed on 2026-11-10, and its releases carry both names.
-
-    Releases published before then name `HarvardMadSys/hybridInference-cloud-agent`
-    and keep it, because a deployment pins their bytes; later ones name
-    `HarvardMadSys/cloud-agent`. A rollback may run an older release with a
-    newer, tested compatible recipe (docs/developer/disaster-recovery.md), so
-    the schema a recipe ships accepts both.
+    docs/developer/disaster-recovery.md allows a tested compatible recipe, so the
+    previous release's published manifest, byte for byte, must pass this
+    release's check and map for both stacks.
     """
-    re_.validate_manifest(named(repository))
+    document = json.loads(PREVIOUS_RELEASE.read_text())
+    re_.validate_manifest(document)
+    control = re_.environment_for(document, "control-plane", "root", ambient={})
+    host = re_.environment_for(document, "host", ambient={})
+    assert control["AGENT_DEPLOYMENT_SHA"] == host["AGENT_DEPLOYMENT_SHA"]
+    assert control["AGENT_DEPLOYMENT_SHA"] == document["source_commit"]
 
 
 @pytest.mark.parametrize(
@@ -118,6 +108,11 @@ def test_a_release_under_either_name_of_the_repository_is_a_manifest(repository:
     [
         pytest.param("source_repository", "HarvardMadSys/other", id="another repository"),
         pytest.param("source_repository", "harvardmadsys/cloud-agent", id="respelled"),
+        pytest.param(
+            "source_repository",
+            "HarvardMadSys/hybridInference-cloud-agent",
+            id="the repository's former name",
+        ),
         pytest.param(
             "publisher_run_url",
             "https://github.com/HarvardMadSys/other/actions/runs/1",
@@ -226,23 +221,6 @@ def test_the_host_stack_takes_the_sandbox_image_too() -> None:
     # One sandbox network: there is no proxy image left to deploy.
     assert "AGENT_EGRESS_IMAGE" not in environment
     assert "AGENT_WEB_IMAGE" not in environment, "a host stack runs no console"
-
-
-def test_an_older_release_with_the_agents_image_deploys_its_root_image() -> None:
-    """Releases before sub-path mounting was removed also carry `/agents`."""
-    document = manifest()
-    document["artifacts"].append(
-        {
-            "role": "web",
-            "variant": "agents",
-            "base_path": "/agents",
-            "image": image("web", "agents"),
-        }
-    )
-    root = re_.environment_for(document, "control-plane", "root", ambient={})
-    assert root["AGENT_WEB_IMAGE"] == image("web", "root")
-    with pytest.raises(SystemExit):
-        re_.main(["--manifest", "x", "--stack", "control-plane", "--variant", "agents"])
 
 
 @pytest.mark.parametrize(

@@ -57,7 +57,7 @@ export function fieldProblems(fields: ConnectionFields): Partial<Record<Connecti
 }
 
 /** One typed model ID, trimmed; `''` adds nothing. */
-export function cleanModel(text: string): string {
+function cleanModel(text: string): string {
   return text.trim();
 }
 
@@ -67,19 +67,45 @@ export function withModel(models: readonly string[], model: string): string[] {
   return !clean || models.includes(clean) ? [...models] : [...models, clean];
 }
 
-export function sameList(a: readonly string[], b: readonly string[]): boolean {
+function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
+/**
+ * A typed Base URL as the server saves it (`clean_base_url`): its scheme and
+ * host in lower case, without the default port and trailing slashes, and its
+ * path as typed, whose case is the provider's. One the server refuses is kept
+ * as typed, less its trailing slashes.
+ */
+function savedBaseUrl(typed: string): string {
+  const parts = /^https:\/\/([^/?#@:]+)(?::(\d*))?(\/[^?#]*)?$/i.exec(typed);
+  if (!parts || (parts[2] && Number(parts[2]) !== 443)) return typed.replace(/\/+$/, '');
+  return `https://${parts[1].toLowerCase()}${(parts[3] ?? '').replace(/\/+$/, '')}`;
+}
+
+/** Whether a typed Base URL is the saved one, however it was written. */
 export function sameBaseUrl(typed: string, stored: string): boolean {
-  // The server drops trailing slashes; the same address typed with one is unchanged.
-  return typed.replace(/\/+$/, '') === stored;
+  return savedBaseUrl(typed) === stored;
+}
+
+/**
+ * Whether saving needs a key typed in the form: for a new connection, and for
+ * an edit at a changed Base URL. The saved key is only ever used at the URL it
+ * was saved with, by a save as by a listing (`modelListSource`), so a changed
+ * Base URL is saved with the key it is to use, which may be the saved one.
+ */
+export function keyRequired(
+  connection: ModelConnection | undefined,
+  fields: ConnectionFields,
+): boolean {
+  return !connection || !sameBaseUrl(fields.base_url, connection.base_url);
 }
 
 /**
  * Only what the owner actually changed. A rename sends the name alone, so the
  * connection's key, its running agent processes and every model's
- * verification stay as they were. A blank key keeps the stored one.
+ * verification stay as they were. A blank key keeps the stored one, which is
+ * why a changed Base URL is not saved without a key (`keyRequired`).
  */
 export function connectionChanges(
   connection: ModelConnection,
@@ -118,17 +144,19 @@ export function newConnection(fields: ConnectionFields): ModelConnectionInput {
 
 /**
  * What the form can list model IDs with right now, or what it still needs:
- * `details` (a valid Base URL and key) or, for an edit at a changed Base URL,
- * `newKey` -- the saved key is only ever used at the URL it was saved with.
- * A typed key is always the one used, never swapped for the saved key.
+ * `details` (a valid Base URL and key), `url` (the Base URL typed is not a
+ * valid one, so asking for one would contradict the form) or, for an edit at
+ * a changed Base URL, `newKey` -- the saved key is only ever used at the URL
+ * it was saved with. A typed key is always the one used, never swapped for
+ * the saved key.
  */
-export type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'newKey' };
+type ModelListSource = { request: ModelListRequest } | { missing: 'details' | 'url' | 'newKey' };
 
 export function modelListSource(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
 ): ModelListSource {
-  if (!validBaseUrl(fields.base_url)) return { missing: 'details' };
+  if (!validBaseUrl(fields.base_url)) return { missing: fields.base_url ? 'url' : 'details' };
   if (fields.key) {
     return validKey(fields.key)
       ? { request: { base_url: fields.base_url, api_key: fields.key } }

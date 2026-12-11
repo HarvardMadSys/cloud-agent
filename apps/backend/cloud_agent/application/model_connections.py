@@ -7,7 +7,9 @@ deleted, rotated or foreign connection is refused wherever the turn is, and
 nothing falls back to another connection or model.
 
 The key is decrypted only for a claim and a residency of its owner's own turn,
-and for the owner's explicit verification or model listing. A change that
+for the owner's explicit verification or model listing, and for a draft
+rewrite the owner asks for on that connection
+(``application.prompt_rewrite``). A change that
 must not reach a process still running on the old state -- a new key or Base
 URL, disabling or deleting -- releases every residency started under the old state and closes
 its process, the same way a chat deletion does.
@@ -20,8 +22,15 @@ marks the access *relayed*, and the residency's credential is a placeholder
 only the model relay accepts (``api.model_relay``). Nothing falls back between
 the two kinds either.
 
-See ``docs/agents/specs/2026-10-27-user-model-connections.zh-CN.md`` and
-``docs/agents/specs/2026-11-12-platform-model-relay.zh-CN.md``.
+**An owner's connection to the sign-in provider is relayed too**, while the
+deployment holds a secret that provider must be sent
+(``application.model_sign_in_secret``). The key is still the owner's and
+still stored as theirs. But neither it nor the secret is handed to the
+sandbox: the claim carries no key, the residency's credential is the same
+placeholder, and the relay adds both.
+
+See "Owner model connections", "Provided models" and "Models the provider
+keeps for this deployment" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -30,7 +39,9 @@ import contextlib
 import secrets
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
+from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.application.residency import close_released_residencies
+from cloud_agent.application.subscriptions import require_subscription, subscription_access
 from cloud_agent.crypto.credential_cipher import (
     USER_CREDENTIAL_ENCRYPTION_KEY,
     CredentialCipher,
@@ -50,13 +61,12 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import setting_env
 from cloud_agent.tokens import mint_residency_model_token
 from cloud_agent_shared.model_connections import (
-    MODEL_CONNECTION_CAPABILITY,
-    MODEL_PROTOCOL_COMPAT_CAPABILITY,
     MODEL_RELAY_CAPABILITY,
     ModelConnectionAccess,
     ProtocolPlan,
     is_operator_connection_id,
 )
+from cloud_agent_shared.subscriptions import is_subscription_source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -75,18 +85,10 @@ MODEL_CONNECTION_KEY_DOMAIN = b"hybridinference/model-connection-key/v1"
 #: sandbox group. A ciphertext of one domain cannot be decrypted as the
 #: other's, and nothing that starts a process reads the scan copies at all.
 MODEL_CONNECTION_SCAN_DOMAIN = b"hybridinference/model-connection-scan-key/v1"
-#: How many key revisions one group's content is scanned for. A group handed
-#: more refuses to be scanned rather than scanning for some: see
-#: :class:`ScanMaterialOverflow`.
-MAX_SCAN_KEYS = 200
 #: What a translated member's loopback token is a MAC of, under the
 #: connection cipher's own platform-held MAC key, ahead of the member's
 #: identity. Not the provider key: every member on a connection holds that.
 TRANSLATOR_TOKEN_DOMAIN = b"cloud-agent/model-protocol-translation/token/v1"
-
-
-class ScanMaterialOverflow(ValueError):
-    """A group was handed more key revisions than a scan covers; it is not scanned partly."""
 
 
 class ModelConnectionStorage(Protocol):
@@ -160,7 +162,16 @@ async def resolve_turn_connection(
     An owner's connection is read scoped to ``user_id``: a connection id of
     somebody else's reads as missing, which is the only answer a forged or
     shared id ever gets. A provided connection is everybody's.
+
+    A subscription (``sub_<runtime>``) is no connection and has no row: it is
+    answered from the deployment's offer for that agent, and the row returned
+    only names it.
     """
+    if is_subscription_source(connection_id):
+        plan = require_subscription(
+            connection_id, runtime=runtime, model=model, reasoning_effort=reasoning_effort
+        )
+        return {"id": connection_id, "subscription": True}, plan
     if not is_connection_id(connection_id):
         raise ModelConnectionUnusable("not_found")
     if is_operator_connection_id(connection_id):
@@ -244,10 +255,14 @@ def connection_access(
     the deployment's problem rather than the owner's.
 
     A provided connection hands over no key: the access is *relayed*, and its
-    stored key is not even decrypted here.
+    stored key is not even decrypted here. Nor does an owner's connection to
+    the sign-in provider while the deployment holds a secret for it
+    (``keeps_key_from_sandbox``).
     """
     connection_id, revision = str(row["id"]), int(row["credential_revision"])
-    relayed = is_operator_connection_id(connection_id)
+    relayed = is_operator_connection_id(connection_id) or keeps_key_from_sandbox(
+        str(row["base_url"])
+    )
     token = ""
     if plan.translated:
         token = translator_token(
@@ -267,6 +282,7 @@ def connection_access(
         api_key="" if relayed else cipher.decrypt(str(row["api_key_ciphertext"])),
         local_token=token,
         relayed=relayed,
+        subscription=False,
     )
 
 
@@ -298,6 +314,10 @@ async def access_for_job(
         model=str(job["model"]),
         reasoning_effort=job.get("reasoning_effort"),
     )
+    if row.get("subscription"):
+        # Nothing to decrypt and nothing to derive: the member's CLI holds
+        # the only credential, its owner's own sign-in.
+        return subscription_access(str(connection_id), plan)
     return connection_access(
         row,
         plan,
@@ -318,11 +338,17 @@ async def bind_residency_access(
 ) -> bool:
     """Record which connection revision a residency's process runs on, if still current.
 
-    The key's scan-only copy is kept with it, attributed to the residency's
-    sandbox group, before the key is handed to that group's CLI. A relayed
-    access has no key to keep: only the revision is recorded.
+    On an owner connection the key's scan-only copy is kept with it,
+    attributed to the residency's sandbox group, before the key is handed to
+    that group's CLI. A provided connection has no key to keep: only the
+    revision is recorded.
+
+    A relayed owner connection is bound as an owner connection, which is what
+    lets a change to it find and close the process. No scan copy is kept: the
+    group is handed a placeholder, never the key. A later residency that is
+    handed the key itself (the secret was cleared) keeps its copy then.
     """
-    if access.relayed:
+    if is_operator_connection_id(access.connection_id):
         return await connections.bind_operator_residency(
             user_id=user_id,
             connection_id=access.connection_id,
@@ -336,7 +362,9 @@ async def bind_residency_access(
         revision=access.revision,
         thread_id=thread_id,
         generation=generation,
-        scan_key_ciphertext=model_connection_scan_cipher().encrypt(access.api_key),
+        scan_key_ciphertext=(
+            None if access.relayed else model_connection_scan_cipher().encrypt(access.api_key)
+        ),
     )
 
 
@@ -394,13 +422,13 @@ async def claim_model_connection(
 ) -> ModelConnectionAccess:
     """The connection a claimed turn runs on.
 
-    Settled before the turn is handed to the host. A host that cannot launch a
-    member on a connection gets the claim back, as does a deployment that
-    cannot read the key: neither is the owner's to fix, and both pass. A turn
-    with no connection (one queued before connections were the only source),
-    or one whose connection the owner disabled, deleted or changed so that it
-    no longer serves the turn, ends with that reason; it is never run anywhere
-    else instead.
+    Settled before the turn is handed to the host. A host whose sandboxes
+    cannot reach the model relay gets back a claim that needs it, as does a
+    deployment that cannot read the key: neither is the owner's to fix, and
+    both pass. A turn with no connection (one queued before connections were
+    the only source), or one whose connection the owner disabled, deleted or
+    changed so that it no longer serves the turn, ends with that reason; it is
+    never run anywhere else instead.
     """
     fence = {
         "job_id": claim["id"],
@@ -409,24 +437,15 @@ async def claim_model_connection(
     }
     if not claim.get("model_connection_id"):
         await _end_unusable(store, claim, fence, ModelConnectionUnusable("no_connection"))
-    waiting = Unavailable(
-        None, "Waiting for a model-connection-capable host or available encryption"
-    )
-    if MODEL_CONNECTION_CAPABILITY not in capabilities:
-        await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
-        raise waiting
+    waiting = Unavailable(None, "Waiting for a host with the model relay or available encryption")
     try:
         access = await access_for_job(store.model_connections, claim)
-        # A translated plan also needs a host that can run the helper, and a
-        # relayed one a host whose sandboxes reach the model relay; a host
-        # without gets the claim back rather than a turn it cannot launch.
         if access is None:
             raise ModelConnectionUnusable("not_found")
-        needed = [
-            MODEL_PROTOCOL_COMPAT_CAPABILITY if access.plan.translated else None,
-            MODEL_RELAY_CAPABILITY if access.relayed else None,
-        ]
-        if any(capability and capability not in capabilities for capability in needed):
+        # A relayed plan needs a host whose sandboxes reach the model relay,
+        # which only a host configured with its tunnel has; a host without
+        # gets the claim back rather than a turn it cannot launch.
+        if access.relayed and MODEL_RELAY_CAPABILITY not in capabilities:
             await store.attempt_commands.release_claim(**fence, retry_after_seconds=30)
             raise waiting
         return access
@@ -468,13 +487,19 @@ async def connection_residency_credential(
     stamped on the membership under the connection's lock: a change committed
     first refuses this, and one committed after finds and closes it.
 
-    On an owner connection the credential is the owner's key. On a provided
-    one it is this residency's model relay placeholder, answered in the same
+    On an owner connection the credential is the owner's key. On a relayed
+    one (a provided connection, or an owner's the control plane keeps the key
+    of) it is this residency's model relay placeholder, answered in the same
     ``api_key`` field so every caller hands it on the same way.
     """
     access = await access_for_job(store.model_connections, job, member=str(row["thread_id"]))
     if access is None:
         raise ModelConnectionUnusable("not_found")
+    if access.subscription:
+        # No key to hand over and no revision that can change under it: the
+        # check just made is the whole of it. Turning the offer off refuses
+        # the next turn's claim.
+        return access
     if access.relayed:
         access = access.model_copy(
             update={
@@ -540,12 +565,10 @@ async def residency_credential(
 
 
 __all__ = [
-    "MAX_SCAN_KEYS",
     "MODEL_CONNECTION_KEY_DOMAIN",
     "MODEL_CONNECTION_SCAN_DOMAIN",
     "TRANSLATOR_TOKEN_DOMAIN",
     "ModelConnectionStorage",
-    "ScanMaterialOverflow",
     "access_for_job",
     "bind_residency_access",
     "claim_model_connection",

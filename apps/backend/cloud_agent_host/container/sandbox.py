@@ -70,8 +70,8 @@ DOCKER_MIN_API = (1, 48)
 RUNTIME_VERSION_LABEL_PREFIX = "org.freeinference.runtime."
 RUNTIME_VERSION_LABEL_SUFFIX = ".version"
 #: The whole menu, where ``.version`` is only the default. Distinct labels
-#: because they answer different questions and a reader that knows nothing
-#: about menus must keep reading a single exact version out of ``.version``.
+#: because they answer different questions: a reader that needs only the
+#: default reads one exact version out of ``.version``.
 RUNTIME_VERSION_MENU_LABEL_SUFFIX = ".versions"
 #: Image-resident helpers which participate in a protocol capability but are
 #: not selectable Agent CLIs.  Keeping this namespace distinct prevents a
@@ -82,7 +82,7 @@ HELPER_VERSION_LABEL_SUFFIX = ".version"
 
 #: Where `deploy/sandbox/install-runtimes.sh` puts every version it installs.
 #: Selecting one is a PATH prepend and nothing more: all five CLIs resolve
-#: their binary through PATH, so neither the adapters in ``runtimes.py`` nor
+#: their binary through PATH, so neither the adapters in ``runtimes/`` nor
 #: the pi/opencode/kilo wrappers have to know a choice was made. Codex's launch
 #: then reads the npm install behind the ``codex`` PATH found, to start that
 #: version's native binary without its Node shim (``runtimes.codex``).
@@ -148,7 +148,7 @@ def _helper_versions(labels: dict[str, Any]) -> dict[str, str]:
     return found
 
 
-def _split_menu(menu: str | None, default: str) -> list[str]:
+def _split_menu(menu: str, default: str) -> list[str]:
     """The versions a runtime offers, default first and always present.
 
     Order is the label's, which is the order they were installed in, which puts
@@ -156,7 +156,7 @@ def _split_menu(menu: str | None, default: str) -> list[str]:
     not an accident, and an operator reading the admin page sees the same order
     the image declares.
     """
-    versions = [part.strip() for part in (menu or "").split(",")]
+    versions = [part.strip() for part in menu.split(",")]
     offered = [version for version in versions if version]
     if default and default not in offered:
         # A menu that omits its own default cannot be honoured — the default is
@@ -204,6 +204,10 @@ class SandboxSpec:
     #: Keep stdin open for a resident session (HOT, design §7). Bounded helper
     #: commands such as setup/Git probes leave this false.
     live_input: bool = False
+    #: A terminal that runs ``argv`` as this member slot: a member's own
+    #: sign-in (``cloud_agent_host.subscription_sign_in``). Only a retained
+    #: chat backend opens one.
+    member_slot: int | None = None
 
 
 class SandboxProcess(ABC):
@@ -260,7 +264,7 @@ class SandboxProcess(ABC):
     def request_prefixes(self) -> list[dict[str, Any]]:
         """Request-meter records read from stderr since the last call (``request_prefixes``).
 
-        None for a process whose stderr is not sieved, or without a meter.
+        Empty for a process whose stderr is not sieved, or without a meter.
         """
         records = self._prefix_records
         return records.take() if records is not None else []
@@ -517,7 +521,7 @@ class ProcessBackend(SandboxBackend):
 
     It cannot advertise the shared-live capability and therefore cannot claim
     a runnable job. Keeping it makes deterministic protocol tests possible
-    without leaving an executable legacy deployment topology behind.
+    without leaving an executable unisolated deployment topology behind.
     """
 
     name = "process"
@@ -817,13 +821,10 @@ class ContainerBackend(SandboxBackend):
             versions = _labelled(labels, RUNTIME_VERSION_LABEL_SUFFIX)
             menus = _labelled(labels, RUNTIME_VERSION_MENU_LABEL_SUFFIX)
             stamp["runtime_versions"] = versions
-            # An image built before menus existed labels only its default, and
-            # a menu of one is exactly what that image offers — degrading to
-            # an *empty* menu would instead read as "this host can run nothing"
-            # and make every stored selection unservable.
             stamp["runtime_versions_available"] = {
-                runtime_id: _split_menu(menus.get(runtime_id), default)
+                runtime_id: _split_menu(menus[runtime_id], default)
                 for runtime_id, default in versions.items()
+                if runtime_id in menus
             }
             stamp["helper_versions"] = _helper_versions(labels)
         return stamp

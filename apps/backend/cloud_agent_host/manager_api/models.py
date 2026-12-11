@@ -18,6 +18,7 @@ from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  
 from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
+from cloud_agent_shared.kept_logins import DIGEST_PATTERN
 from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
@@ -54,6 +55,25 @@ class FileWriteRequest(BaseModel):
     content: str = Field(..., max_length=MAX_FILE_WRITE_BYTES)
 
 
+class TerminalSignIn(BaseModel):
+    """The member whose own agent CLI a sign-in terminal runs its login command for.
+
+    The control plane names the chat's member: its runtime and pinned version,
+    its slot and its thread. The terminal runs that CLI's login as that
+    member, with the private home its CLI keeps its login in, and nothing
+    else: no shell, no environment, no credential.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    runtime_id: str = Field(..., min_length=1, max_length=64)
+    runtime_version: str | None = Field(None, max_length=128)
+    slot_id: int = Field(..., ge=0, le=127)
+    thread_id: str = Field(..., min_length=1, max_length=128)
+    #: Whether the deployment keeps this agent's sign-ins across the owner's
+    #: chats: a sign-in that succeeds is then marked to be kept.
+    keep: bool = False
+
+
 class TerminalCreateRequest(BaseModel):
     """Dimensions and fixed environment for one interactive terminal."""
 
@@ -61,6 +81,8 @@ class TerminalCreateRequest(BaseModel):
     environment: BoundEnvironment | None = Field(None, repr=False)
     action_id: str | None = Field(None, max_length=80)
     run_id: str | None = Field(None, max_length=80)
+    #: A member's sign-in, instead of a shell or an action.
+    sign_in: TerminalSignIn | None = None
 
     rows: int = Field(24, ge=2, le=200)
     cols: int = Field(80, ge=20, le=500)
@@ -264,6 +286,8 @@ class SharedResidentLaunchRequest(SharedLeaseRequest):
     """Lease fence plus resident launch configuration."""
 
     launch: SharedResidentLaunchConfig
+    #: A runner's probe: reuse the live process or refuse, never open one.
+    borrow_only: bool = False
     #: See ``SharedSandboxAcquireRequest.profiling``. Deliberately unvalidated
     #: here too, so a malformed selection cannot reject a resident request.
     profiling: Any = None
@@ -275,6 +299,16 @@ class SharedTurnRequest(SharedLeaseRequest):
     prompt: str = Field(..., min_length=1, max_length=2_000_000)
     model: str = Field(..., min_length=1, max_length=256)
     reasoning_effort: str | None = Field(None, max_length=64)
+
+
+class SharedKeptLoginRequest(SharedLeaseRequest):
+    """Copy a member's changed login out, or mark the copy the control plane kept.
+
+    Without ``mark``: the member's login, when it changed since its marker.
+    With it: ``mark`` becomes the member's marker.
+    """
+
+    mark: str | None = Field(None, pattern=DIGEST_PATTERN)
 
 
 class SharedSettleRequest(SharedLeaseRequest):
@@ -304,7 +338,7 @@ class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):
     preparation_id: str = Field(..., min_length=1, max_length=256)
     base_sha: str = Field(..., min_length=7, max_length=64)
     #: Return once the bundle is durable on this host (``upload: pending``) and
-    #: upload it after. An older runner omits it and waits for the upload.
+    #: upload it after; without it, the request waits for the upload.
     defer_upload: bool = False
 
 

@@ -11,7 +11,6 @@ from typing import Any
 from .clock import clock
 from .models import AdmissionInstance, Measurement, ProfilingRun, RunManifest
 from .schema import (
-    _TRUTHY,
     MAX_REMOTE_STAGES,
     MAX_RUN_ID_CHARS,
     PRODUCER_INSTANCE_ID,
@@ -20,11 +19,6 @@ from .schema import (
     SOURCE_ENVIRONMENT,
     TARGET_KEYS,
 )
-
-
-def _truthy(raw: str | None) -> bool:
-    """Return whether an environment value means "on"."""
-    return (raw or "").strip().lower() in _TRUTHY
 
 
 def _parse_instant(raw: Any) -> datetime:
@@ -273,7 +267,11 @@ def inherited_manifest(context: Mapping[str, Any]) -> RunManifest | None:
 def inherited_admissions(
     context: Mapping[str, Any], *, continuous: bool
 ) -> tuple[AdmissionInstance, ...] | None:
-    """Fail softly while normalizing a legacy handoff's admission owners."""
+    """Fail softly while normalizing the admission owners a handoff carries.
+
+    Used where the local run, not a carried manifest, is the authority: the
+    environment-mode handoff keeps its parent's admission owners.
+    """
     try:
         return _admissions(
             context.get("admission_instances"),
@@ -282,11 +280,6 @@ def inherited_admissions(
         )
     except (TypeError, ValueError):
         return None
-
-
-def manifest_for_run(run: ProfilingRun | None) -> dict[str, Any] | None:
-    """Return the immutable catalogue projection for one parsed run."""
-    return None if run is None else run.manifest.to_catalogue_payload()
 
 
 def manifest_for_measurement(measurement: Measurement | None) -> dict[str, Any] | None:

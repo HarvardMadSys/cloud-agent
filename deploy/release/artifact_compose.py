@@ -54,9 +54,9 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
 #: Which release role supplies each service, per stack.
 #:
 #: One image answers several services on purpose — the runner image runs the
-#: sandbox manager, the tunnel image runs both tunnels — and the manifest carries
-#: one entry per role, so this table is what keeps "five roles" from becoming
-#: "six images and nine questions".
+#: sandbox manager and the archive relay, the tunnel image runs the tunnels —
+#: and the manifest carries one entry per role, so this table is what keeps
+#: "five roles" from becoming "six images and nine questions".
 STACKS: dict[str, dict[str, tuple[str, ...]]] = {
     "control-plane": {
         "control": (
@@ -70,13 +70,13 @@ STACKS: dict[str, dict[str, tuple[str, ...]]] = {
         "web": ("web",),
     },
     "host": {
-        "runner": ("runner", "sandbox-manager"),
+        "runner": ("runner", "sandbox-manager", "archive-relay"),
         "tunnel": ("mcp-tunnel", "control-plane-tunnel", "github-tunnel", "model-tunnel"),
     },
 }
 
-#: The web variant each stack's web service is built for: only `root`, served at
-#: the root of its own hostname. Sub-path mounting (`agents`) was removed.
+#: The web variant the control-plane stack's web service is built for: only
+#: `root`, served at the root of its own hostname.
 WEB_VARIANTS = ("root",)
 
 _IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
@@ -117,9 +117,8 @@ def recipe_template(document: Mapping[str, Any], stack: str) -> dict[str, Any]:
 def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None) -> dict[str, str]:
     """The digest reference for each role this manifest carries.
 
-    `variant` selects the web image. A deployment serves one mount shape, and
-    the two are different images — `/agents` and `/` are not interchangeable at
-    runtime, which is the whole reason the manifest names both.
+    `variant` selects the web image the control-plane stack serves; a host
+    stack passes None and takes no web image.
     """
     if variant is not None and variant not in WEB_VARIANTS:
         raise ComposeError(f"unknown web variant {variant!r}; expected one of {WEB_VARIANTS}")
@@ -128,8 +127,7 @@ def images_from_manifest(manifest: Mapping[str, Any], variant: str | None = None
     for artifact in manifest.get("artifacts") or ():
         role = artifact.get("role")
         if role == "web" and artifact.get("variant") != variant:
-            # A deployment serves one mount shape; the other image is for a
-            # different deployment of the same release.
+            # Not the console this stack serves: a host stack serves none.
             continue
         reference = artifact.get("image", "")
         if not _IMAGE_RE.fullmatch(reference):

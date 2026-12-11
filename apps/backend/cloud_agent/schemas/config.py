@@ -35,7 +35,9 @@ class ModelEffortOffer(BaseModel):
     #: ``conflicting_declarations`` or ``agent_cannot_express``.
     reason: str = ""
     #: Which declaration it came from: ``anthropic_models_api``,
-    #: ``models_listing_reasoning`` or ``models_listing_effort``; empty when none.
+    #: ``models_listing_reasoning``, ``models_listing_effort`` or, on an owner's
+    #: own subscription, ``subscription_vendor`` (the agent's vendor documents
+    #: the levels); empty when none.
     source: str = ""
 
 
@@ -73,6 +75,41 @@ class ProvidedModelSource(BaseModel):
     model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
 
 
+class SubscriptionModelSource(BaseModel):
+    """An agent this deployment lets an owner run on their own vendor subscription.
+
+    The shape of a provided source, so the composer lists it beside them:
+    ``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with
+    (Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that
+    one agent. ``model_efforts`` holds only a model whose agent sets a level
+    apart from the model id and whose vendor documents its levels (Antigravity);
+    every other model runs at Auto only. Whether the owner is signed in is
+    known only inside a chat's sandbox; a turn that is not ends with
+    ``subscription_sign_in_required``.
+    """
+
+    id: str
+    name: str
+    agent: str
+    models: list[str]
+    model_runtimes: dict[str, list[str]] = Field(default_factory=dict)
+    model_efforts: dict[str, dict[str, ModelEffortOffer]] = Field(default_factory=dict)
+
+
+class ModelSignInOffer(BaseModel):
+    """A model provider this owner can sign in to for a key of their own.
+
+    Offered while the deployment configures one and the owner has no
+    connection that uses its Base URL. Signing in saves a new connection.
+    """
+
+    name: str
+    base_url: str
+    #: The provider makes the owner's account itself: setting up is one click
+    #: here (``POST /v1/agent/model-sign-in/account``), with no trip to its page.
+    creates_account: bool = False
+
+
 class AgentConfigResponse(BaseModel):
     """What this deployment will actually accept, for the task composer.
 
@@ -91,6 +128,22 @@ class AgentConfigResponse(BaseModel):
         description="Repositories this deployment is entitled to work on. Empty means none.",
     )
     runtimes: list[str] = Field(default_factory=list, description="Runtime ids that can run here.")
+    sign_in_only_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `runtimes` that run only on their owner's own vendor "
+            "subscription: no model connection can run them, so they are listed only while "
+            "a subscription offers them."
+        ),
+    )
+    kept_sign_in_runtimes: list[str] = Field(
+        default_factory=list,
+        description=(
+            "The runtime ids among `subscription_sources`' agents whose owner sign-in this "
+            "deployment keeps across the owner's chats: the owner signs in once, in any "
+            "chat, and the others start signed in."
+        ),
+    )
     plugin_runtimes: list[str] = Field(
         default_factory=list,
         description="Runtime ids that support plugins installed at sandbox initialization.",
@@ -100,7 +153,17 @@ class AgentConfigResponse(BaseModel):
         description=(
             "True while neither one of this owner's enabled model connections nor a "
             "connection the deployment provides has a model this owner can run: "
-            "nothing can run until one is set up."
+            "nothing can run on a connection until one is set up. An agent on the "
+            "owner's own subscription (`subscription_sources`) does not count."
+        ),
+    )
+    disabled_model_connections: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "How many of this owner's disabled model connections have a model this "
+            "owner could run once enabled. While model_connection_required is true, "
+            "the composer asks to enable one rather than to set up a new one."
         ),
     )
     runtime_reasoning_efforts: dict[str, list[str]] = Field(
@@ -132,15 +195,37 @@ class AgentConfigResponse(BaseModel):
     provided_sources: list[ProvidedModelSource] = Field(
         default_factory=list,
         description=(
-            "Connections this deployment provides to every admitted owner, each with "
-            "this owner's daily budget on its models and what they spent of it today. "
-            "A model chosen from one is submitted with the source's id as "
-            "`model_connection_id`."
+            "Connections this deployment provides to every admitted owner. A model "
+            "chosen from one is submitted with the source's id as `model_connection_id`."
+        ),
+    )
+    subscription_sources: list[SubscriptionModelSource] = Field(
+        default_factory=list,
+        description=(
+            "Agents this deployment lets an owner run on their own vendor subscription, "
+            "signed in inside the chat's sandbox. A model chosen from one is submitted with "
+            "the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only."
         ),
     )
     model_connections_enabled: bool = Field(
         default=False,
         description="Whether this deployment lets owners add and run on their own connections.",
+    )
+    model_sign_in: ModelSignInOffer | None = Field(
+        default=None,
+        description=(
+            "The model provider this owner can create or link an account at for a key of "
+            "their own, saved as a new connection; absent when none is offered."
+        ),
+    )
+    kept_models: bool = Field(
+        default=False,
+        description=(
+            "Whether one of this owner's enabled connections is to the sign-in provider "
+            "while the deployment's secret is set, so that the provider may keep models for "
+            "this deployment that the connection could add: they are read at "
+            "`/v1/agent/model-connections/kept-models`, and only then."
+        ),
     )
     default_model_connection_id: str | None = Field(
         default=None,

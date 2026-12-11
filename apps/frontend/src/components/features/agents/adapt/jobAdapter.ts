@@ -15,8 +15,8 @@ import type {
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
 import { projectKey } from '@/lib/temporaryWorkspace';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
-import { agentLiveStatus } from '../trajectory/agentLiveStatus';
 import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
@@ -33,44 +33,38 @@ import {
 import { toAttemptTelemetry, toTurnResources } from './resources';
 import {
   displayHistoryTurn,
+  extendsRecords,
+  groupByJob,
   projectThread,
   sameRecords,
-  transcriptEvents,
+  transcriptRows,
   type HistoryProjector,
 } from './threadAdapter';
+import {
+  createTurnLogProjector,
+  readTurnLog,
+  type TurnLog,
+  type TurnLogProjector,
+} from './turnLog';
 
 /** Describe the trusted execution backend reported for the current attempt. */
-function sandboxLabel(events: AgentJobEventApi[], currentAttemptId: number | null): string {
-  const started = [...events]
-    .reverse()
-    .find(
-      (event) =>
-        event.event_type === 'lifecycle' &&
-        event.payload?.phase === 'started' &&
-        (currentAttemptId === null || event.attempt_id === currentAttemptId),
-    );
+function sandboxLabel(started: AgentJobEventApi | undefined): string {
   if (!started) return '';
 
   const backend = asText(started.payload, 'sandbox_backend');
   const runtime = asText(started.payload, 'sandbox_runtime');
-  return sandboxDisplayLabel(backend || runtime, runtime);
+  return sandboxDisplayLabel(backend, runtime);
 }
 
-/** Keep older runtime identifiers readable when they reach the display model. */
-export function sandboxDisplayLabel(backend: string, runtime?: string): string {
-  if (
-    backend === 'kata' ||
-    backend === 'io.containerd.kata.v2' ||
-    runtime === 'io.containerd.kata.v2'
-  ) {
-    return 'Isolated VM';
-  }
-  if (backend === 'container' || backend === 'docker') return 'Container';
+/** Kata reports itself as a container whose runtime is a VM. */
+function sandboxDisplayLabel(backend: string, runtime: string): string {
+  if (runtime === 'io.containerd.kata.v2') return 'Isolated VM';
+  if (backend === 'container') return 'Container';
   if (backend === 'process') return 'Host process';
   return backend;
 }
 
-export interface AdaptOptions extends WorkspaceGitOptions {
+interface AdaptOptions extends WorkspaceGitOptions {
   events?: AgentJobEventApi[];
   threadEvents?: AgentThreadEventApi[];
   /** Keep complete durable replies visible while activity pages are still arriving. */
@@ -95,7 +89,37 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
   let scope: string | undefined;
   let cached = new Map<string, CachedTurn>();
   let history: AgentHistoryTurn[] = [];
-  const projectHistory: HistoryProjector = (jobs, messages, events, historyLoading) => {
+  // The stored turns' events, grouped by turn. A running turn appends only its
+  // own events, so the groups of the turns before it carry over unchanged
+  // instead of the whole conversation being grouped again for every event.
+  let grouped: {
+    turns: string;
+    events: AgentThreadEventApi[];
+    groups: Map<string, AgentThreadEventApi[]>;
+  } = { turns: '', events: [], groups: new Map() };
+  const groupHistory = (jobs: AgentJobApi[], threadEvents: AgentThreadEventApi[]) => {
+    const ids = new Set(jobs.map((job) => job.id));
+    const turns = [...ids].join('\n');
+    if (turns !== grouped.turns || !extendsRecords(threadEvents, grouped.events)) {
+      grouped = {
+        turns,
+        events: threadEvents,
+        groups: groupByJob(threadEvents.filter((event) => ids.has(event.job_id))),
+      };
+      return grouped.groups;
+    }
+    let groups = grouped.groups;
+    for (const event of threadEvents.slice(grouped.events.length)) {
+      if (!ids.has(event.job_id)) continue;
+      // A stored turn's late event: its group is a new array, so that turn reads again.
+      if (groups === grouped.groups) groups = new Map(groups);
+      groups.set(event.job_id, [...(groups.get(event.job_id) ?? []), event]);
+    }
+    grouped = { turns, events: threadEvents, groups };
+    return groups;
+  };
+  const projectHistory: HistoryProjector = (jobs, messages, threadEvents, historyLoading) => {
+    const events = groupHistory(jobs, threadEvents);
     const nextCache = new Map<string, CachedTurn>();
     const nextHistory = jobs.map((job) => {
       const jobMessages = messages.get(job.id) ?? [];
@@ -123,19 +147,22 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
     if (!sameRecords(history, nextHistory)) history = nextHistory;
     return history;
   };
-  // The live turn's rows from the last projection. A running turn projects
-  // again for every event it streams, building every row anew; a row that
-  // reads the same keeps its object, so the rows that did not change are not
-  // rendered again.
+  // A running turn projects again for every event it streams. Its log is
+  // read only as far as it was appended, and the rows it had already made keep
+  // their objects; a log read whole again (a reload) makes every row anew, and
+  // a row that reads the same as before then keeps its earlier object. Either
+  // way the rows that did not change are not rendered again.
+  const projectLog = createTurnLogProjector();
   let live: { jobId: string; rows: AgentEvent[] } = { jobId: '', rows: [] };
   return (job, options = {}) => {
-    const nextScope = options.thread?.thread_id ?? job.thread_id ?? job.id;
+    const nextScope = options.thread?.thread_id ?? job.thread_id;
     if (scope !== nextScope || options.threadEvents === undefined) {
       cached.clear();
       history = [];
+      grouped = { turns: '', events: [], groups: new Map() };
       scope = nextScope;
     }
-    const adapted = adaptJob(job, options, projectHistory);
+    const adapted = adaptJob(job, options, projectHistory, projectLog);
     const rows =
       live.jobId === job.id ? keepUnchangedRows(live.rows, adapted.events) : adapted.events;
     live = { jobId: job.id, rows };
@@ -149,10 +176,11 @@ export function createDisplayJobAdapter(): typeof toDisplayJob {
  * replaced where they stand, so a row's place identifies it.
  */
 function keepUnchangedRows(previous: AgentEvent[], next: AgentEvent[]): AgentEvent[] {
+  if (previous === next) return previous;
   let reused = 0;
   const rows = next.map((row, index) => {
     const earlier = previous[index];
-    if (earlier === undefined || !sameRow(earlier, row)) return row;
+    if (earlier === undefined || (earlier !== row && !sameRow(earlier, row))) return row;
     reused += 1;
     return earlier;
   });
@@ -196,6 +224,19 @@ function sameValue(left: unknown, right: unknown): boolean {
   );
 }
 
+/**
+ * What sending the turn's message again needs to know: how many files it
+ * carried, and whether this record is a transcript page's bounded copy, whose
+ * prompt may be cut short and whose files are left out.
+ */
+function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'threadPreview'> {
+  const count = job.attachments?.length ?? 0;
+  return {
+    ...(count > 0 ? { attachmentCount: count } : {}),
+    ...(job.thread_preview ? { threadPreview: true } : {}),
+  };
+}
+
 export function toDisplayJob(job: AgentJobApi, options: AdaptOptions = {}): AgentJob {
   return adaptJob(job, options);
 }
@@ -204,6 +245,7 @@ function adaptJob(
   job: AgentJobApi,
   options: AdaptOptions,
   projectHistory?: HistoryProjector,
+  projectLog: TurnLogProjector = readTurnLog,
 ): AgentJob {
   const failureCause = failureCauseOf(job.detail);
   const events = options.events ?? [];
@@ -213,10 +255,11 @@ function adaptJob(
     (message) => message.job_id === job.id,
   );
   const historyLoading = options.historyLoading === true;
-  const renderedEvents = transcriptEvents(events, job, ownStoredMessages, historyLoading);
-  const liveStatus = agentLiveStatus(job, events);
+  const log = projectLog(job, events);
+  const renderedEvents = transcriptRows(log.rows, ownStoredMessages, historyLoading);
+  const liveStatus = log.liveStatus;
 
-  const { attempts, currentAttemptIndex, telemetryAttemptIndex } = projectAttempts(job, events);
+  const { attempts, currentAttemptIndex, telemetryAttemptIndex } = projectAttempts(job, log);
 
   const thread = projectThread(
     job,
@@ -225,6 +268,8 @@ function adaptJob(
     projectHistory,
   );
   const publishedPrUrl = thread.publishedPrUrl;
+  // A link on the page, like the published one: a web address or none.
+  const workspacePrUrl = recordedResultUrl(job.workspace_pr_url);
 
   return {
     id: job.id,
@@ -238,9 +283,10 @@ function adaptJob(
     prompt: job.task_prompt,
     state: toDisplayState(job),
     cancelRequested: job.cancel_requested,
-    conversationState: job.conversation_state ?? undefined,
+    conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
+    ...messageFields(job),
     // A temporary workspace has no repository; it is keyed and grouped under
     // the reserved project key instead (see `temporaryWorkspace`).
     repo: projectKey(job.repo),
@@ -248,9 +294,7 @@ function adaptJob(
     baseSha: (job.base_sha ?? '').slice(0, 7),
     // The conversation workspace's local branch, shared by every turn. A
     // temporary workspace has no repository, so it has no branch at all.
-    branch:
-      job.output_branch ??
-      (job.repo === null ? '' : `agent/${job.thread_id ?? options.thread?.thread_id ?? job.id}`),
+    branch: job.output_branch ?? '',
     runtime: job.runtime,
     model: job.model,
     ...(job.model_connection_id ? { modelConnectionId: job.model_connection_id } : {}),
@@ -260,7 +304,7 @@ function adaptJob(
     // after the literal rather than spread inside it: a ternary returning an
     // object, spread into another object, is indented differently by Prettier
     // and ESLint and the two refuse to agree. Both fields are optional; a
-    // goalless conversation, or an older deployment, carries neither.
+    // goalless conversation carries neither.
     ...(job.goal ? { goal: toDisplayGoal(job.goal) } : {}),
     // Through the same helper the stored turns use, not a second copy of it:
     // written out inline, every job got a `goalTurn` — including the ones whose
@@ -273,13 +317,12 @@ function adaptJob(
     ...(job.workspace_shared ? { workspaceShared: true } : {}),
     ...(job.native_state ? { nativeState: job.native_state } : {}),
     ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
-    ...(job.workspace_pr_url ? { workspacePrUrl: job.workspace_pr_url } : {}),
+    ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
-    sandbox: sandboxLabel(events, job.current_attempt_id),
+    sandbox: sandboxLabel(log.started),
     attempts,
-    attemptTelemetryAvailable: job.attempt_telemetry !== undefined,
     currentAttemptNo: currentAttemptIndex >= 0 ? currentAttemptIndex + 1 : undefined,
     telemetryAttemptNo: telemetryAttemptIndex >= 0 ? telemetryAttemptIndex + 1 : undefined,
     events: renderedEvents,
@@ -292,7 +335,7 @@ function adaptJob(
     gates: [],
     prLabel: publishedPrUrl ? `draft PR ${publishedPrUrl.split('/').pop()}` : undefined,
     prUrl: publishedPrUrl ?? undefined,
-    threadId: job.thread_id ?? options.thread?.thread_id ?? undefined,
+    threadId: job.thread_id,
     parentJobId: job.parent_job_id ?? undefined,
     turnNo: job.turn_no,
     threadMessages: thread.threadMessages,
@@ -302,50 +345,24 @@ function adaptJob(
 }
 
 /** The attempts a job's event log shows, and where its current and telemetry attempts fall. */
-function projectAttempts(job: AgentJobApi, events: AgentJobEventApi[]) {
+function projectAttempts(job: AgentJobApi, { attemptIds, supersededIds }: TurnLog) {
   // Attempts are inferred from the event log rather than fetched: an attempt
   // is visible once it writes events. Supersession alone does not prove a
   // retry exists: lost retained sessions can fail without a replacement.
-  const attemptIds = [...new Set(events.map((event) => event.attempt_id))].sort((a, b) => a - b);
   const currentAttemptIndex =
     job.current_attempt_id === null ? -1 : attemptIds.indexOf(job.current_attempt_id);
   const telemetryAttemptIndex =
     job.telemetry_attempt_id == null ? -1 : attemptIds.indexOf(job.telemetry_attempt_id);
-  const supersededIds = new Set(
-    events
-      .filter((event) => event.event_type === 'attempt_superseded')
-      .map((event) => event.attempt_id),
-  );
   const telemetryByAttemptId = new Map(
-    (job.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt]),
+    job.attempt_telemetry.map((attempt) => [attempt.attempt_id, attempt]),
   );
   const attempts = attemptIds.map((id, index): AgentAttempt => {
     const recorded = telemetryByAttemptId.get(id);
-    // Only legacy servers need the top-level fallback. Its identity belongs
-    // to the fetched snapshot, not whichever attempt SSE has since started.
-    let telemetry: AgentAttempt['telemetry'];
-    if (recorded) {
-      telemetry = toAttemptTelemetry(recorded);
-    } else if (
-      job.attempt_telemetry === undefined &&
-      id ===
-        (job.telemetry_attempt_id === undefined ? job.current_attempt_id : job.telemetry_attempt_id)
-    ) {
-      telemetry = {
-        ...(job.continuity_mode ? { continuityMode: job.continuity_mode } : {}),
-        ...(job.context_status ? { contextStatus: job.context_status } : {}),
-        ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
-        ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),
-      };
-    }
+    const telemetry = recorded ? toAttemptTelemetry(recorded) : undefined;
     return {
       id,
       no: index + 1,
-      status: supersededIds.has(id)
-        ? 'superseded'
-        : job.state === 'running' || job.state === 'publishing'
-          ? 'live'
-          : 'finished',
+      status: supersededIds.has(id) ? 'superseded' : job.state === 'running' ? 'live' : 'finished',
       note: supersededIds.has(id)
         ? index < attemptIds.length - 1
           ? 'This run was interrupted. Another run started.'

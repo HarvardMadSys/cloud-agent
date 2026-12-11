@@ -17,7 +17,6 @@ from cloud_agent_host.container.chat_sandbox import CHAT_STATE_DIR, MEMBER_UID_B
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import (
     PRIVATE_MEMBER_HOME_PROLOGUE,
-    legacy_member_state_dir,
     member_state_dir,
 )
 from cloud_agent_host.runtimes.codex.plugins import install_codex_plugins
@@ -29,6 +28,11 @@ if TYPE_CHECKING:
     from cloud_agent_host.launch.runtime import RuntimeFacet
     from cloud_agent_host.resident_transport import ResidentLaunch
 
+#: What the rollout inventory's exec may hold of stdout: the 4,096 children it
+#: may name, each at the longest id it accepts, as the ASCII JSON a Codex id
+#: makes, with room to spare. An inventory past this is stopped and fails.
+INVENTORY_MAX_BYTES = 2 * 1024 * 1024
+
 
 class CodexMember(MemberLaunch):
     """Codex's steps: its private home, MCP relay policy, plugins and instructions."""
@@ -37,7 +41,7 @@ class CodexMember(MemberLaunch):
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
     ) -> tuple[str, ...]:
-        return member_state_argv(manager, launch, state_dir)
+        return member_state_argv(manager, state_dir)
 
     @override
     def install_helpers(self, context: PrepareContext, runtime: RuntimeFacet) -> None:
@@ -80,12 +84,10 @@ class CodexMember(MemberLaunch):
         return [*argv[:at], *option, *argv[at:]], env
 
 
-def member_state_argv(
-    manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str
-) -> tuple[str, ...]:
+def member_state_argv(manager: ChatSandboxManager, state_dir: str) -> tuple[str, ...]:
     """The member command that creates its Codex home from the image's bootstrap config."""
     script = (
-        'set -eu; source="$1"; target="$2"; legacy="$3"; trusted="$4"; '
+        'set -eu; source="$1"; target="$2"; trusted="$3"; '
         'marker="$target/.freeinference-member-state-v1"; '
         + PRIVATE_MEMBER_HOME_PROLOGUE
         + 'if test ! -e "$marker"; then '
@@ -102,7 +104,6 @@ def member_state_argv(
         "sh",
         CHAT_STATE_DIR,
         state_dir,
-        legacy_member_state_dir(launch),
         str(manager.backend.uid),
     )
 
@@ -197,6 +198,7 @@ print(json.dumps(sorted(children), separators=(",", ":")))
         timeout_s=30,
         user_uid=MEMBER_UID_BASE + source_launch.slot_id,
         user_gid=manager.backend.gid,
+        max_stdout_bytes=INVENTORY_MAX_BYTES,
     )
     if result.returncode != 0:
         raise DriverError(

@@ -1,11 +1,13 @@
 import { config } from '@/config/env';
 import { fetchWithAuth, jsonOrThrow } from './client';
 
+/** In English; `count` is the number its reason gives. */
 export interface WorkSuggestion {
   id: string;
   title: string;
   reason: string;
   action: string;
+  count: number;
 }
 
 /** Derived from the owner's latest requests on every read; not memory. */

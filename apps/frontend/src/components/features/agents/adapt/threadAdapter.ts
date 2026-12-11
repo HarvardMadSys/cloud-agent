@@ -8,8 +8,9 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentEvent, AgentHistoryTurn } from '../types';
-import { displayEvents } from './events';
+import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
 
@@ -25,7 +26,20 @@ export function groupByJob<T extends { job_id: string }>(rows: T[]): Map<string,
 }
 
 export function sameRecords<T>(previous: T[], next: T[]): boolean {
-  return previous.length === next.length && previous.every((row, index) => row === next[index]);
+  return (
+    previous === next ||
+    (previous.length === next.length && previous.every((row, index) => row === next[index]))
+  );
+}
+
+/** Whether `next` holds every record of `previous`, in place, and possibly more after them. */
+export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): boolean {
+  if (next === previous) return true;
+  if (next.length < previous.length) return false;
+  for (let index = 0; index < previous.length; index += 1) {
+    if (next[index] !== previous[index]) return false;
+  }
+  return true;
 }
 
 export function displayHistoryTurn(
@@ -37,7 +51,7 @@ export function displayHistoryTurn(
   const goalTurn = storedGoalTurn(job);
   return {
     jobId: job.id,
-    turnNo: job.turn_no ?? 1,
+    turnNo: job.turn_no,
     state: toDisplayState(job),
     // Only the server can prove the native session and host are forkable.
     forkable: job.native_fork_available === true,
@@ -55,7 +69,15 @@ export function transcriptEvents(
   messages: AgentThreadMessageApi[],
   historyLoading: boolean,
 ): AgentEvent[] {
-  const projected = displayEvents(events, job);
+  return transcriptRows(displayEvents(events, job), messages, historyLoading);
+}
+
+/** A turn's projected rows, as its transcript shows them while its history loads. */
+export function transcriptRows(
+  projected: AgentEvent[],
+  messages: AgentThreadMessageApi[],
+  historyLoading: boolean,
+): AgentEvent[] {
   if (!historyLoading) return projected;
   // Event ids and durable-message ids do not identify each other. Do not let
   // the first partial reply suppress the remaining durable replies, or show
@@ -71,35 +93,32 @@ export function transcriptEvents(
 export type HistoryProjector = (
   jobs: AgentJobApi[],
   messages: Map<string, AgentThreadMessageApi[]>,
-  events: Map<string, AgentThreadEventApi[]>,
+  threadEvents: AgentThreadEventApi[],
   historyLoading: boolean,
 ) => AgentHistoryTurn[];
 
 type DisplayThreadMessage = ReturnType<typeof mapThreadMessage>;
 
 /** The thread around one turn, as `AgentJob` carries it. */
-export interface ThreadProjection {
+interface ThreadProjection {
   threadMessages: DisplayThreadMessage[];
   historyTurns?: AgentHistoryTurn[];
   historyIncludesPrompt: boolean;
   publishedPrUrl: string | null;
 }
 
-export interface ThreadSources {
+interface ThreadSources {
   thread?: AgentThreadApi | null;
   threadEvents?: AgentThreadEventApi[];
   historyLoading: boolean;
 }
 
-/** The job ids of the turns before this one, or null when the thread cannot say. */
-function priorJobIdsOf(
-  thread: AgentThreadApi,
-  currentTurn: number | undefined,
-): Set<string> | null {
-  if (currentTurn === undefined || !thread.jobs.length) return null;
+/** The job ids of the turns before this one, or null when the thread lists no turns. */
+function priorJobIdsOf(thread: AgentThreadApi, currentTurn: number): Set<string> | null {
+  if (!thread.jobs.length) return null;
   return new Set(
     thread.jobs
-      .filter((threadJob) => (threadJob.turn_no ?? 1) < currentTurn)
+      .filter((threadJob) => threadJob.turn_no < currentTurn)
       .map((threadJob) => threadJob.id),
   );
 }
@@ -111,10 +130,10 @@ function historyTurnsOf(
   historyLoading: boolean,
   projectHistory?: HistoryProjector,
 ): AgentHistoryTurn[] {
-  const eventsByJob = groupByJob(threadEvents);
   if (projectHistory) {
-    return projectHistory(historicalJobs, messagesByJob, eventsByJob, historyLoading);
+    return projectHistory(historicalJobs, messagesByJob, threadEvents, historyLoading);
   }
+  const eventsByJob = groupByJob(threadEvents);
   return historicalJobs.map((threadJob) =>
     displayHistoryTurn(
       threadJob,
@@ -125,14 +144,19 @@ function historyTurnsOf(
   );
 }
 
-/** The newest pull request of the conversation this turn may link to. */
+/**
+ * The newest pull request of the conversation this turn may link to.
+ *
+ * The page renders it as a link, so only a web address counts: a turn whose
+ * record holds anything else (`javascript:`, an editor's scheme) has none.
+ */
 function publishedPrUrlOf(job: AgentJobApi, thread: AgentThreadApi | null | undefined) {
-  const threadPrJob = [...(thread?.jobs ?? [])]
-    .reverse()
-    .find((threadJob) => threadJob.published_pr_url);
-  return threadPrJob && (threadPrJob.turn_no ?? 1) > (job.turn_no ?? 1)
-    ? threadPrJob.published_pr_url
-    : (job.published_pr_url ?? threadPrJob?.published_pr_url ?? null);
+  const linkOf = (turn: AgentJobApi | undefined) =>
+    recordedResultUrl(turn?.published_pr_url) ?? null;
+  const threadPrJob = [...(thread?.jobs ?? [])].reverse().find(linkOf);
+  return threadPrJob && threadPrJob.turn_no > job.turn_no
+    ? linkOf(threadPrJob)
+    : (linkOf(job) ?? linkOf(threadPrJob));
 }
 
 /** The other turns' messages and history, and this turn's own stored copy when it needs one. */
@@ -144,8 +168,7 @@ export function projectThread(
 ): ThreadProjection {
   const threadJobs = thread?.jobs ?? [];
   const threadMessages = thread?.messages ?? [];
-  const currentTurn =
-    job.turn_no ?? threadJobs.find((threadJob) => threadJob.id === job.id)?.turn_no;
+  const currentTurn = job.turn_no;
   const priorJobIds = thread ? priorJobIdsOf(thread, currentTurn) : null;
   const messagesByJob = groupByJob(threadMessages);
   const priorMessages = threadMessages
@@ -154,9 +177,7 @@ export function projectThread(
     )
     .map(mapThreadMessage);
   const historicalJobs = threadJobs.filter(
-    (threadJob) =>
-      threadJob.id !== job.id &&
-      (currentTurn === undefined || (threadJob.turn_no ?? 1) < currentTurn),
+    (threadJob) => threadJob.id !== job.id && threadJob.turn_no < currentTurn,
   );
   const historyTurns =
     threadEvents === undefined

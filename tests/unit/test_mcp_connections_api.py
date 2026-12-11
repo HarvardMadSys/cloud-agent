@@ -37,7 +37,7 @@ from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import oauth_authorization
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
-from cloud_agent.mcp.models import CapabilityKind, ToolPolicy
+from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.registry import mcp_cipher
 
 if TYPE_CHECKING:
@@ -257,7 +257,6 @@ class FakeStore(AllCapabilities):
             "client_auth_method",
             "registration",
             "token_endpoint",
-            "revocation_endpoint",
             "registration_endpoint",
         ):
             if kwargs.get(key) is not None:
@@ -499,34 +498,6 @@ def _seed(store: FakeStore, **overrides: Any) -> int:
     row.update(overrides)
     store.connections[connection_id] = row
     return connection_id
-
-
-class TestRouting:
-    """Which router answers a path under the shared prefix."""
-
-    def test_management_is_answered_by_management(self) -> None:
-        """Connection management keeps working under the relay's prefix.
-
-        Both surfaces are under ``/v1/agent/mcp``, but they are never mounted
-        on the same application any more, so neither can shadow the other.
-        """
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/connections")
-        assert response.status_code == 200
-        assert "connections" in response.json()
-
-    def test_a_binding_alias_is_not_a_route_here(self) -> None:
-        """A tool call finds nothing on the owner-facing application.
-
-        Not a 401: a refusal would mean the relay is mounted and deciding. The
-        tool surface lives on the MCP-only listener, and
-        ``test_mcp_listener_isolation`` checks the real applications.
-        """
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.post("/v1/agent/mcp/docs", json={})
-        assert response.status_code == 404
 
 
 class TestConnectionManagement:
@@ -1258,14 +1229,6 @@ class TestAuthorization:
             issuer=issuer if stored_resource else None,
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         with _client(store) as client:
             response = client.post(
                 f"/v1/agent/mcp/connections/{connection_id}/authorize",
@@ -1357,14 +1320,6 @@ class TestAuthorization:
             store, url="https://mcp.notion.com/mcp", auth_kind="oauth", auth_config={}
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         expected = f"{expected_base}/v1/agent/mcp/oauth/callback/{connection_id}"
         with _client(store) as client:
             response = client.post(
@@ -1383,7 +1338,7 @@ class TestAuthorization:
             )
         assert callback.status_code == 302
         assert callback.headers["location"].startswith(
-            "https://web.example.com/agents/integrations?"
+            "https://web.example.com/agents/settings/plugins?"
         )
         assert parse_qs(urlsplit(callback.headers["location"]).query)["mcp_authorized"] == ["1"]
         assert exchange.call_args.args[0].form()["redirect_uri"] == expected
@@ -1467,14 +1422,6 @@ class TestAuthorization:
             store, auth_kind="oauth", auth_config={"client_id": "registered-client"}
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         with _client(store) as client:
             # Started as the owner; finished by whatever session the browser has.
             del client.app.dependency_overrides[mcp_authorization._callback_session_user]
@@ -1502,7 +1449,7 @@ class TestAuthorization:
                 refused = finish(session)
                 assert refused.status_code == 302
                 assert refused.headers["location"].startswith(
-                    "https://example.com/agents/integrations?"
+                    "https://example.com/agents/settings/plugins?"
                 )
                 result = parse_qs(urlsplit(refused.headers["location"]).query)
                 assert result["mcp_authorized"] == ["0"]
@@ -1555,13 +1502,13 @@ class TestTheDynamicClientIdentity:
         "web_base", ["https://agents.example.com", "https://example.com/agents/", ""]
     )
     @pytest.mark.parametrize("ok", [True, False])
-    def test_callback_returns_to_the_web_integrations_page(self, monkeypatch, web_base, ok):
+    def test_callback_returns_to_the_web_plugins_settings(self, monkeypatch, web_base, ok):
         monkeypatch.setenv("AGENT_WEB_BASE_URL", web_base)
         monkeypatch.setenv("AGENT_MCP_PUBLIC_BASE_URL", "https://api.example.com/agents/api")
         message = "authorization denied & retry allowed" if not ok else ""
         response = mcp_authorization._callback_redirect("3", ok=ok, message=message)
         target = response.headers["location"]
-        assert target.split("?")[0] == f"{web_base.rstrip('/')}/integrations"
+        assert target.split("?")[0] == f"{web_base.rstrip('/')}/settings/plugins"
         query = parse_qs(urlsplit(target).query)
         assert query["mcp_authorized"] == ["1" if ok else "0"]
         assert query["mcp_connection"] == ["3"]
@@ -1595,7 +1542,6 @@ class TestTheDynamicClientIdentity:
             "scopes": ["read"],
             "authorization_endpoint": "https://auth.example.com/authorize",
             "token_endpoint": "https://auth.example.com/token",
-            "revocation_endpoint": None,
             "registration_endpoint": "https://auth.example.com/register",
         }
 
@@ -2272,7 +2218,7 @@ class TestInvocationDecisions:
     @pytest.mark.parametrize("kind", ["tool", "prompt", "resource", "resource_template"])
     def test_always_allow_records_the_exact_held_capability(self, kind) -> None:
         """An approval carries its server-derived permission intent in the same write."""
-        from cloud_agent.mcp.models import Capability, CapabilityKind
+        from cloud_agent.mcp.models import Capability
 
         store = FakeStore()
         connection_id = _seed(store)
@@ -2621,22 +2567,6 @@ class TestInvocationDecisions:
         assert view["capability_description"] == "A prompt of the same name."
 
 
-class TestMcpAvailableOnDeployment:
-    """A normal deployment immediately supports connections and bindings."""
-
-    @pytest.mark.parametrize("legacy_value", ["0", "off", ""])
-    def test_no_rollout_flag_is_needed(self, monkeypatch, legacy_value):
-        monkeypatch.setenv("AGENT_MCP_ENABLED", legacy_value)
-        store = FakeStore()
-        connection = _seed(store)
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/connections/{connection}/secret",
-                json={"expected_authorization_epoch": 1, "secret": "test-token"},
-            )
-        assert response.status_code == 200
-
-
 class TestPerServiceTimeouts:
     """One service's patience is not every service's limit."""
 
@@ -2694,19 +2624,6 @@ class TestPerServiceTimeouts:
             )
             assert created.status_code == 201, created.text
             assert created.json()["request_timeout_s"] is None
-
-
-class TestCapabilitySelectionSemantics:
-    """The policy vocabulary the API accepts."""
-
-    def test_an_unknown_policy_is_refused(self) -> None:
-        """The three values are the whole vocabulary."""
-        assert set(ToolPolicy) == {
-            ToolPolicy.DENY,
-            ToolPolicy.CONFIRM,
-            ToolPolicy.ALLOW,
-        }
-        assert CapabilityKind.TOOL.value == "tool"
 
 
 class _CountingBody(httpx.AsyncByteStream):

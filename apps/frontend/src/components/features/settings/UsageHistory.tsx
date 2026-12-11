@@ -12,7 +12,7 @@ import {
 } from '@/lib/api/ownerUsage';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
-import { Card, LoadError, RangeNote, Tile, errorText } from './UsageParts';
+import { Card, LoadError, RangeNote, Tile, errorKey } from './UsageParts';
 import {
   cachedShare,
   chartDays,
@@ -35,24 +35,26 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
 
 /** Both halves of the range's history; each one fails on its own. */
 function useHistory(range: UsageRangePreset, attempt: number) {
-  const { t } = useLocale();
   const [tokens, setTokens] = useState<OwnerTokenUsage | null>(null);
   const [resources, setResources] = useState<OwnerResourceHistory | null>(null);
-  const [tokenError, setTokenError] = useState<string | null>(null);
-  const [resourceError, setResourceError] = useState<string | null>(null);
+  const [tokenError, setTokenError] = useState<TranslationKey | null>(null);
+  const [resourceError, setResourceError] = useState<TranslationKey | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Not `t`: a change of language re-renders the history from what it holds.
+  // Reading it again sent both requests a second time and cleared an error.
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setTokenError(null);
     setResourceError(null);
     // Model usage can be refused while container history still reads.
-    const failed = (clear: () => void, report: (message: string) => void) => (cause: unknown) => {
-      if (controller.signal.aborted) return;
-      clear();
-      report(errorText(cause, t));
-    };
+    const failed =
+      (clear: () => void, report: (error: TranslationKey) => void) => (cause: unknown) => {
+        if (controller.signal.aborted) return;
+        clear();
+        report(errorKey(cause));
+      };
     const reads = [
       getOwnerTokens(range, controller.signal).then(
         setTokens,
@@ -67,7 +69,7 @@ function useHistory(range: UsageRangePreset, attempt: number) {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [range, attempt, t]);
+  }, [range, attempt]);
   return { tokens, resources, tokenError, resourceError, loading };
 }
 
@@ -81,8 +83,8 @@ export function UsageHistory({ range }: { range: UsageRangePreset }) {
   return (
     <Card id="settings-usage-history" title={t('settings.usage.history')}>
       <RangeNote period={period} />
-      {tokenError ? <LoadError message={tokenError} onRetry={retry} /> : null}
-      {resourceError ? <LoadError message={resourceError} onRetry={retry} /> : null}
+      {tokenError ? <LoadError error={tokenError} onRetry={retry} /> : null}
+      {resourceError ? <LoadError error={resourceError} onRetry={retry} /> : null}
       <HistoryTiles tokens={tokens} resources={resources} loading={loading} />
       {tokens || resources ? (
         <UsageChart

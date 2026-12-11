@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import io
 import json
@@ -10,13 +11,20 @@ import os
 import shlex
 import tarfile
 import threading
-from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from tests.support.host_docker import Docker, probe, sandbox, service, work
+from tests.support.sigstore_signing import (
+    Sigstore,
+    attestation_service,
+    provenance_statement,
+    publish_claims,
+)
 
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
@@ -33,14 +41,17 @@ from cloud_agent.providers.compute.host_bootstrap import (
     _REQUIRED_ENV,
     SshHostBootstrap,
 )
-from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
+from cloud_agent.providers.compute.sandbox_image import pin_sandbox_image
+from cloud_agent.providers.compute.sandbox_provenance import ProvenanceRefused, SandboxProvenance
 from cloud_agent_host.runtime_images import (
     NAMESPACE_LABEL,
     RUNTIME_LABEL,
-    SOURCE_LABEL,
     VERSION_LABEL,
     WORK_LABEL,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 NODE = NodeObservation(
     provider_node_id="node-1",
@@ -75,7 +86,7 @@ PREFLIGHT = {
 }
 
 
-def setup(tmp_path, *, unsafe_member=None):
+def setup(tmp_path, *, unsafe_member=None, sandbox_image=None):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
         for filename in [
@@ -91,50 +102,46 @@ def setup(tmp_path, *, unsafe_member=None):
             archive.addfile(member, io.BytesIO(data))
         if unsafe_member:
             archive.addfile(unsafe_member)
-    source = tmp_path / "source.tar.gz"
-    source.write_bytes(buffer.getvalue())
+    bundles = {"stored-profile:pilot:bundle": buffer.getvalue()}
     env = dict.fromkeys(_REQUIRED_ENV, "value")
     files = {}
     secrets = {}
     for prefix in ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"):
         for suffix in ("SSH_KEY", "SSH_KNOWN_HOSTS"):
             filename = ".compute-secrets/" + prefix.lower() + "-" + suffix.lower()
-            ref = "deployment:" + prefix.lower() + "-" + suffix.lower()
+            ref = "stored-profile:pilot:file:" + filename
             env[prefix + "_" + suffix] = "{deploy_root}/" + filename
             files[filename] = ref
             secrets[ref] = "DEDICATED TUNNEL KEY" if suffix == "SSH_KEY" else "verified-host-key"
     env["AGENT_SANDBOX_MANAGER_TOKEN"] = "sandbox-manager-secret-$literal"
-    secrets["deployment:env"] = "\n".join(f"{key}={value}" for key, value in env.items())
+    secrets["stored-profile:pilot:environment"] = "\n".join(
+        f"{key}={value}" for key, value in env.items()
+    )
     profile = DeploymentProfile(
         id="pilot",
         label="Pilot",
-        source_bundle=str(source),
+        source_bundle="stored-profile:pilot:bundle",
         source_sha256=hashlib.sha256(buffer.getvalue()).hexdigest(),
         deployment_sha="a" * 40,
-        environment_ref="deployment:env",
+        environment_ref="stored-profile:pilot:environment",
         files=files,
     )
     resolver = AsyncMock()
     resolver.resolve.side_effect = lambda ref: secrets[ref]
+    resolver.bundle.side_effect = lambda ref: bundles[ref]
     transport = AsyncMock()
     transport.run.side_effect = [
         json.dumps(PREFLIGHT),
         json.dumps({"ready": True, "blocked_reasons": []}),
     ]
-    return SshHostBootstrap(transport=transport, resolver=resolver), profile, transport, secrets
+    options = {} if sandbox_image is None else {"sandbox_image": sandbox_image}
+    bootstrap = SshHostBootstrap(transport=transport, resolver=resolver, **options)
+    return bootstrap, profile, transport, secrets
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("legacy_names", [False, True])
-async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(
-    tmp_path, legacy_names
-):
-    from cloud_agent_shared.sandbox_manager_compat import LEGACY_ENV_NAMES
-
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    if legacy_names:
-        for current, legacy in LEGACY_ENV_NAMES.items():
-            secrets["deployment:env"] = secrets["deployment:env"].replace(current, legacy)
+async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_arguments(tmp_path):
+    bootstrap, profile, transport, _secrets = setup(tmp_path)
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
     assert result.ready
     deploy_call = transport.run.call_args
@@ -151,9 +158,6 @@ async def test_vanilla_node_bootstrap_uses_one_recipe_and_secrets_stay_out_of_ar
         assert env["AGENT_RUNNER_HOST"] == INTENT.host
         assert env["AGENT_SANDBOX_BACKEND"] == "kata"
         assert env["AGENT_SANDBOX_MANAGER_TOKEN"] == "sandbox-manager-secret-$literal"
-        if legacy_names:
-            assert env["AGENT_WORKSPACE_BROKER_TOKEN"] == env["AGENT_SANDBOX_MANAGER_TOKEN"]
-            assert env["AGENT_BROKER_REVERSE_PORT"] == env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"]
         assert archive.getmember(".env").mode == 0o600
         assert b".compute-secrets" in archive.extractfile(".dockerignore").read()
         assert all(name.startswith(".compute-secrets/") for name in profile.files)
@@ -179,7 +183,9 @@ async def test_selected_storage_path_is_used_by_bootstrap_and_daemon_attestation
         ),
         json.dumps({"ready": True, "blocked_reasons": []}),
     ]
-    secrets["deployment:env"] += "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    secrets["stored-profile:pilot:environment"] += (
+        "\nAGENT_RETAINED_DOCKER_DATA_ROOT=/profile-docker"
+    )
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert result.ready
     params = json.loads(shlex.split(transport.run.call_args.args[1])[-1])
@@ -217,6 +223,34 @@ async def test_retry_without_enrollment_uses_persisted_host_credential(tmp_path)
         assert b"AGENT_ENROLL_TOKEN" not in archive.extractfile(".env").read()
     params = json.loads(shlex.split(transport.run.call_args.args[1])[-1])
     assert params["reenroll"] is False
+
+
+#: A node that registered its host key at first boot.
+REGISTERED_HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k="
+
+
+@pytest.mark.asyncio
+async def test_a_node_that_registered_its_host_key_is_set_up(tmp_path):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    connection = SshConnection(
+        address="node.example.org",
+        username="agent",
+        credential_ref="ssh-1",
+        host_key=REGISTERED_HOST_KEY,
+    )
+    node = NODE.model_copy(update={"connection": connection})
+
+    result = await bootstrap.deploy(node, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert result.ready
+    assert [call.args[0] for call in transport.run.await_args_list] == [connection, connection]
+    with tarfile.open(
+        fileobj=io.BytesIO(transport.run.call_args.kwargs["stdin"]), mode="r:gz"
+    ) as archive:
+        env = dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+    assert env["AGENT_ENROLL_TOKEN"] == "one-time-enrollment"
 
 
 @pytest.mark.asyncio
@@ -271,6 +305,112 @@ async def test_storage_preflight_uses_effective_disk_and_preserves_failure_codes
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mounted", "blocked"),
+    [
+        (True, ("privileged_deploy",)),
+        (False, ("privileged_deploy", "data_mount_unavailable")),
+    ],
+)
+async def test_without_sudo_storage_is_reported_only_as_far_as_it_was_checked(
+    tmp_path, mounted, blocked
+):
+    """The unread daemon stores are sudo's reason, never a claimed storage conflict."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"sandbox_storage_path": "/selected-disk"})
+    checks = {
+        **PREFLIGHT["checks"],
+        "privileged_deploy": False,
+        "data_mount_available": mounted,
+        "data_mount_conflict_free": False,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failed", "install", "tools", "blocked"),
+    [
+        (["daemon_storage_default"], True, {}, ("daemon_storage_customized",)),
+        (["daemon_mounts_compatible"], True, {}, ("daemon_mount_conflict",)),
+        (["daemon_data_releasable"], True, {}, ("daemon_data_present",)),
+        (
+            ["daemon_storage_default", "daemon_mounts_compatible", "daemon_data_releasable"],
+            True,
+            {},
+            ("daemon_storage_customized", "daemon_mount_conflict", "daemon_data_present"),
+        ),
+        # Docker that is not installed has no services either: "docker" says so once.
+        (["daemon_services_installed"], False, {}, ("compose", "docker")),
+        # Settings a Docker installed later would pick up are named in the same check.
+        (
+            ["daemon_storage_default", "daemon_services_installed", "daemon_data_releasable"],
+            False,
+            {},
+            ("compose", "docker", "daemon_storage_customized", "daemon_data_present"),
+        ),
+        # Docker on the PATH without its services, as from a snap, is not what setup runs.
+        (["daemon_services_installed"], False, {"docker": True, "compose": True}, ("docker",)),
+    ],
+)
+async def test_a_storage_conflict_names_each_part_that_failed(
+    tmp_path, failed, install, tools, blocked
+):
+    """Each part of the storage check has its own reason, so one check lists every fix."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(
+        update={"sandbox_storage_path": "/selected-disk", "install_prerequisites": install}
+    )
+    parts = (
+        "daemon_storage_default",
+        "daemon_services_installed",
+        "daemon_mounts_compatible",
+        "daemon_data_releasable",
+    )
+    checks = {
+        **PREFLIGHT["checks"],
+        **tools,
+        "data_mount_available": True,
+        "data_mount_conflict_free": False,
+        **{part: part not in failed for part in parts},
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert not result.ready
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("privileged", "compose", "blocked"),
+    [
+        (False, False, ("privileged_deploy",)),
+        (True, False, ("compose",)),
+        (True, True, ()),
+    ],
+)
+async def test_compose_is_judged_only_where_sudo_could_ask_for_it(
+    tmp_path, privileged, compose, blocked
+):
+    """Compose is asked for through sudo: without sudo, only sudo's reason is reported."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    profile = profile.model_copy(update={"install_prerequisites": False})
+    checks = {
+        **PREFLIGHT["checks"],
+        "docker": True,
+        "privileged_deploy": privileged,
+        "compose": compose,
+    }
+    transport.run.side_effect = [json.dumps({**PREFLIGHT, "checks": checks})]
+    result = await bootstrap.preflight(NODE, profile)
+    assert result.ready is (not blocked)
+    assert result.blocked_reasons == blocked
+
+
+@pytest.mark.asyncio
 async def test_remote_blocked_reasons_are_limited_to_our_vocabulary(tmp_path):
     """A node reports why it is not ready only in codes this control plane defines."""
     bootstrap, profile, transport, _ = setup(tmp_path)
@@ -302,7 +442,7 @@ async def test_machine_replacement_stops_bootstrap_even_when_address_unchanged(t
 @pytest.mark.asyncio
 async def test_profile_cannot_copy_management_credentials_or_widen_isolation(tmp_path):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\nAGENT_SANDBOX_BACKEND=container"
+    secrets["stored-profile:pilot:environment"] += "\nAGENT_SANDBOX_BACKEND=container"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
     assert transport.run.await_count == 1
@@ -326,6 +466,51 @@ async def test_bundle_digest_and_archive_paths_are_verified_before_upload(tmp_pa
     bootstrap, profile, transport, _ = setup(tmp_path, unsafe_member=member)
     with pytest.raises(ProviderError, match="unsafe path"):
         await bootstrap.deploy(NODE, profile, INTENT, SecretStr("token"))
+    assert transport.run.await_count == 1
+
+
+def _host_bundle(source: bytes) -> bytes:
+    """A host recipe archive whose files all hold ``source``."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for filename in [
+            "deploy/host/sandbox_host.sh",
+            "deploy/host/setup_kata_runtime.sh",
+            "deploy/host/docker-compose.sandbox.yml",
+            "pyproject.toml",
+        ]:
+            member = tarfile.TarInfo(filename)
+            member.size, member.mode = len(source), 0o755
+            archive.addfile(member, io.BytesIO(source))
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_a_host_release_installs_the_bundle_it_is_given_not_the_stored_one(tmp_path):
+    """An upgrade rolls out the control plane's release before any stored profile records it."""
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    release = _host_bundle(b"# the control plane's release\n")
+    profile = profile.model_copy(
+        update={"source_sha256": hashlib.sha256(release).hexdigest(), "deployment_sha": "c" * 40}
+    )
+    result = await bootstrap.deploy(
+        NODE, profile, INTENT, None, prerequisites=False, bundle=release
+    )
+    assert result.ready
+    stdin = transport.run.call_args.kwargs["stdin"]
+    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
+        assert archive.extractfile("pyproject.toml").read() == b"# the control plane's release\n"
+        env = dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+    assert env["AGENT_DEPLOYMENT_SHA"] == "c" * 40
+
+
+@pytest.mark.asyncio
+async def test_a_given_bundle_is_held_to_the_profiles_digest(tmp_path):
+    bootstrap, profile, transport, _ = setup(tmp_path)
+    with pytest.raises(ProviderError, match="digest"):
+        await bootstrap.deploy(NODE, profile, INTENT, None, bundle=_host_bundle(b"# other\n"))
     assert transport.run.await_count == 1
 
 
@@ -592,62 +777,12 @@ def test_profile_rejects_system_root_or_traversal():
         "source_bundle": "/bundle",
         "source_sha256": "a" * 64,
         "deployment_sha": "b" * 40,
-        "environment_ref": "deployment:env",
+        "environment_ref": "stored-profile:pilot:environment",
     }
     with pytest.raises(ValidationError):
         DeploymentProfile(**kwargs, deploy_root="/opt")
     with pytest.raises(ValidationError):
-        DeploymentProfile(**kwargs, files={"../outside": "deployment:file"})
-
-
-@pytest.mark.asyncio
-async def test_checked_operator_example_loads_and_renders_real_bootstrap_payload(
-    tmp_path, monkeypatch
-):
-    """The shipped runbook profile must satisfy the actual deployment boundary."""
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
-
-    repo = Path(__file__).resolve().parents[2]
-    document = json.loads((repo / "deploy/control-plane/compute.example.json").read_text())
-    _, bundle_profile, _, _ = setup(tmp_path)
-    document["deployment_profiles"][0].update(
-        source_bundle=bundle_profile.source_bundle,
-        source_sha256=bundle_profile.source_sha256,
-        deployment_sha=bundle_profile.deployment_sha,
-    )
-    for name in document["deployment_secrets"]:
-        secret_path = tmp_path / name
-        secret_path.write_text(
-            (repo / "deploy/control-plane/compute-host.env.example").read_text()
-            if name == "pilot-env"
-            else "trusted-test-tunnel-material"
-        )
-        document["deployment_secrets"][name] = str(secret_path)
-    config_path = tmp_path / "compute.json"
-    config_path.write_text(json.dumps(document))
-    monkeypatch.setenv("AGENT_COMPUTE_CONFIG", str(config_path))
-    configuration = ComputeConfiguration.from_env()
-    resolver = AsyncMock()
-    resolver.resolve.side_effect = lambda ref: Path(
-        configuration.deployment_secrets[ref.removeprefix("deployment:")]
-    ).read_text()
-    bootstrap = SshHostBootstrap(transport=AsyncMock(), resolver=resolver)
-    payload = await bootstrap._archive(configuration.profiles["pilot"], INTENT, SecretStr("once"))
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        env = dotenv_values(
-            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
-        )
-        assert env["AGENT_MCP_TUNNEL_REMOTE_PORT"] == "8001"
-        assert env["AGENT_CONTROL_PLANE_TUNNEL_REMOTE_PORT"] == "8000"
-        assert "AGENT_TUNNEL_SSH_KEY" not in env
-        assert env["AGENT_SANDBOX_MANAGER_REVERSE_PORT"] == "19092"
-        assert "{" not in archive.extractfile(".env").read().decode()
-        secrets = [m for m in archive.getmembers() if m.name.startswith(".compute-secrets/")]
-        assert len(secrets) == 4
-        # The secrets above were written without a final newline, as an Admin
-        # request delivers them; OpenSSH cannot read a key in that form.
-        for member in secrets:
-            assert archive.extractfile(member).read() == b"trusted-test-tunnel-material\n"
+        DeploymentProfile(**kwargs, files={"../outside": "stored-profile:id:file:outside"})
 
 
 @pytest.mark.parametrize(
@@ -1153,7 +1288,6 @@ def test_quiesce_removes_the_runtime_download_work_its_runner_left(tmp_path, mon
 
 
 def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, capsys):
-    mine = {WORK_LABEL: _PROJECT}
     docker = Docker(
         service("runner-1", _PROJECT, "runner"),
         work("mine", _PROJECT),
@@ -1163,26 +1297,6 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         {"id": "unlabeled", "running": False, "labels": {}},
         # A container of a kept version: its image empties the work label.
         {**work("kept", ""), "running": False},
-        # A chat's copy source, made from a version an earlier release kept
-        # with the work label of the container it was committed from.
-        {**work("source", _PROJECT, **{SOURCE_LABEL: _PROJECT}), "running": False},
-        # Chats, checkpoints and environment snapshots made from such an image.
-        sandbox("chat", _PROJECT, **mine),
-        {
-            "id": "snapshot",
-            "running": False,
-            "labels": {**mine, "org.freeinference.chat-environment-snapshot": "env-1"},
-        },
-        {"id": "namespaced", "running": False, "labels": {**mine, CHAT_NAMESPACE_LABEL: _PROJECT}},
-        # Another deployment's check, or a Compose service: never install work.
-        work("foreign-check", _PROJECT, **{NAMESPACE_LABEL: "ca-another"}),
-        {
-            **service("worker", _PROJECT, "worker"),
-            "labels": {**service("worker", _PROJECT, "worker")["labels"], **mine},
-        },
-        # Labels of this platform this script does not know are no one's work.
-        work("attestation", _PROJECT, **{"org.freeinference.storage-attestation": "true"}),
-        work("environment-test", _PROJECT, **{"hybridinference.environment-test": "1"}),
     )
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
@@ -1190,21 +1304,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
         "probes_removed": 0,
     }
     assert docker.changes[1:] == [["docker", "rm", "--force", "mine"]]
-    assert set(docker.containers) == {
-        "runner-1",
-        "elsewhere",
-        "longer",
-        "unlabeled",
-        "kept",
-        "source",
-        "chat",
-        "snapshot",
-        "namespaced",
-        "foreign-check",
-        "worker",
-        "attestation",
-        "environment-test",
-    }
+    assert set(docker.containers) == {"runner-1", "elsewhere", "longer", "unlabeled", "kept"}
 
 
 @pytest.mark.parametrize(
@@ -1212,9 +1312,7 @@ def test_quiesce_removes_no_work_but_its_own_deployments(tmp_path, monkeypatch, 
     [
         # The listing of this deployment's work.
         f"label={WORK_LABEL}=",
-        # Reading the labels of what it found, as when one went meanwhile.
-        "container inspect",
-        # Removing it.
+        # Removing it, as when one went meanwhile.
         "rm --force mine",
     ],
 )
@@ -1222,34 +1320,6 @@ def test_quiesce_that_cannot_remove_its_work_fails(tmp_path, monkeypatch, capsys
     docker = Docker(
         service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT), fails=(refused,)
     )
-
-    assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
-        "quiesced": False,
-        "reason": "host_quiesce_failed",
-    }
-    assert "mine" in docker.containers
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        "not json",
-        json.dumps({"id": "mine"}),
-        json.dumps({"id": "mine", "labels": ["not", "a", "map"]}),
-        json.dumps({"id": "mine", "labels": []}),
-        # The ID Docker reports must be the one listed.
-        json.dumps({"id": "other", "labels": {WORK_LABEL: _PROJECT}}),
-        "",
-    ],
-)
-def test_quiesce_that_cannot_read_its_works_labels_fails(tmp_path, monkeypatch, capsys, answer):
-    docker = Docker(service("runner-1", _PROJECT, "runner"), work("mine", _PROJECT))
-    listing = docker.check_output
-
-    def check_output(args, **kwargs):
-        return answer if args[1:3] == ["container", "inspect"] else listing(args, **kwargs)
-
-    monkeypatch.setattr(docker, "check_output", check_output)
 
     assert _quiesce(tmp_path, monkeypatch, capsys, docker) == {
         "quiesced": False,
@@ -1374,14 +1444,14 @@ async def test_inventory_believes_only_its_own_reasons(tmp_path):
         "AGENT_COMPUTE_SECRET_KEY",
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
         "AGENT_CONTROL_TOKEN_SECRET",
-        "AGENT_SESSION_SECRET",
+        "AGENT_SETTINGS_ENCRYPTION_KEY",
         "AGENT_LOCAL_SESSION_SECRET",
         "AGENT_SMTP_PASSWORD",
     ],
 )
 async def test_deployment_environment_rejects_unrelated_and_control_plane_authority(tmp_path, name):
     bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += f"\n{name}=must-not-leave-control-plane"
+    secrets["stored-profile:pilot:environment"] += f"\n{name}=must-not-leave-control-plane"
     with pytest.raises(ProviderError, match="security boundary"):
         await bootstrap._archive(profile, INTENT, SecretStr("enrollment"))
     transport.run.assert_not_awaited()
@@ -1390,26 +1460,121 @@ async def test_deployment_environment_rejects_unrelated_and_control_plane_author
     assert transport.run.await_count == 1
 
 
-@pytest.mark.asyncio
-async def test_a_template_can_name_the_sandbox_image_published_for_the_deployed_commit(tmp_path):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
-        "\nAGENT_SANDBOX_IMAGE=ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}"
+_PUBLISHED = "ghcr.io/harvardmadsys/cloud-agent-sandbox"
+_SANDBOX_DIGEST = "sha256:" + "d" * 64
+
+
+@pytest.fixture(scope="module")
+def sigstore() -> Sigstore:
+    return Sigstore()
+
+
+def _pull_the_published_image(secrets: dict[str, str]) -> None:
+    """A template naming the image published for whichever commit is deployed."""
+    secrets["stored-profile:pilot:environment"] += (
+        f"\nAGENT_SANDBOX_IMAGE={_PUBLISHED}:sandbox-{{deployment_sha}}"
         "\nAGENT_SANDBOX_IMAGE_PULL=true"
     )
+
+
+def _deployed_environment(transport: AsyncMock) -> dict[str, str | None]:
+    stdin = transport.run.call_args.kwargs["stdin"]
+    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
+        return dotenv_values(
+            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
+        )
+
+
+def _published_image(sigstore: Sigstore, tmp_path: Path, *, built_from: str):
+    """GHCR, whose ``sandbox-<deployed commit>`` tag names ``_SANDBOX_DIGEST``, and
+    GitHub, keeping the publish workflow's attestation that it built that digest
+    from ``built_from``; checked by Sigstore's real verifier."""
+    deployed = "a" * 40
+
+    def registry(request: httpx.Request) -> httpx.Response:
+        assert request.method == "HEAD"
+        assert str(request.url) == (
+            "https://ghcr.io/v2/harvardmadsys/cloud-agent-sandbox/manifests/sandbox-" + deployed
+        )
+        return httpx.Response(200, headers={"docker-content-digest": _SANDBOX_DIGEST})
+
+    attestation = sigstore.bundle(provenance_statement(_SANDBOX_DIGEST), publish_claims(built_from))
+    transport, _ = attestation_service({_SANDBOX_DIGEST: [attestation]}, fallback=registry)
+    return functools.partial(
+        pin_sandbox_image,
+        transport=transport,
+        provenance=SandboxProvenance(transport=transport, verifier=sigstore.verifier(tmp_path)),
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_pulling_host_is_given_the_digest_proven_for_the_deployed_commit(
+    sigstore, tmp_path
+):
+    """The template names the deployed commit's tag; the Host is given the digest
+    behind it, once the publish workflow's attestation proves it built that
+    digest from that commit. The tag itself never reaches the Host."""
+    bootstrap, profile, transport, secrets = setup(
+        tmp_path, sandbox_image=_published_image(sigstore, tmp_path, built_from="a" * 40)
+    )
+    _pull_the_published_image(secrets)
 
     result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
 
     assert result.ready
-    stdin = transport.run.call_args.kwargs["stdin"]
-    with tarfile.open(fileobj=io.BytesIO(stdin), mode="r:gz") as archive:
-        env = dotenv_values(
-            stream=io.StringIO(archive.extractfile(".env").read().decode()), interpolate=False
-        )
-    assert env["AGENT_SANDBOX_IMAGE"] == (
-        "ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-" + profile.deployment_sha
-    )
+    env = _deployed_environment(transport)
+    assert env["AGENT_SANDBOX_IMAGE"] == f"{_PUBLISHED}@{_SANDBOX_DIGEST}"
     assert env["AGENT_SANDBOX_IMAGE_PULL"] == "true"
+
+
+@pytest.mark.asyncio
+async def test_a_tag_moved_to_an_image_built_from_another_commit_is_never_deployed(
+    sigstore, tmp_path
+):
+    bootstrap, profile, transport, secrets = setup(
+        tmp_path, sandbox_image=_published_image(sigstore, tmp_path, built_from="b" * 40)
+    )
+    _pull_the_published_image(secrets)
+
+    with pytest.raises(ProviderError, match="was not deployed") as refused:
+        await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert refused.value.code == "sandbox_image_unverified"
+    assert not refused.value.retryable
+    # The preflight ran; nothing was installed.
+    assert transport.run.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retryable", [True, False])
+async def test_an_image_that_cannot_be_proven_stops_the_deploy(tmp_path, retryable):
+    """No tag to fall back to: the deploy waits for the proof, or is blocked."""
+    prove = AsyncMock(side_effect=ProvenanceRefused("GitHub answered 503", retryable=retryable))
+    bootstrap, profile, transport, secrets = setup(tmp_path, sandbox_image=prove)
+    _pull_the_published_image(secrets)
+
+    with pytest.raises(ProviderError, match="GitHub answered 503") as refused:
+        await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert refused.value.code == "sandbox_image_unverified"
+    assert refused.value.retryable is retryable
+    prove.assert_awaited_once_with(
+        f"{_PUBLISHED}:sandbox-{profile.deployment_sha}", profile.deployment_sha
+    )
+    assert transport.run.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_host_that_builds_its_sandbox_image_needs_no_proof(tmp_path):
+    prove = AsyncMock(side_effect=AssertionError("a built image is not looked up"))
+    bootstrap, profile, transport, secrets = setup(tmp_path, sandbox_image=prove)
+    secrets["stored-profile:pilot:environment"] += "\nAGENT_SANDBOX_IMAGE=cloud-agent-sandbox:pilot"
+
+    result = await bootstrap.deploy(NODE, profile, INTENT, SecretStr("one-time-enrollment"))
+
+    assert result.ready
+    prove.assert_not_awaited()
+    assert _deployed_environment(transport)["AGENT_SANDBOX_IMAGE"] == "cloud-agent-sandbox:pilot"
 
 
 @pytest.mark.asyncio
@@ -1426,30 +1591,11 @@ async def test_bootstrap_writes_no_account_mode_and_no_inference_relay(tmp_path)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "stale",
-    [
-        "AGENT_AUTH_MODE=local",
-        "AGENT_AUTH_MODE=gateway",
-        "AGENT_GATEWAY_URL=http://inference:8080",
-        "AGENT_TUNNEL_SSH_DESTINATION=tunnel@inference.example",
-        "AGENT_TUNNEL_SSH_KEY=/keys/inference",
-    ],
-)
-async def test_a_profile_naming_the_retired_mode_or_inference_relay_is_refused(tmp_path, stale):
-    bootstrap, profile, transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += "\n" + stale
-    with pytest.raises(ProviderError, match="removed Gateway inference relay"):
-        await bootstrap._archive(profile, INTENT, None)
-    transport.run.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_path):
     """The model relay's tunnel is optional, but present it is held to the rule
     the other two are: its key and known_hosts are this profile's own files."""
     bootstrap, profile, _transport, secrets = setup(tmp_path)
-    secrets["deployment:env"] += (
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY=/etc/somewhere/else"
@@ -1460,9 +1606,9 @@ async def test_a_profile_with_the_model_tunnel_must_carry_its_own_key_files(tmp_
 
     bootstrap, profile, _transport, secrets = setup(tmp_path)
     for name in ("model.key", "model.known_hosts"):
-        profile.files[".compute-secrets/" + name] = "deployment:" + name
-        secrets["deployment:" + name] = "DEDICATED MODEL TUNNEL " + name
-    secrets["deployment:env"] += (
+        profile.files[".compute-secrets/" + name] = "stored-profile:pilot:file:" + name
+        secrets["stored-profile:pilot:file:" + name] = "DEDICATED MODEL TUNNEL " + name
+    secrets["stored-profile:pilot:environment"] += (
         "\nAGENT_SANDBOX_MODEL_RELAY_URL=http://agent-models:8000"
         "\nAGENT_MODEL_TUNNEL_SSH_DESTINATION=ca-md-x@control.example.org"
         "\nAGENT_MODEL_TUNNEL_SSH_KEY={deploy_root}/.compute-secrets/model.key"

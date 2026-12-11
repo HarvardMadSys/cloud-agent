@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import {
+  AGENT_SESSION_SEARCH_MAX_CHARS,
   AGENT_SESSION_SELECTION_LIMIT as BULK_LIMIT,
   deleteAgentSessions,
   listAgentSessions,
@@ -14,7 +15,8 @@ import {
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { projectKey } from '@/lib/temporaryWorkspace';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import {
   ARCHIVE_FOCUS,
   ArchiveDeleteDialog,
@@ -110,8 +112,11 @@ export function ArchivedTasksView() {
   const hasLiveSessions = Object.values(liveGroups).some(Boolean);
   useEffect(() => {
     if (!hasLiveSessions || busy || pendingDelete) return;
-    const timer = window.setInterval(() => setRevision((current) => current + 1), 10_000);
-    return () => window.clearInterval(timer);
+    // Read the list again every 10 s while the page is shown.
+    return pollWhileVisible(async () => {
+      setRevision((current) => current + 1);
+      return 10_000;
+    }, 10_000);
   }, [hasLiveSessions, busy, pendingDelete]);
 
   useEffect(() => {
@@ -196,7 +201,7 @@ export function ArchivedTasksView() {
     const key = Object.hasOwn(SESSION_ERROR_KEYS, cause.code)
       ? SESSION_ERROR_KEYS[cause.code as keyof typeof SESSION_ERROR_KEYS]
       : undefined;
-    return key ? t(key) : cause.message;
+    return key ? t(key) : failureText(cause, fallback);
   }
 
   function refreshAfterConflict(cause: unknown): boolean {
@@ -439,6 +444,8 @@ export function ArchivedTasksView() {
           <input
             type="search"
             value={search}
+            // The API's limit: a longer search is refused, not truncated.
+            maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
             disabled={filtersDisabled}
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t('archive.search')}

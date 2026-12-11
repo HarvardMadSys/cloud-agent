@@ -176,12 +176,15 @@ export function useAnchoredPopover(
 /**
  * Where a popup opened from `trigger` should be rendered: inside the nearest
  * modal dialog (so the dialog's focus and click handling still contain it),
- * else the body. Cloud Agent themes through the `.dark` class, so a portalled
+ * else the body. A native `<dialog>` opened with `showModal()` is modal
+ * without an `aria-modal` attribute, and it sits in the top layer with the
+ * rest of the page inert, so a popup portalled to the body would open hidden
+ * behind it and could not be clicked. Cloud Agent themes through the `.dark` class, so a portalled
  * menu keeps the page's tokens without a separate wrapper.
  */
 export function popoverContainer(trigger: HTMLElement | null): HTMLElement | null {
   if (typeof document === 'undefined') return null;
-  return trigger?.closest<HTMLElement>('[aria-modal="true"]') ?? document.body;
+  return trigger?.closest<HTMLElement>('[aria-modal="true"], dialog[open]') ?? document.body;
 }
 
 /** Scroll only the list to show an option, so a menu never moves the page. */

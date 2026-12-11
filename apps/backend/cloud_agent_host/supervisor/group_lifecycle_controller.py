@@ -8,6 +8,10 @@ Docker, marker and archive I/O without the metadata lock and revalidates the
 reserved group before it accepts a result. The network guard's fail-stop and
 the shutdown stop of every group go through the same stop. The final-archive
 steps here are also how reconciliation finishes an orphan's archive.
+
+A stop may hand its final archive on (:class:`StoppedFinal`) instead of
+uploading it before it returns: the idle sweep gives it to the archive worker,
+which finishes it under the stop that stopped the group.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent_host.archive.archive_failure_diagnostics import (
@@ -48,6 +52,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
     StaleStartFence,
 )
+from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorkerUnavailable
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.group_lifecycle_state import Hold, StartOutcome, StopHolder
 from cloud_agent_host.supervisor.shared_admission_proof import ensure_running
@@ -65,6 +70,7 @@ from cloud_agent_host.upload_import import forget_deleted_container_uploads
 
 if TYPE_CHECKING:
     import builtins
+    from collections.abc import Callable
 
     from cloud_agent_shared.operation_profiling import (
         StageRecorder,
@@ -74,6 +80,28 @@ if TYPE_CHECKING:
 # The supervisor's operational log names are stable: this component logs
 # under the supervisor's logger, as it did before it was split out.
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+StopReason = Literal["idle", "orphaned_attempt", "lost", "unguarded"]
+
+
+@dataclass(frozen=True, eq=False)
+class StoppedFinal:
+    """A stopped group whose final archive is still to be uploaded, and the stop that owes it.
+
+    The container is down with its bridge kept and the final owed, as the
+    durable retry marker for a restart. The stop's hold and its lifecycle
+    check go with it, so the group stays stopping until
+    :meth:`GroupLifecycleController.finish_stopped_final` uploads the final
+    and releases both, exactly once.
+    """
+
+    check: _LifecycleCheck
+    stop: Hold
+    requested: _Member
+    reason: StopReason
+    #: The stopped inspection the final archives.
+    inspection: ChatSandboxInspection
+    members: tuple[SharedMemberManifest, ...]
 
 
 class GroupLifecycleController:
@@ -586,10 +614,11 @@ class GroupLifecycleController:
         *,
         generation: int,
         activation_generation: int | None = None,
-        reason: Literal["idle", "orphaned_attempt", "lost", "unguarded"] = "idle",
+        reason: StopReason = "idle",
         member_activation_generations: dict[str, int] | None = None,
         require_expired_deadline: bool = False,
         defer_archive: bool = False,
+        hand_off: Callable[[StoppedFinal], None] | None = None,
     ) -> SharedSessionDescriptor:
         """Close all member transports, then stop the group exactly once.
 
@@ -601,6 +630,18 @@ class GroupLifecycleController:
         Sweep callers also require an expired deadline under this barrier:
         activity can finish and refresh it after the sweep selects candidates.
         Direct stop requests retain their quiescence-only admission behavior.
+
+        With ``hand_off``, a clean stop of a running group does not upload its
+        final archive before it returns. Once the container is stopped, the
+        final goes to ``hand_off`` as a :class:`StoppedFinal` still holding
+        this stop and its lifecycle check, and :meth:`finish_stopped_final`
+        must then run on it; the descriptor returned shows the group stopping.
+        A ``hand_off`` that raises :class:`FinalArchiveWorkerUnavailable`
+        has not taken the final: this call uploads it, as a stop that hands
+        nothing on does, and returns the group stopped. The receiver reports
+        why it could not take it, so a stop that succeeded is not reported as
+        one that failed. Any other error from ``hand_off`` means it took the
+        final, which is not uploaded here again, and goes on to the caller.
         """
         with self._state.lock:
             group, requested = self._state.member(thread_id)
@@ -632,24 +673,65 @@ class GroupLifecycleController:
                 raise SessionBusy("shared sandbox group inactivity deadline has not elapsed")
             check = self._state.begin_lifecycle_check_locked(group)
         try:
-            result = self._stop_checked_group(
-                check, requested, reason=reason, defer_archive=defer_archive
+            stopped = self._stop_checked_group(
+                check,
+                requested,
+                reason=reason,
+                defer_archive=defer_archive,
+                hand_off=hand_off is not None,
             )
-        finally:
+        except BaseException:
             with self._state.lock:
                 self._state.end_lifecycle_check_locked(check)
+            raise
+        if isinstance(stopped, StoppedFinal):
+            assert hand_off is not None
+            with self._state.lock:
+                result = self._state.descriptor(group, requested)
+            if self._handed_off(stopped, hand_off):
+                return result
+            # Not taken, so the final, and the stop and check it holds, are
+            # still this call's: upload it here, as a stop that hands nothing
+            # on does, which ends both.
+            return self.finish_stopped_final(stopped)
         with self._state.lock:
-            return replace(result, group_busy=not group.lifecycle.is_quiescent())
+            self._state.end_lifecycle_check_locked(check)
+            return replace(stopped, group_busy=not group.lifecycle.is_quiescent())
+
+    def _handed_off(self, final: StoppedFinal, hand_off: Callable[[StoppedFinal], None]) -> bool:
+        """Give ``final`` to ``hand_off``; whether it took it.
+
+        Only :class:`FinalArchiveWorkerUnavailable` says it did not. That
+        error ends here, so an upload of ``final`` that fails next does not
+        carry it as its context, which that failure's log would name.
+        """
+        try:
+            # The final, and the stop and check it holds, are the receiver's now.
+            hand_off(final)
+        except FinalArchiveWorkerUnavailable:
+            return False
+        # Any other error, ``BaseException`` included, goes on out of this
+        # stop untouched; the sweep logs an ``Exception`` as a stop that
+        # failed. The receiver took ``final`` before raising it: queued it,
+        # finished it, or gave it back to its queue. Uploading it here again
+        # would end its stop and check a second time.
+        return True
 
     def _stop_checked_group(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         self,
         check: _LifecycleCheck,
         requested: _Member,
         *,
-        reason: Literal["idle", "orphaned_attempt", "lost", "unguarded"],
+        reason: StopReason,
         defer_archive: bool,
-    ) -> SharedSessionDescriptor:
-        """Inspect and classify a reserved group before its existing stop transition."""
+        hand_off: bool,
+    ) -> SharedSessionDescriptor | StoppedFinal:
+        """Inspect and classify a reserved group before its existing stop transition.
+
+        With ``hand_off``, a clean stop of a running group returns its final
+        archive still owed, holding the stop and ``check``, instead of
+        uploading it (:meth:`stop_if_idle`).
+        """
         group = check.group
         current = self._manager.inspect(check.spec.container_name)
         with self._state.lock:
@@ -818,6 +900,7 @@ class GroupLifecycleController:
                 return self._state.descriptor(group, requested)
 
         inspection: ChatSandboxInspection | None = None
+        final: StoppedFinal | None = None
         flush_error: Exception | None = None
         try:
             # Native transports are closed before Docker stop so each runtime
@@ -889,10 +972,15 @@ class GroupLifecycleController:
                         expected_container_id=expected_container_id,
                         release_networks=not self._archives_finals,
                     )
-                    # This is synchronous and fail-closed. A failed upload remains
-                    # pinned to the same policy revision and leaves the stopped
-                    # container/network as the durable retry marker.
-                    if not defer_archive:
+                    # Fail-closed from here: a failed upload remains pinned to
+                    # the same policy revision and leaves the stopped
+                    # container/network as the durable retry marker. A final
+                    # handed off is uploaded under this same stop and check.
+                    if hand_off and self._archives_finals:
+                        final = StoppedFinal(
+                            check, stop, requested, reason, inspection, archive_members
+                        )
+                    elif not defer_archive:
                         inspection = self.persist_stopped_archive(
                             group,
                             inspection,
@@ -906,12 +994,7 @@ class GroupLifecycleController:
                 inspected = True
             with self._state.lock:
                 if inspection is not None:
-                    self._state.accept_inspection_locked(group, inspection)
-                    for member in group.members.values():
-                        member.resident_state = "lost" if reason == "lost" else "stopped"
-                        if reason == "lost":
-                            member.context_status = "lost"
-                    group.idle_deadline = None
+                    self._stopped_locked(group, inspection, reason)
                 elif not inspected:
                     # Only Docker's "no such container" proves the container
                     # gone; a daemon that cannot answer proves nothing. Keep the
@@ -941,15 +1024,54 @@ class GroupLifecycleController:
             raise
         assert inspection is not None
         with self._state.lock:
-            self._state.accept_inspection_locked(group, inspection)
-            for member in group.members.values():
-                member.resident_state = "lost" if reason == "lost" else "stopped"
-                if reason == "lost":
-                    member.context_status = "lost"
+            self._stopped_locked(group, inspection, reason)
+            if final is not None:
+                # The stop and its check go on with the final.
+                return final
             group.life.end_stop_locked(stop)
             group.lifecycle.record_combination(site="end_stop")
-            group.idle_deadline = None
             return self._state.descriptor(group, requested)
+
+    def _stopped_locked(
+        self, group: _Group, inspection: ChatSandboxInspection, reason: StopReason
+    ) -> None:
+        """Accept a stop's stopped inspection and mark every member stopped, or lost.
+
+        The caller holds the lock.
+        """
+        self._state.accept_inspection_locked(group, inspection)
+        for member in group.members.values():
+            member.resident_state = "lost" if reason == "lost" else "stopped"
+            if reason == "lost":
+                member.context_status = "lost"
+        group.idle_deadline = None
+
+    def finish_stopped_final(self, final: StoppedFinal) -> SharedSessionDescriptor:
+        """Upload a handed-off final archive, then end the stop that owed it and its check.
+
+        This is the rest of the stop that handed it on, so the group stays
+        stopping until it is done, as it did while a stop uploaded inline. A
+        failed upload leaves the final owed with the stopped container's
+        bridge, for reconciliation to retry, and raises. Either way the stop
+        and the check end here, exactly once.
+        """
+        group = final.check.group
+        inspection = final.inspection
+        try:
+            inspection = self.persist_stopped_archive(group, inspection, final.members)
+        finally:
+            with self._state.lock:
+                try:
+                    # Again, as intended: it ran before the hand-off and is
+                    # idempotent. After a failed upload it re-accepts the
+                    # stopped inspection the upload started from.
+                    self._stopped_locked(group, inspection, final.reason)
+                finally:
+                    group.life.end_stop_locked(final.stop)
+                    group.lifecycle.record_combination(site="end_stop")
+                    self._state.end_lifecycle_check_locked(final.check)
+        with self._state.lock:
+            return self._state.descriptor(group, final.requested)
 
     def begin_archive(
         self,

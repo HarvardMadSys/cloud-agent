@@ -1,20 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { useT } from '@/components/providers';
 import {
   AGENT_TRAJECTORY_TIMING_BATCH_SIZE,
-  getAgentJob,
-  getAgentAttemptTelemetry,
   getAgentTrajectoryTimings,
-  type AgentAttemptTelemetryApi,
   type AgentJobApi,
   type AgentTrajectoryAttemptTimingApi,
   type AgentTrajectoryJobTimingApi,
   type AttemptResourcesApi,
 } from '@/lib/api/agents';
-import { APIError } from '@/lib/utils/errors';
 import { formatDuration } from '../conversation/TurnFooter';
 
-const LEGACY_LOAD_CONCURRENCY = 4;
+const LOAD_CONCURRENCY = 4;
 
 interface AttemptTiming {
   key: string;
@@ -52,7 +49,7 @@ async function mapWithConcurrency<Item, Result>(
 }
 
 function timingCacheKey(job: AgentJobApi): string {
-  return `${job.id}:${job.revision ?? job.state}:${job.current_attempt_id}`;
+  return `${job.id}:${job.revision}:${job.current_attempt_id}`;
 }
 
 function chunksOf<T>(items: T[], size: number): T[][] {
@@ -96,7 +93,6 @@ function toolTiming(
 function attemptTimings(
   jobs: AgentJobApi[],
   trajectory: Map<string, AgentTrajectoryJobTimingApi>,
-  telemetry: Map<string, AgentAttemptTelemetryApi>,
 ): AttemptTiming[] {
   return jobs.flatMap((job) => {
     const compact = trajectory.get(job.id);
@@ -104,7 +100,7 @@ function attemptTimings(
       attempt_id: number;
       attempt_no: number | null;
       duration_ms: number | null;
-    }> = [...(compact?.attempts ?? job.attempt_telemetry ?? [])];
+    }> = [...(compact?.attempts ?? job.attempt_telemetry)];
     const selected = job.telemetry_attempt_id;
     if (
       compact === undefined &&
@@ -125,18 +121,12 @@ function attemptTimings(
       const compactAttempt = compact?.attempts.find(
         (candidate) => candidate.attempt_id === attempt.attempt_id,
       );
-      const loaded = telemetry.get(`${job.id}:${attempt.attempt_id}`);
-      const resources =
-        (attempt.attempt_id === selected ? job.resources : null) ?? loaded?.resources;
-      const durationMs = measured(
-        compactAttempt === undefined
-          ? (loaded?.duration_ms ?? attempt.duration_ms)
-          : attempt.duration_ms,
-      );
+      const resources = attempt.attempt_id === selected ? job.resources : null;
+      const durationMs = measured(attempt.duration_ms);
       const { toolsMs, approximate } = toolTiming(compactAttempt, resources);
       return {
         key: `${job.id}:${attempt.attempt_id}`,
-        turnNo: job.turn_no ?? 1,
+        turnNo: job.turn_no,
         attemptNo: attempt.attempt_no,
         durationMs,
         toolsMs,
@@ -162,14 +152,11 @@ function total(attempts: AttemptTiming[], field: 'durationMs' | 'toolsMs' | 'oth
 }
 
 export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
-  const jobCache = useRef(new Map<string, AgentJobApi>());
+  const t = useT();
   const trajectoryCache = useRef(new Map<string, AgentTrajectoryJobTimingApi>());
-  const telemetryCache = useRef(new Map<string, AgentAttemptTelemetryApi>());
   const [loaded, setLoaded] = useState<{
     source: AgentJobApi[];
-    jobs: AgentJobApi[];
     trajectory: Map<string, AgentTrajectoryJobTimingApi>;
-    telemetry: Map<string, AgentAttemptTelemetryApi>;
   } | null>(null);
 
   useEffect(() => {
@@ -189,24 +176,21 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
       }
 
       const batches = chunksOf(uncached, AGENT_TRAJECTORY_TIMING_BATCH_SIZE);
-      const batchResults = await mapWithConcurrency(
-        batches,
-        LEGACY_LOAD_CONCURRENCY,
-        async (batch) => {
-          try {
-            const response = await getAgentTrajectoryTimings(
-              batch.map((job) => job.id),
-              controller.signal,
-            );
-            if (!validTimingBatch(batch, response.jobs)) {
-              throw new Error('Invalid trajectory timing response');
-            }
-            return { batch, response, error: null };
-          } catch (error) {
-            return { batch, response: null, error };
+      const batchResults = await mapWithConcurrency(batches, LOAD_CONCURRENCY, async (batch) => {
+        try {
+          const response = await getAgentTrajectoryTimings(
+            batch.map((job) => job.id),
+            controller.signal,
+          );
+          if (!validTimingBatch(batch, response.jobs)) {
+            throw new Error('Invalid trajectory timing response');
           }
-        },
-      );
+          return { batch, response };
+        } catch {
+          // A failed batch keeps the timing its turns already carry.
+          return { batch, response: null };
+        }
+      });
       if (controller.signal.aborted) return;
 
       for (const result of batchResults) {
@@ -217,91 +201,14 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
           trajectory.set(job.id, timing);
         });
       }
-      const useLegacy = batchResults.some(
-        ({ error }) =>
-          error instanceof APIError && (error.statusCode === 404 || error.statusCode === 405),
-      );
-      if (!useLegacy) {
-        setLoaded({
-          source: jobs,
-          jobs,
-          trajectory,
-          telemetry: new Map(telemetryCache.current),
-        });
-        return;
-      }
-
-      const detailedJobs = await mapWithConcurrency(jobs, LEGACY_LOAD_CONCURRENCY, async (job) => {
-        if (job.state === 'queued' && job.current_attempt_id === null) return job;
-        const cacheKey = timingCacheKey(job);
-        let detailed = job;
-        if (!job.attempt_telemetry?.length) {
-          try {
-            detailed = jobCache.current.get(cacheKey) ?? (await getAgentJob(job.id));
-            if (!detailed || detailed.id !== job.id) return job;
-            detailed = {
-              ...detailed,
-              resources: detailed.resources ?? job.resources,
-              telemetry_attempt_id: detailed.telemetry_attempt_id ?? job.telemetry_attempt_id,
-            };
-            if (!controller.signal.aborted) jobCache.current.set(cacheKey, detailed);
-          } catch {
-            return job;
-          }
-        }
-        return detailed;
-      });
-      if (controller.signal.aborted) return;
-
-      const detailRequests = detailedJobs.flatMap((detailed, index) =>
-        (detailed.attempt_telemetry ?? []).map((attempt) => ({
-          attempt,
-          detailed,
-          source: jobs[index],
-        })),
-      );
-      await mapWithConcurrency(detailRequests, LEGACY_LOAD_CONCURRENCY, async (request) => {
-        const { attempt, detailed, source } = request;
-        const key = `${source.id}:${attempt.attempt_id}`;
-        const cached = telemetryCache.current.get(key);
-        if (cached?.duration_ms != null && cached.resources?.tool_time_ms != null) return;
-        const selectedResources =
-          (attempt.attempt_id === source.telemetry_attempt_id && source.resources) ||
-          (attempt.attempt_id === detailed.telemetry_attempt_id && detailed.resources);
-        if (selectedResources) return;
-        try {
-          const data = await getAgentAttemptTelemetry(
-            source.id,
-            attempt.attempt_id,
-            controller.signal,
-          );
-          if (!controller.signal.aborted && data.attempt_id === attempt.attempt_id) {
-            telemetryCache.current.set(key, data);
-          }
-        } catch {
-          // The available summaries remain useful if detailed timing is unavailable.
-        }
-      });
-      if (!controller.signal.aborted) {
-        setLoaded({
-          source: jobs,
-          jobs: detailedJobs,
-          trajectory: new Map(),
-          telemetry: new Map(telemetryCache.current),
-        });
-      }
+      setLoaded({ source: jobs, trajectory });
     }
     void load();
     return () => controller.abort();
   }, [jobs]);
 
   const attempts = useMemo(
-    () =>
-      attemptTimings(
-        loaded?.source === jobs ? loaded.jobs : jobs,
-        loaded?.source === jobs ? loaded.trajectory : new Map(),
-        loaded?.telemetry ?? new Map(),
-      ),
+    () => attemptTimings(jobs, loaded?.source === jobs ? loaded.trajectory : new Map()),
     [jobs, loaded],
   );
   const complete = attempts.filter((attempt) => attempt.otherMs !== null).length;
@@ -309,26 +216,30 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
 
   return (
     <section
-      aria-label="Time breakdown"
+      aria-label={t('trajectory.time.title')}
       className="border-t border-gray-100 px-4 py-3 dark:border-white/5"
     >
-      <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">Time breakdown</h3>
+      <h3 className="text-[11px] font-medium text-gray-600 dark:text-gray-300">
+        {t('trajectory.time.title')}
+      </h3>
       {attempts.length === 0 ? (
-        <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
-          Timing not recorded yet.
-        </p>
+        <p className="mt-1 text-[11px] text-muted">{t('trajectory.time.none')}</p>
       ) : (
         <>
           <dl className="mt-2 grid grid-cols-3 gap-3 text-[11px]">
             {[
-              { label: 'Recorded execution', value: total(attempts, 'durationMs'), tone: '' },
               {
-                label: 'Using tools',
+                label: t('trajectory.time.execution'),
+                value: total(attempts, 'durationMs'),
+                tone: '',
+              },
+              {
+                label: t('trajectory.time.tools'),
                 value: total(attempts, 'toolsMs'),
                 tone: 'text-amber-600 dark:text-amber-400',
               },
               {
-                label: 'Other work',
+                label: t('trajectory.time.other'),
                 value: total(attempts, 'otherMs'),
                 tone: 'text-violet-600 dark:text-violet-400',
               },
@@ -343,29 +254,31 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               </div>
             ))}
           </dl>
-          <p className="mt-2 text-[10px] leading-relaxed text-gray-400 dark:text-gray-500">
-            Tool time counts overlapping calls once. Other work includes model work and overhead.
-            {approximate ? ' ≈ uses message timing, including event-processing delay.' : ''}
-            {complete < attempts.length ? ' ≥ marks a partial total; — means unavailable.' : ''}
+          <p className="mt-2 text-[10px] leading-relaxed text-muted">
+            {t('trajectory.time.note')}
+            {approximate ? ` ${t('trajectory.time.approximate')}` : ''}
+            {complete < attempts.length ? ` ${t('trajectory.time.partial')}` : ''}
           </p>
           {attempts.length > 1 ? (
             <details className="mt-2 text-[11px] text-gray-500 dark:text-gray-400">
-              <summary className="cursor-pointer">By turn and attempt ({attempts.length})</summary>
+              <summary className="cursor-pointer">
+                {t('trajectory.time.byAttempt', { count: attempts.length })}
+              </summary>
               <div className="mt-2 max-h-40 overflow-auto">
                 <table className="w-full whitespace-nowrap text-left tabular-nums">
                   <thead>
                     <tr>
                       <th scope="col" className="pb-1 font-medium">
-                        Turn / attempt
+                        {t('trajectory.time.turnAttempt')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        Execution
+                        {t('trajectory.time.executionColumn')}
                       </th>
                       <th scope="col" className="pb-1 pr-3 text-right font-medium">
-                        Tools
+                        {t('trajectory.lane.tools')}
                       </th>
                       <th scope="col" className="pb-1 text-right font-medium">
-                        Other
+                        {t('trajectory.lane.other')}
                       </th>
                     </tr>
                   </thead>

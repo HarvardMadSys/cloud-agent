@@ -74,8 +74,6 @@ MAX_OUTPUT_PREVIEW = 2_000
 #: the response says how many there are in total; a capped subset is never
 #: presented as the whole conversation.
 MAX_COMMAND_EXECUTIONS = 2_000
-#: Results and polls fetched beside the covered calls.
-MAX_RELATED_EVENTS = 20_000
 #: Programs listed in the histogram.
 MAX_PROGRAMS = 200
 #: Characters of a program name retained (defined in command_program).
@@ -103,8 +101,6 @@ _COMMAND_TOOLS: dict[str, frozenset[str]] = {
     "opencode": frozenset({"bash"}),
     "kilo": frozenset({"bash"}),
 }
-#: Names treated as commands for a runtime this module does not know.
-_GENERIC_COMMAND_TOOLS = frozenset({"bash", "shell", "commandexecution", "exec_command"})
 #: Tool names that continue or read a command session rather than start one.
 _POLL_TOOLS = frozenset(
     {"bashoutput", "writestdin", "write_stdin", "commandoutput", "poll", "shell_output"}
@@ -112,14 +108,6 @@ _POLL_TOOLS = frozenset(
 #: Input keys a recorded command may sit under, in the order tried.
 _COMMAND_KEYS = ("command", "cmd")
 CONTEXT_COMMANDS_CURSOR_VERSION = 1
-
-
-def command_tool_names() -> tuple[str, ...]:
-    """Every recorded tool name the query should fetch, for all runtimes."""
-    names = set(_GENERIC_COMMAND_TOOLS)
-    for tools in _COMMAND_TOOLS.values():
-        names.update(tools)
-    return tuple(sorted(names))
 
 
 def poll_tool_names() -> tuple[str, ...]:
@@ -518,7 +506,7 @@ def _final_status(execution: _Execution, job_state: str, attempt_status: str) ->
         return "failed"
     if execution.result_seen:
         return "completed"
-    if attempt_status == "running" or job_state in {"queued", "running", "publishing"}:
+    if attempt_status == "running" or job_state in {"queued", "running"}:
         return "running"
     # A launch acknowledgement with no final result proves nothing about the
     # process: a background run whose turn ended is unknown, not completed.

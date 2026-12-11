@@ -16,6 +16,7 @@ from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_archive.sandbox_archive import (
     S3SandboxArchiveStore,
+    SandboxArchiveConfiguration,
     SandboxArchiveError,
     SandboxArchiveUnavailable,
     SandboxArchiveVerificationError,
@@ -755,7 +756,14 @@ async def retire_deleted_session_sandboxes(
     """
     accepted = 0
     if archive_available is None:
-        discard = not (await S3SandboxArchiveStore.for_deployment(store.host_pool)).available
+        # Read the policy here, not through ``for_deployment``: that reports a
+        # policy that cannot be read as unavailable, which this sweep would
+        # take for "disabled" and discard without an archive. Unreadable
+        # raises instead, so the pass is skipped and the next one tries again.
+        policy = await store.host_pool.sandbox_archive_policy()
+        discard = not S3SandboxArchiveStore(
+            SandboxArchiveConfiguration.from_policy(policy)
+        ).available
     else:
         discard = not await archive_available()
     for row in await store.sandbox.sandboxes_of_deleted_sessions(limit=limit):

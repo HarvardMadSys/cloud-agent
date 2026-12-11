@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { terminalListing } from '@/test/terminals';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -9,6 +10,7 @@ import { getAgentConfig, getAgentJobFiles, getAgentJobGit } from '@/lib/api/agen
 import { getThreadQueue } from '@/lib/api/pendingMessages';
 
 import { JobDetail } from './JobDetail';
+import type { AgentThreadEventApi } from '@/lib/api/agents';
 import type { AgentDiffFile, AgentEvent, AgentHistoryTurn, AgentJob } from './types';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
@@ -19,6 +21,7 @@ const drawn = vi.hoisted(() => ({
   links: 0,
   storedSubagentLookups: 0,
   storedEvents: new Set<unknown>(),
+  toolChips: new Set<unknown>(),
 }));
 
 vi.mock('./conversation/ChatMessages', async (importOriginal) => {
@@ -29,6 +32,18 @@ vi.mock('./conversation/ChatMessages', async (importOriginal) => {
     EventList: (props: Parameters<typeof original.EventList>[0]) => {
       drawn.currentTurn += 1;
       return original.EventList(props);
+    },
+  };
+});
+
+// Every tool chip drawn reads its call's summary.
+vi.mock('./conversation/toolSummary', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./conversation/toolSummary')>();
+  return {
+    ...original,
+    toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
+      drawn.toolChips.add(args[0]);
+      return original.toolSummary(...args);
     },
   };
 });
@@ -80,7 +95,7 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
   getAgentThreadModelTtft: vi.fn().mockResolvedValue(null),
-  listAgentTerminals: vi.fn().mockResolvedValue([]),
+  listAgentTerminals: vi.fn().mockResolvedValue(terminalListing()),
   getAgentJobFiles: vi.fn(),
   getAgentJobGit: vi.fn(),
 }));
@@ -187,6 +202,7 @@ function conversation(streamed: AgentEvent[] = []): AgentJob {
     title: 'Current task',
     prompt: 'Keep going',
     state: 'running',
+    conversationState: 'running',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -207,11 +223,46 @@ function conversation(streamed: AgentEvent[] = []): AgentJob {
   };
 }
 
+/** The same conversation once the current turn has finished and a follow-up started. */
+function followedUp(): AgentJob {
+  const finished: AgentHistoryTurn = {
+    jobId: JOB_ID,
+    turnNo: STORED.length + 1,
+    forkable: false,
+    state: 'done',
+    messages: [],
+    events: CURRENT,
+  };
+  return {
+    ...conversation(),
+    id: 'job-next',
+    prompt: 'And then',
+    turnNo: STORED.length + 2,
+    historyTurns: [...STORED, finished],
+    events: [],
+  };
+}
+
 function resetCounts() {
   drawn.currentTurn = 0;
   drawn.workspace = 0;
   drawn.links = 0;
   drawn.storedSubagentLookups = 0;
+  drawn.toolChips.clear();
+}
+
+/** A stored call of the current turn, as the trajectory reads it. */
+function storedCall(id: number): AgentThreadEventApi {
+  return {
+    id,
+    job_id: JOB_ID,
+    turn_no: STORED.length + 1,
+    attempt_id: 1,
+    seq: id,
+    event_type: 'tool_use',
+    payload: { id: `call-${id}`, name: 'Bash', input: { command: `npm test -- ${id}` } },
+    created_at: null,
+  };
 }
 
 /** Open the workspace on its Git tab, wait for it, and close it again. */
@@ -228,13 +279,15 @@ beforeEach(() => {
   sessionStorage.clear();
   vi.clearAllMocks();
   drawn.storedEvents = new Set(STORED.flatMap((turn) => turn.events));
-  vi.mocked(getAgentConfig).mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    ...offering(['qwen-test']),
-    github_connected: true,
-    github_install_url: null,
-  } as Awaited<ReturnType<typeof getAgentConfig>>);
+  vi.mocked(getAgentConfig).mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      ...offering(['qwen-test']),
+      github_connected: true,
+      github_install_url: null,
+    }),
+  );
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => ({
     thread_id: threadId,
     pending_messages: [],
@@ -303,12 +356,42 @@ describe('job page rendering work', () => {
       view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} />);
     }
 
-    expect(screen.getByText('Bash: npm test -- streamed-2')).toBeInTheDocument();
+    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
     expect(drawn.currentTurn).toBeGreaterThan(0);
     expect(drawn).toMatchObject({ workspace: 0, links: 0, storedSubagentLookups: 0 });
     // The retained panels still answer, with the stream's latest state.
     fireEvent.click(screen.getByRole('button', { name: 'Open workspace' }));
     expect(screen.getByLabelText('Git workspace')).toBeVisible();
+  });
+
+  it("draws only a streamed call's own chip, not the current turn's settled calls", async () => {
+    // The stored record of the current turn's own command.
+    let stored = [storedCall(101)];
+    const view = render(<JobDetail job={conversation()} userId={OWNER} events={stored} />);
+    await screen.findByLabelText('Model for this turn');
+
+    resetCounts();
+    let streamed: AgentEvent[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      streamed = [...streamed, command(`streamed-${index}`, 200 + index)];
+      // Each streamed event also reaches the stored log the inspector reads.
+      stored = [...stored, storedCall(200 + index)];
+      view.rerender(<JobDetail job={conversation(streamed)} userId={OWNER} events={stored} />);
+    }
+
+    expect(screen.getByTitle(/^Bash: npm test -- streamed-2 · /)).toBeInTheDocument();
+    expect([...drawn.toolChips].every((event) => streamed.includes(event as AgentEvent))).toBe(
+      true,
+    );
+    // Inspecting reads the trajectory as it is now, through the same rows.
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Turn 5' })).getByRole('button', {
+        name: 'Inspect Bash: npm test -- current',
+      }),
+    );
+    const inspector = await screen.findByRole('region', { name: 'Step details' });
+    await within(inspector).findByRole('button', { name: 'Close details' });
+    expect(inspector).toHaveTextContent('npm test -- 101');
   });
 
   it('still opens a subagent from a settled turn after the conversation has moved on', async () => {
@@ -317,7 +400,7 @@ describe('job page rendering work', () => {
 
     fireEvent.click(
       within(screen.getByRole('region', { name: 'Turn 2' })).getByRole('button', {
-        name: 'Switch subagent: Review past-1',
+        name: 'Switch to subagent: Review past-1',
       }),
     );
     expect(screen.getByRole('region', { name: 'Subagent: Review past-1' })).toBeInTheDocument();
@@ -357,6 +440,30 @@ describe('job page rendering work', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
     expect(screen.getByLabelText('Git workspace')).toBe(git);
     expect(git).not.toBeVisible();
+  });
+
+  it('lets the browser skip only stored turns that were laid out before', async () => {
+    const view = render(<JobDetail job={conversation()} userId={OWNER} />);
+    await screen.findByLabelText('Model for this turn');
+    const turn = (no: number) => screen.getByRole('region', { name: `Turn ${no}` });
+    const skippable = (no: number) => turn(no).classList.contains('[content-visibility:auto]');
+
+    // Every stored turn remembers its size whenever it is laid out. The newest
+    // was the live turn a moment ago, so it is laid out, not skipped.
+    for (const no of [1, 2, 3, 4]) {
+      expect(turn(no)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
+    }
+    expect([1, 2, 3, 4, 5].map(skippable)).toEqual([true, true, true, false, false]);
+
+    // Once the next turn starts, the turn that was newest may be skipped, at
+    // the size it remembered, and the turn that just finished is laid out.
+    const newest = turn(4);
+    view.rerender(<JobDetail job={followedUp()} userId={OWNER} />);
+    await screen.findByRole('region', { name: 'Turn 6' });
+
+    expect(turn(4)).toBe(newest);
+    expect([1, 2, 3, 4, 5, 6].map(skippable)).toEqual([true, true, true, true, false, false]);
+    expect(turn(5)).toHaveClass('[contain-intrinsic-size:auto_1000px]');
   });
 
   it('draws a large diff up to the preview limit and says where it stops', async () => {

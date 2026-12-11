@@ -19,6 +19,9 @@ from cloud_agent.schemas._host_reports import (
     _HostReportVersion,
     _HostVersionMenu,
 )
+from cloud_agent_shared.kept_logins import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    KeptLogin,
+)
 from cloud_agent_shared.model_connections import (  # noqa: TC001 — Pydantic resolves annotations at runtime.
     ModelConnectionAccess,
 )
@@ -26,7 +29,7 @@ from cloud_agent_shared.plugins import (
     SandboxPlugin,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
-from cloud_agent_shared.sandbox_restore import CheckpointRestore, RestoreFormatVersion
+from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -77,7 +80,7 @@ class WorkerClaimAttestation(BaseModel):
     host_kernel: str | None = Field(None, max_length=256)
     guest_kernel: str | None = Field(None, max_length=256)
     #: The writable-layer quota, in MiB, a group this claim creates would get;
-    #: 0 is none. ``None`` is a runner from before it was reported.
+    #: 0 is none. ``None`` is a claim that did not report it.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=16777216)
 
 
@@ -137,6 +140,15 @@ class WorkerWaitResponse(BaseModel):
     """The token to pass back on the next wait; the host claims either way."""
 
     token: str
+    environment: str | None = Field(
+        None,
+        max_length=64,
+        description=(
+            "The newest environment run announced that no claim has taken, as a "
+            "token; null when none waits. A host asks for an environment run when "
+            "this names one announced after its own last claim that found none."
+        ),
+    )
 
 
 class WorkerSandboxMember(BaseModel):
@@ -162,11 +174,6 @@ class WorkerSandboxMember(BaseModel):
 class WorkerSandboxRestore(CheckpointRestore):
     """The checkpoint a claimed cold group is recreated from."""
 
-    # Claims have always required callers to state the version. Keep that
-    # published shape while the shared model also serves the manager's
-    # backwards-compatible default.
-    format_version: RestoreFormatVersion
-
 
 class WorkerThreadSandbox(BaseModel):
     """The durable same-host container mapping carried with a claimed turn."""
@@ -191,7 +198,6 @@ class WorkerThreadSandbox(BaseModel):
         "running",
         "stopping",
         "stopped",
-        "stopped_dirty",
         "lost",
         "cold",
         "restoring",
@@ -204,10 +210,8 @@ class WorkerThreadSandbox(BaseModel):
     admitted_at: datetime | None = None
     last_settled_job_id: str | None = None
     native_session_id: str | None = None
-    # Shared-live topology. These values are required by the retained-only
-    # runner even though the database row also carries the container's own
-    # lifecycle fields above.
-    shared_live: Literal[True] = True
+    # The group's topology. The runner needs these even though the database
+    # row also carries the container's own lifecycle fields above.
     origin_thread_id: str | None = None
     resident_state: Literal["stopped", "starting", "live", "restarting", "lost"] = "stopped"
     residency_generation: int = 0
@@ -245,15 +249,18 @@ class WorkerClaimResponse(BaseModel):
     #: runner would refuse as unknown (``environment_payload``).
     environment: dict[str, Any] | None = Field(None, repr=False)
     #: An installation snapshot a new workspace of this binding may start
-    #: from (``EnvironmentSnapshotRef``). Only for a host that can.
+    #: from (``EnvironmentSnapshotRef``).
     environment_snapshot: dict[str, Any] | None = None
     #: The sandbox group's whole SSH state, keys included; absent for a group
     #: whose chats never selected an SSH server.
     ssh_access: SshAccess | None = Field(None, repr=False)
     #: The owner's own model connection this turn runs on, key included. The
-    #: control plane hands a claim out only with one; only a host advertising
-    #: ``MODEL_CONNECTION_CAPABILITY`` is ever handed one.
+    #: control plane hands a claim out only with one.
     model_connection: ModelConnectionAccess | None = Field(None, repr=False)
+    #: On a subscription whose sign-in the deployment keeps across its owner's
+    #: chats: what is kept for the owner, the login file included. Absent
+    #: otherwise, and the turn runs on its chat's own sign-in.
+    kept_login: KeptLogin | None = Field(None, repr=False)
 
     #: How many uploads this whole conversation holds, not just this turn.
     #: A host with zero here skips the upload fetch entirely, which is every
@@ -284,8 +291,7 @@ class WorkerClaimResponse(BaseModel):
     runtime: str
     model: str
     execution_profile: ExecutionProfile = ExecutionProfile.TRUSTED_V1
-    #: Null is Auto. A runner too old to read it simply runs at the CLI's
-    #: default, which is what the field means anyway.
+    #: Null is Auto: the CLI's own default.
     reasoning_effort: str | None = None
     #: The CLI version this attempt was stamped with, resolved at claim from
     #: the thread's pin, the deployment's selection, or the host's default.
@@ -297,8 +303,7 @@ class WorkerClaimResponse(BaseModel):
     #: silently false record is worse than a refused claim, and nothing in the
     #: job's own output contradicts it.
     #:
-    #: Null means the image default, which is what a runner too old to read it
-    #: runs anyway.
+    #: Null means the image default.
     runtime_version: str | None = Field(None, max_length=128)
     thread_sandbox: WorkerThreadSandbox | None = Field(
         None,
@@ -308,15 +313,6 @@ class WorkerClaimResponse(BaseModel):
         ),
     )
     worker_token: str
-    mcp_token: str = Field(
-        "",
-        description=(
-            "Deprecated, and used by no host: each member's CLI reaches this "
-            "service's MCP relay with its residency's `mcp_credential` from the "
-            "sandbox residency route. This attempt-scoped credential is scoped "
-            "`mcp`, so it opens that relay and nothing else."
-        ),
-    )
     clone_token: str | None = Field(
         None,
         description=(
@@ -402,7 +398,6 @@ class WorkerSandboxReserveRequest(BaseModel):
     sandbox_image_digest: str | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
     host: str = Field(..., min_length=1, max_length=253)
-    shared_live: Literal[True] = True
     resident_slot_capacity: int = Field(8, ge=2, le=128)
     memory_limit: str = Field("4g", min_length=1, max_length=32)
     cpu_limit: str = Field("2", min_length=1, max_length=32)

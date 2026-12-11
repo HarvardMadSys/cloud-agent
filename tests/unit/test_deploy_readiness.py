@@ -9,7 +9,6 @@ import pytest
 
 from cloud_agent.deployment.deploy_readiness import shared_live_readiness
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     shared_deployment_capability,
 )
@@ -42,7 +41,6 @@ def _host(now: datetime, **overrides: Any) -> dict[str, Any]:
         "enrolled": True,
         "capabilities": [
             SHARED_SANDBOX_CAPABILITY,
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
             shared_deployment_capability(DEPLOYMENT_SHA),
         ],
         "slots_total": 3,
@@ -82,7 +80,7 @@ async def test_marker_change_during_sandbox_manager_probe_keeps_the_barrier_clos
     ready = _host(started + timedelta(seconds=1))
     pending = _host(
         started + timedelta(seconds=2),
-        capabilities=[SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY],
+        capabilities=[SHARED_SANDBOX_CAPABILITY],
     )
 
     class ChangingStore(_Store):
@@ -254,7 +252,7 @@ async def test_a_pinned_host_and_a_different_idle_draining_host_both_pass() -> N
 async def test_a_different_draining_host_does_not_excuse_an_unready_pin() -> None:
     started = datetime.now(UTC)
     pin = _host(started + timedelta(seconds=1), host="pinned-host")
-    pin["capabilities"] = [SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY]
+    pin["capabilities"] = [SHARED_SANDBOX_CAPABILITY]
 
     verdict = await shared_live_readiness(
         _Store(
@@ -452,7 +450,7 @@ async def test_an_online_retained_owner_is_probed_after_new_chat_placement_moves
         host="old-owner",
         sandbox_manager_url="http://old-sandbox-manager:8092",
         # An older compatible generation may serve normal retained follow-ups
-        # without this target SHA or historical-fork capability.
+        # without this target SHA.
         capabilities=[SHARED_SANDBOX_CAPABILITY],
     )
     verdict = await shared_live_readiness(
@@ -526,7 +524,7 @@ async def test_every_unpinned_schedulable_host_must_finish_the_target_deploy() -
         _host(
             started + timedelta(seconds=1),
             host="old-shared-host",
-            capabilities=[SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY],
+            capabilities=[SHARED_SANDBOX_CAPABILITY],
         ),
         _host(
             started - timedelta(days=1),
@@ -555,70 +553,6 @@ async def test_every_unpinned_schedulable_host_must_finish_the_target_deploy() -
     assert "offline-old-host" not in verdict.detail
     assert "online-legacy-host" not in verdict.detail
     assert probed is False
-
-
-@pytest.mark.asyncio
-async def test_unpinned_v1_host_is_only_a_compatible_retained_owner() -> None:
-    """A v1 heartbeat cannot materialize new state but may keep its own layer."""
-    started = datetime.now(UTC)
-    calls: list[tuple[str, str, bool]] = []
-
-    async def probe(host: str, url: str, *, force: bool = False) -> None:
-        calls.append((host, url, force))
-
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(started + timedelta(seconds=1), host="v2-placement"),
-                _host(
-                    started + timedelta(seconds=1),
-                    host="v1-owner",
-                    sandbox_manager_url="http://v1-sandbox-manager:8092",
-                    capabilities=[SHARED_SANDBOX_CAPABILITY],
-                ),
-            ],
-            retained_hosts={"v1-owner"},
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-        sandbox_manager_probe=probe,
-    )
-
-    assert verdict.ready is True
-    assert calls == [
-        ("v2-placement", "http://sandbox-manager-a:8092", True),
-        ("v1-owner", "http://v1-sandbox-manager:8092", True),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_unpinned_v1_host_without_retained_state_is_not_a_rollout_target() -> None:
-    started = datetime.now(UTC)
-    calls: list[tuple[str, str, bool]] = []
-
-    async def probe(host: str, url: str, *, force: bool = False) -> None:
-        calls.append((host, url, force))
-
-    verdict = await shared_live_readiness(
-        _Store(
-            [
-                _host(started + timedelta(seconds=1), host="v2-placement"),
-                _host(
-                    started + timedelta(seconds=1),
-                    host="v1-idle",
-                    capabilities=[SHARED_SANDBOX_CAPABILITY],
-                ),
-            ]
-        ),
-        not_before=started,
-        sandbox_manager_token="sandbox-manager-token",
-        expected_deployment_sha=DEPLOYMENT_SHA,
-        sandbox_manager_probe=probe,
-    )
-
-    assert verdict.ready is True
-    assert calls == [("v2-placement", "http://sandbox-manager-a:8092", True)]
 
 
 @pytest.mark.asyncio
@@ -680,13 +614,8 @@ async def test_missing_target_commit_fails_closed() -> None:
         ({"status": "offline"}, "status is offline"),
         ({"enrolled": False}, "not enrolled"),
         (
-            {
-                "capabilities": [
-                    SHARED_SANDBOX_CAPABILITY,
-                    shared_deployment_capability(DEPLOYMENT_SHA),
-                ]
-            },
-            NATIVE_FORK_AT_ANCHOR_CAPABILITY,
+            {"capabilities": [shared_deployment_capability(DEPLOYMENT_SHA)]},
+            f"has not advertised {SHARED_SANDBOX_CAPABILITY}",
         ),
         ({"slots_total": 1}, "fewer than two"),
         ({"sandbox_manager_url": ""}, "no control-plane-reachable sandbox manager URL"),
@@ -716,10 +645,7 @@ async def test_a_runner_that_started_but_did_not_finish_target_deploy_stays_clos
             [
                 _host(
                     started + timedelta(seconds=1),
-                    capabilities=[
-                        SHARED_SANDBOX_CAPABILITY,
-                        NATIVE_FORK_AT_ANCHOR_CAPABILITY,
-                    ],
+                    capabilities=[SHARED_SANDBOX_CAPABILITY],
                 )
             ]
         ),
@@ -733,7 +659,7 @@ async def test_a_runner_that_started_but_did_not_finish_target_deploy_stays_clos
 
 
 def _previous_release_capabilities() -> list[str]:
-    return [SHARED_SANDBOX_CAPABILITY, NATIVE_FORK_AT_ANCHOR_CAPABILITY]
+    return [SHARED_SANDBOX_CAPABILITY]
 
 
 @pytest.mark.asyncio

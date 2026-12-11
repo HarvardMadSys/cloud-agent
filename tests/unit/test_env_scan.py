@@ -22,7 +22,6 @@ from os import environ, getenv
 from os import getenv as fetch
 
 from cloud_agent.settings import setting_env, settings_environment
-from cloud_agent_shared.sandbox_manager_compat import manager_env, manager_environment
 from cloud_agent_shared.profiling import schema
 
 NAME = "AGENT_CONSTANT"
@@ -47,7 +46,6 @@ def reads(name):
         os.environ.get(key)
     list(map(os.environ.get, ("AGENT_MAPPED",)))
     os.environ.get(schema.ENV_PROFILING_SINK)
-    manager_env("AGENT_COMPAT")
     setting_env("AGENT_RESOLVED")
     os.environ["AGENT_WRITTEN"] = "not a read"
     os.environ.update({"AGENT_ALSO_WRITTEN": "1"})
@@ -61,8 +59,6 @@ def mappings(env=None):
     (env if env is not None else os.environ).get("AGENT_INLINE_MAPPING")
     resolved = settings_environment()
     resolved["AGENT_RESOLVED_MAPPING"]
-    legacy = manager_environment(os.environ)
-    "AGENT_COMPAT_MAPPING" in legacy
 
 
 def _env_float(name, fallback):
@@ -120,12 +116,10 @@ def test_the_scan_sees_every_spelling() -> None:
             ("AGENT_GROUP_B", "raw"),
             ("AGENT_MAPPED", "raw"),
             ("AGENT_SINK", "raw"),
-            ("AGENT_COMPAT", "compat"),
             ("AGENT_RESOLVED", "resolver"),
             ("AGENT_FROM_MAPPING", "raw"),
             ("AGENT_INLINE_MAPPING", "raw"),
             ("AGENT_RESOLVED_MAPPING", "resolver"),
-            ("AGENT_COMPAT_MAPPING", "compat"),
             ("AGENT_THROUGH_HELPER", "raw"),
             ("AGENT_SELF_MAPPING", "resolver"),
             ("AGENT_PATTERN_*", "raw"),

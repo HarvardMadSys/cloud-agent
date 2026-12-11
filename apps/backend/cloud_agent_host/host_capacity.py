@@ -41,7 +41,7 @@ a container that reads its quota would report a 10 GiB ceiling as though it were
 the machine's capacity. So the number is withheld unless the deployment has
 attested the topology and written that verdict to a file the runner reads each
 round; an absent, stale or mismatched verdict reports ``unverified`` rather than
-a value. See ``docs/agents/specs/2026-09-15-admin-server-storage-capacity-design.zh-CN.md``.
+a value. See "How full is the sandbox storage?" in ``docs/developer/operations.md``.
 
 **Why a daemon thread.** The heartbeat is this host's liveness signal, and a
 Docker daemon under load can take seconds to answer. Sampling on its own thread
@@ -974,7 +974,7 @@ class HostCapacityCollector:
             storage_probe: The declared storage probe, or ``None`` when this
                 deployment turned storage measurement off. ``None`` is
                 reported as ``disabled`` rather than omitted, so the page can
-                tell a switched-off metric from an old runner's silence.
+                tell a switched-off metric from a missing report.
             clock: Monotonic clock, for sample ages.
         """
         self._namespace = namespace

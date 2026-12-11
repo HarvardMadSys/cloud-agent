@@ -164,23 +164,6 @@ def _exporter() -> _Exporter:
         return _EXPORTER
 
 
-def flush_sink(timeout: float = 2.0) -> None:
-    """Wait for queued records to be logged and written."""
-    with _EXPORT_LOCK:
-        exporter = _EXPORTER
-    if exporter is not None:
-        exporter.flush(timeout)
-
-
-def close_sink(timeout: float = 2.0) -> None:
-    """Flush and stop the export thread, if one was ever started."""
-    global _EXPORTER
-    with _EXPORT_LOCK:
-        exporter, _EXPORTER = _EXPORTER, None
-    if exporter is not None:
-        exporter.close(timeout)
-
-
 def _emit(record: dict[str, Any]) -> None:
     """Hand one finished record to the export thread.
 

@@ -1,4 +1,4 @@
-"""Acquire a server, register its node and deploy its Host: the acquire, import and preflight steps.
+"""Acquire a server, register its node and deploy its Host: the acquire and import steps.
 
 Split from :mod:`cloud_agent.application.compute_reconcile`, which claims each
 operation and dispatches it here. Every provider mutation is preceded by a
@@ -23,7 +23,6 @@ from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
-    AcquireRequest,
     NodeObservation,
     NodeRegistration,
     ProviderError,
@@ -39,17 +38,6 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
-
-_PREFLIGHT_CHECKS = {
-    "supported_os",
-    "architecture",
-    "privileged_deploy",
-    "kvm",
-    "docker",
-    "compose",
-    "data_mount_available",
-    "data_mount_conflict_free",
-}
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
 _REGISTRATION_TTL_SECONDS = 2 * 3600
@@ -101,8 +89,50 @@ def registers_host_keys(allocation: dict[str, Any]) -> bool:
     return (allocation.get("configuration") or {}).get("host_key_source") == "registration"
 
 
+#: How long a node type the provider could not place stays skipped by the same
+#: acquisition. Reservations hold nodes for hours: trying the type again sooner
+#: would only have the provider fail another experiment.
+_UNPLACED_TYPE_SKIP = timedelta(hours=1)
+#: Between deleting an experiment that was not placed and submitting the next type.
+_NEXT_TYPE_SECONDS = 5
+#: How often to look whether the provider has placed a new experiment.
+_PLACEMENT_POLL_SECONDS = 15
+
+
+def chosen_node_type(configuration: dict[str, Any]) -> str | None:
+    """The node type a provider configuration's hardware binding names, if any."""
+    binding = configuration.get("node_type_binding") or "phystype"
+    value = (configuration.get("bindings") or {}).get(binding)
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def picks_node_type(allocation: dict[str, Any]) -> bool:
+    """Whether the provider picks this server's node type from its preference list.
+
+    Only such an acquisition moves on to the next type when one cannot be
+    placed. An explicit type is never replaced.
+    """
+    configuration = allocation.get("configuration") or {}
+    return (
+        allocation.get("mode") == "provision"
+        and allocation.get("management_mode") == "manage"
+        and bool(configuration.get("node_types"))
+        and chosen_node_type(configuration) is None
+    )
+
+
+def unplaced_types(operation: dict[str, Any], now: datetime) -> list[dict[str, str]]:
+    """The node types this acquisition could not place within the last hour."""
+    recent: list[dict[str, str]] = []
+    for entry in (operation.get("result") or {}).get("unplaced_node_types") or []:
+        at = _moment(entry.get("at")) if isinstance(entry, dict) else None
+        if at is not None and now - at < _UNPLACED_TYPE_SKIP:
+            recent.append(entry)
+    return recent
+
+
 class ComputeAcquisition:
-    """The acquire, import and preflight workflows, executed by the compute reconciler."""
+    """The acquire and import workflows, executed by the compute reconciler."""
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
@@ -111,54 +141,6 @@ class ComputeAcquisition:
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
 
-    async def preflight(self, operation: dict[str, Any]) -> None:
-        """Check a provider connection, or an attachable node, before anything is registered."""
-        parameters = operation["parameters"]
-        entry = self.commands.registry.get(parameters["provider_id"])
-        config = parameters["validated_configuration"]
-        await self.reconciler._checkpoint(operation, "checking_configuration")
-        if parameters["mode"] == "provision":
-            await entry.validate_connection(config["credential_ref"], {})
-            await self.reconciler._finish(
-                operation,
-                "succeeded",
-                "preflight_complete",
-                "Credentials and configuration checked. Capacity and SSH readiness are checked after allocation.",
-                result={
-                    "checks": {
-                        "credentials": True,
-                        "configuration": True,
-                        "capacity_reserved": False,
-                    }
-                },
-            )
-            return
-        # Attachment is read-only; it neither registers inventory nor installs Host software.
-        intent = self.reconciler._intent(
-            operation, {"id": operation["id"], "mode": "attach", "configuration": config}
-        )
-        receipt = await entry.provider.acquire(AcquireRequest(mode="attach", config=config), intent)
-        observation = receipt.observation
-        if observation is None or observation.state != "ready" or len(observation.nodes) != 1:
-            raise ProviderError("resource_not_ready", "Preflight needs one ready node")
-        checked = await self.bootstrap.preflight(
-            observation.nodes[0], DeploymentProfile.model_validate(parameters["profile"])
-        )
-        if not checked.ready:
-            await self.reconciler._bootstrap_blocked(operation, checked.blocked_reasons)
-            return
-        await self.reconciler._finish(
-            operation,
-            "succeeded",
-            "preflight_complete",
-            "Connection, identity and deployment prerequisites checked.",
-            result={
-                "checks": {
-                    key: value for key, value in checked.checks.items() if key in _PREFLIGHT_CHECKS
-                }
-            },
-        )
-
     async def acquire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         """Acquire or import the resource, then deploy and verify its Host."""
         provider = self.commands.registry.get(allocation["provider_id"]).provider
@@ -166,9 +148,21 @@ class ComputeAcquisition:
         if allocation.get("external_id"):
             observation = await provider.inspect(self.reconciler._ref(allocation))
         elif operation.get("result", {}).get("resource_ref"):
-            observation = await provider.inspect(
-                ResourceRef.model_validate(operation["result"]["resource_ref"])
-            )
+            ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
+            if operation.get("step") == "releasing_unplaced":
+                await self.release_unplaced(operation, allocation, ref)
+                return
+            try:
+                observation = await provider.inspect(ref)
+            except ProviderError as exc:
+                # The server has not taken this experiment, so it was never
+                # seen with a node. CloudLab removes one it failed on its own:
+                # gone before its failure was seen, it gives way to the next
+                # type, or nothing could ever confirm it and the server waits.
+                if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
+                    raise
+                await self.release_unplaced(operation, allocation, ref)
+                return
         elif operation.get("step") != "pending":
             resolution = await provider.recover_acquire(
                 self.reconciler._intent(operation, allocation)
@@ -191,6 +185,12 @@ class ComputeAcquisition:
             raise ProviderError(
                 "result_unknown", "The provider did not return an identifiable resource"
             )
+        if (
+            not allocation.get("external_id")
+            and picks_node_type(allocation)
+            and await self.await_placement(operation, allocation, observation)
+        ):
+            return
         await self.reconciler._save_observation(operation, allocation, observation)
         if observation.state == "terminated":
             raise ProviderError("resource_terminated", "The allocated resource has terminated")
@@ -502,6 +502,106 @@ class ComputeAcquisition:
             update={"connection": connection.model_copy(update={"host_key": pinned})}
         )
 
+    async def await_placement(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> bool:
+        """Keep a new experiment off the server until the provider places a node in it.
+
+        CloudLab accepts an experiment before placing it, and fails one whose
+        type has no node free for its whole duration -- most often because
+        other projects have reserved them -- within a minute, with no reason in
+        its API. Until a node is placed, only this operation holds the
+        experiment's identity: one that fails or ends first is deleted and the
+        next preferred type submitted, and the server never takes the failed
+        identity. True when this run is over.
+        """
+        if observation.nodes:
+            return False
+        if observation.state in {"failed", "terminated"}:
+            await self.release_unplaced(operation, allocation, observation.ref)
+            return True
+        if observation.state not in {"pending", "unknown"}:
+            return False
+        node_type = chosen_node_type(observation.ref.config)
+        await self.reconciler._finish(
+            operation,
+            "waiting",
+            "awaiting_placement",
+            f"Waiting for CloudLab to place a {node_type} node."
+            if node_type
+            else "Waiting for CloudLab to place the node.",
+            result={"external_pending": True, "blocked_reasons": []},
+            retry=_PLACEMENT_POLL_SECONDS,
+        )
+        return True
+
+    async def release_unplaced(
+        self, operation: dict[str, Any], allocation: dict[str, Any], ref: ResourceRef
+    ) -> None:
+        """Delete an experiment the provider failed before placing it; then try the next type.
+
+        It never held a node, so once the provider no longer shows it after a
+        DELETE, it is gone. A DELETE rejected meanwhile is sent again.
+        """
+        provider = self.commands.registry.get(allocation["provider_id"]).provider
+        await self.reconciler._checkpoint(
+            operation, "releasing_unplaced", {"external_pending": True}
+        )
+        try:
+            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+        except ProviderError as exc:
+            if exc.code != "request_rejected":
+                raise
+            receipt = None
+        gone = (
+            receipt is not None
+            and receipt.observation is not None
+            and receipt.observation.state == "terminated"
+        )
+        if not gone:
+            try:
+                gone = (await provider.inspect(ref)).state == "terminated"
+            except ProviderError as exc:
+                if exc.code != "resource_visibility_unknown":
+                    raise
+                gone = True
+        if not gone:
+            raise ProviderError(
+                "release_pending",
+                "Waiting for CloudLab to delete the experiment it could not place",
+                retryable=True,
+            )
+        now = _now()
+        node_type = chosen_node_type(ref.config)
+        unplaced = unplaced_types(operation, now)
+        if node_type is not None:
+            unplaced.append({"node_type": node_type, "at": now.isoformat()})
+        await self.reconciler._checkpoint(
+            operation,
+            "pending",
+            {"external_pending": False, "unplaced_node_types": unplaced},
+            drop=("resource_ref", "external_id"),
+        )
+        skipped = {entry["node_type"] for entry in unplaced}
+        remaining = [
+            candidate
+            for candidate in (allocation.get("configuration") or {}).get("node_types") or []
+            if candidate not in skipped
+        ]
+        await self.reconciler._finish(
+            operation,
+            "waiting",
+            "pending",
+            f"CloudLab could not place a {node_type or 'preferred'} node now: other projects "
+            "have reserved its free nodes, or none is free. "
+            + (f"Trying {remaining[0]} next." if remaining else "No preferred type is left."),
+            result={"blocked_reasons": []},
+            retry=_NEXT_TYPE_SECONDS,
+        )
+
     async def release_failed_acquisition(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> None:
@@ -543,6 +643,21 @@ class ComputeAcquisition:
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         try:
             request = self.reconciler._request(allocation)
+            unplaced = unplaced_types(operation, _now())
+            if unplaced:
+                skip = tuple(dict.fromkeys(entry["node_type"] for entry in unplaced))
+                preferred = (allocation.get("configuration") or {}).get("node_types") or []
+                if picks_node_type(allocation) and set(preferred) <= set(skip):
+                    oldest = min(datetime.fromisoformat(entry["at"]) for entry in unplaced)
+                    retry_at = oldest + _UNPLACED_TYPE_SKIP
+                    raise ProviderError(
+                        "capacity_unavailable",
+                        "CloudLab could not place any preferred node type in the last hour: "
+                        "other projects have reserved their free nodes, or none is free. "
+                        f"The first is tried again at {retry_at:%H:%M} UTC.",
+                        retryable=True,
+                    )
+                request = request.model_copy(update={"skip_node_types": skip})
             if registers_host_keys(allocation):
                 request = request.model_copy(
                     update={"registration": await self.open_registration(operation, allocation)}

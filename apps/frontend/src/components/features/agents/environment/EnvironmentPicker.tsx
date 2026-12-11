@@ -5,10 +5,11 @@ import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
+import { getErrorMessage } from '@/lib/utils/errors';
 import type { EnvironmentConfig, EnvironmentVariable } from '@/lib/api/environments';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { emptyEnvironment } from './EnvironmentManager';
-import { Badge, TeamBadge, TestBadge } from './EnvironmentStatus';
+import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -136,7 +137,7 @@ export function EnvironmentPicker({
         .catch((e) => {
           if (active) {
             onStatusChange?.('error');
-            setError(e instanceof Error ? e.message : String(e));
+            setError(getErrorMessage(e));
           }
         });
       return () => {
@@ -167,7 +168,7 @@ export function EnvironmentPicker({
       .catch((e) => {
         if (active) {
           onStatusChange?.('error');
-          setError(e instanceof Error ? e.message : String(e));
+          setError(getErrorMessage(e));
         }
       });
     return () => {
@@ -284,7 +285,7 @@ export function EnvironmentPicker({
                     {globals ? (
                       <TestBadge environment={item} globalRevision={globals.revision} />
                     ) : null}
-                    <span>{t('environment.variableCount', { count: item.variables.length })}</span>
+                    <span>{variableCount(t, item.variables.length)}</span>
                     {item.setup_script ? <span>· {t('environment.installScript')}</span> : null}
                     {item.start_script ? <span>· {t('environment.startScript')}</span> : null}
                   </span>,

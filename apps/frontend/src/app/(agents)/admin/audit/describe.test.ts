@@ -59,7 +59,7 @@ function entry(
 }
 
 describe('describeAuditEntry', () => {
-  it('describes archive policy changes from snapshot and legacy audit details', () => {
+  it('describes archive policy changes from their settings snapshots', () => {
     expect(
       describeAuditEntry(
         entry('agent.sandbox_archive_settings.set', {
@@ -84,14 +84,6 @@ describe('describeAuditEntry', () => {
         }),
       ),
     ).toBe('Changed sandbox archive settings');
-    expect(
-      describeAuditEntry(
-        entry('agent.sandbox_archive_settings.set', {
-          old_enabled: false,
-          new_enabled: true,
-        }),
-      ),
-    ).toBe('Enabled sandbox archives');
   });
 
   it('describes a sandbox stop as a request, before the host confirms the result', () => {
@@ -194,10 +186,7 @@ describe('describeAuditEntry', () => {
     );
   });
 
-  it('says when someone read a user’s content, and reads an unknown action', () => {
-    expect(describeAuditEntry(entry('agent.run.event_content.read', { job_id: 'ajob_7f' }))).toBe(
-      "Viewed a step's content in turn ajob_7f",
-    );
+  it('reads a refused start and an unknown action', () => {
     expect(
       describeAuditEntry(entry('agent.profiling.start', { outcome: 'refused', reason: 'busy' })),
     ).toBe('Tried to turn measurements on (refused: busy)');
@@ -293,6 +282,9 @@ describe('describeActor', () => {
       describeActor({ ...token, actor_id: 'signup-policy', actor_type: 'system' }, 'u-1').label,
     ).toBe('Sign-up policy');
     expect(
+      describeActor({ ...token, actor_id: 'sign-in-provider', actor_type: 'system' }, 'u-1'),
+    ).toMatchObject({ label: 'Sign-in provider', tone: 'quiet' });
+    expect(
       describeActor({ ...token, actor_id: 'anonymous', actor_type: 'anonymous' }, 'u-1').label,
     ).toBe('Not signed in');
   });
@@ -326,6 +318,21 @@ describe('accounts', () => {
   it('names an account by its id when no name was recorded', () => {
     expect(accountName('01M6DMPERW045CW6', null)).toBe('01M6DMPE…');
     expect(accountName(null, null)).toBe('an account');
+  });
+
+  it('says an account removed its phone number', () => {
+    expect(describeAuditEntry(entry('agent.local_account.remove_phone', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) removed its phone number',
+    );
+  });
+
+  it('says an account linked or unlinked a sign-in provider', () => {
+    expect(describeAuditEntry(entry('agent.local_account.link_provider', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) linked a sign-in provider',
+    );
+    expect(describeAuditEntry(entry('agent.local_account.unlink_provider', {}, about))).toBe(
+      'alice@example.com (01M6DMPE…) unlinked a sign-in provider',
+    );
   });
 
   it('says whose sandbox an administrator acted on', () => {
@@ -372,11 +379,6 @@ describe('describeResult', () => {
 
 describe('models the deployment provides', () => {
   const connection = { connection_id: 'oconn_0123456789abcdef0123456789abcdef', name: 'House' };
-  const account = {
-    target_type: 'account',
-    target_user_id: 'u-22222222-3333',
-    subject_label: 'ada',
-  };
 
   it('says a connection was added disabled, with how many models', () => {
     expect(
@@ -400,12 +402,11 @@ describe('models the deployment provides', () => {
       describeAuditEntry(
         entry('agent.operator_model_connection.update', {
           ...connection,
-          changed: ['base_url', 'is_default', 'user_concurrency'],
+          changed: ['base_url', 'models', 'name'],
         }),
       ),
-    ).toBe(
-      'Changed provided model connection House: Base URL, default for new users, requests in flight per account',
-    );
+    ).toBe('Changed provided model connection House: Base URL, models, name');
+    // A field the form no longer has reads as it was recorded.
     expect(
       describeAuditEntry(
         entry('agent.operator_model_connection.update', {
@@ -413,7 +414,7 @@ describe('models the deployment provides', () => {
           changed: ['name', 'user_daily_budget_microusd'],
         }),
       ),
-    ).toBe('Changed provided model connection House: name, daily budget per account');
+    ).toBe('Changed provided model connection House: name, user_daily_budget_microusd');
     expect(describeAuditEntry(entry('agent.operator_model_connection.update', connection))).toBe(
       'Changed provided model connection House',
     );
@@ -443,146 +444,20 @@ describe('models the deployment provides', () => {
     );
   });
 
-  it('reads a model’s prices per million tokens, with what else was set for it', () => {
-    const terms = (details: Record<string, unknown>) =>
-      describeAuditEntry(
-        entry('agent.operator_model_connection.set_terms', {
-          ...connection,
-          model: 'house-fast',
-          input_price: 2_800_000,
-          output_price: 11_200_000,
-          cache_read_price: null,
-          cache_write_price: null,
-          named_only: false,
-          global_concurrency: null,
-          ...details,
-        }),
-      );
-    expect(terms({})).toBe(
-      'Set the prices for house-fast on provided model connection House: input $2.80 and output $11.20 per million tokens',
+  // What a removed form recorded: per-account budgets, access, request
+  // allowances and hand-entered prices. Nothing writes these any more, so a
+  // row of theirs reads by its action's name, like any action this page does
+  // not know.
+  it('reads a row of a removed allowance action by its name', () => {
+    const account = { target_type: 'account', target_user_id: 'u-22222222-3333' };
+    const details = { ...connection, model: 'house-fast', daily_requests: 1 };
+    expect(describeAuditEntry(entry('agent.operator_model_user_limit.set', details, account))).toBe(
+      'Operator model user limit set',
     );
-    expect(
-      terms({
-        input_price: 150_000,
-        output_price: 600_000,
-        cache_read_price: 75_000,
-        cache_write_price: 187_500,
-        named_only: true,
-        global_concurrency: 8,
-      }),
-    ).toBe(
-      'Set the prices for house-fast on provided model connection House: input $0.15 and output $0.60 per million tokens, cached input $0.075, cache writes $0.1875, for named accounts only, at most 8 in flight across accounts',
+    expect(describeAuditEntry(entry('agent.operator_model_connection.set_terms', details))).toBe(
+      'Operator model connection set terms',
     );
-    // A free model is still a priced one.
-    expect(terms({ input_price: 0, output_price: 0 })).toBe(
-      'Set the prices for house-fast on provided model connection House: input $0.00 and output $0.00 per million tokens',
-    );
-    // A row recorded without its prices still reads as a sentence.
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_connection.set_terms', { ...connection, model: 'house-fast' }),
-      ),
-    ).toBe('Set the prices for house-fast on provided model connection House');
-  });
-
-  it('names the account whose own daily budget was set or cleared', () => {
-    const budget = (daily_budget_microusd: unknown) =>
-      describeAuditEntry(
-        entry(
-          'agent.operator_model_user_budget.set',
-          { ...connection, daily_budget_microusd },
-          account,
-        ),
-      );
-    expect(budget(20_000_000)).toBe(
-      'Gave ada (u-222222…) a daily budget of $20.00 on provided model connection House',
-    );
-    // To the last decimal: a budget below a cent is not read as nothing.
-    expect(budget(4_200)).toBe(
-      'Gave ada (u-222222…) a daily budget of $0.0042 on provided model connection House',
-    );
-    expect(budget(0)).toBe(
-      'Gave ada (u-222222…) a daily budget of $0.00 on provided model connection House, which withholds it',
-    );
-    expect(budget(undefined)).toBe(
-      'Gave ada (u-222222…) a daily budget of its own on provided model connection House',
-    );
-    expect(
-      describeAuditEntry(entry('agent.operator_model_user_budget.clear', connection, account)),
-    ).toBe(
-      'Put ada (u-222222…) back on the default daily budget for provided model connection House',
-    );
-  });
-
-  it('names the account a model was offered to or withheld from, and the one put back', () => {
-    const details = { ...connection, model: 'house-fast' };
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_user_access.set', { ...details, offered: true }, account),
-      ),
-    ).toBe('Offered house-fast on provided model connection House to ada (u-222222…)');
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_user_access.set', { ...details, offered: false }, account),
-      ),
-    ).toBe('Withheld house-fast on provided model connection House from ada (u-222222…)');
-    expect(
-      describeAuditEntry(entry('agent.operator_model_user_access.set', details, account)),
-    ).toBe("Changed ada (u-222222…)'s access to house-fast on provided model connection House");
-    expect(
-      describeAuditEntry(entry('agent.operator_model_user_access.clear', details, account)),
-    ).toBe(
-      'Put ada (u-222222…) back on the default for house-fast on provided model connection House',
-    );
-  });
-
-  // What was recorded while an allowance was a number of requests a day: those
-  // rows are kept, and still read as what they were.
-  it('reads a default allowance as a number, unlimited, or only named accounts', () => {
-    const limit = (user_daily_requests: number | null, global_concurrency: number | null) =>
-      describeAuditEntry(
-        entry('agent.operator_model_connection.set_limit', {
-          ...connection,
-          model: 'house-fast',
-          user_daily_requests,
-          global_concurrency,
-        }),
-      );
-    expect(limit(1500, null)).toBe(
-      'Set the default allowance for house-fast on provided model connection House: 1,500 requests a day per account',
-    );
-    expect(limit(null, 8)).toBe(
-      'Set the default allowance for house-fast on provided model connection House: unlimited requests a day per account, at most 8 in flight across accounts',
-    );
-    expect(limit(0, null)).toBe(
-      'Set the default allowance for house-fast on provided model connection House: only accounts given their own allowance',
-    );
-  });
-
-  it('names the account whose own allowance was set or cleared', () => {
-    const details = { ...connection, model: 'house-fast' };
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_user_limit.set', { ...details, daily_requests: 1 }, account),
-      ),
-    ).toBe('Gave ada (u-222222…) 1 request a day of house-fast on provided model connection House');
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_user_limit.set', { ...details, daily_requests: null }, account),
-      ),
-    ).toBe(
-      'Gave ada (u-222222…) unlimited requests a day of house-fast on provided model connection House',
-    );
-    expect(
-      describeAuditEntry(
-        entry('agent.operator_model_user_limit.set', { ...details, daily_requests: 0 }, account),
-      ),
-    ).toBe('Gave ada (u-222222…) no requests of house-fast on provided model connection House');
-    expect(
-      describeAuditEntry(entry('agent.operator_model_user_limit.clear', details, account)),
-    ).toBe(
-      'Put ada (u-222222…) back on the default allowance for house-fast on provided model connection House',
-    );
+    expect(hasSentence('agent.operator_model_user_budget.set')).toBe(false);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJobs';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentJob: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('@/lib/api/agents', () => ({
   listAllAgentThreadEvents: vi.fn(),
   streamAgentJob: vi.fn(),
 }));
-const initial = {
+const initial = jobRow({
   id: 'job-one',
   thread_id: 'thread-one',
   turn_no: 1,
@@ -28,7 +29,7 @@ const initial = {
   task_prompt: 'Please help me design the export function for SPRUCE_8462',
   title: 'Please help me design the export…',
   title_source: 'fallback',
-} as AgentJobApi;
+});
 beforeEach(() => {
   vi.useFakeTimers();
   vi.mocked(getAgentJob).mockResolvedValue(initial);

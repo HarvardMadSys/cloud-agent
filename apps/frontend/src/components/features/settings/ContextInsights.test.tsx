@@ -21,7 +21,6 @@ vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
 
 const ALL = {
   preset: 'all' as const,
-  days: null,
   since: '2023-01-02T00:00:00Z',
   until: '2026-10-15T12:00:00Z',
   day_timezone: 'UTC' as const,
@@ -150,6 +149,16 @@ describe('ContextInsights', () => {
     expect(getContextInsights).toHaveBeenCalledWith(
       expect.objectContaining({ range: 'all', sort: 'recent', limit: 25 }),
     );
+  });
+
+  it('says the cache hit comes from what the agents reported, and claims no cost', async () => {
+    show();
+    const note = await screen.findByText(/^Sizes are the input tokens of single model requests/);
+    expect(note).toHaveTextContent(
+      'Cache hit is the share of the input tokens the agents reported that was read from cache',
+    );
+    // Cost stays with each owner's provider, and no other service's records are read.
+    expect(note).not.toHaveTextContent(/cost|gateway/i);
   });
 
   it('keeps an unrecorded cache hit and window a dash or a label, never zero', async () => {
@@ -283,5 +292,8 @@ describe('ContextInsights', () => {
     show();
     expect(await screen.findByRole('heading', { name: '上下文洞察' })).toBeInTheDocument();
     expect(await screen.findByText('窗口 272K')).toBeInTheDocument();
+    const note = screen.getByText(/^大小指单次模型请求的输入 token/);
+    expect(note).toHaveTextContent('缓存命中是各 Agent 报告的输入 token 中读自缓存的比例');
+    expect(note).not.toHaveTextContent(/费用|Gateway/);
   });
 });

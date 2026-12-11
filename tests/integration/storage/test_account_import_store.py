@@ -8,21 +8,23 @@ here with the password it had there, unchanged.
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 import pytest
-import pytest_asyncio
 from tests.support.local_accounts import (
     LOCAL_SECRET,
-    close_pool,
     make_account,
-    open_pool,
+    pool as pool,
+    storage as storage,
 )
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.import_accounts import ACTOR, import_accounts
 from cloud_agent.application.accounts import InvalidCredentials, LocalAccountFlows
 from cloud_agent.domain.accounts import permissions_for
-from cloud_agent.storage.assembly import Storage
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -34,20 +36,6 @@ FREEINFERENCE_HASH = "$argon2id$v=19$m=65536,t=3,p=4$Oedc6/0/Z+zdW4sRopQyxg$XXRJ
 def _secret(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     config._derived.cache_clear()
-
-
-@pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
-async def storage(pool):
-    return Storage(pool)
 
 
 def _flows(storage: Storage) -> LocalAccountFlows:

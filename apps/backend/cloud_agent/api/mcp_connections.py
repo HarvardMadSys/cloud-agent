@@ -72,6 +72,7 @@ from cloud_agent.mcp import config_import, sandbox_servers as sandbox
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
 from cloud_agent.mcp.host import HostError, McpHost, SessionKey
 from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
     AuthKind,
     ConnectionErrorKind,
     ConnectionStatus,
@@ -237,7 +238,7 @@ class CreateConnectionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    label: str = Field(min_length=1, max_length=120)
+    label: str = Field(min_length=1, max_length=MAX_LABEL_CHARS)
     transport: str = Transport.STREAMABLE_HTTP.value
     location: str = ExecutionLocation.REMOTE.value
     url: str | None = None
@@ -294,7 +295,7 @@ class UpdateConnectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_config_revision: int = Field(ge=1)
-    label: str | None = Field(default=None, max_length=120)
+    label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
     url: str | None = None
     launch: dict[str, Any] | None = None
     auth_kind: str | None = None
@@ -890,14 +891,6 @@ def _answered() -> Iterator[None]:
         yield
     except (Refused, Unavailable) as exc:
         raise as_http_exception(exc) from exc
-
-
-def _build_auth(
-    auth_kind: str, header_name: str | None, header_scheme: str | None
-) -> tuple[AuthKind, dict[str, Any]]:
-    """Validate an authentication choice and render its non-secret settings."""
-    with _answered():
-        return inputs.build_auth(auth_kind, header_name, header_scheme)
 
 
 async def _store_static_secret(

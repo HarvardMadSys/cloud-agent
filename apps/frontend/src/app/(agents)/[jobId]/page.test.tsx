@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJob } from '@/components/features/agents/types';
 import { useConversationReadState } from '@/components/features/agents/sidebar/useConversationReadState';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 const fixture = vi.hoisted(() => ({
   id: 'job-a',
   loading: false,
@@ -46,6 +49,7 @@ const completed = {
   state: 'done',
   currentAttemptId: 3,
   turnNo: 1,
+  events: [] as AgentJob['events'],
 } as AgentJob;
 function ReadStatus() {
   const { isUnread } = useConversationReadState('reader');
@@ -149,5 +153,47 @@ describe('follow-up loading', () => {
     fixture.loading = false;
     view.rerender(<AgentJobPage />);
     expect(screen.getByText('Open conversation')).toBe(conversation);
+  });
+});
+
+describe('in Chinese', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+  beforeEach(() => localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN'));
+
+  function page() {
+    return render(
+      <LocaleProvider>
+        <AgentJobPage />
+      </LocaleProvider>,
+    );
+  }
+
+  it('says the task is loading', async () => {
+    fixture.job = null;
+    fixture.loading = true;
+    page();
+    expect(await screen.findByText('正在加载任务…')).toBeInTheDocument();
+  });
+
+  it('says the task could not be loaded, with the reason, a retry and a way back', async () => {
+    fixture.job = null;
+    fixture.error = 'No such agent job: job-a';
+    page();
+    expect(await screen.findByRole('heading', { name: '无法加载此任务' })).toBeInTheDocument();
+    expect(screen.getByText('No such agent job: job-a')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(fixture.reload).toHaveBeenCalledOnce();
+    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
+  });
+
+  it('says a task that is not there was not found', async () => {
+    fixture.job = null;
+    page();
+    expect(await screen.findByRole('heading', { name: '未找到此任务' })).toBeInTheDocument();
+    expect(screen.getByText('它可能已被清理，或者链接已过期。')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '返回 Agents' })).toHaveAttribute('href', '/');
   });
 });

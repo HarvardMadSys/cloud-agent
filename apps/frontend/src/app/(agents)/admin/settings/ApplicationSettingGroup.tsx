@@ -13,19 +13,23 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SuggestionInput } from '@/components/ui/SuggestionInput';
-import type {
-  AdminSettingDefinition,
-  AdminSettingValue,
-  AgentAdminSettings,
-} from '@/lib/api/adminSettings';
+import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 
+import { useReportPending } from '../SettingsSection';
 import type { ApplicationSettingsState } from './ApplicationSettings';
+import {
+  afterEdit,
+  afterReset,
+  placeRefusals,
+  withRefusal,
+  withoutRefusalOf,
+  type Changes,
+  type Refused,
+  type Review,
+} from './settingRefusals';
+import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 
-type Changes = Record<string, AdminSettingValue | null>;
-// `snapshot` is what the review shows as current. It applies only at that
-// snapshot's revision, so another admin's later save is never overwritten unseen.
-type Review = { changes: Changes; reset?: AdminSettingDefinition; snapshot: AgentAdminSettings };
 const INPUT_CLASS =
   'ui-input min-h-11 w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
 const BUTTON_CLASS = 'ui-button ui-button-secondary min-h-11';
@@ -90,12 +94,15 @@ export function SettingsIcon({
 function ReviewChanges({
   review,
   settings,
+  refusal,
   onClose,
   onConfirm,
   returnFocus,
 }: {
   review: Review;
   settings: ApplicationSettingsState;
+  /** Why the server refused applying this review. */
+  refusal: string | null;
   onClose: () => void;
   onConfirm: () => void;
   returnFocus: React.RefObject<HTMLElement>;
@@ -202,9 +209,9 @@ function ReviewChanges({
             review the changes again.
           </p>
         ) : (
-          settings.error && (
+          refusal && (
             <p role="alert" className="mx-5 mb-5 text-sm text-status-error sm:mx-6">
-              {settings.error}
+              {refusal}
             </p>
           )
         )}
@@ -337,10 +344,13 @@ export function ApplicationSettingGroup({
   title,
   fields,
   settings,
+  onPendingChange,
 }: {
   title: string;
   fields: AdminSettingDefinition[];
   settings: ApplicationSettingsState;
+  /** Told while the editor holds an unsaved change or an error, which must stay in view. */
+  onPendingChange?: (title: string, pending: boolean) => void;
 }) {
   const { snapshot, saved, busy, save, isSettingVisible, setGoverningDraft, clearGoverningDrafts } =
     settings;
@@ -350,6 +360,10 @@ export function ApplicationSettingGroup({
   const [multiline, setMultiline] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState<Review | null>(null);
+  // Why the server last refused each save of this group (of its drafts, or of
+  // one field's default), kept until an edit or a save answers it. A refresh
+  // does not, nor does a save or a refusal of something else.
+  const [refusals, setRefusals] = useState<Refused[]>([]);
   const previousSaved = useRef(saved);
   const editButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -363,6 +377,12 @@ export function ApplicationSettingGroup({
   const changed = shown.filter(
     (field) =>
       !field.read_only && drafts[field.key] !== undefined && drafts[field.key] !== incoming(field),
+  );
+  const { reviewRefusal, fieldErrors, groupRefusals } = placeRefusals(errors, refusals, review);
+  useReportPending(
+    title,
+    editing && (changed.length > 0 || shown.some((field) => fieldErrors[field.key])),
+    onPendingChange,
   );
 
   // A save can also update a related field in another group (for example an S3 URI's prefix).
@@ -396,6 +416,7 @@ export function ApplicationSettingGroup({
     setReplacing({});
     setMultiline({});
     setErrors({});
+    setRefusals([]);
     clearGoverningDrafts(fields.map((field) => field.key));
     setEditing(false);
     requestAnimationFrame(() => editButton.current?.focus());
@@ -404,12 +425,13 @@ export function ApplicationSettingGroup({
   const prepare = () => {
     if (busy || !changed.length || !snapshot) return;
     const changes: Changes = {};
-    const invalid: Record<string, string> = {};
+    let invalid: Record<string, string> = {};
     for (const field of changed) {
       const parsed = parseValue(field, drafts[field.key]);
       if ('error' in parsed) invalid[field.key] = parsed.error;
       else changes[field.key] = parsed.value;
     }
+    invalid = { ...secretsToEnterAgain(shown, changes, snapshot), ...invalid };
     setErrors(invalid);
     if (Object.keys(invalid).length) {
       document.getElementById(`application-setting-${Object.keys(invalid)[0]}`)?.focus();
@@ -423,13 +445,36 @@ export function ApplicationSettingGroup({
     const notice = review.reset
       ? `${review.reset.label} ${review.reset.secret ? 'cleared.' : 'restored to its default.'}`
       : `${title} settings saved.`;
-    if (await save(review.changes, notice, review.snapshot.revision)) {
-      if (!review.reset) {
+    setRefusals((previous) => withoutRefusalOf(previous, review));
+    const { saved, refusal: refused } = await save(
+      review.changes,
+      notice,
+      review.snapshot.revision,
+    );
+    if (saved) {
+      if (review.reset) {
+        const { key } = review.reset;
+        const drafted = new Set(changed.map((field) => field.key));
+        setRefusals((previous) => afterReset(previous, key, drafted));
+      } else {
         returnFocus.current = editButton.current;
         cancel();
       }
       setReview(null);
+    } else if (refused) {
+      // The review says it; once it closes, the field it names does.
+      const setting = shown.some((field) => field.key === refused.setting) ? refused.setting : null;
+      setRefusals((previous) =>
+        withRefusal(previous, { message: refused.message, setting, review }),
+      );
     }
+  };
+
+  // Back to editing from a refused review lands on the field it named, which then says why.
+  const closeReview = () => {
+    const setting = refusals.find((refusal) => refusal.review === review)?.setting;
+    if (setting) returnFocus.current = document.getElementById(`application-setting-${setting}`);
+    setReview(null);
   };
 
   return (
@@ -507,7 +552,7 @@ export function ApplicationSettingGroup({
           const showInput = editable && (!field.secret || replacing[key]);
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
-          const error = errors[key];
+          const error = fieldErrors[key];
           const change = (next: string) => {
             setDrafts((previous) => {
               const updated = { ...previous };
@@ -516,6 +561,8 @@ export function ApplicationSettingGroup({
               return updated;
             });
             setErrors((previous) => ({ ...previous, [key]: '' }));
+            // An edit answers a refusal of this field or its reset, or of the group as a whole.
+            setRefusals((previous) => afterEdit(previous, key));
             setGoverningDraft(key, next === incoming(field) ? undefined : next);
           };
           const fieldProps = {
@@ -564,7 +611,7 @@ export function ApplicationSettingGroup({
                         id={id}
                         tabIndex={-1}
                         aria-labelledby={`${id}-label`}
-                        aria-describedby={`${id}-help`}
+                        aria-describedby={describedBy(id, error)}
                         className={`ui-focus-ring whitespace-pre-wrap break-words rounded-lg text-[13px] leading-6 text-foreground [overflow-wrap:anywhere] ${field.secret ? 'py-1' : 'bg-surface-muted/70 px-3 py-2 font-mono'}`}
                       >
                         {field.secret ? (
@@ -665,7 +712,11 @@ export function ApplicationSettingGroup({
                   </label>
                 )}
                 {error && (
-                  <p id={`${id}-error`} role="alert" className="mt-2 text-sm text-status-error">
+                  <p
+                    id={`${id}-error`}
+                    role="alert"
+                    className="mt-2 whitespace-pre-line text-sm text-status-error"
+                  >
                     {error}
                   </p>
                 )}
@@ -673,6 +724,15 @@ export function ApplicationSettingGroup({
             </div>
           );
         })}
+        {groupRefusals.map(({ key, message }) => (
+          <p
+            key={key}
+            role="alert"
+            className="break-words px-4 py-3 text-sm text-status-error sm:px-5"
+          >
+            {message}
+          </p>
+        ))}
         {editing && (
           <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border bg-surface-muted/60 px-4 py-3 sm:px-5">
             <span className="mr-auto text-xs text-muted">
@@ -707,7 +767,8 @@ export function ApplicationSettingGroup({
         <ReviewChanges
           review={review}
           settings={settings}
-          onClose={() => setReview(null)}
+          refusal={reviewRefusal}
+          onClose={closeReview}
           onConfirm={() => void apply()}
           returnFocus={returnFocus}
         />

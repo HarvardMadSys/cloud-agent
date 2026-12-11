@@ -8,13 +8,15 @@ import { responseErrorType, submitOnce } from './idempotency';
 const API_BASE = config.apiBase;
 
 /** Server-side job states. The UI maps these onto its own display states. */
-export type AgentJobApiState =
-  | 'queued'
-  | 'running'
-  | 'publishing'
-  | 'succeeded'
-  | 'failed'
-  | 'cancelled';
+export type AgentJobApiState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** A file the owner attached to a turn's message, under the chat's `/uploads`. */
+export interface AgentJobAttachmentApi {
+  id: number;
+  path: string;
+  content_type?: string;
+  size_bytes: number;
+}
 
 export interface AgentJobApi {
   /** History pages may omit large fields; the job detail remains complete. */
@@ -46,6 +48,8 @@ export interface AgentJobApi {
   /** Null for a temporary workspace, which has no repository. */
   repo: string | null;
   task_prompt: string;
+  /** The files attached to this turn's message. */
+  attachments?: AgentJobAttachmentApi[];
   runtime: string;
   model: string;
   /** The owner's connection this turn runs on. */
@@ -55,20 +59,20 @@ export interface AgentJobApi {
   /** Requested branch/ref before the backend pinned it to base_sha. */
   base_ref?: string | null;
   base_sha: string | null;
-  /** Server-authoritative branch used by the publisher. */
-  output_branch?: string | null;
+  /** The conversation workspace's branch; null for a temporary workspace. */
+  output_branch: string | null;
   state: AgentJobApiState;
   /** Current activity across the conversation, independent of the viewed turn. */
-  conversation_state?: 'queued' | 'running' | 'idle' | 'failed' | null;
+  conversation_state: 'queued' | 'running' | 'idle' | 'failed';
   cancel_requested: boolean;
   current_attempt_id: number | null;
   /** The pull request the agent opened during this turn, if any. */
   published_pr_url: string | null;
   detail: string | null;
-  /** Raised by one on every change to this turn's row (absent on older servers). */
-  revision?: number;
+  /** Raised by one on every change to this turn's row. */
+  revision: number;
   /** The same counter for the conversation's row: title, pin, archive. */
-  thread_revision?: number;
+  thread_revision: number;
   metadata: Record<string, unknown> | null;
   created_at: string | null;
   updated_at: string | null;
@@ -76,8 +80,8 @@ export interface AgentJobApi {
   archived_at?: string | null;
   /** Attempt whose continuity and resource telemetry is attached below. */
   telemetry_attempt_id?: number | null;
-  /** Which continuity rung this turn ran on. Null on turns that predate it. */
-  continuity_mode?: 'hot' | 'warm_native' | 'cold_native' | 'replay' | null;
+  /** Which continuity rung this turn ran on. Null when its attempt reported none. */
+  continuity_mode?: 'hot' | 'warm_native' | null;
   /** Canonical user-facing context state for restartable chat sandboxes. */
   context_status?: 'new' | 'live' | 'restored' | 'lost' | null;
   /** Process state is independent from context correctness. */
@@ -100,11 +104,11 @@ export interface AgentJobApi {
    */
   resources?: AttemptResourcesApi | null;
   /** Lightweight retry summaries; resource detail is loaded only on selection. */
-  attempt_telemetry?: AgentAttemptSummaryApi[];
-  /** Conversation fields are optional so pre-thread deployments remain readable. */
-  thread_id?: string | null;
-  parent_job_id?: string | null;
-  turn_no?: number;
+  attempt_telemetry: AgentAttemptSummaryApi[];
+  thread_id: string;
+  /** Null on a conversation's first turn. */
+  parent_job_id: string | null;
+  turn_no: number;
   /** Set on turns created by a fork: the original turn this row copies. */
   forked_from_job_id?: string | null;
 }
@@ -170,11 +174,7 @@ export async function getAgentJob(jobId: string): Promise<AgentJobApi> {
     API_BASE,
     `/v1/agent/jobs/${encodeURIComponent(jobId)}?include_resources=false`,
   );
-  const job = await jsonOrThrow<AgentJobApi>(resp);
-  // Pin legacy telemetry to the fetched attempt before SSE advances current_attempt_id.
-  return job.telemetry_attempt_id === undefined
-    ? { ...job, telemetry_attempt_id: job.current_attempt_id }
-    : job;
+  return jsonOrThrow<AgentJobApi>(resp);
 }
 
 /**

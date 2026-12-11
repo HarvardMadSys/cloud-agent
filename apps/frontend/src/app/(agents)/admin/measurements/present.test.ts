@@ -186,7 +186,6 @@ describe('names', () => {
   it('turns a recorded stage name into words', () => {
     expect(stageName('supervisor_acquire')).toBe('Supervisor acquire');
     expect(stageName('sandbox_manager.fetch')).toBe('Sandbox Manager fetch');
-    expect(stageName('broker.fetch')).toBe('Sandbox Manager fetch');
     expect(stageName('claim')).toBe('Claim');
   });
 
@@ -249,7 +248,7 @@ describe('outcome and completeness', () => {
         truncated: true,
         truncated_fragments: ['sandbox_manager:call-1'],
         missing_fragments: ['sandbox_manager:call-2:sandbox.start'],
-        missing_producers: ['broker'],
+        missing_producers: ['sandbox_manager'],
         dropped_spans: 2,
       }),
     );
@@ -313,11 +312,16 @@ describe('timeline', () => {
         start_offset_us: 6_000_000,
         duration_us: 1_000_000,
         children: [
-          { stage: 'container_start', duration_us: 900_000, source: 'broker', outcome: 'ok' },
+          {
+            stage: 'container_start',
+            duration_us: 900_000,
+            source: 'sandbox_manager',
+            outcome: 'ok',
+          },
           {
             stage: 'phase_network',
             duration_us: 80_000,
-            source: 'broker',
+            source: 'sandbox_manager',
             outcome: 'failed',
             truncated: true,
           },
@@ -346,7 +350,7 @@ describe('timeline', () => {
   it('keeps an attached duration off the timeline and out of the total', () => {
     const attached = timelineRows(startup).filter((row) => row.kind === 'attached');
     expect(attached.every((row) => row.startUs === null && row.share === null)).toBe(true);
-    expect(attached[0]).toMatchObject({ depth: 1, source: 'broker', problem: null });
+    expect(attached[0]).toMatchObject({ depth: 1, source: 'sandbox_manager', problem: null });
     // A failed or cut-short child says so; a successful one stays quiet.
     expect(attached[1]).toMatchObject({ problem: 'Failed', truncated: true });
     expect(ATTACHED_STAGE_NOTE).toMatch(/not added to the total/);

@@ -13,7 +13,7 @@ export function codeReviewPrompt(job: AgentJob, sourceJobs: AgentJobApi[]): stri
   const original = sourceJobs
     .filter((turn) => turn.thread_id === job.threadId)
     .reduce<AgentJobApi | undefined>((first, turn) => {
-      if (!first || (turn.turn_no ?? 1) < (first.turn_no ?? 1)) return turn;
+      if (!first || turn.turn_no < first.turn_no) return turn;
       return first;
     }, undefined);
   const baseSha = original?.base_sha || job.baseSha;

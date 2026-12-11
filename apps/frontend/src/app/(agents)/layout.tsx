@@ -5,10 +5,11 @@ import dynamic from 'next/dynamic';
 import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ProtectedRoute } from '@/components/features/auth/ProtectedRoute';
 import { SessionSwitchWatcher } from '@/components/features/auth/SessionSwitchWatcher';
 import { AgentsSidebar } from '@/components/features/agents/sidebar/AgentsSidebar';
+import { SidebarFold } from '@/components/features/agents/sidebar/sidebarFold';
 import { useAgentChangeStream } from '@/components/features/agents/agentPush';
 import { AgentNotifications } from '@/components/features/agents/AgentNotifications';
 import { FirstRunProvider } from '@/components/features/agents/firstRun';
@@ -309,6 +310,18 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   const desktopCollapsed = onAdmin ? !adminSidebarOpen : sidebarCollapsed;
   const collapsed = mobile ? !mobileSidebarOpen : desktopCollapsed;
 
+  // A run's sandbox starting folds the task list away, once for each start,
+  // so the run has the page's width. Not from under a reader using the list,
+  // and never as the choice the task app remembers: that stays the reader's.
+  const foldedStarts = useRef(new Set<string>());
+  const foldForSandbox = useCallback((start: string) => {
+    if (foldedStarts.current.has(start)) return;
+    foldedStarts.current.add(start);
+    const sidebar = document.getElementById('agents-sidebar');
+    if (!sidebar || sidebar.contains(document.activeElement)) return;
+    setSidebarCollapsed(true);
+  }, []);
+
   const closeMobileSidebar = useCallback(() => {
     setMobileSidebarOpen(false);
     window.requestAnimationFrame(() => document.getElementById('agents-workspace')?.focus());
@@ -389,7 +402,10 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
   // agree; the sidebar then folds away on the same frame as hydration.
   useEffect(() => {
     try {
-      setSidebarCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1');
+      // A page's effects run first: a sandbox that started as it opened has
+      // already folded the list, and the remembered choice leaves it folded.
+      const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
+      setSidebarCollapsed((folded) => folded || stored);
     } catch {
       // Blocked storage just means the sidebar starts open.
     }
@@ -417,10 +433,12 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
           enabled={hasAgentPermission(state.user?.agent_access, 'agent.use')}
         >
           <div className="fixed inset-0 z-50 flex flex-col bg-surface-muted">
+            {/* `not-sr-only`, which shows the link on focus, also sets its
+                padding to 0, so the padding comes with the focus too. */}
             <a
               href="#agents-workspace"
               onClick={closeMobileSidebar}
-              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface px-4 py-3 font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3"
+              className="ui-focus-ring sr-only z-[60] rounded-lg bg-surface font-medium text-accent shadow-card focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:px-4 focus:py-3"
             >
               {t('nav.skipToWorkspace')}
             </a>
@@ -457,7 +475,7 @@ export default function AgentsLayout({ children }: { children: React.ReactNode }
               mobileSidebarOpen={mobileSidebarOpen}
               onSidebarNavigate={closeMobileSidebar}
             >
-              {children}
+              <SidebarFold.Provider value={foldForSandbox}>{children}</SidebarFold.Provider>
             </AgentsShell>
             {/* Two wrapped lines of credits and build details on a phone, under
                 every page, came out of the conversation's height. */}

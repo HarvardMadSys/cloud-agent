@@ -22,7 +22,7 @@ class NotificationStateCursor(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: Literal[1, 2] = 2
+    version: Literal[2] = 2
     scope: str
     database_snapshot: str = Field(max_length=8192, pattern=r"^[0-9]+:[0-9]+:([0-9]+(,[0-9]+)*)?$")
     bootstrap: bool = False
@@ -72,12 +72,7 @@ class NotificationStateCursor(BaseModel):
                 or self.after_id is not None
             ):
                 raise ValueError("Invalid change position.")
-        elif (
-            self.after_kind is None
-            or self.after_id is None
-            or (self.version == 1 and self.after_xid is not None)
-            or (self.version == 2 and self.after_xid is None)
-        ):
+        elif self.after_kind is None or self.after_id is None or self.after_xid is None:
             raise ValueError("Invalid change position.")
         if self.bootstrap_at is not None and self.bootstrap_at.tzinfo is None:
             raise ValueError("Invalid bootstrap time.")

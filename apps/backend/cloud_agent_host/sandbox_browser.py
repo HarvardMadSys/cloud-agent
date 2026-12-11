@@ -1,7 +1,7 @@
 """The sandbox's shared browser service (browser contract v1).
 
-The sandbox image ships Chromium and ``cloud-agent-browser``
-(docs/agents/specs/2026-11-02-computer-use-base-capability.md). One browser
+The sandbox image ships Chromium and ``cloud-agent-browser`` ("Sandbox
+browser" in docs/developer/operations.md). One browser
 serves a whole sandbox group: the chat and its Forks share its tabs and its
 sign-ins, as they share /workspace and as every member belongs to the same
 owner.
@@ -15,9 +15,9 @@ also covers a container that was stopped and started again. The service is a
 small loopback server; Chromium itself starts only when a member's tool first
 connects, and stops again when no tool has been connected for a while.
 
-Starting it is best effort. A sandbox without the browser keeps working: an
-image older than the browser has no launcher, and any other failure is
-logged, while the member's ``cloud-agent-browser start`` reports it.
+Starting it is best effort. A sandbox whose browser did not start keeps
+working: the failure is logged, and the member's ``cloud-agent-browser start``
+reports it.
 """
 
 from __future__ import annotations
@@ -36,8 +36,6 @@ logger = logging.getLogger(__name__)
 LAUNCHER = "/usr/local/bin/cloud-agent-browser"
 #: The service answers once it serves; it does not wait for Chromium.
 SERVICE_START_TIMEOUT_S = 30
-#: ``docker exec``'s statuses for a command the image cannot run or does not have.
-_NO_LAUNCHER = frozenset({126, 127})
 
 
 def ensure_browser_service(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
@@ -54,7 +52,7 @@ def ensure_browser_service(manager: ChatSandboxManager, spec: ChatSandboxSpec) -
     except SandboxError as exc:
         logger.warning("sandbox browser service for %s did not start: %s", spec.container_name, exc)
         return
-    if result.returncode == 0 or result.returncode in _NO_LAUNCHER:
+    if result.returncode == 0:
         return
     logger.warning(
         "sandbox browser service for %s did not start (status %s): %s",

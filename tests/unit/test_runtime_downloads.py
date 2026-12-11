@@ -9,15 +9,26 @@ hosts look for it. ``tests/external`` runs the same steps against real Docker.
 from __future__ import annotations
 
 import errno
+import hashlib
+import io
 import json
 import logging
 import re
+import shlex
 import subprocess
+import tarfile
 import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.runner_fakes import NoRuntimeDownloads
+from tests.unit.test_runner_host_service import (
+    FakeHeartbeat,
+    _qualifications,
+    _qualified_backend,
+    service as service,
+)
 
 from cloud_agent_host import runtime_downloads, runtime_images
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
@@ -35,8 +46,10 @@ from cloud_agent_host.runtime_images import (
     repository,
     short_id,
 )
-from cloud_agent_host.runtime_probe import ProbeResult
+from cloud_agent_host.runtime_probe import ContainerBounds, ProbeResult
+from cloud_agent_host.service import host_service, runner_stop
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.runtime_catalog import runtime_release
 
 NAMESPACE = "freeinference-cloud-agent-sandbox-staging"
 IMAGE = "freeinference-cloud-agent-job:staging"
@@ -44,10 +57,7 @@ BASE = "sha256:" + "ab12" * 16
 OLD_BASE = "sha256:" + "cd34" * 16
 NONCE = "0123456789abcdef0123456789abcdef"
 BEFORE = "2026-10-15T00:00:00Z"
-#: Where earlier releases kept this deployment's downloads: the namespace
-#: folded, and so shared with every namespace that folds the same, as this
-#: neighbour's does.
-LEGACY = f"{NAMESPACE}-agent-runtime"
+#: A namespace that reads the same as this one once folded.
 NEIGHBOUR = NAMESPACE.replace("-", "_")
 #: Docker's grammar for a repository name of one path component.
 DOCKER_REPOSITORY = re.compile(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*")
@@ -95,6 +105,12 @@ class FakeDocker:
         self.hang_rmi: set[str] = set()
         #: What ``ps`` exits with; not 0 is a daemon that cannot answer.
         self.ps_exit = 0
+        #: The CPUs ``info`` counts, as Docker does before it refuses a
+        #: ``--cpus`` above them, and what ``info`` exits with.
+        self.ncpu = 8
+        self.info_exit = 0
+        #: The sandbox image's architecture, as Docker names it.
+        self.architecture = "amd64"
         #: What listing this deployment's downloaded versions exits with.
         self.held_ls_exit = 0
         #: The daemon's clock, in seconds, and when each container was made,
@@ -108,6 +124,8 @@ class FakeDocker:
         args = argv[1:]
         self.calls.append(args)
         verb = args[0]
+        if args[:4] == ["image", "inspect", "--format", "{{.Architecture}}"]:
+            return self._done(f"{self.architecture}\n")
         if args[:3] == ["image", "inspect", "--format"]:
             # ``{{json .Config.Labels}}`` of each image named.
             return self._done("\n".join(json.dumps(self.labels.get(i)) for i in args[4:]))
@@ -135,6 +153,10 @@ class FakeDocker:
                 and all(self._matches(self.labels.get(image, {}), label) for label in wanted)
             ]
             return self._done("\n".join(refs))
+        if args == ["info", "--format", "{{.NCPU}}"]:
+            if self.info_exit:
+                return self._done("", self.info_exit, "Cannot connect to the Docker daemon")
+            return self._done(f"{self.ncpu}\n")
         if verb == "create":
             if self.refuse_committed_create and any(arg in self.committed for arg in args):
                 return self._done("", 1, "Error response from daemon: no space left on device")
@@ -283,9 +305,15 @@ class Probe:
         return self.result
 
 
+#: A new sandbox's size on the host these tests stand for: the settings' defaults.
+SANDBOX_SETTINGS = {"sandbox_memory_mib": 4096, "sandbox_cpu_millicores": 2000}
+
+
 def _downloads(
     probe: Probe | None = None, namespace: str = NAMESPACE, **kwargs: Any
 ) -> RuntimeDownloads:
+    # Not the environment of whoever runs the tests (see the bounds tests).
+    kwargs.setdefault("sandbox_settings", lambda: SANDBOX_SETTINGS)
     return RuntimeDownloads(
         docker="docker",
         image=IMAGE,
@@ -545,6 +573,184 @@ def test_a_restarted_runner_removes_what_a_stopped_download_left(docker):
     assert not any("-candidate:" in ref for ref in docker.images)
 
 
+def test_package_code_runs_bounded_and_under_the_sandboxes_runtime(docker):
+    """Install scripts are a registry package's code: a sandbox's bounds, not the host's.
+
+    The bounds are the size an admin set for this host's sandboxes, as its next
+    one would be made: here half of a one-CPU host's CPU, which the default
+    two CPUs Docker would refuse there.
+    """
+    docker.ncpu = 1
+    probe = Probe()
+    downloads = _downloads(
+        probe,
+        container_runtime="kata",
+        sandbox_settings=lambda: {"sandbox_memory_mib": 1024, "sandbox_cpu_millicores": 500},
+    )
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    for step in (fetch, scripts):
+        assert step[step.index("--memory") + 1] == "1024m"
+        assert step[step.index("--memory-swap") + 1] == "1024m"
+        assert step[step.index("--cpus") + 1] == "0.5"
+    assert scripts[scripts.index("--runtime") + 1] == "kata"
+    (checked,) = probe.calls
+    assert checked["container_runtime"] == "kata"
+    assert checked["bounds"] == ContainerBounds(memory="1024m", cpus="0.5")
+
+
+@pytest.mark.parametrize(
+    ("ncpu", "info_exit", "cpus"),
+    [(1, 0, "1"), (2, 0, "2"), (64, 0, "2"), (1, 1, "2")],
+    ids=["one-cpu-host", "two-cpu-host", "larger-host", "daemon-cannot-say"],
+)
+def test_package_code_never_asks_docker_for_more_cpus_than_it_has(docker, ncpu, info_exit, cpus):
+    """Docker refuses a ``--cpus`` above the CPUs it counts.
+
+    A sandbox size above them fails that host's sandboxes too, but its
+    downloads still run, on the CPUs it has. A daemon that cannot say how many
+    it has keeps the size as set, and answers for itself at ``create``.
+    """
+    docker.ncpu, docker.info_exit = ncpu, info_exit
+    probe = Probe()
+    downloads = _downloads(probe)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    assert [step[step.index("--cpus") + 1] for step in (fetch, scripts)] == [cpus, cpus]
+    (checked,) = probe.calls
+    assert checked["bounds"] == ContainerBounds(memory="4096m", cpus=cpus)
+
+
+def test_a_sandbox_size_the_host_refuses_fails_the_download_in_its_words(docker):
+    """As a new sandbox of that size is refused, so is the download, before any container."""
+    downloads = _downloads(
+        sandbox_settings=lambda: {"sandbox_memory_mib": 64, "sandbox_cpu_millicores": 2000}
+    )
+    downloads.apply([_target()])
+
+    _run_once(downloads)
+
+    report = _reported(downloads)
+    assert report["state"] == "failed"
+    assert report["error"].startswith("Container memory must be a whole number from 128")
+    assert docker.ran("create") == []
+
+
+def test_with_no_settings_a_download_takes_the_hosts_own_sandbox_size(docker, monkeypatch):
+    """Its environment, as the host's first turns read it before an admin's answer."""
+    monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "2048")
+    monkeypatch.setenv("AGENT_SANDBOX_CPU_MILLICORES", "1500")
+    downloads = _downloads(sandbox_settings=None)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, _scripts, _clean = (call for call in docker.ran("create"))
+    assert fetch[fetch.index("--memory") + 1] == "2048m"
+    assert fetch[fetch.index("--cpus") + 1] == "1.5"
+
+
+def test_the_host_sizes_its_downloads_by_the_settings_its_turns_use(service, monkeypatch):
+    """The host service hands the worker its runner settings, read at each download.
+
+    Its sandboxes take their size from the same settings, so a size an admin
+    changes reaches the next download as it reaches the next new sandbox.
+    """
+    made: dict[str, Any] = {}
+
+    class Recorded(NoRuntimeDownloads):
+        def __init__(self, **kwargs: Any) -> None:
+            made.update(kwargs)
+
+    monkeypatch.setattr(host_service, "RuntimeDownloads", Recorded)
+    events: list[str] = []
+    backend = _qualified_backend(monkeypatch, events)
+    monkeypatch.setattr(host_service, "HostQualification", _qualifications([True], events))
+    monkeypatch.setattr(host_service, "claim_payload", lambda **_k: runner_stop.STOPPING.set())
+
+    host_service.run_forever(
+        base_url="http://control", worker_id="runner-a", backend=backend, host="host-a"
+    )
+
+    assert FakeHeartbeat.last is not None
+    FakeHeartbeat.last.kwargs["on_settings"](
+        {"sandbox_memory_mib": 1024, "sandbox_cpu_millicores": 500}
+    )
+    settings = made["sandbox_settings"]()
+    assert (settings["sandbox_memory_mib"], settings["sandbox_cpu_millicores"]) == (1024, 500)
+
+
+def _runtime_of(step: list[str]) -> str | None:
+    """The ``--runtime`` a ``docker create`` names, or ``None`` for Docker's default."""
+    return step[step.index("--runtime") + 1] if "--runtime" in step else None
+
+
+@pytest.mark.parametrize(
+    ("network", "fetched_under"),
+    [("bridge", "kata"), ("host", None), ("registry-mirror", None)],
+    ids=["default-bridge", "host-network", "named-network"],
+)
+def test_the_fetch_leaves_the_sandboxes_runtime_only_for_a_network_a_host_names(
+    docker, network, fetched_under
+):
+    """A Kata guest has neither the host's network nor Docker's resolver on its own.
+
+    On Docker's default bridge the fetch keeps the sandboxes' runtime: npm's
+    own code still unpacks whatever the registry sent. ``--network host`` is
+    not something a Kata guest can join, and on a network a host made, names
+    resolve only through Docker's 127.0.0.11, which lives in a namespace the
+    guest does not share. There the fetch runs on Docker's default runtime,
+    which it can, as it runs no package code (see below). The scripts keep the
+    sandboxes' runtime on every network.
+    """
+    downloads = _downloads(container_runtime="kata", network=network)
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    assert fetch[fetch.index("--network") + 1] == network
+    assert _runtime_of(fetch) == fetched_under
+    assert _runtime_of(scripts) == "kata"
+    assert _reported(downloads)["state"] == "ready"
+
+
+def test_the_fetch_lets_no_package_script_run(docker):
+    """npm runs a git dependency's ``prepare`` with ``--ignore-scripts`` all the same.
+
+    npm 10, which the image ships, does so twice: as it packs the clone, and in
+    the install it starts there. Both go through npm's script shell, so the
+    fetch names ``/bin/false`` as that shell: a tree that needs such a script
+    fails to download rather than running it with a network. The scripts step,
+    which is for them, keeps npm's own shell.
+    """
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = (call for call in docker.ran("create"))
+    npm = shlex.split(fetch[fetch.index("-c") + 1])
+    assert {"--ignore-scripts", "--script-shell=/bin/false"} <= set(npm)
+    assert "--script-shell" not in scripts[scripts.index("-c") + 1]
+
+
+def test_a_host_on_docker_s_default_runtime_names_none(docker):
+    downloads = _downloads()
+    downloads.apply([_target()])
+
+    assert _run_once(downloads) is not None
+
+    for step in docker.ran("create"):
+        assert "--runtime" not in step
+
+
 def test_a_container_made_from_a_kept_version_is_not_install_work(docker):
     """``docker commit`` keeps a container's labels; the kept version drops this one.
 
@@ -621,6 +827,194 @@ def test_ready_targets_keep_the_short_retry_when_stale_image_removal_times_out(d
     assert downloads._cleanup_due
     assert stale in docker.images
     assert ["rmi", stale] in docker.calls
+
+
+# ── a vendor's release ────────────────────────────────────────────────────
+
+MUSE = "1.4.25-R9361.1"
+
+
+def test_a_vendor_release_is_fetched_at_its_pinned_digest_and_only_asked_its_version(docker):
+    """Meta's file for the image's architecture; nothing of it runs but ``--version``."""
+    docker.scripts_output = f"Muse Code 1.4.25 ({MUSE})\n"
+    probe = Probe()
+    downloads = _downloads(probe)
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    assert _run_once(downloads) is not None
+
+    fetch, scripts, _clean = docker.ran("create")
+    asset = runtime_release("muse", MUSE).asset("amd64")
+    assert fetch[fetch.index("-c") + 1] == runtime_downloads._FETCH_RELEASE
+    # Meta's file is the binary itself: no tarball member to take out of it.
+    assert fetch[-6:] == [
+        f"/opt/runtimes/muse/{MUSE}",
+        asset.url,
+        asset.sha256,
+        "468724056",
+        "muse",
+        "",
+    ]
+    assert scripts[scripts.index("--network") + 1] == "none"
+    assert scripts[scripts.index("-c") + 1] == '"$1/bin/$2" --version'
+    assert scripts[-2:] == [f"/opt/runtimes/muse/{MUSE}", "muse"]
+    (checked,) = probe.calls
+    assert (checked["runtime_id"], checked["version"]) == ("muse", MUSE)
+    assert _reported(downloads, MUSE, "muse")["state"] == "ready"
+
+
+def test_a_tarball_release_names_the_one_member_that_is_the_binary(docker):
+    """Google's file is a tarball: the fetch is told which of its members is ``agy``."""
+    docker.scripts_output = "1.5.25\n"
+    downloads = _downloads()
+    downloads.apply([_target("1.5.25", runtime="antigravity")])
+
+    _run_once(downloads)
+
+    fetch, scripts, _clean = docker.ran("create")
+    asset = runtime_release("antigravity", "1.5.25").asset("amd64")
+    assert fetch[-6:] == [
+        "/opt/runtimes/antigravity/1.5.25",
+        asset.url,
+        asset.sha256,
+        "108905425",
+        "agy",
+        "antigravity",
+    ]
+    assert asset.url.endswith("/releases/download/1.5.25/agy_cli_linux_x64.tar.gz")
+    assert scripts[-2:] == ["/opt/runtimes/antigravity/1.5.25", "agy"]
+    assert _reported(downloads, "1.5.25", "antigravity")["state"] == "ready"
+
+
+def test_the_arm64_image_gets_the_arm64_file(docker):
+    docker.architecture = "arm64"
+    docker.scripts_output = f"Muse Code 1.4.25 ({MUSE})\n"
+    downloads = _downloads()
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    _run_once(downloads)
+
+    fetch = docker.ran("create")[0]
+    asset = runtime_release("muse", MUSE).asset("arm64")
+    assert fetch[-5:-2] == [asset.url, asset.sha256, "415897832"]
+    assert asset.url.endswith("file=muse-aarch64-linux")
+
+
+@pytest.mark.parametrize(
+    ("version", "architecture", "error"),
+    [
+        ("1.4.26-R1.1", "amd64", "muse 1.4.26-R1.1 is not a release the catalog pins"),
+        (MUSE, "s390x", f"muse {MUSE} has no release for s390x"),
+    ],
+)
+def test_a_release_the_catalog_has_no_file_for_is_never_fetched(
+    docker, version, architecture, error
+):
+    docker.architecture = architecture
+    downloads = _downloads()
+    downloads.apply([_target(version, runtime="muse")])
+
+    _run_once(downloads)
+
+    report = _reported(downloads, version, "muse")
+    assert (report["state"], report["error"]) == ("failed", error)
+    assert docker.ran("create") == []
+
+
+def test_a_failed_release_fetch_names_its_publisher(docker):
+    docker.fetch_exit = 1
+    docker.fetch_output = "sha256sum: WARNING: 1 computed checksum did NOT match"
+    downloads = _downloads()
+    downloads.apply([_target(MUSE, runtime="muse")])
+
+    _run_once(downloads)
+
+    error = _reported(downloads, MUSE, "muse")["error"]
+    assert error.startswith(f"could not download muse {MUSE} from Meta: ")
+    assert "did NOT match" in error
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_the_release_becomes_the_binary_only_if_its_digest_matches(tmp_path, matches):
+    """The fetch script itself, with ``curl`` standing in for the network."""
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "curl").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\n'
+        'printf "the release" > "$out"\n'
+    )
+    (fake / "curl").chmod(0o755)
+    digest = hashlib.sha256(b"the release" if matches else b"another file").hexdigest()
+    prefix = tmp_path / "opt" / "muse" / MUSE
+
+    arguments = [str(prefix), "https://example.test/muse", digest, "100", "muse", ""]
+    ran = subprocess.run(
+        ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments],
+        env={"PATH": f"{fake}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    binary = prefix / "bin" / "muse"
+    if matches:
+        assert ran.returncode == 0, ran.stderr
+        assert binary.read_bytes() == b"the release"
+        assert binary.stat().st_mode & 0o777 == 0o755
+        assert sorted(path.name for path in binary.parent.iterdir()) == ["muse"]
+    else:
+        assert ran.returncode != 0
+        assert not binary.exists()
+
+
+def _tarball(path, members: dict[str, bytes]) -> str:
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            archive.addfile(info, io.BytesIO(data))
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("members", "kept"),
+    [
+        ({"antigravity": b"the binary", "README": b"not kept"}, b"the binary"),
+        ({"bin/antigravity": b"elsewhere"}, None),
+    ],
+)
+def test_a_tarball_gives_the_binary_its_named_member_and_nothing_else(tmp_path, members, kept):
+    """Only the member the catalog names, streamed to a name the script chooses."""
+    tarball = tmp_path / "release.tar.gz"
+    digest = _tarball(tarball, members)
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    (fake / "curl").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = --output ] && out=$2; shift; done\n'
+        f'cp "{tarball}" "$out"\n'
+    )
+    (fake / "curl").chmod(0o755)
+    prefix = tmp_path / "opt" / "antigravity" / "1.5.25"
+
+    arguments = [str(prefix), "https://example.test/agy.tar.gz", digest, "100000", "agy"]
+    ran = subprocess.run(
+        ["sh", "-c", runtime_downloads._FETCH_RELEASE, "sh", *arguments, "antigravity"],
+        env={"PATH": f"{fake}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    binary = prefix / "bin" / "agy"
+    if kept is None:
+        assert ran.returncode != 0
+        assert not binary.exists()
+        return
+    assert ran.returncode == 0, ran.stderr
+    assert binary.read_bytes() == kept
+    assert binary.stat().st_mode & 0o777 == 0o755
+    assert sorted(path.name for path in prefix.rglob("*")) == ["agy", "bin"]
 
 
 # ── removing what nothing needs ───────────────────────────────────────────
@@ -804,7 +1198,7 @@ def test_a_version_named_again_waits_a_whole_grace_period_once_dropped(
 
 
 def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
-    """An answer without targets comes from a control plane that does not send them."""
+    """A host that has not heard from the control plane yet keeps every version."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     stale = _held(docker, "2.1.200")
@@ -814,16 +1208,6 @@ def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
 
     downloads.apply([_target()])
     downloads._clean_up()
-    downloads.apply(None)
-    clock.now += runtime_downloads.UNNEEDED_GRACE_S
-    downloads._clean_up()
-    assert stale in docker.images
-    # It still holds what it was asked to; it only stops removing.
-    assert list(downloads._targets) == [("claude-code", "2.1.300")]
-
-    # Removing starts over: the time before is not counted.
-    downloads.apply([_target()])
-    downloads._clean_up()
     assert stale in docker.images
     clock.now += runtime_downloads.UNNEEDED_GRACE_S
     downloads._clean_up()
@@ -831,7 +1215,7 @@ def test_nothing_is_removed_until_an_answer_says_what_to_hold(docker):
 
 
 def test_a_target_this_host_cannot_use_still_keeps_its_version(docker):
-    """A control plane from another release may send more, or another shape."""
+    """An answer may name more versions than this host holds, or a shape it cannot read."""
     clock = Clock()
     downloads = _downloads(clock=clock)
     for version in ("2.1.200", "2.1.298", "2.1.299"):
@@ -857,10 +1241,6 @@ def test_a_menu_too_long_to_report_keeps_every_version_an_answer_names(docker):
     downloads = _downloads()
     downloads.apply([_target(), {"runtime": "claude-code", "version": "2.1.298"}])
     assert downloads.targets() == {("claude-code", "2.1.300"), ("claude-code", "2.1.298")}
-
-    # An answer without targets leaves the ones this host holds.
-    downloads.apply(None)
-    assert downloads.targets() == {("claude-code", "2.1.300")}
 
 
 def test_a_version_docker_will_not_remove_stays_and_the_rest_go(docker):
@@ -1013,11 +1393,9 @@ def test_image_names_are_this_deployments_and_parse_back():
         is None
     )
     assert runtime_images._parse(f"{repository(NAMESPACE)}:<none>", NAMESPACE) is None
-    # What earlier releases kept parses back too; a candidate never does.
+    # A candidate never parses back.
     tag = f"claude-code_2.1.300_{'ab12' * 3}"
-    assert runtime_images._parse(f"{LEGACY}:{tag}", NAMESPACE) is not None
     assert runtime_images._parse(f"{repository(NAMESPACE)}-candidate:{tag}", NAMESPACE) is None
-    assert runtime_images._parse(f"{LEGACY}-candidate:{tag}", NAMESPACE) is None
 
 
 def test_namespaces_that_read_the_same_get_repositories_of_their_own():
@@ -1226,13 +1604,11 @@ def test_a_chat_gone_mid_call_says_so_before_any_image_is_looked_up(downloaded):
 
 
 def test_a_runner_restarting_mid_copy_leaves_the_copy_alone(downloaded):
-    """A version kept by an earlier release carries the install-work label.
+    """A runner restarting while a chat copies the CLI removes its install work.
 
-    Its source container would inherit it, and a runner restarting while a
-    chat copies the CLI removes every container that has it.
+    The source container inherits its labels from the kept version, whose
+    image empties the install-work label, so the copy is not among that work.
     """
-    final = image_ref(NAMESPACE, "claude-code", "2.1.300", BASE)
-    downloaded.labels[downloaded.images[final]][runtime_images.WORK_LABEL] = NAMESPACE
 
     class Manager(FakeManager):
         """Creates the source container through Docker."""
@@ -1354,83 +1730,3 @@ def test_the_activation_refuses_a_tree_root_does_not_own_outright(tmp_path):
     # Owned by the test runner's user and writable by anyone: both refuse it.
     assert "not protected" in result.stderr
     assert not target.exists()
-
-
-# ── what earlier releases kept ────────────────────────────────────────────
-
-
-def _kept_earlier(docker: FakeDocker, ref: str, version: str, namespace: str = NAMESPACE) -> str:
-    """``ref`` is claude-code ``version`` as an earlier release kept it for ``namespace``."""
-    docker.images[ref] = "sha256:" + f"{len(docker.images):064x}"
-    docker.labels[docker.images[ref]] = _kept_labels(version, namespace)
-    return ref
-
-
-def test_a_version_an_earlier_release_kept_is_still_offered_used_and_removed(docker):
-    """Hosts hold versions under the old name, and its label says whose each one is.
-
-    A chat starts on the image discovery returns, and a cleanup removes the
-    ones discovery returns, so neither needs the name to be this release's.
-    """
-    clock = Clock()
-    kept = _kept_earlier(docker, f"{LEGACY}:claude-code_2.1.300_{short_id(BASE)}", "2.1.300")
-    # The neighbour's, under the very same name, is never this deployment's.
-    theirs = _kept_earlier(
-        docker, f"{LEGACY}:claude-code_2.1.299_{short_id(BASE)}", "2.1.299", NEIGHBOUR
-    )
-    downloads = _downloads(clock=clock)
-    downloads.apply([_target()])
-
-    # Offered, and ready for its target without being downloaded again…
-    assert runtime_images.DownloadedVersions("docker", NAMESPACE).versions() == {
-        "claude-code": ["2.1.300"]
-    }
-    assert _run_once(downloads) is None
-    assert _reported(downloads)["state"] == "ready"
-    assert docker.ran("create") == []
-    # …copied into a chat from that very image…
-    manager = FakeManager()
-    runtime_install.ensure_downloaded_runtime(manager, None, "claude-code", "2.1.300")
-    assert manager.runs[0][-1] == kept
-    # …and removed once nothing needs it.
-    downloads.apply([])
-    _cleaned_up(downloads, clock)
-    assert kept not in docker.images
-    assert theirs in docker.images
-
-
-def test_a_new_download_is_kept_under_the_new_name_and_the_old_build_goes(docker):
-    """A new sandbox image downloads its targets again; nothing new goes under the old name."""
-    probe = Probe()
-    old = _kept_earlier(docker, f"{LEGACY}:claude-code_2.1.300_{short_id(OLD_BASE)}", "2.1.300")
-    downloads = _downloads(probe)
-    downloads.apply([_target()])
-
-    assert _run_once(downloads) is not None
-
-    (kept,) = discover("docker", NAMESPACE)
-    assert kept.ref == f"{repository(NAMESPACE)}:claude-code_2.1.300_{short_id(BASE)}"
-    assert not kept.ref.startswith(f"{LEGACY}:")
-    # Its candidate too: the old one is a name neighbours share.
-    (checked,) = probe.calls
-    assert checked["image"].startswith(f"{repository(NAMESPACE)}-candidate:")
-    assert not checked["image"].startswith(f"{LEGACY}-candidate:")
-    assert old not in docker.images
-
-
-def test_a_restarted_runner_removes_its_old_name_candidates_and_no_neighbours(docker):
-    """Earlier releases named candidates for the namespace folded, a name neighbours share.
-
-    Only this deployment's go: a neighbour's may still be under its check.
-    """
-    ours = _kept_earlier(
-        docker, f"{LEGACY}-candidate:claude-code_2.1.300_{short_id(BASE)}", "2.1.300"
-    )
-    theirs = _kept_earlier(
-        docker, f"{LEGACY}-candidate:claude-code_2.1.301_{short_id(BASE)}", "2.1.301", NEIGHBOUR
-    )
-
-    _downloads()._remove_leftovers()
-
-    assert ours not in docker.images
-    assert theirs in docker.images

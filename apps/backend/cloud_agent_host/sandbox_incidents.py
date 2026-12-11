@@ -1,6 +1,6 @@
 """Observe what goes wrong in retained sandboxes, and hold it until it is stored.
 
-Three sources, one outbox (``docs/agents/specs/2026-11-04-sandbox-incidents.md``):
+Three sources, one outbox ("Sandbox incidents" in ``docs/developer/operations.md``):
 
 - **Docker events.** One long-lived subscription to ``/events`` sees each
   container's ``oom`` (the cgroup's OOM killer killed some process in it) and
@@ -66,6 +66,8 @@ logger = get_logger(__name__)
 
 #: Repeats of a kind for one subject within this long become one summary row.
 WINDOW_S = 60.0
+#: How far a journal line's own time may be from the host's and still be used.
+JOURNAL_CLOCK_SLACK_S = 86400.0
 #: Rows one sandbox may send an hour, summaries included; the rest are counted.
 HOURLY_CAP = 60
 #: Rows one sandbox's outbox holds unconfirmed; the oldest go first, counted.
@@ -88,12 +90,17 @@ _HOLDS_SLOT = frozenset({"starting", "live", "restarting"})
 
 BROWSER_JOURNAL = "/run/agent-browser/events.jsonl"
 MCP_SLOTS = "/run/agent-mcp-slots"
-#: The most one drain prints back.
+#: The most one drain prints back of the journals' lines, as it prints them.
 MAX_DRAIN_BYTES = 512 * 1024
+#: What a drain's exec may hold of stdout: its lines, and the paths they are
+#: listed under.
+DRAIN_REPLY_MAX_BYTES = MAX_DRAIN_BYTES + 64 * 1024
 
 #: Run as root in the ``agent`` group inside the sandbox: the journals are
 #: group-readable files in group-traversable directories. Reads the paths
-#: given on stdin from their cursors and prints the newer lines, bounded.
+#: given on stdin from their cursors and prints the newer lines, bounded. A
+#: line is charged what it takes once printed: JSON escapes a character the
+#: sandbox wrote to as many as twelve bytes, so its length alone is no bound.
 DRAIN_SCRIPT = r"""
 import json, sys
 request = json.loads(sys.stdin.read() or "{}")
@@ -114,7 +121,7 @@ for path, cursor in request.get("journals", {}).items():
                 continue
         except (ValueError, TypeError, AttributeError):
             continue
-        budget -= len(line) + 1
+        budget -= len(json.dumps(line)) + 2
         if budget < 0:
             break
         fresh.append(line)
@@ -632,7 +639,18 @@ class SandboxIncidents:
     ) -> None:
         kind = entry.get("kind")
         at = entry.get("ts")
-        observed_at = float(at) if isinstance(at, (int, float)) and at > 0 else self._clock()
+        now = self._clock()
+        # The journal is written inside the sandbox, by programs its user
+        # chose. A time far from the host's is not one the line was written
+        # at: far ahead, it would hold its window open for good and be a row
+        # the control plane cannot store, which holds back the whole beat.
+        observed_at = now
+        if (
+            isinstance(at, (int, float))
+            and not isinstance(at, bool)
+            and abs(at - now) <= JOURNAL_CLOCK_SLACK_S
+        ):
+            observed_at = float(at)
         incident_id = f"journal:{target.container_id[:12]}:{journal[:16]}:{seq}"
         signal = _int(entry.get("signal"))
         exit_code = _int(entry.get("exit_code"))
@@ -682,6 +700,7 @@ def _json(raw: str | bytes | None) -> Any:
 
 
 __all__ = [
+    "DRAIN_REPLY_MAX_BYTES",
     "DRAIN_SCRIPT",
     "IncidentOutbox",
     "SandboxIncidents",

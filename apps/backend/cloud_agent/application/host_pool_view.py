@@ -51,14 +51,13 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
     return AgentRunnerHost(
         host=row["host"],
         active=bool(row["is_active"]),
-        last_worker_id=row.get("last_worker_id"),
         first_seen_at=row["first_seen_at"],
         last_seen_at=last_seen,
         seconds_since_seen=max(0.0, (read_at - last_seen).total_seconds()),
-        # Read with ``.get`` and defaulted, not indexed. A row predating the
-        # pool columns — and any caller that builds one by hand — must render,
-        # because the alternative is that the page an operator uses to fix a
-        # bad host is the page that 500s on it.
+        # Read with ``.get`` and defaulted, not indexed. A row missing a display
+        # field, as one a caller builds by hand can, must still render, because
+        # the alternative is that the page an operator uses to fix a bad host is
+        # the page that 500s on it.
         status=row.get("status") or HOST_ONLINE,
         enrolled=bool(row.get("enrolled")),
         labels=row.get("labels") or {},
@@ -73,9 +72,9 @@ def host_item(row: dict[str, Any], *, now: datetime | None = None) -> AgentRunne
         drain_fence_token=row.get("drain_fence_token"),
         drain_fence_status_before=row.get("drain_fence_status_before"),
         drain_fence_active=bool(row.get("drain_fence_active")),
-        # Unlike the phase-G display fields above, this is a required protocol
-        # generation. The migration backfills it before this API may start;
-        # silently defaulting it would make a partial CAS contract look usable.
+        # Unlike the display fields above, this is a required protocol
+        # generation, NOT NULL in the schema; silently defaulting it would make
+        # a partial CAS contract look usable.
         drain_fence_epoch=row["drain_fence_epoch"],
         removal_pending=row.get("removal_requested_at") is not None,
         removal_moves_out=moving_out,

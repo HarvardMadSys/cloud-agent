@@ -15,8 +15,8 @@ from tests.support.member_loopback import HELPER_IN_PLACE
 from tests.support.owners import launch_connection
 
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE, ChatSandboxSpec
-from cloud_agent_host.member_setup.compat_helper import LAUNCHER
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
 
 _PLACEHOLDER = "agh.payload.signature"
 
@@ -47,7 +47,6 @@ def _context(runtime_id="claude-code", **changes):
         sandbox_id="asbx_group",
         generation=1,
         runtime_id=runtime_id,
-        shared_live=True,
     )
     launch = replace(
         ResidentLaunch(
@@ -85,10 +84,10 @@ def test_github_authentication_is_in_the_members_process_environment(runtime_id)
     assert calls[0]["env"]["GH_PROMPT_DISABLED"] == "1"
     assert "GITHUB_TOKEN" not in context.base_env
     assert inherited == {"GH_TOKEN": "host-account-token", "GITHUB_TOKEN": "host-other-token"}
-    # The owner authors and commits; the agent is named as co-author.
+    # The owner authors and commits; the platform instructions name the agent
+    # as co-author.
     assert calls[0]["env"]["GIT_AUTHOR_NAME"] == "octo"
     assert calls[0]["env"]["GIT_COMMITTER_EMAIL"] == "7+octo@users.noreply.github.com"
-    assert calls[0]["env"]["FREEINFERENCE_GIT_COAUTHOR"].startswith("FreeInference <")
 
 
 def test_without_a_relay_the_placeholder_is_not_presented_to_github(monkeypatch):

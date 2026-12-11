@@ -13,23 +13,21 @@
 #
 # Usage:  deploy.sh [--phase prepare|prepare-database|activate] <sha>
 #
-# With no `--phase` this runs all three in order, which is what every caller
-# before the split invoked.
+# With no `--phase` this runs all three in order.
 #
 # The phases exist because the release design sequences them across two
-# machines (#270): both sides prepare, *then* this side prepares the database
-# and checks the namespace, *then* the runner host publishes its generation,
-# and only then does this side activate. A deployer that can only invoke the
-# whole script cannot express that order — and cannot get it by running the
-# whole script first, which would switch public services ahead of the host.
+# machines (#270): both sides prepare, *then* this side prepares the database,
+# *then* the runner host publishes its generation, and only then does this side
+# activate. A deployer that can only invoke the whole script cannot express that
+# order — and cannot get it by running the whole script first, which would
+# switch public services ahead of the host.
 #
 #   prepare           build or pull the images. Replaces nothing.
-#   prepare-database  start Postgres, check the account namespace, migrate,
-#                     and on a cold machine start the API and MCP relay the
-#                     host's readiness probe needs. Migrations stay
-#                     backwards-compatible with the API that is still running,
-#                     and starting a service nothing is running replaces
-#                     nothing, so this phase too replaces nothing.
+#   prepare-database  start Postgres, migrate, and on a cold machine start
+#                     the API and MCP relay the host's readiness probe needs.
+#                     Migrations stay backwards-compatible with the API that is
+#                     still running, and starting a service nothing is running
+#                     replaces nothing, so this phase too replaces nothing.
 #   activate          the compatibility fence, the stack, the health checks and
 #                     the record of what is deployed.
 #   abandon           stop what this deployment started and never activated, and
@@ -80,7 +78,6 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 SHARED_READY_TIMEOUT="${SHARED_READY_TIMEOUT:-900}"
 DEPLOY_PROTOCOL="shared-live-exact-sha-v4"
 # Candidate recipe capability consumed by downstream deployment orchestration.
-# AGENT_DEPLOY_DRAIN_FENCE_V1
 # AGENT_DEPLOY_DRAIN_FENCE_V2
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -109,9 +106,9 @@ if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
   log "previous: ${PREVIOUS}"
   log "target:   ${SHA}"
 else
-  # This directory was an rsync drop until CD existed, and `git reset --hard`
-  # against a non-checkout silently does nothing useful. Fail rather than deploy
-  # something that is not what the caller asked for.
+  # `git reset --hard` against a directory that is not a checkout silently does
+  # nothing useful. Fail rather than deploy something that is not what the
+  # caller asked for.
   git rev-parse --git-dir >/dev/null 2>&1 \
     || die "${DEPLOY_ROOT} is not the git checkout required by AGENT_DEPLOY_MODE=source"
 
@@ -177,21 +174,6 @@ from_env() {
   printf '%s' "$value"
 }
 
-# Configuration for the removed Gateway sign-in, admission and inference is
-# refused before anything is pulled, migrated or replaced. Compose would drop
-# these from the containers' environment without a word, so the deployment
-# would start as if they were never set; the control plane refuses them too.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_SESSION_REDIRECT_URI \
-  AGENT_WEB_GATEWAY_URL AGENT_WEB_FEATURE_RAG AGENT_GATEWAY_SSH_HOST \
-  GATEWAY_AUTHORIZE_URL GATEWAY_BASE_URL \
-  GATEWAY_GRANT_BASE_PATH GATEWAY_GRANT_BINDING_ID GATEWAY_GRANT_DISPATCH_TOKEN \
-  GATEWAY_ISSUER GATEWAY_JWKS_URL IDENTITY_ALLOWED_REDIRECTS IDENTITY_ISSUER \
-  IDENTITY_JWT_PRIVATE_KEY IDENTITY_JWT_RETIRING_PUBLIC_KEYS \
-  AGENT_ONCALL_DISPATCH_TOKEN AGENT_ONCALL_USER_ID; do
-  [[ -z "$(from_env "$retired")" ]] \
-    || die "remove ${retired} from this deployment's .env: Cloud Agent no longer supports Gateway sign-in or Gateway inference (see docs/developer/upgrade-notes.md#independent-accounts-cutover)"
-done
-
 # The target API uses the same exact generation as the deployment waiter when
 # deciding whether a replica may materialize a new retained group. Export it
 # for every Compose invocation, including a bounded cold-start bootstrap.
@@ -230,9 +212,6 @@ compose() {
   local command=(docker compose -p "${COMPOSE_PROJECT}")
   [ ! -f .env ] || command+=(--env-file .env)
   command+=(-f "${COMPOSE_FILE}")
-  if [[ -n "${AGENT_COMPUTE_DIRECTORY:-$(from_env AGENT_COMPUTE_DIRECTORY)}" ]]; then
-    command+=(-f "$SCRIPT_DIR/docker-compose.compute.yml")
-  fi
   if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
     command+=(-f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}")
   fi
@@ -263,37 +242,11 @@ compose() {
 # daemon, where the next deploy can reuse it.
 export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 
-# A new installation's keys are not this script's business any more: the
-# Compose `keys` service stores, keeps or generates them in the agent-keys
-# volume before anything that needs one starts, and refuses to invent one where
-# data may depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py).
-# A value this deployment's .env still sets is stored there on the next start.
-
-# The value Compose resolves for one variable: this process's environment, then
-# .env with its interpolation applied, so `NAME=${OTHER:-}` reads as empty. An
-# artifact deployment resolved its environment with Compose already.
-resolved_value() {
-  local line resolved
-  if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
-    from_env "$1"
-    return 0
-  fi
-  # Through the same Compose files as every other call, the private override
-  # last, so this reads what the deployment itself would.
-  resolved="$(compose config --environment)" \
-    || die "Compose could not resolve this deployment's configuration"
-  while IFS= read -r line; do
-    if [[ "${line%%=*}" == "$1" ]]; then
-      printf '%s' "${line#*=}"
-      return 0
-    fi
-  done <<< "${resolved}"
-}
-
-# The web app is served at the root of its hostname. A value left from when it
-# could be mounted under a prefix would now be ignored without a word.
-[ -z "$(resolved_value AGENT_WEB_BASE_PATH)" ] \
-  || die "AGENT_WEB_BASE_PATH is set, but mounting the web app under a path prefix was removed; serve it on its own hostname and delete the line from ${DEPLOY_ROOT}/.env"
+# The deployment keys are not this script's business: the Compose `keys`
+# service stores, keeps or generates them in the agent-keys volume before
+# anything that needs one starts, and refuses to invent one where data may
+# depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py). A
+# value this deployment's .env sets is stored there on the next start.
 
 # Ports come from .env when set; these defaults match the compose file.  The
 # control-plane port is needed before the compatibility fence only on a true
@@ -404,13 +357,6 @@ if runs_phase prepare-database; then
   # plain detached `up` returns as soon as the container has started, which can
   # still let Alembic race Postgres initialization on a fresh volume.
   compose up -d --wait --wait-timeout "${HEALTH_TIMEOUT}" postgres
-  # Check the account boundary before the database is migrated, read-only and
-  # on whatever schema it has: a Gateway-era database is refused before
-  # anything changes it, and is left as it was. A refusal here also leaves the
-  # running API and relay intact.
-  log "checking that the Agent database is empty or holds Cloud Agent accounts"
-  compose run --rm --no-deps control-plane \
-    python -m cloud_agent.deployment.identity_namespace --check
   log "migrating deployment database"
   compose run --rm --no-deps migrate
 
@@ -447,10 +393,10 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out rather than looped: `tests/unit/deploy/test_artifact_mode_invariants.py`
-  # and `test_control_plane_deploy.py` pin these two probes by their exact text,
-  # and a fence in this script is worth more as a line somebody can grep for than
-  # as two iterations of a loop.
+  # Spelled out rather than looped: `tests/unit/test_control_plane_deploy.py`
+  # matches these two probes by their exact text in its fake `docker`, and a
+  # fence in this script is worth more as a line somebody can grep for than as
+  # two iterations of a loop.
   local missing=()
   RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
   RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"
@@ -482,7 +428,7 @@ ensure_bootstrap_listeners() {
 }
 
 # The database phase ends with the listeners a cold machine needs, and the
-# probes above therefore run after the identity check exactly as they did when
+# probes above therefore run after the migration exactly as they did when
 # this script was one pass. A second guard rather than a call inside the block:
 # a function defined above `compose build` would put its text before every fence
 # this repository pins by position.

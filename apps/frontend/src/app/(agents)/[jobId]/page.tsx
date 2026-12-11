@@ -8,6 +8,7 @@ import { markConversationRead } from '@/components/features/agents/sidebar/useCo
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
 import { JobDetail } from '@/components/features/agents/JobDetail';
+import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { useAgentJob } from '@/components/features/agents/useAgentJobs';
 
 export default function AgentJobPage() {
@@ -27,17 +28,18 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   useEffect(() => {
     if (!userId || !job || job.id !== jobId || loading || error) return;
     markConversationRead(
-      { key: job.threadId ?? job.id, job, jobIds: [job.id], archived: false, lastActivityAt: null },
+      { key: job.threadId, job, jobIds: [job.id], archived: false, lastActivityAt: null },
       userId,
     );
   }, [job, jobId, loading, error, userId]);
+  useFoldSidebarWhenSandboxStarts(job);
 
   // Keep the conversation visible while fetching its next turn. This also
   // requires keeping the route mounted when submitting a follow-up.
   if (loading && !job) {
     return (
       <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-gray-500 dark:text-gray-400">Loading job…</p>
+        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.loading')}</p>
       </div>
     );
   }
@@ -46,7 +48,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
         <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          Could not load this job
+          {t('jobPage.loadFailed')}
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">{error}</p>
         <button type="button" onClick={reload} className="text-sm underline">
@@ -56,7 +58,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
           href="/"
           className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
         >
-          Back to Agents
+          {t('jobPage.backHome')}
         </Link>
       </div>
     );
@@ -65,15 +67,15 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
   if (!job) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">Job not found</h1>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          It may have been pruned, or the link is stale.
-        </p>
+        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
+          {t('jobPage.notFound')}
+        </h1>
+        <p className="text-sm text-gray-500 dark:text-gray-400">{t('jobPage.notFoundBody')}</p>
         <Link
           href="/"
           className="text-sm font-medium text-crimson dark:text-crimson-light hover:underline"
         >
-          Back to Agents
+          {t('jobPage.backHome')}
         </Link>
       </div>
     );
@@ -95,7 +97,7 @@ function AgentJobContent({ jobId, userId }: { jobId: string; userId?: string }) 
       )}
       <ThreadHistoryButton history={history} />
       <JobDetail
-        key={job.threadId ?? job.id}
+        key={job.threadId}
         job={job}
         userId={userId}
         events={events}

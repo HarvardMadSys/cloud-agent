@@ -25,12 +25,6 @@ from markdown_it import MarkdownIt
 
 from cloud_agent.accounts.mail import SITE_NAME, AccountMail
 
-#: Account states and application states an audience may name. A deleted
-#: account is never mailed (and skipped if deleted after the message was
-#: created), so it is no audience: the preview counts only who receives it.
-ACCOUNT_STATES = ("active", "suspended")
-ADMISSION_STATES = ("not_applied", "pending", "approved", "rejected", "revoked")
-
 _md = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable(["table", "strikethrough"])
 
 #: The ready-made messages, HybridInference's account-wide ones.
@@ -130,8 +124,6 @@ def broadcast_mail(
 
 
 __all__ = [
-    "ACCOUNT_STATES",
-    "ADMISSION_STATES",
     "TEMPLATES",
     "RenderedBroadcast",
     "broadcast_mail",

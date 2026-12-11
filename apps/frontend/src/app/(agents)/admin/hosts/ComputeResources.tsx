@@ -24,6 +24,7 @@ import ConfirmNothingCreated from './ConfirmNothingCreated';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import ServerActions from './ServerActions';
+import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import ComputeServerList, { type ComputeServerGroup } from './ComputeServerList';
 import {
@@ -185,7 +186,7 @@ export default function ComputeResources({
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = setInterval(() => void refresh(), 10_000);
+    const timer = setInterval(() => document.hidden || void refresh(), 10_000);
     return () => {
       mounted.current = false;
       generation.current += 1;
@@ -596,6 +597,12 @@ export default function ComputeResources({
               ))}
           </nav>
           <div hidden={serverTab !== 'overview'} className="space-y-5">
+            <SetupNeedsAttention
+              allocation={currentAllocation}
+              operations={operations}
+              onOperation={receiveOperation}
+              onShowOperation={openOperation}
+            />
             {placementControls(currentAllocation.nodes.flatMap((node) => node.hosts))}
             {currentAllocation.nodes.some((node) => node.hosts.length) &&
               renderHostControls?.(currentAllocation.nodes.flatMap((node) => node.hosts))}
@@ -676,28 +683,11 @@ export default function ComputeResources({
             />
           </div>
           <div hidden={serverTab !== 'activity'}>
-            {visibleOperations.filter(
-              (operation) => operation.allocation_id === currentAllocation.id,
-            ).length === 0 && (
-              <p className="py-6 text-sm text-gray-500 dark:text-gray-400">
-                No operations for this server.
-              </p>
-            )}
-            {visibleOperations
-              .filter((operation) => operation.allocation_id === currentAllocation.id)
-              .map((operation) => (
-                <button
-                  key={operation.id}
-                  type="button"
-                  className="block w-full border-b border-gray-100 py-4 text-left text-sm dark:border-white/5"
-                  onClick={() => openOperation(operation.id)}
-                >
-                  {operation.kind} · {operation.state}
-                  <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                    {operation.message}
-                  </span>
-                </button>
-              ))}
+            <ServerActivity
+              allocationId={currentAllocation.id}
+              operations={visibleOperations}
+              onOpen={openOperation}
+            />
           </div>
         </Panel>
       )}

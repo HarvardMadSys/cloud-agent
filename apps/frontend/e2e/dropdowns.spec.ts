@@ -7,9 +7,7 @@ const tableNames = [
   'agent_job_events',
   'agent_jobs',
   'agent_runner_hosts',
-  'agent_sandbox_snapshots',
   'agent_sandboxes',
-  'agent_snapshot_jobs',
   'agent_thread_messages',
   'agent_thread_sandbox_memberships',
   'agent_threads',
@@ -33,7 +31,6 @@ test.beforeEach(async ({ page, request }) => {
         definitions: [],
         values: {},
         secret_configured: {},
-        bootstrap: [],
         setup: { required: false, groups: [], bootstrap_missing: [] },
       },
     }),
@@ -56,6 +53,9 @@ for (const variant of [
     await page.addInitScript((theme) => localStorage.setItem('agents.theme', theme), variant.theme);
     await page.route('**/api/admin/agent/database-tools', (route) =>
       route.fulfill({ json: { enabled: false, available: false, url: null } }),
+    );
+    await page.route('**/api/admin/agent/database-backup', (route) =>
+      route.fulfill({ json: { enabled: false, available: true } }),
     );
     await page.route('**/api/admin/agent/database/tables', (route) =>
       route.fulfill({

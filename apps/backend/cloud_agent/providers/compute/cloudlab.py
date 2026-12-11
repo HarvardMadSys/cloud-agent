@@ -21,6 +21,7 @@ from xml.etree import ElementTree
 import httpx
 from pydantic import Field, ValidationError, field_validator, model_validator
 
+from cloud_agent.domain.cloudlab import MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import normalize_user_public_key
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.ports.external.compute_provider import (
@@ -39,6 +40,7 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
     UnsupportedCapability,
 )
+from cloud_agent.providers.compute.cloudlab_errors import token_rejection, token_user_gone
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -62,7 +64,7 @@ class CloudLabConfig(ComputeValue):
     # Empty preserves the profile's hardware choice for existing allocations.
     node_types: list[
         Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]{1,32}$")]
-    ] = Field(default_factory=list, max_length=20)
+    ] = Field(default_factory=list, max_length=MAX_CLOUDLAB_NODE_TYPES)
     node_type_binding: str = Field(
         default="phystype", min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
     )
@@ -71,10 +73,8 @@ class CloudLabConfig(ComputeValue):
     ssh_public_key: str | None = Field(default=None, max_length=8192)
     ssh_credential_ref: str | None = None
     ssh_known_hosts_ref: str | None = None
-    # "known_hosts": every node key must already be in the administrator's
-    # verified list. The registry also uses this old, rollback-readable value
-    # with a reserved reference for explicitly unchecked CloudLab SSH.
-    # "registration" pins the key supplied by the node's first-boot script.
+    # "known_hosts" requires every node key in the administrator's verified
+    # list; "registration" pins the key supplied by the node's first-boot script.
     host_key_source: Literal["known_hosts", "registration"] = "known_hosts"
 
     @model_validator(mode="after")
@@ -99,8 +99,8 @@ class CloudLabConfig(ComputeValue):
         return str(UUID(value)) if value else None
 
 
-#: The largest Portal API body this adapter keeps — the ceiling it always had,
-#: now applied while the body arrives instead of after all of it has.
+#: The largest Portal API body this adapter keeps, enforced while the body
+#: arrives.
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 #: An error body is read only for its short ``error`` diagnostic.
 _MAX_ERROR_BYTES = 16 * 1024
@@ -234,14 +234,16 @@ def _rejected_request_code(status: int, text: str) -> str:
 def _error_reason_code(response: httpx.Response) -> str:
     """Map bounded provider text to a stable reason code; never return that text."""
     status = response.status_code
-    if status in {401, 403}:
-        return "authorization_denied"
-    if status == 404:
-        return "resource_not_found"
     try:
         body = response.json()
     except (ValueError, UnicodeError):
         body = None
+    if status == 401 and isinstance(body, dict) and token_user_gone(_error_text_parts(body)):
+        return "account_not_found"
+    if status in {401, 403}:
+        return "authorization_denied"
+    if status == 404:
+        return "resource_not_found"
     if isinstance(body, dict):
         code = body.get("code")
         if isinstance(code, str) and code in {
@@ -428,6 +430,23 @@ def _diagnostic_context(
     return context
 
 
+def _attempt_name(
+    name: str, node_types: list[str], node_type: str | None, skipped: tuple[str, ...]
+) -> str:
+    """The experiment name for one submission of an acquisition.
+
+    An acquisition that moves on from an experiment CloudLab could not place
+    submits the next type seconds after deleting it, and CloudLab may still
+    hold the deleted experiment's name while it tears it down. So once a type
+    was skipped, each submission is named after its type's place in the list:
+    a type is tried again only an hour after its experiment was deleted. The
+    first submission keeps the plain name, within CloudLab's 16 characters.
+    """
+    if not skipped or node_type is None or node_type not in node_types:
+        return name
+    return f"{name[:13].rstrip('-')}-{node_types.index(node_type):02d}"
+
+
 def _acquire_payload(
     config: CloudLabConfig, request: AcquireRequest, *, name: str
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -608,7 +627,9 @@ class CloudLabProvider(ComputeProvider):
         if status in {401, 403}:
             raise ProviderError(
                 "credential_invalid" if status == 401 else "permission_denied",
-                "CloudLab denied access",
+                token_rejection(diagnostics.get("provider_reason_code"))
+                if status == 401
+                else "CloudLab denied access",
                 diagnostics=diagnostics,
             )
         if status == 404:
@@ -666,11 +687,13 @@ class CloudLabProvider(ComputeProvider):
             timeout=_STEP_TIMEOUT_S,
         ) as streamed:
             status = streamed.status_code
+            # A 401 is read only to tell a removed user from a bad token; its
+            # text is matched against a fixed pattern and never kept.
             limit = (
                 _MAX_RESPONSE_BYTES
                 if status < 300
                 else _MAX_ERROR_BYTES
-                if status in {400, 422, 429} or status >= 500
+                if status in {400, 401, 422, 429} or status >= 500
                 else 0
             )
             body = bytearray()
@@ -810,6 +833,41 @@ class CloudLabProvider(ComputeProvider):
             ),
         )
 
+    def _candidates(
+        self, config: CloudLabConfig, skip: tuple[str, ...], context: dict[str, Any]
+    ) -> list[str | None]:
+        """The node types to submit, most preferred first.
+
+        Whether a type has a node free for the experiment's whole duration is
+        known only once CloudLab places the experiment: one whose free nodes
+        other projects have reserved is accepted, then failed within a minute.
+        Its reservation search cannot tell beforehand, since a project whose
+        reservations need approval gets no slot before the next business
+        morning. So the preferences go in order, less the types this
+        acquisition was refused (``skip``). An explicit node type binding wins
+        over them and is never replaced; None submits the profile's own
+        hardware choice unchanged.
+        """
+        explicit_type = config.bindings.get(config.node_type_binding)
+        pinned = explicit_type is not None and (
+            not isinstance(explicit_type, str) or bool(explicit_type.strip())
+        )
+        if pinned or not config.node_types:
+            return [None]
+        candidates: list[str | None] = [
+            node_type for node_type in config.node_types if node_type not in skip
+        ]
+        if not candidates:
+            raise ProviderError(
+                "capacity_unavailable",
+                "CloudLab could not place any preferred node type in the last hour.",
+                retryable=True,
+                diagnostics=self._network_diagnostics(
+                    "POST", "/experiments/", context, "preferred_types_refused"
+                ),
+            )
+        return candidates
+
     async def acquire(self, request: AcquireRequest, intent: OperationIntent) -> ProviderReceipt:
         """Execute the persisted acquisition intent and return its acknowledgement."""
         validated = self.validate_config(request.mode, request.config)
@@ -830,14 +888,8 @@ class CloudLabProvider(ComputeProvider):
             operation_id=intent.operation_id,
             allocation_id=intent.allocation_id,
         )
+        candidates = self._candidates(config, request.skip_node_types, context)
         await self._require_profile(config, diagnostic_context=context)
-        explicit_type = config.bindings.get(config.node_type_binding)
-        pinned = explicit_type is not None and (
-            not isinstance(explicit_type, str) or bool(explicit_type.strip())
-        )
-        candidates: list[str | None] = list(config.node_types) if not pinned else []
-        if not candidates:
-            candidates = [None]
         for index, node_type in enumerate(candidates):
             selected_bindings = dict(config.bindings)
             response: httpx.Response | None = None
@@ -847,6 +899,9 @@ class CloudLabProvider(ComputeProvider):
                 payload["bindings"] = _wire_bindings(
                     {**bindings, config.node_type_binding: node_type}
                 )
+            payload["name"] = attempt_name = _attempt_name(
+                name, config.node_types, node_type, request.skip_node_types
+            )
             try:
                 response = await self._request(
                     "POST",
@@ -895,15 +950,13 @@ class CloudLabProvider(ComputeProvider):
                     else {}
                 )
                 return ProviderReceipt(outcome="unknown", diagnostics=diagnostics)
-            ref = ResourceRef(
-                external_id=external_id,
-                config={
-                    **validated,
-                    "bindings": selected_bindings,
-                    "name": name,
-                    "external_id": external_id,
-                },
-            )
+            ref_config = {
+                **validated,
+                "bindings": selected_bindings,
+                "name": attempt_name,
+                "external_id": external_id,
+            }
+            ref = ResourceRef(external_id=external_id, config=ref_config)
             # Save the immutable resource ID and selected type immediately,
             # even if its subsequent status request fails.
             return ProviderReceipt(

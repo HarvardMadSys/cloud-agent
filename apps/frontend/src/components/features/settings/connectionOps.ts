@@ -8,7 +8,7 @@
  * started or was still running while it ran. Otherwise nothing is applied,
  * and once the last of them settles the page re-reads what the server holds.
  */
-export interface OperationTicket {
+interface OperationTicket {
   id: string;
   epoch: number;
 }

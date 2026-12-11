@@ -3,37 +3,24 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
-import type { AgentJobFileApi, AgentJobFileEntryApi } from '@/lib/api/agents';
+import type { AgentJobFileEntryApi } from '@/lib/api/agents';
 
-import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from '../useAgentJobs';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
-import { LargeFilePreview } from './WorkspaceImage';
+import {
+  FileView,
+  PaneMessage,
+  statusClass,
+  type FileStatus,
+  type MarkdownView,
+} from './WorkspaceFileView';
 import { deletedWorkspacePaths } from './workspaceGitMetadata';
-
-/** Rows rendered at once; the API already caps a preview at 512 KB. */
-const MAX_PREVIEW_LINES = 4000;
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
 
 type SidebarMode = 'files' | 'changes';
-
-type FileStatus = 'added' | 'modified' | 'deleted';
-
-function statusClass(status?: FileStatus | null): string {
-  if (status === 'added') return 'text-emerald-600 dark:text-emerald-400';
-  if (status === 'deleted') return 'text-red-500 dark:text-red-400';
-  return 'text-amber-600 dark:text-amber-400';
-}
-
-function formatFileSize(size?: number | null): string {
-  if (size === undefined || size === null) return '';
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 function basename(path: string): string {
   return path.split('/').filter(Boolean).pop() ?? path;
@@ -274,23 +261,23 @@ function TreeLevel({
   }
   if (!state?.entries) {
     return state?.loading ? (
-      <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
-        Loading…
+      <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
+        {t('common.loading')}
       </p>
     ) : null;
   }
   // The host leaves out entries past its limit and names that are not UTF-8,
   // and says so; without this a partial folder reads as the whole of it.
   const incomplete = state.truncated ? (
-    <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
+    <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
       {t('workspaceFiles.listingIncomplete')}
     </p>
   ) : null;
   if (state.entries.length === 0) {
     return (
       incomplete ?? (
-        <p style={indent} className="py-1 pr-2 text-[11px] text-gray-400 dark:text-gray-500">
-          Empty
+        <p style={indent} className="py-1 pr-2 text-[11px] text-muted">
+          {t('workspaceFiles.empty')}
         </p>
       )
     );
@@ -352,6 +339,7 @@ function ChangedList({
   selected: string | null;
   onOpen: (path: string) => void;
 }) {
+  const t = useT();
   const details = job.diffFileDetails ?? [];
   const rows = job.diffFiles.map((path) => ({
     path,
@@ -359,11 +347,7 @@ function ChangedList({
   }));
 
   if (rows.length === 0) {
-    return (
-      <p className="px-3 py-4 text-[11px] text-gray-400 dark:text-gray-500">
-        This run changed no files.
-      </p>
-    );
+    return <p className="px-3 py-4 text-[11px] text-muted">{t('workspaceFiles.noChanges')}</p>;
   }
 
   return (
@@ -404,152 +388,6 @@ function ChangedList({
   );
 }
 
-/** One line of tokens; plain runs stay bare text so lines read as one string. */
-function TokenLine({ tokens }: { tokens: CodeToken[] }) {
-  return (
-    <>
-      {tokens.map((token, index) =>
-        token.kind === 'plain' ? (
-          token.text
-        ) : (
-          <span key={index} className={TOKEN_CLASS[token.kind]}>
-            {token.text}
-          </span>
-        ),
-      )}
-    </>
-  );
-}
-
-function CodeView({ path, content }: { path: string; content: string }) {
-  const lines = useMemo(
-    () =>
-      highlightCode(content, path).map((tokens) => ({
-        tokens,
-        // A token too long to fit (a URL, a hash) has to break mid-token, or
-        // the browser breaks at the indent instead and leaves the row visibly
-        // empty. Ordinary lines keep wrapping on word boundaries.
-        breakAnywhere: /\S{60,}/.test(tokens.map((token) => token.text).join('')),
-      })),
-    [content, path],
-  );
-  const shown = lines.slice(0, MAX_PREVIEW_LINES);
-
-  return (
-    <div className="py-2 font-mono text-[12px] leading-[1.7]">
-      {shown.map(({ tokens, breakAnywhere }, index) => (
-        // The line number *is* the identity here, so the index is a valid key.
-        <div key={index} className="flex hover:bg-gray-50 dark:hover:bg-white/5">
-          <span
-            aria-hidden="true"
-            className="w-12 shrink-0 select-none pr-4 text-right text-gray-300 dark:text-gray-600"
-          >
-            {index + 1}
-          </span>
-          {/* Wrapped continuations hang under the line, as an editor would. */}
-          <span
-            className={`min-w-0 flex-1 whitespace-pre-wrap pl-6 pr-4 -indent-6 text-gray-700 dark:text-gray-300 ${
-              breakAnywhere ? 'break-all' : 'break-words'
-            }`}
-          >
-            {tokens.length ? <TokenLine tokens={tokens} /> : ' '}
-          </span>
-        </div>
-      ))}
-      {lines.length > shown.length ? (
-        <p className="px-4 py-3 text-[11px] text-gray-400 dark:text-gray-500">
-          Preview limited to the first {MAX_PREVIEW_LINES.toLocaleString()} lines.
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function PaneMessage({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex h-full items-center justify-center px-6 py-16 text-center text-sm text-gray-400 dark:text-gray-500">
-      {children}
-    </div>
-  );
-}
-
-const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-
-/** Keep authorized bytes local to this pane, and release them on navigation. */
-function useFileAssets(file: AgentJobFileApi | null) {
-  const [assets, setAssets] = useState<{
-    file: AgentJobFileApi;
-    download: string;
-    preview: string | null;
-  } | null>(null);
-
-  useEffect(() => {
-    if (
-      !file ||
-      file.truncated ||
-      file.status === 'deleted' ||
-      typeof URL.createObjectURL !== 'function'
-    ) {
-      setAssets(null);
-      return;
-    }
-    let body: BlobPart;
-    if (file.content_base64 != null) {
-      try {
-        body = Uint8Array.from(atob(file.content_base64), (char) => char.charCodeAt(0));
-      } catch {
-        setAssets(null);
-        return;
-      }
-    } else if (!file.binary && file.content != null) {
-      body = file.content;
-    } else {
-      setAssets(null);
-      return;
-    }
-    // Downloads deliberately carry no active document media type: an HTML
-    // or SVG file is useful to save, but must not execute in this UI's origin.
-    const download = URL.createObjectURL(new Blob([body], { type: 'application/octet-stream' }));
-    const preview =
-      file.content_base64 != null && file.media_type && PREVIEW_IMAGE_TYPES.has(file.media_type)
-        ? URL.createObjectURL(new Blob([body], { type: file.media_type }))
-        : null;
-    setAssets({ file, download, preview });
-    return () => {
-      URL.revokeObjectURL(download);
-      if (preview) URL.revokeObjectURL(preview);
-    };
-  }, [file]);
-
-  return assets?.file === file ? assets : null;
-}
-
-function ImagePreview({ path, url }: { path: string; url: string }) {
-  const t = useT();
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <PaneMessage>{t('workspaceFiles.imageFailed')}</PaneMessage>
-  ) : (
-    <div className="flex min-h-0 items-center justify-center p-4">
-      {/* The source is a bounded authorized Blob, not a remote image to optimize. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={url}
-        alt={t('workspaceFiles.previewAlt', { name: basename(path) })}
-        onError={() => setFailed(true)}
-        className="max-h-[28rem] max-w-full rounded object-contain"
-      />
-    </div>
-  );
-}
-
-/**
- * Two-pane workspace browser: a lazily expanded tree beside a file viewer.
- *
- * Read-only: the workspace write endpoint exists, but changing a run's files
- * by hand belongs in the conversation, not in this pane. Every successful
- * response comes from the retained container's current workspace.
- */
 /** How long a run of diff additions must go quiet before the tree reloads. */
 const DIFF_SETTLE_MS = 1500;
 
@@ -576,17 +414,27 @@ export function useSettledCount(value: number, delayMs: number = DIFF_SETTLE_MS)
   return settled;
 }
 
+/**
+ * Two-pane workspace browser: a lazily expanded tree beside a file viewer.
+ *
+ * Read-only: the workspace write endpoint exists, but changing a run's files
+ * by hand belongs in the conversation, not in this pane. Every successful
+ * response comes from the retained container's current workspace.
+ */
 export function WorkspaceFiles({
   job,
   active,
   requestedPath,
   requestToken,
+  fill = false,
 }: {
   job: Pick<AgentJob, 'id' | 'state' | 'diffFiles' | 'diffFileDetails' | 'workspaceGitChanges'>;
   active: boolean;
   requestedPath?: string | null;
   /** Increment to reopen the same path after a new conversation action. */
   requestToken?: number;
+  /** Take the panel's whole height, as in a full-screen workspace, not a fixed one. */
+  fill?: boolean;
 }) {
   const t = useT();
   const settledDiffCount = useSettledCount(job.diffFiles.length);
@@ -615,7 +463,6 @@ export function WorkspaceFiles({
     [job.diffFileDetails, job.workspaceGitChanges],
   );
   const selectedDeleted = Boolean(fileMissing && selected && deletedPaths.has(selected));
-  const assets = useFileAssets(file?.kind === 'file' ? file : null);
   const processedRequest = useRef<{
     jobId: string;
     path: string;
@@ -643,6 +490,7 @@ export function WorkspaceFiles({
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [paneWidth, setPaneWidth] = useState(0);
   const [mode, setMode] = useState<SidebarMode>('files');
+  const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const listId = useId();
   const [pathInput, setPathInput] = useState('');
   const [copying, setCopying] = useState(false);
@@ -704,6 +552,14 @@ export function WorkspaceFiles({
     openFile(path);
   }
 
+  // A typed path, or a link in a document: either may name a folder, which
+  // only the tree can show.
+  function openPath(path: string) {
+    setSidebarOpen(true);
+    setMode('files');
+    chooseFile(path);
+  }
+
   function returnToList() {
     returnPath.current = selected;
     focusList.current = true;
@@ -756,23 +612,23 @@ export function WorkspaceFiles({
   }, []);
 
   const sourceLabel = directories[directoryPath ?? '']?.error
-    ? 'Unavailable'
+    ? t('workspaceFiles.unavailable')
     : (file?.source ?? source) === 'workspace'
       ? null
-      : 'Loading…';
+      : t('common.loading');
 
   return (
     <section
       ref={attachPane}
-      aria-label="Workspace files"
-      className="flex h-[36rem] max-h-[calc(100vh-11rem)] flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900"
+      aria-label={t('workspaceFiles.region')}
+      className={`flex ${fill ? 'h-full' : 'h-[36rem] max-h-[calc(100vh-11rem)]'} flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900`}
     >
       <div className="flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-surface-muted px-2.5 py-2">
         {narrow && selected ? (
           <button
             type="button"
             onClick={returnToList}
-            aria-label="Back to file list"
+            aria-label={t('workspaceFiles.backToList')}
             className="ui-button ui-button-ghost shrink-0 px-2 text-xs"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4">
@@ -784,13 +640,13 @@ export function WorkspaceFiles({
                 strokeLinejoin="round"
               />
             </svg>
-            Back
+            {t('workspaceFiles.back')}
           </button>
         ) : (
           <button
             type="button"
             onClick={() => setSidebarOpen((open) => !open)}
-            aria-label={showTree ? 'Hide file tree' : 'Show file tree'}
+            aria-label={t(showTree ? 'workspaceFiles.hideTree' : 'workspaceFiles.showTree')}
             aria-pressed={showTree}
             className={`ui-icon-button ui-button-ghost shrink-0 ${showTree ? 'bg-surface-hover text-foreground' : ''}`}
           >
@@ -819,11 +675,11 @@ export function WorkspaceFiles({
             ) : null}
           </span>
         ) : (
-          <span className="text-[13px] text-gray-500 dark:text-gray-400">Files</span>
+          <span className="text-[13px] text-gray-500 dark:text-gray-400">{t('jobPage.files')}</span>
         )}
 
         {sourceLabel ? (
-          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px] text-gray-400 dark:text-gray-500 ring-1 ring-gray-200 dark:ring-white/10">
+          <span className="ml-auto shrink-0 rounded bg-white dark:bg-gray-900 px-2 py-0.5 text-[11px] text-muted ring-1 ring-gray-200 dark:ring-white/10">
             {sourceLabel}
           </span>
         ) : null}
@@ -843,9 +699,7 @@ export function WorkspaceFiles({
         onSubmit={(event) => {
           event.preventDefault();
           if (!pathInput || !active) return;
-          setSidebarOpen(true);
-          setMode('files');
-          chooseFile(pathInput);
+          openPath(pathInput);
         }}
         className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-2 dark:border-white/10"
       >
@@ -858,7 +712,7 @@ export function WorkspaceFiles({
           maxLength={4096}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-white/10 dark:text-gray-100 dark:placeholder:text-gray-500"
+          className="min-w-0 flex-1 rounded-md border border-gray-200 bg-transparent px-2 py-1.5 font-mono text-xs text-gray-800 placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-white/10 dark:text-gray-100"
         />
         <button
           type="submit"
@@ -887,15 +741,10 @@ export function WorkspaceFiles({
             <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 text-[12px]">
               <div
                 role="tablist"
-                aria-label="File list"
+                aria-label={t('workspaceFiles.fileList')}
                 className="flex min-w-0 items-center gap-1"
               >
-                {(
-                  [
-                    ['files', 'Files'],
-                    ['changes', 'Changes'],
-                  ] as Array<[SidebarMode, string]>
-                ).map(([key, label]) => (
+                {(['files', 'changes'] as SidebarMode[]).map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -926,11 +775,9 @@ export function WorkspaceFiles({
                     }}
                     className="ui-tab min-h-10 px-2 font-medium"
                   >
-                    {label}
+                    {t(key === 'files' ? 'jobPage.files' : 'jobPage.changes')}
                     {key === 'changes' && job.diffFiles.length ? (
-                      <span className="ml-1 text-[10px] text-gray-400 dark:text-gray-500">
-                        {job.diffFiles.length}
-                      </span>
+                      <span className="ml-1 text-[10px] text-muted">{job.diffFiles.length}</span>
                     ) : null}
                   </button>
                 ))}
@@ -938,7 +785,7 @@ export function WorkspaceFiles({
               <button
                 type="button"
                 onClick={reload}
-                aria-label="Refresh files"
+                aria-label={t('workspaceFiles.refresh')}
                 className="ui-icon-button ui-button-ghost ml-auto"
               >
                 <svg
@@ -1011,7 +858,11 @@ export function WorkspaceFiles({
         <div
           ref={previewRef}
           role="region"
-          aria-label={selected ? `Preview of ${selected}` : 'File preview'}
+          aria-label={
+            selected
+              ? t('workspaceFiles.previewAlt', { name: selected })
+              : t('workspaceFiles.filePreview')
+          }
           aria-busy={fileLoading}
           tabIndex={selected ? 0 : -1}
           onKeyDown={(event) => {
@@ -1024,9 +875,9 @@ export function WorkspaceFiles({
           className={`ui-focus-ring min-w-0 flex-1 overflow-auto bg-surface -outline-offset-2 ${showTree && narrow ? 'hidden' : ''}`}
         >
           {fileLoading ? (
-            <PaneMessage>Loading file…</PaneMessage>
+            <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>
           ) : fileError && selectedDeleted ? (
-            <PaneMessage>This file was deleted by the run.</PaneMessage>
+            <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
           ) : fileError ? (
             <PaneMessage>
               <span className="flex flex-col items-center gap-3">
@@ -1059,59 +910,23 @@ export function WorkspaceFiles({
                   </button>
                 </span>
               ) : (
-                'Select a file to preview it here.'
+                t('workspaceFiles.selectFile')
               )}
             </PaneMessage>
           ) : file.kind === 'symlink' ? (
-            <PaneMessage>Symlinks are not previewed.</PaneMessage>
+            <PaneMessage>{t('workspaceFiles.symlink')}</PaneMessage>
           ) : file.status === 'deleted' ? (
-            <PaneMessage>This file was deleted by the run.</PaneMessage>
+            <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
           ) : (
-            <>
-              <div className="flex items-center gap-2 border-b border-gray-100 dark:border-white/5 px-4 py-1.5 text-[11px] text-gray-400 dark:text-gray-500">
-                <span>{formatFileSize(file.size)}</span>
-                {file.status ? (
-                  <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>
-                ) : null}
-                {file.truncated ? <span>Preview truncated</span> : null}
-                {!file.binary && !file.truncated && file.content !== null ? (
-                  <button
-                    type="button"
-                    disabled={copying}
-                    onClick={() => void copy(file.content!, 'contents')}
-                    className="ml-auto rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
-                  >
-                    {t('workspaceFiles.copyContents')}
-                  </button>
-                ) : null}
-                {assets?.download ? (
-                  <a
-                    href={assets.download}
-                    download={basename(file.path)}
-                    className="ml-auto rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:text-gray-300 dark:hover:bg-white/10"
-                  >
-                    {t('workspaceFiles.download')}
-                  </a>
-                ) : null}
-              </div>
-              {file.truncated && file.content == null ? (
-                <LargeFilePreview
-                  jobId={job.id}
-                  path={file.path}
-                  fallback={<PaneMessage>{t('workspaceFiles.tooLarge')}</PaneMessage>}
-                />
-              ) : assets?.preview ? (
-                <ImagePreview key={assets.preview} path={file.path} url={assets.preview} />
-              ) : file.binary ? (
-                <PaneMessage>
-                  {assets?.download
-                    ? t('workspaceFiles.binaryPreview')
-                    : t('workspaceFiles.binaryMissing')}
-                </PaneMessage>
-              ) : (
-                <CodeView path={file.path} content={file.content ?? ''} />
-              )}
-            </>
+            <FileView
+              jobId={job.id}
+              file={file}
+              copying={copying}
+              markdownView={markdownView}
+              onMarkdownView={setMarkdownView}
+              onCopy={(contents) => void copy(contents, 'contents')}
+              onOpenFile={openPath}
+            />
           )}
         </div>
       </div>

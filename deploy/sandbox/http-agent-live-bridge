@@ -8,13 +8,18 @@ inside the member's process group and translates it to fenced JSON lines.
 
 The password is generated in memory, never persisted or placed in argv.  The
 server binds loopback only, and this bridge is run under the member-specific
-UID/tmpfs slot.  stdout is protocol-only; child diagnostics go to stderr.
+UID/tmpfs slot.  Other members share that loopback, so no connection carries
+the password until the kernel's socket table shows that this UID owns both the
+listener it will reach and, once connected, its far end.  stdout is
+protocol-only; child diagnostics go to stderr.
 """
 
 from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
+import ipaddress
 import json
 import os
 import re
@@ -28,7 +33,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, NamedTuple
 
 _RUNTIMES = {
     "opencode": {
@@ -50,6 +55,10 @@ _RUNTIMES = {
 
 class BridgeError(RuntimeError):
     """A local protocol or server error that must fail closed."""
+
+
+class ForeignSocket(BridgeError):
+    """A socket of another UID could receive what the bridge sends its server."""
 
 
 def _is_platform_user(message: Any) -> bool:
@@ -310,6 +319,181 @@ class ContextUnavailable(Exception):
     """The context read found nothing it may report."""
 
 
+# -- Who receives the server password -------------------------------------------
+#
+# Members of one sandbox group are distinct UIDs in one network namespace, and
+# the server's port is in its argv, which any of them can read. Nothing holds
+# the port before the server binds it, so another member can listen there
+# first. Or it can bind the port without listening (when both sockets set
+# SO_REUSEADDR, as listeners commonly do, both binds succeed) and complete a
+# TCP simultaneous open with one of the bridge's later connections, whose
+# source port the kernel picks predictably enough to aim at. Either way it
+# would read the Authorization header. The kernel's socket table names the
+# owner of each socket, so every connection is checked twice before it carries
+# a byte: before connecting, no UID but this one may listen where it will
+# arrive; once connected, its far end must be this UID's. The second check
+# alone decides who reads the request; the first refuses a foreign listener
+# outright, before any connection, and tells startup "not listening yet" from
+# "taken". Both run for every connection, not only until the server first
+# answers: a socket bound before the server listened can attempt a
+# simultaneous open at any time, and reading the table costs little next to
+# the request.
+
+#: This network namespace's socket tables. A kernel without IPv6 has no
+#: ``tcp6``, and then no IPv6 socket either.
+PROC_NET_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
+#: TCP states as the tables print them (the kernel's ``tcp_states.h``).
+TCP_TIME_WAIT = 0x06
+TCP_LISTEN = 0x0A
+#: Where a listener can receive a connection to 127.0.0.1, as
+#: ``parse_tcp_sockets`` reads a local address (a v4-mapped IPv6 address as
+#: IPv4): that address, the IPv4 wildcard, and the IPv6 wildcard unless the
+#: socket is v6-only, which the table does not say. ``::1`` cannot receive
+#: IPv4; a listener there is held to the same rule anyway.
+LOOPBACK_LISTEN_ADDRESSES = frozenset({"127.0.0.1", "0.0.0.0", "::", "::1"})
+
+
+class TcpSocket(NamedTuple):
+    """One row of a socket table: both ends, the state and the owner."""
+
+    local: tuple[str, int]
+    remote: tuple[str, int]
+    state: int
+    uid: int
+    inode: int
+
+
+def _table_address(field: str) -> tuple[str, int]:
+    """Decode one ``ADDRESS:PORT`` field of /proc/net/tcp or /proc/net/tcp6.
+
+    The kernel prints an address as 32-bit words, each the integer that its
+    four network-order bytes make in this machine's byte order (``%08X`` of a
+    ``__be32``), so 127.0.0.1 reads ``0100007F`` on a little-endian machine.
+    The port is plain hexadecimal. A v4-mapped IPv6 address is returned as
+    the IPv4 address it stands for.
+    """
+    address, port = field.split(":")
+    if len(address) not in (8, 32):
+        raise ValueError(f"unexpected socket address {field!r}")
+    packed = b"".join(
+        int(address[i : i + 8], 16).to_bytes(4, sys.byteorder) for i in range(0, len(address), 8)
+    )
+    ip = ipaddress.ip_address(packed)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip), int(port, 16)
+
+
+def parse_tcp_sockets(text: str, port: int) -> list[TcpSocket]:
+    """The rows of one socket table whose local port is ``port``."""
+    sockets = []
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if not fields:
+            continue
+        if len(fields) < 10:
+            raise ValueError(f"unexpected socket table row {line!r}")
+        if int(fields[1].rpartition(":")[2], 16) != port:
+            continue
+        sockets.append(
+            TcpSocket(
+                local=_table_address(fields[1]),
+                remote=_table_address(fields[2]),
+                state=int(fields[3], 16),
+                uid=int(fields[7]),
+                inode=int(fields[9]),
+            )
+        )
+    return sockets
+
+
+def tcp_sockets(port: int) -> list[TcpSocket]:
+    """Every TCP socket in this network namespace whose local port is ``port``."""
+    sockets = []
+    for path in PROC_NET_TCP:
+        try:
+            with open(path, encoding="ascii") as table:
+                sockets.extend(parse_tcp_sockets(table.read(), port))
+        except FileNotFoundError:
+            if path.endswith("6"):
+                continue
+            raise BridgeError(f"cannot read {path}") from None
+        except (OSError, ValueError) as exc:
+            raise BridgeError(f"cannot read {path}: {exc}") from exc
+    return sockets
+
+
+def owns_listener(sockets: list[TcpSocket], port: int, uid: int) -> bool:
+    """Whether ``uid`` listens where a connection to 127.0.0.1:``port`` arrives.
+
+    False while nothing listens there yet. A listener of another UID there
+    raises ``ForeignSocket``: the connection could reach it.
+    """
+    listeners = [
+        sock
+        for sock in sockets
+        if sock.state == TCP_LISTEN
+        and sock.local[1] == port
+        and sock.local[0] in LOOPBACK_LISTEN_ADDRESSES
+    ]
+    for sock in listeners:
+        if sock.uid != uid:
+            raise ForeignSocket(f"uid {sock.uid} listens on {sock.local[0]} port {port}")
+    return bool(listeners)
+
+
+def owns_peer(
+    sockets: list[TcpSocket], server: tuple[str, int], client: tuple[str, int], uid: int
+) -> bool:
+    """Whether ``uid`` owns the server's end of the connection ``client`` -> ``server``.
+
+    False while that end is not listed, or is listed as uid 0 with no inode:
+    kernels that report the owner of a socket's file show a connection the
+    server has not accepted yet that way, and accepting it makes it the
+    server's. Any other owner raises ``ForeignSocket``: it would read the
+    request, as a socket that completed a simultaneous open with this one does.
+    """
+    ends = [
+        sock
+        for sock in sockets
+        if sock.local == server and sock.remote == client and sock.state != TCP_TIME_WAIT
+    ]
+    for sock in ends:
+        if sock.uid != uid and (sock.uid != 0 or sock.inode != 0):
+            raise ForeignSocket(
+                f"uid {sock.uid} holds the far end of a connection to port {server[1]}"
+            )
+    return bool(ends) and all(sock.uid == uid for sock in ends)
+
+
+class _ServerConnection(http.client.HTTPConnection):
+    """A connection that sends nothing until the bridge has proven who receives it."""
+
+    def __init__(self, host: str, *, bridge: Bridge, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._bridge = bridge
+
+    def connect(self) -> None:
+        self._bridge._verify_listener(self.host, self.port)
+        super().connect()
+        try:
+            self._bridge._verify_peer(self.sock, self.timeout)
+        except BaseException:
+            self.close()
+            raise
+
+
+class _ServerHandler(urllib.request.HTTPHandler):
+    """Open each of one bridge's ``http:`` requests on a ``_ServerConnection``."""
+
+    def __init__(self, bridge: Bridge) -> None:
+        super().__init__()
+        self._bridge = bridge
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_ServerConnection, req, bridge=self._bridge)
+
+
 class Bridge:
     #: The turn-start context read in flight, if any (see ``_start_context_read``).
     _context_reader: threading.Thread | None = None
@@ -333,7 +517,14 @@ class Bridge:
         self.auth = (
             "Basic " + base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
         )
-        self.port = self._available_port()
+        self.uid = os.getuid()
+        self._tcp_sockets = tcp_sockets
+        # No proxy: the password goes to the verified loopback server or nowhere.
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _ServerHandler(self)
+        )
+        self._port_reservation = self._reserve_port()
+        self.port = int(self._port_reservation.getsockname()[1])
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.child: subprocess.Popen[str] | None = None
         self._stdout_lock = threading.Lock()
@@ -347,13 +538,22 @@ class Bridge:
         self._events_connected = threading.Event()
 
     @staticmethod
-    def _available_port() -> int:
-        # The server has no inherited-listener option. Holding an ephemeral
-        # loopback socket until immediately before spawn minimizes the only
-        # race without exposing a fixed port shared by member processes.
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    def _reserve_port() -> socket.socket:
+        # The server has no inherited-listener option, so it must bind the
+        # port itself. Until ``start`` closes this socket just before spawning
+        # it, the socket keeps every other bind off the port: it is bound
+        # without SO_REUSEADDR and never listens, so no socket table lists it.
+        # That does not cover the hundreds of milliseconds between spawn and
+        # the server's own bind, when another member that read the port from
+        # the server's argv can take it. ``_ServerConnection`` checks every
+        # connection's owner before it sends the password.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
             sock.bind(("127.0.0.1", 0))
-            return int(sock.getsockname()[1])
+        except BaseException:
+            sock.close()
+            raise
+        return sock
 
     def emit(self, value: dict[str, Any]) -> None:
         with self._stdout_lock:
@@ -369,6 +569,38 @@ class Bridge:
         if json_body:
             headers["Content-Type"] = "application/json"
         return headers
+
+    def _open(self, request: urllib.request.Request, *, timeout: float) -> Any:
+        """Send ``request`` on a connection proven to reach this UID's server."""
+        return self._opener.open(request, timeout=timeout)
+
+    def _verify_listener(self, host: str, port: int) -> None:
+        """Before connecting: no UID but this one listens where the connection arrives.
+
+        Raises ``ForeignSocket`` if another UID does, and ``BridgeError``
+        while nothing listens there yet.
+        """
+        if host != "127.0.0.1":
+            raise ForeignSocket(f"refusing to send the server password to {host}")
+        if not owns_listener(self._tcp_sockets(port), port, self.uid):
+            raise BridgeError(f"{self.runtime} serve is not listening on port {port}")
+
+    def _verify_peer(self, sock: socket.socket, timeout: Any) -> None:
+        """Once connected, before sending: the connection's far end is this UID's.
+
+        Waits, within the request's ``timeout``, for the server to accept a
+        connection the kernel does not attribute to anyone yet.
+        """
+        server = sock.getpeername()[:2]
+        client = sock.getsockname()[:2]
+        limit = timeout if isinstance(timeout, (int, float)) else 30
+        deadline = time.monotonic() + limit
+        delay = 0.001
+        while not owns_peer(self._tcp_sockets(server[1]), server, client, self.uid):
+            if time.monotonic() >= deadline:
+                raise BridgeError(f"{self.runtime} serve did not accept the connection")
+            time.sleep(delay)
+            delay = min(delay * 2, 0.05)
 
     def request(
         self,
@@ -386,7 +618,7 @@ class Bridge:
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with self._open(request, timeout=timeout) as response:
                 content = response.read()
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1000]
@@ -412,6 +644,8 @@ class Bridge:
             "--port",
             str(self.port),
         ]
+        # Released only now, for the server to bind next.
+        self._port_reservation.close()
         self.child = subprocess.Popen(
             argv,
             cwd=self.workdir,
@@ -433,6 +667,10 @@ class Bridge:
                 health = self.request("GET", "/global/health", timeout=1)
                 if isinstance(health, dict) and health.get("healthy") is True:
                     break
+            except ForeignSocket:
+                # Another member took the port: whatever waiting brought, the
+                # turn must fail rather than send it the password.
+                raise
             except BridgeError:
                 pass
             if time.monotonic() >= deadline:
@@ -514,7 +752,7 @@ class Bridge:
             reason = "closed by server"
             healthy = False
             try:
-                with urllib.request.urlopen(request, timeout=60) as response:
+                with self._open(request, timeout=60) as response:
                     data: list[str] = []
                     for raw in response:
                         if self._stopping.is_set():
@@ -777,7 +1015,7 @@ class Bridge:
     def _get_bounded(self, path: str) -> Any:
         """A GET for the context read: bounded in time and size, never retried."""
         request = urllib.request.Request(self.base_url + path, headers=self._headers(), method="GET")
-        with urllib.request.urlopen(request, timeout=CONTEXT_READ_TIMEOUT_S) as response:
+        with self._open(request, timeout=CONTEXT_READ_TIMEOUT_S) as response:
             content = response.read(CONTEXT_READ_MAX_BYTES + 1)
         if len(content) > CONTEXT_READ_MAX_BYTES:
             raise ContextTooLarge(f"over {CONTEXT_READ_MAX_BYTES} bytes")
@@ -971,6 +1209,7 @@ class Bridge:
 
     def stop(self) -> None:
         self._stopping.set()
+        self._port_reservation.close()
         child = self.child
         if child is not None and child.poll() is None:
             child.terminate()

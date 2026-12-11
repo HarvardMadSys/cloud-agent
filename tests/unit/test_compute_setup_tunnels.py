@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,11 +17,20 @@ from pydantic import ValidationError
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
 from cloud_agent.providers.compute.setup_tunnels import (
     _REMOTE_SCRIPT,
+    FIREWALL_RULES,
+    FIREWALL_TABLE,
+    FIREWALL_UNIT,
+    REVERSE_PORTS,
+    TUNNEL_POLICY_DIRECTORY,
+    TUNNEL_POLICY_PREFIX,
     ControlPlaneEndpoint,
     SshTunnelSetup,
     generate_tunnel_key,
+    tunnel_leftovers,
     tunnel_username,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 SHA = "a" * 40
 IDENTITY = "b" * 64
@@ -72,6 +83,20 @@ def test_tunnel_accounts_are_stable_distinct_and_never_management_user():
             tunnel_username(setup_id, role)
 
 
+def test_leftovers_name_the_accounts_and_sshd_files_the_script_creates():
+    leftovers = tunnel_leftovers("setup-1")
+
+    roles = ("control", "mcp", "model")
+    assert leftovers["accounts"] == [tunnel_username("setup-1", role) for role in roles]
+    assert leftovers["ssh_policy_files"] == [
+        f"{TUNNEL_POLICY_DIRECTORY}/{TUNNEL_POLICY_PREFIX}{account}.conf"
+        for account in leftovers["accounts"]
+    ]
+    # The remote script names each account's policy file the same way.
+    assert f"Path('{TUNNEL_POLICY_DIRECTORY}')" in _REMOTE_SCRIPT
+    assert f"('{TUNNEL_POLICY_PREFIX}' + username + '.conf')" in _REMOTE_SCRIPT
+
+
 @pytest.mark.parametrize(
     "address", ["0.0.0.0", "127.0.0.1", "169.254.1.2", "8.8.8.8", "::1", "192.0.2.1", "240.0.0.1"]
 )
@@ -85,9 +110,10 @@ async def test_transport_uses_fixed_script_and_json_stdin_only():
     transport = AsyncMock()
     transport.run.return_value = json.dumps({"ok": True})
     helper = SshTunnelSetup(transport=transport)
-    key = generate_tunnel_key()
-    other = generate_tunnel_key()
-    await helper.provision_control(SSH, key.public_key, other.public_key, ENDPOINT, 8092, "setup-1")
+    key, other, model = (generate_tunnel_key() for _ in range(3))
+    await helper.provision_control(
+        SSH, key.public_key, other.public_key, ENDPOINT, 8092, "setup-1", model.public_key
+    )
     call = transport.run.call_args
     assert call.args[0] == SSH
     assert call.args[1].startswith("sudo -n python3 -c ")
@@ -118,7 +144,7 @@ async def test_discovery_parses_endpoint_and_failures_do_not_echo_remote_materia
 async def test_control_requires_distinct_keys_ports_and_safe_identifiers():
     transport = AsyncMock()
     helper = SshTunnelSetup(transport=transport)
-    key = generate_tunnel_key().public_key
+    key, model = (generate_tunnel_key().public_key for _ in range(2))
     for other, reverse, setup_id in [
         (key, 8092, "setup-1"),
         (generate_tunnel_key().public_key, 8100, "setup-1"),
@@ -126,7 +152,7 @@ async def test_control_requires_distinct_keys_ports_and_safe_identifiers():
         (key + "\nother-key", 8092, "setup-1"),
     ]:
         with pytest.raises(ProviderError):
-            await helper.provision_control(SSH, key, other, ENDPOINT, reverse, setup_id)
+            await helper.provision_control(SSH, key, other, ENDPOINT, reverse, setup_id, model)
     transport.run.assert_not_awaited()
     with pytest.raises(ProviderError):
         await helper.discover_control_plane(SSH, "HEAD")
@@ -254,6 +280,7 @@ def test_remote_role_policies_and_key_options_enforce_separate_audiences():
             "setup_id": "slot-1",
             "mcp_key": "ssh-ed25519 MCP",
             "control_key": "ssh-ed25519 CONTROL",
+            "model_key": "ssh-ed25519 MODEL",
             "endpoint": ENDPOINT.model_dump(),
             "reverse_port": 18092,
         }
@@ -262,18 +289,6 @@ def test_remote_role_policies_and_key_options_enforce_separate_audiences():
     assert "8100" not in keys[0] and "permitlisten" not in keys[0]
     assert 'permitlisten="172.20.0.1:18092"' in keys[1]
     assert "8101" not in keys[1]
-    assert len(keys) == 2, "a setup saved before the model tunnel authorizes no third key"
-    keys = namespace["entries"](
-        {
-            "action": "control",
-            "setup_id": "slot-1",
-            "mcp_key": "ssh-ed25519 MCP",
-            "control_key": "ssh-ed25519 CONTROL",
-            "model_key": "ssh-ed25519 MODEL",
-            "endpoint": ENDPOINT.model_dump(),
-            "reverse_port": 18092,
-        }
-    )
     assert keys[2] == (
         'command="",restrict,port-forwarding,permitopen="127.0.0.1:8102" ssh-ed25519 MODEL'
         " cloud-agent-setup:slot-1:model"
@@ -713,21 +728,20 @@ async def test_the_model_tunnel_has_its_own_key_account_and_port():
     transport.run.reset_mock()
     for key, endpoint, reverse in [
         (mcp, ENDPOINT, 18092),
-        (model, ENDPOINT.model_copy(update={"model_port": None}), 18092),
         (model, ENDPOINT.model_copy(update={"model_port": 8101}), 18092),
         (model, ENDPOINT, 8102),
     ]:
         with pytest.raises(ProviderError):
             await helper.provision_control(SSH, mcp, control, endpoint, reverse, "setup-1", key)
     transport.run.assert_not_awaited()
-    # Without a model key nothing about the model relay is sent.
-    await helper.provision_control(SSH, mcp, control, ENDPOINT, 18092, "setup-1")
-    assert "model_key" not in json.loads(transport.run.call_args.kwargs["stdin"])
 
 
 def test_remote_provision_gives_the_model_key_its_own_account_and_port():
     namespace = remote()
     accounts = []
+    # The firewall comes first: no key that can open a reverse listener is
+    # authorized before the bridge keeps that listener.
+    namespace["ensure_firewall"] = lambda gateway: accounts.append(("firewall", gateway))
     namespace["provision_account"] = lambda username, entry, port, reverse=None: accounts.append(
         (username, port, reverse, entry.split(" ")[-1])
     )
@@ -745,11 +759,302 @@ def test_remote_provision_gives_the_model_key_its_own_account_and_port():
     }
     namespace["provision"](params)
     assert accounts == [
+        ("firewall", "172.20.0.1"),
         ("ca-m-x", 8101, None, "cloud-agent-setup:slot-1:mcp"),
         ("ca-c-x", 8100, "172.20.0.1:18092", "cloud-agent-setup:slot-1:control"),
         ("ca-md-x", 8102, None, "cloud-agent-setup:slot-1:model"),
     ]
-    accounts.clear()
-    del params["model_key"], params["model_username"]
-    namespace["provision"](params)
-    assert [account[0] for account in accounts] == ["ca-m-x", "ca-c-x"]
+
+
+# ── the control-plane machine's firewall for the reverse routes ─────────
+
+
+def _listing(gateways: set[str]) -> dict:
+    """``nft -j list table`` for the table ``firewall_rules`` writes, as nft 1.0.9 lists it."""
+    table = {"family": "ip", "table": FIREWALL_TABLE}
+    tcp = {"payload": {"protocol": "tcp", "field": "dport"}}
+    rule = [
+        {
+            "match": {
+                "op": "==",
+                "left": {"payload": {"protocol": "ip", "field": "daddr"}},
+                "right": "@gateways",
+            }
+        },
+        {"match": {"op": "==", "left": tcp, "right": {"range": [20000, 49999]}}},
+        {"match": {"op": "!=", "left": {"meta": {"key": "iifname"}}, "right": "lo"}},
+        {
+            "match": {
+                "op": "!=",
+                "left": {"fib": {"result": "type", "flags": ["daddr", "iif"]}},
+                "right": "local",
+            }
+        },
+        {"counter": {"packets": 0, "bytes": 0}},
+        {"drop": None},
+    ]
+    return {
+        "nftables": [
+            {"metainfo": {"version": "1.0.9", "json_schema_version": 1}},
+            {"table": {"family": "ip", "name": FIREWALL_TABLE, "handle": 3}},
+            {"set": {**table, "name": "gateways", "type": "ipv4_addr", "elem": sorted(gateways)}},
+            {
+                "chain": {
+                    **table,
+                    "name": "input",
+                    "type": "filter",
+                    "hook": "input",
+                    "prio": 0,
+                    "policy": "accept",
+                }
+            },
+            {"rule": {**table, "chain": "input", "handle": 4, "expr": rule}},
+        ]
+    }
+
+
+class Machine:
+    """The control-plane machine as the firewall step meets it: nft, systemd and sshd.
+
+    nft keeps the last file it loaded and lists it as nft does; ``refuse_load``
+    makes it refuse a file, and ``tamper`` changes what it lists.
+    """
+
+    def __init__(self, namespace: dict, tmp_path: Path) -> None:
+        self.nft = tmp_path / "nft"
+        self.nft.write_text("")
+        self.nft.chmod(0o755)
+        self.rules = tmp_path / "cloud-agent-tunnels.nft"
+        self.unit = tmp_path / "cloud-agent-tunnels-firewall.service"
+        namespace.update(NFT=str(self.nft), FIREWALL_RULES=str(self.rules))
+        namespace["FIREWALL_UNIT"] = str(self.unit)
+        namespace["atomic_write"] = lambda path, content, *args: path.write_text(content)
+        namespace["subprocess"] = SimpleNamespace(run=self.run, DEVNULL=-3)
+        self.namespace = namespace
+        self.loaded: str | None = None
+        self.refuse_load = False
+        self.tamper = lambda items: None
+        self.ssh = "port 22\nlistenaddress 0.0.0.0:22\n"
+        self.enabled = False
+        self.calls: list[list[str]] = []
+
+    def run(self, argv: list[str], **kwargs) -> SimpleNamespace:
+        self.calls.append(argv)
+        stdout, failed = "", False
+        if argv[:2] == [str(self.nft), "-f"]:
+            # nft applies a file whole or not at all.
+            failed = self.refuse_load
+            if not failed:
+                self.loaded = Path(argv[2]).read_text()
+        elif argv[:3] == [str(self.nft), "delete", "table"]:
+            self.loaded = None
+        elif argv[:2] == [str(self.nft), "-j"]:
+            listing = _listing(self.namespace["firewall_gateways"](self.loaded))
+            self.tamper(listing["nftables"])
+            stdout = json.dumps(listing)
+        elif argv[:2] == ["systemctl", "enable"]:
+            self.enabled = True
+        elif argv[:2] == ["systemctl", "is-enabled"]:
+            stdout, failed = ("enabled\n", False) if self.enabled else ("disabled\n", True)
+        elif argv[0] == "/usr/sbin/sshd":
+            stdout = self.ssh
+        return SimpleNamespace(returncode=int(failed), stdout=stdout, stderr="")
+
+    def systemd(self) -> list[list[str]]:
+        return [call for call in self.calls if call[0] == "systemctl"]
+
+
+def test_the_firewall_drops_only_what_reaches_a_reverse_port_from_off_its_bridge():
+    """Linux delivers a packet for any of its addresses on any interface.
+
+    So a reverse listener bound to the Docker bridge gateway still answers a LAN
+    neighbour that routes that address to the machine, and every sandbox
+    manager takes the one pool-wide token. The table drops TCP to the gateway's
+    reverse ports unless it came in on the interface holding the address (the
+    bridge: the control plane's own traffic) or from the machine itself. It
+    names no interface, so a bridge Docker recreates keeps working.
+    """
+    namespace = remote()
+    assert (namespace["FIREWALL_TABLE"], namespace["FIREWALL_RULES"]) == (
+        FIREWALL_TABLE,
+        FIREWALL_RULES,
+    )
+    assert namespace["FIREWALL_UNIT"] == FIREWALL_UNIT
+    assert namespace["REVERSE_PORTS"] == (REVERSE_PORTS[0], REVERSE_PORTS[-1])
+    text = namespace["firewall_rules"]({"172.20.0.1", "10.1.0.1"}, [])
+
+    # Its own table, replaced whole in one transaction; nobody else's rules,
+    # Docker's included, and never the whole ruleset.
+    assert re.findall(r"\btable (\w+) (\w+)", text) == [("ip", FIREWALL_TABLE)] * 3
+    assert "flush" not in text
+    assert "elements = { 10.1.0.1, 172.20.0.1 }" in text
+    assert "type filter hook input priority 0; policy accept;" in text
+    (rule,) = [line.strip() for line in text.splitlines() if line.strip().endswith("drop")]
+    assert rule == (
+        "ip daddr @gateways tcp dport 20000-49999 "
+        'iifname != "lo" fib daddr . iif type != local counter drop'
+    )
+    # The policy is its one accept: the table only ever takes traffic away.
+    assert text.count("accept") == 1
+    assert text.count("drop") == 1
+    runbook = (REPO_ROOT / "docs/developer/operations-compute.md").read_text()
+    for name in (FIREWALL_TABLE, FIREWALL_RULES, Path(FIREWALL_UNIT).stem):
+        assert name in runbook, f"the compute runbook no longer names {name}"
+
+
+def test_the_firewall_is_read_back_before_any_key_and_loaded_again_at_boot(tmp_path):
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    namespace["ensure_firewall"]("172.20.0.1")
+
+    assert machine.rules.read_text() == namespace["firewall_rules"]({"172.20.0.1"}, [])
+    # The file the unit loads at boot is the one that was loaded and read back.
+    assert machine.loaded == machine.rules.read_text()
+    unit = machine.unit.read_text()
+    assert f"ExecStart={machine.nft} -f {machine.rules}\n" in unit
+    # After an nftables.service that may flush the ruleset, before the network.
+    assert "After=nftables.service\n" in unit
+    assert "Before=network-pre.target\n" in unit
+    assert "WantedBy=multi-user.target\n" in unit
+    assert machine.systemd() == [
+        ["systemctl", "daemon-reload"],
+        ["systemctl", "enable", machine.unit.name],
+        ["systemctl", "is-enabled", machine.unit.name],
+    ]
+
+    # A second control plane's gateway joins the first, and a retry loads and
+    # reads back again without rewriting the unit.
+    namespace["ensure_firewall"]("172.21.0.1")
+    namespace["ensure_firewall"]("172.20.0.1")
+    held = namespace["firewall_gateways"](machine.rules.read_text())
+    assert held == {"172.20.0.1", "172.21.0.1"}
+    assert machine.loaded == machine.rules.read_text()
+    assert [call for call in machine.calls if call[1:2] == ["-f"]] == 3 * [
+        [str(machine.nft), "-f", str(machine.rules)]
+    ]
+    assert machine.systemd().count(["systemctl", "daemon-reload"]) == 1
+
+
+def test_the_firewall_refuses_without_nft_and_keeps_the_last_file_that_loaded(tmp_path):
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    namespace["NFT"] = str(tmp_path / "missing")
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_unavailable"):
+        namespace["ensure_firewall"]("172.20.0.1")
+    assert machine.calls == []
+    assert not machine.rules.exists()
+
+    namespace["NFT"] = str(machine.nft)
+    machine.refuse_load = True
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.20.0.1")
+    assert not machine.rules.exists()
+    assert not machine.unit.exists()
+
+    machine.refuse_load = False
+    namespace["ensure_firewall"]("172.20.0.1")
+    installed = machine.rules.read_text()
+    machine.refuse_load = True
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.21.0.1")
+    assert machine.rules.read_text() == installed
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        # Another gateway than the one the routes listen on.
+        lambda items: items[2]["set"].update(elem=["172.21.0.1"]),
+        # Only part of the reverse ports.
+        lambda items: items[4]["rule"]["expr"][1]["match"].update(right={"range": [20000, 29999]}),
+        # Without the bridge's or the machine's own exemption, the rule would
+        # drop the control plane's own traffic to the routes.
+        lambda items: items[4]["rule"]["expr"].pop(3),
+        lambda items: items[4]["rule"]["expr"].pop(2),
+        # Not hooked, or not dropping.
+        lambda items: items[3]["chain"].pop("hook"),
+        lambda items: items[4]["rule"]["expr"].__setitem__(-1, {"accept": None}),
+        lambda items: items.pop(4),
+    ],
+)
+def test_the_firewall_read_back_refuses_what_setup_did_not_write(tmp_path, tamper):
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    machine.tamper = tamper
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.20.0.1")
+    assert not machine.rules.exists()
+    assert machine.loaded is None
+    assert machine.systemd() == []
+
+
+@pytest.mark.parametrize("failing", ["read back", "boot unit"])
+def test_a_failed_step_leaves_the_file_and_the_loaded_table_as_it_found_them(tmp_path, failing):
+    """What nft loaded is undone with the file, the boot unit's step included."""
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    namespace["ensure_firewall"]("172.20.0.1")
+    installed = machine.rules.read_text()
+    assert machine.loaded == installed
+
+    if failing == "read back":
+        machine.tamper = lambda items: items.pop(4)
+    else:
+        namespace["systemctl"] = lambda args: namespace["refuse"]("tunnel_firewall_failed")
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.21.0.1")
+    assert machine.rules.read_text() == installed
+    assert machine.loaded == installed
+
+    # Where no earlier setup left a file, the table goes with the file.
+    machine.rules.unlink()
+    machine.loaded = None
+    with pytest.raises(namespace["Blocked"], match="tunnel_firewall_failed"):
+        namespace["ensure_firewall"]("172.21.0.1")
+    assert not machine.rules.exists()
+    assert machine.loaded is None
+
+
+def test_the_firewall_never_drops_a_port_sshd_listens_on(tmp_path):
+    namespace = remote()
+    machine = Machine(namespace, tmp_path)
+    machine.ssh = (
+        "port 22\nport 30022\naddressfamily any\nlistenaddress [::]:22\n"
+        "listenaddress 192.0.2.1:44444 rdomain blue\nlistenaddress 0.0.0.0:50000\n"
+    )
+    assert namespace["ssh_ports"]() == [30022, 44444]
+    namespace["ensure_firewall"]("172.20.0.1")
+    assert "tcp dport 20000-49999 tcp dport != { 30022, 44444 } " in machine.rules.read_text()
+
+
+def test_actual_nft_loads_the_firewall_twice_and_its_listing_reads_back(tmp_path):
+    """Exercise the generated table against nftables, in a network namespace of its own."""
+    nft, unshare = Path("/usr/sbin/nft"), shutil.which("unshare")
+    if not nft.is_file() or unshare is None:
+        pytest.skip("nftables or unshare is not installed")
+    namespace = remote()
+    rules = tmp_path / "rules.nft"
+    rules.write_text(namespace["firewall_rules"]({"172.20.0.1", "172.21.0.1"}, [30022]))
+    # The same expressions on a table of its own, to tell a sandbox or kernel
+    # without them from a table nft refuses.
+    probe = tmp_path / "probe.nft"
+    probe.write_text(
+        "table ip probe {\n set s { type ipv4_addr; }\n chain input {\n"
+        "  type filter hook input priority 0; policy accept;\n"
+        '  ip daddr @s tcp dport 1-2 tcp dport != { 1 } iifname != "lo"'
+        " fib daddr . iif type != local counter drop\n }\n}\n"
+    )
+
+    def isolated(script: str) -> subprocess.CompletedProcess[str]:
+        # A new network namespace: nothing here touches this machine's rules.
+        command = [unshare, "--user", "--map-root-user", "--net", "sh", "-ec", script]
+        return subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    if isolated(f"{nft} -f {probe}").returncode:
+        pytest.skip("this sandbox or kernel gives no nftables to a network namespace")
+    loaded = isolated(f"{nft} -f {rules}; {nft} -f {rules}; {nft} -j list ruleset")
+    assert loaded.returncode == 0, loaded.stderr
+    tables = [item["table"] for item in json.loads(loaded.stdout)["nftables"] if "table" in item]
+    assert [(table["family"], table["name"]) for table in tables] == [("ip", FIREWALL_TABLE)]
+    namespace["nft"] = lambda args: loaded.stdout
+    namespace["verify_firewall"]({"172.20.0.1", "172.21.0.1"})

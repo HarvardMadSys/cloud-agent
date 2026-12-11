@@ -27,11 +27,11 @@ from pathlib import Path
 #: The environment variable the control plane publishes the relay entry in, as
 #: ``{name: url}`` -- one entry, at the relay's merged endpoint, which answers
 #: for every connection the job bound rather than for one alias each. Kept in
-#: step with ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes.py``.
+#: step with ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_SERVERS_ENV = "AGENT_MCP_SERVERS"
 
 #: The per-attempt token, referenced from the config rather than written into
-#: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes.py``.
+#: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 
 #: How this CLI interpolates an environment variable in a config file. Checked

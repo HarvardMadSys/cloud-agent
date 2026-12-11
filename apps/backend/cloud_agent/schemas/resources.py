@@ -5,9 +5,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, Field, model_validator
-
-from cloud_agent_shared.shared_protocol import SHARED_MEMBER_ACCOUNTING_VERSION
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_TRAJECTORY_TIMING_JOBS: Final = 100
 MAX_TRAJECTORY_TIMING_ATTEMPTS: Final = 2_000
@@ -159,11 +157,8 @@ class TurnCpuResources(BaseModel):
     method: Literal["live_and_exit_task_counters"]
     usec: int | None = Field(None, ge=0)
     #: Sandbox CPU quota captured at window open, shared by all its members.
-    #: Older snapshots omit it; current host configuration cannot fill it in.
-    # Omitting unknown capacity preserves identical retries of pre-upgrade snapshots.
-    capacity_cores: float | None = Field(
-        None, gt=0, allow_inf_nan=False, strict=True, exclude_if=lambda value: value is None
-    )
+    #: Null when the sandbox has no CPU quota or its quota could not be read.
+    capacity_cores: float | None = Field(..., gt=0, allow_inf_nan=False, strict=True)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -348,8 +343,8 @@ class AttemptResources(BaseModel):
     coverage: float = 0.0
     sampler_version: str | None = None
     #: How long the turn spent inside tool calls — the union of their
-    #: windows, never the sum, so it cannot exceed the turn. Null for a turn
-    #: recorded before this was measured, which is not the same as zero.
+    #: windows, never the sum, so it cannot exceed the turn. Null where it was
+    #: not measured, which is not the same as zero.
     tool_time_ms: int | None = None
     #: One row per tool call this attempt issued, in the order issued.
     tool_calls: list[ToolCallResources] = Field(default_factory=list)
@@ -363,8 +358,8 @@ class AttemptResources(BaseModel):
     process_events_lost: int = 0
     processes_truncated: bool = False
     processes: list[ProcessObservation] = Field(default_factory=list)
-    #: The whole-turn member execution window, or ``None`` for a turn recorded
-    #: before it was collected. ``None`` is "not measured here", never zero.
+    #: The whole-turn member execution window, or ``None`` where none was
+    #: reported. ``None`` is "not measured here", never zero.
     turn_summary: TurnResourceSummary | None = None
 
 
@@ -402,7 +397,7 @@ class AgentAttemptSummary(BaseModel):
 
     attempt_id: int
     attempt_no: int
-    continuity_mode: str | None = None
+    continuity_mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
     duration_ms: int | None = None
 
@@ -450,25 +445,20 @@ class AgentTrajectoryTimingResponse(BaseModel):
 
 
 class WorkerToolCallResources(BaseModel):
-    """One tool call's slice of a closed window, reported by the runner.
+    """One tool call's window, and what the guest observer charged to it.
 
-    Exclusive and shared counters are mutually exclusive by construction, and
-    the store holds that as a constraint: a row carrying both has lost the
-    only distinction these two columns exist to preserve.
+    A member's turn shares its container with its siblings, so no call is
+    sampled from the container's counters: a row carrying any (a sample count,
+    a measured span, an exclusive or shared counter) is refused.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     call_seq: int = Field(..., ge=1)
     tool_use_id: str = Field(..., max_length=200)
     tool_name: str = Field(..., max_length=120)
     timing_source: Literal["message", "exact"] = "message"
     duration_ms: int | None = Field(None, ge=0)
-    sample_count: int = Field(0, ge=0)
-    overlap_n: int = Field(1, ge=1)
-    measured_span_ms: int | None = Field(None, ge=0)
-    cpu_usec_exclusive: int | None = Field(None, ge=0)
-    cpu_usec_shared: int | None = Field(None, ge=0)
-    mem_peak_exclusive_bytes: int | None = Field(None, ge=0)
-    mem_peak_shared_bytes: int | None = Field(None, ge=0)
     process_count: int = Field(0, ge=0)
     process_cpu_usec: int | None = Field(None, ge=0)
     process_mem_peak_bytes: int | None = Field(None, ge=0)
@@ -487,18 +477,8 @@ class WorkerToolCallResources(BaseModel):
         )
 
     @model_validator(mode="after")
-    def counters_match_the_window_evidence(self) -> WorkerToolCallResources:
-        """A worker cannot relabel shared or unmeasured counters as exact."""
-        exclusive = self.cpu_usec_exclusive is not None or self.mem_peak_exclusive_bytes is not None
-        shared = self.cpu_usec_shared is not None or self.mem_peak_shared_bytes is not None
-        if exclusive and shared:
-            raise ValueError("a tool row cannot mix exclusive and shared counters")
-        if self.overlap_n == 1 and shared:
-            raise ValueError("a non-overlapping tool row cannot carry shared counters")
-        if self.overlap_n > 1 and exclusive:
-            raise ValueError("an overlapping tool row cannot carry exclusive counters")
-        if self.sample_count < 2 and (exclusive or shared or self.measured_span_ms is not None):
-            raise ValueError("fewer than two samples cannot support a tool measurement")
+    def process_resources_need_a_process(self) -> WorkerToolCallResources:
+        """A call no process was attributed to cannot carry process resources."""
         if self.process_count == 0 and (
             self.has_process_resources or self.process_resources_partial
         ):
@@ -551,23 +531,17 @@ class WorkerProcessObservation(BaseModel):
 class WorkerResourcesRequest(BaseModel):
     """One closed attempt's resource/timing telemetry, reported by the runner.
 
-    Historical sampled counters are cumulative deltas, not rates. Current
-    shared-member reports intentionally omit them because a container delta
-    includes concurrent siblings. ``sampler_version`` identifies that semantic
-    shape; ``coverage = 0`` and absent counters stay visibly unavailable while
-    tool timing and guest process rows can still be present.
+    A member's turn shares its container with its siblings, so a container
+    delta is never one member's work: ``shared-member-v1``, the only shape a
+    host reports, carries no aggregate counters and no sampled tool rows, and
+    a report that carries any is refused. The stored row keeps them null with
+    ``coverage = 0``, visibly unavailable, while tool timing and guest process
+    rows can still be present.
     """
 
-    cpu_usec: int | None = Field(None, ge=0)
-    mem_peak_bytes: int | None = Field(None, ge=0)
-    mem_avg_bytes: int | None = Field(None, ge=0)
-    io_read_bytes: int | None = Field(None, ge=0)
-    io_write_bytes: int | None = Field(None, ge=0)
-    net_rx_bytes: int | None = Field(None, ge=0)
-    net_tx_bytes: int | None = Field(None, ge=0)
-    sample_count: int = Field(0, ge=0)
-    coverage: float = Field(0.0, ge=0.0, le=1.0)
-    sampler_version: str = Field(..., max_length=64)
+    model_config = ConfigDict(extra="forbid")
+
+    sampler_version: Literal["shared-member-v1"]
     #: Bounded so one turn cannot post an unbounded list; the runner caps at
     #: the same number and says so through ``tool_calls_truncated``.
     tool_calls: list[WorkerToolCallResources] = Field(default_factory=list, max_length=500)
@@ -599,37 +573,6 @@ class WorkerResourcesRequest(BaseModel):
         ):
             raise ValueError("tool process_count must match the attached process rows")
 
-    def _check_shared_member_counters(self) -> None:
-        """Refuse sampled container counters a shared member cannot own."""
-        if self.sampler_version == SHARED_MEMBER_ACCOUNTING_VERSION:
-            aggregates = (
-                self.cpu_usec,
-                self.mem_peak_bytes,
-                self.mem_avg_bytes,
-                self.io_read_bytes,
-                self.io_write_bytes,
-                self.net_rx_bytes,
-                self.net_tx_bytes,
-            )
-            sampled_tool_evidence = any(
-                call.sample_count != 0
-                or call.measured_span_ms is not None
-                or call.cpu_usec_exclusive is not None
-                or call.cpu_usec_shared is not None
-                or call.mem_peak_exclusive_bytes is not None
-                or call.mem_peak_shared_bytes is not None
-                for call in self.tool_calls
-            )
-            if (
-                any(value is not None for value in aggregates)
-                or self.sample_count != 0
-                or self.coverage != 0.0
-                or sampled_tool_evidence
-            ):
-                raise ValueError(
-                    "shared-member-v1 cannot attribute sampled container counters to one member"
-                )
-
     @model_validator(mode="after")
     def completeness_flags_match_their_evidence(self) -> WorkerResourcesRequest:
         """Refuse combinations that would make a gap render as certainty."""
@@ -642,21 +585,8 @@ class WorkerResourcesRequest(BaseModel):
 
         self._check_process_references(call_seqs)
 
-        self._check_shared_member_counters()
-        if self.tool_calls_truncated:
-            has_call_measurement = any(
-                call.sample_count > 0
-                or call.measured_span_ms is not None
-                or call.cpu_usec_exclusive is not None
-                or call.cpu_usec_shared is not None
-                or call.mem_peak_exclusive_bytes is not None
-                or call.mem_peak_shared_bytes is not None
-                for call in self.tool_calls
-            )
-            if has_call_measurement or self.tool_time_ms is not None:
-                raise ValueError(
-                    "a truncated tool-window list cannot support attribution or a time split"
-                )
+        if self.tool_calls_truncated and self.tool_time_ms is not None:
+            raise ValueError("a truncated tool-window list cannot support a time split")
         if (
             any(call.duration_ms is None for call in self.tool_calls)
             and self.tool_time_ms is not None

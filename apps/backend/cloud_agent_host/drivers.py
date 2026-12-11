@@ -1,7 +1,7 @@
 """Driver → Session → Turn: the platform's handle on an Agent CLI.
 
 This is the object model used by the retained native-session design
-(``docs/agents/specs/2026-08-31-native-session-fork-shared-workspace-design.md``),
+("Sandbox groups and Fork" in ``docs/developer/context-recall.md``),
 layered over the dialect adapters in :mod:`cloud_agent_host.runtimes`:
 
 - each CLI's package under **runtimes/** is its *dialect* layer — how the CLI
@@ -43,7 +43,9 @@ from cloud_agent_host.runtimes import (
     RuntimeMCPConfig,
 )
 from cloud_agent_host.stream_deltas import DeltaBatcher, StreamDelta
-from cloud_agent_shared.event_payloads import subagent_owned
+from cloud_agent_shared.event_payloads import parsed_cli_line, subagent_owned
+from cloud_agent_shared.runtime_catalog import runtime_forks
+from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -53,7 +55,7 @@ from cloud_agent_shared.shared_protocol import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Mapping
 
     from cloud_agent_host.container.sandbox import SandboxProcess
 
@@ -109,15 +111,28 @@ _LiveRuntimeT = TypeVar("_LiveRuntimeT", bound=ResidentLiveRuntime)
 # Floor events: the minimum any driver must yield around a turn,
 # synthesized here so a dialect adapter cannot forget them. They are the
 # runner's control-flow signal, not stream rows — the platform's stored
-# vocabulary stays the runtimes.py kinds.
+# vocabulary stays the runtimes/events.py kinds.
 TURN_STARTED = "turn_started"
 TURN_COMPLETED = "turn_completed"
 TURN_FAILED = "turn_failed"
-FLOOR_EVENT_TYPES = frozenset({TURN_STARTED, TURN_COMPLETED, TURN_FAILED})
 
 
 class DriverError(Exception):
     """Raised when a driver cannot honour a request."""
+
+
+#: How much of a process's stderr a diagnostic quotes.
+STDERR_DIAGNOSTIC_CHARS = 500
+
+
+def stderr_diagnostic(stderr: str, secrets: Mapping[str, str]) -> str:
+    """The end of ``stderr`` on one line, with ``secrets`` masked first.
+
+    A diagnostic crosses the sandbox manager boundary, where the runner masks
+    only whole values: a value the cut split would keep a part, so the
+    member's own values are masked before the text is cut.
+    """
+    return " ".join(SecretRedactor(secrets).text(stderr).split())[-STDERR_DIAGNOSTIC_CHARS:]
 
 
 class SessionStateUnavailable(DriverError):
@@ -258,10 +273,10 @@ class TurnInput:
 
     prompt: str
     model: str
-    #: ``None`` is Auto — no flag, whatever the CLI and model do by default,
-    #: which is what every turn did before this existed. A value has been
-    #: checked against both halves of the pair by the control plane; the
-    #: runtime refuses anything it cannot express rather than dropping it.
+    #: ``None`` is Auto — no flag, whatever the CLI and model do by default.
+    #: A value has been checked against both halves of the pair by the control
+    #: plane; the runtime refuses anything it cannot express rather than
+    #: dropping it.
     #: Fixed at spawn like the model is, so a resident session changing it
     #: restarts (see :class:`ClaudeCodeLiveSession`).
     reasoning_effort: str | None = None
@@ -323,9 +338,30 @@ class LaunchContext:
     #: path. They provide this trusted writer so Claude's passive hooks are
     #: installed in the filesystem the CLI will actually read.
     install_tool_hooks: Callable[[dict[str, Any]], None] | None = None
-    #: Claude launch settings and its process registry are member-private;
-    #: only native project history is linked to the group's shared store.
-    claude_config_dir: str | None = None
+    #: The member-private directory the CLI keeps its launch settings in
+    #: (``MemberLaunch.config_dir``): Claude Code's config dir, whose native
+    #: project history alone is linked to the group's shared store, and the
+    #: home of Grok Build, Muse Code or Antigravity. ``None`` for a CLI without one.
+    member_config_dir: str | None = None
+    #: The platform's instructions for this member, for a CLI that takes them
+    #: in its live protocol (Grok Build's and Antigravity's ``session/new``,
+    #: Muse Code's first prompt) rather than in its argv
+    #: (``MemberLaunch.place_instructions``). ``""`` for none.
+    platform_instructions: str = ""
+    #: Where a member on its owner's own vendor sign-in keeps that login, on
+    #: its tmpfs (``subscription_sign_in.member_login_dir``), for a CLI that is
+    #: told so by a flag rather than a variable (Antigravity's
+    #: ``--gemini-dir``). ``None`` for a member on a model connection.
+    member_login_dir: str | None = None
+    #: The CLI version this member runs: the one its attempt is stamped with,
+    #: which a retained chat keeps from its first turn
+    #: (``resolve_runtime_version``) after the image moves on. ``None`` when
+    #: no host reported one. A launch passes a flag only some versions know
+    #: by it.
+    runtime_version: str | None = None
+    #: Every value this member's launch brings into the sandbox
+    #: (``launch_secrets``), masked in what its diagnostics quote.
+    secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 class HarnessTurn(Generic[_RuntimeT]):
@@ -466,6 +502,10 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Whatever the harness wrote to stderr, once it has exited."""
         return self._process.stderr_text()
 
+    def request_prefixes(self) -> list[dict[str, Any]]:
+        """The member request meter's records this turn's process read since the last call."""
+        return self._process.request_prefixes()
+
     def cancel(self) -> None:
         """Stop this turn now."""
         raise NotImplementedError
@@ -542,8 +582,8 @@ class HarnessSession(Generic[_RuntimeT]):
         raise NotImplementedError
 
     def process_alive(self) -> bool:
-        """Whether the resident process still runs."""
-        raise NotImplementedError
+        """Whether a resident process this session owns still runs."""
+        return False
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[_RuntimeT]:
         """Send one prompt to this already-open native session."""
@@ -589,7 +629,8 @@ class LiveDriver(Generic[_RuntimeT_co]):
         return HarnessCapabilities(
             continuity="resume",
             steering="mid_turn" if self._mid_turn else "none",
-            fork="at_anchor",
+            # Every live protocol forks at a turn but ACP (Grok Build, Muse Code, Antigravity).
+            fork="at_anchor" if runtime_forks(self.runtime.name) else "none",
             model_switch="restart",
             resident_transport="supervisor_live",
             concurrent_shared_workspace=True,
@@ -924,10 +965,11 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             # ``docker exec`` names them without their values, which reach
             # the Docker client through its environment, not its argv (see
             # ``ChatSandboxManager.build_exec_command``). Avoid reflecting
-            # arbitrary multiline CLI output to an API caller all the same.
+            # arbitrary multiline CLI output to an API caller all the same,
+            # and mask the launch's values before the tail is cut from it.
             diagnostic = ""
             if self._process is not None:
-                diagnostic = " ".join(self._process.stderr_text().strip().split())[-500:]
+                diagnostic = stderr_diagnostic(self._process.stderr_text(), self._context.secrets)
             detail = f"resident process exited unexpectedly ({code})"
             if diagnostic:
                 detail += f": {diagnostic}"
@@ -936,7 +978,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     @staticmethod
     def _object(line: str) -> dict[str, Any] | None:
         try:
-            value = json.loads(line)
+            value = parsed_cli_line(line)
         except json.JSONDecodeError:
             return None
         return value if isinstance(value, dict) else None

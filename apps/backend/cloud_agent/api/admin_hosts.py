@@ -1,7 +1,7 @@
 """Admin endpoints for the agent runner host pool.
 
-Runners pull work, so there is no gateway-side dial that points jobs at a
-machine — the only moment the platform gets to decide "not you" is the claim.
+Runners pull work, so nothing points jobs at a machine — the only moment the
+platform gets to decide "not you" is the claim.
 These endpoints therefore do not move anything: they name the host that may
 materialize new chat sandboxes. Existing retained groups remain claimable only
 on their immutable owning host.
@@ -102,7 +102,7 @@ def _no_store(response: Response) -> None:
 # surface inherits it, so the next pool action cannot ship without one by
 # omission. Mutating routes keep their per-route ``_admin_id`` parameter for
 # the audit trail — FastAPI runs a shared dependency once per request, so the
-# two do not double-ask the gateway.
+# administrator is authenticated once, not twice.
 router = APIRouter(prefix="/admin", dependencies=[Depends(_no_store), Depends(verify_admin_access)])
 
 _Result = TypeVar("_Result")
@@ -133,7 +133,7 @@ async def list_agent_runner_hosts(
     _admin_id: str = Depends(verify_admin_access),
     store: _AdminHostsStorage | None = Depends(get_storage),
 ) -> ListAgentRunnerHostsResponse:
-    """List every machine that has polled for agent work, and the pinned one."""
+    """List every machine in the agent runner pool, and the pinned one."""
     return await pool_snapshot(_require_store(store).host_pool)
 
 
@@ -294,9 +294,10 @@ async def set_sandbox_archive_settings(
     """Atomically replace the archive policy; hosts apply it on their next beat.
 
     Only the bucket of the destination is a setting; an omitted ``s3_uri``
-    keeps the stored one. A saved access key is encrypted at rest and is not
-    returned. With no key, sandbox managers authenticate with their workload
-    identity and still require the bucket owner and KMS key.
+    keeps the stored one. The control plane signs every archive request a host
+    makes, with a saved access key, which is encrypted at rest and never
+    returned or sent to a host, or else with its own workload identity, which
+    still requires the bucket owner and KMS key.
     """
     job_store = _require_store(store)
     previous = await job_store.host_pool.sandbox_archive_settings()
@@ -431,7 +432,7 @@ async def forget_agent_runner_host(
     return await pool_snapshot(job_store.host_pool)
 
 
-# ── Pool lifecycle (phase G) ───────────────────────────────────────────
+# ── Pool lifecycle ─────────────────────────────────────────────────────
 
 
 @router.post("/agent/runner-hosts/enroll-token", response_model=IssueHostEnrollTokenResponse)
@@ -572,7 +573,7 @@ async def undrain_agent_runner_host(
     force: bool = Query(
         False,
         description=(
-            "Override an active deployment fence. A forced legacy transition clears its "
+            "Override an active deployment fence. A forced undrain clears its "
             "ownership and idempotency receipt."
         ),
     ),
@@ -717,8 +718,7 @@ async def set_agent_runner_host_slots(
     takes effect when the host confirms, which is one heartbeat away.
 
     **Saving is not applying.** This stores the number and says so; the page
-    shows whether the host has confirmed it, and says when a host is offline or
-    when its runner predates remote sizing and needs a redeploy to change.
+    shows whether the host has confirmed it, and says when a host is offline.
     ``null`` returns the host to its own ``AGENT_HOST_SLOTS`` default.
     """
     job_store = _require_store(store)

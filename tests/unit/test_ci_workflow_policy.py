@@ -8,6 +8,7 @@ restrictions are also required in GitHub: a fork can propose workflow edits.
 from __future__ import annotations
 
 import ast
+import base64
 import json
 import os
 import re
@@ -22,6 +23,11 @@ from scripts.ci_image_matrix import image_matrix
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 CACHE_WORKFLOW = WORKFLOW.with_name("pr-caches.yml")
+POOLS_ONLINE = {
+    "general": ["self-hosted", "Linux", "X64", "chameleon"],
+    "arm64": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
+}
+POOLS_OFFLINE = {"general": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
 
 
 def _document() -> dict:
@@ -39,6 +45,7 @@ def _expression(
     *,
     fork: bool = False,
     runner_environment: str = "github-hosted",
+    pools_online: bool = True,
 ) -> Any:
     """Evaluate the small Actions expression subset used for runner routing.
 
@@ -46,6 +53,14 @@ def _expression(
     on new syntax until the routing test understands it.
     """
     source = value.removeprefix("${{").removesuffix("}}").strip()
+    # What .github/actions/runner-pools outputs: the self-hosted labels when a
+    # runner of the pool is online, the hosted VM otherwise.
+    pools = POOLS_ONLINE if pools_online else POOLS_OFFLINE
+    for job in ("changes", "commit", "pools"):
+        for pool, labels in pools.items():
+            source = source.replace(
+                f"needs.{job}.outputs.{pool}", repr(json.dumps(labels, separators=(",", ":")))
+            )
     repository = "freeinference/cloud-agent"
     head_repository = "contributor/cloud-agent" if fork else repository
     for name, replacement in {
@@ -91,9 +106,13 @@ def _expression(
     return evaluate(ast.parse(source, mode="eval").body)
 
 
-def _runner_labels(job: dict, event: str, cell: dict, *, fork: bool = False) -> list[str]:
+def _runner_labels(
+    job: dict, event: str, cell: dict, *, fork: bool = False, pools_online: bool = True
+) -> list[str]:
     runs_on = job["runs-on"]
-    return runs_on if isinstance(runs_on, list) else _expression(runs_on, event, cell, fork=fork)
+    if isinstance(runs_on, list):
+        return runs_on
+    return _expression(runs_on, event, cell, fork=fork, pools_online=pools_online)
 
 
 def _cells(job: dict) -> list[dict]:
@@ -104,16 +123,21 @@ def _cells(job: dict) -> list[dict]:
     return cells
 
 
-def _self_hosted_labels(name: str, cell: dict) -> list[str]:
+def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
+    # The x64 image cells and Kata qualification use `chameleon` only.
+    # The rest prefer their self-hosted pool and fall back to a hosted VM.
+    hosted = ["ubuntu-24.04"]
     special = {
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
+        # The classifier gates every image job, and picks the pools.
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": pools["arm64"],
     }
-    return (
-        json.loads(cell["runner"])
-        if name in {"artifacts", "mcp"}
-        else special.get(name, ["self-hosted", "Linux", "ci-general"])
-    )
+    if name in {"artifacts", "mcp"}:
+        return pools["arm64"] if cell.get("arch") == "arm64" else json.loads(cell["runner"])
+    return special.get(name, pools["general"])
 
 
 # The hosted-only cache warmer has its own workflow, so its completion cannot
@@ -135,16 +159,47 @@ def test_pull_requests_run_every_check_on_disposable_native_hosted_runners(fork:
             )
 
 
+@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_trusted_events_keep_the_existing_self_hosted_pools(event: str) -> None:
+def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
+    event: str, online: bool
+) -> None:
+    pools = POOLS_ONLINE if online else POOLS_OFFLINE
     for name, job in _document()["jobs"].items():
+        if name == "mcp":
+            continue  # pull requests only
         for cell in _cells(job):
-            expected = _self_hosted_labels(name, cell)
-            assert _runner_labels(job, event, cell) == expected, (name, cell)
+            expected = _trusted_labels(name, cell, pools)
+            assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
 
 
-def test_only_an_optional_cache_warmer_runs_a_trusted_event_on_a_hosted_vm() -> None:
-    """Trusted CI and publication must never wait for a hosted VM.
+#: A GitHub-hosted VM of each architecture, the only runners publication uses.
+HOSTED = {"amd64": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
+
+
+@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
+@pytest.mark.parametrize("event", ["push", "workflow_run", "workflow_dispatch"])
+def test_publication_runs_only_on_github_hosted_vms(event: str, online: bool) -> None:
+    """CI's preference for the self-hosted pools stops at publication.
+
+    Every publish job holds a publishing credential or decides what a later one
+    publishes, and the pools' machines run other repositories' jobs and keep
+    what one job leaves for the next. So whichever of their runners are online,
+    each job and cell runs on a hosted VM of its architecture; the acceptance
+    starts the arm64 control and web images.
+    """
+    jobs = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]
+    for name, job in jobs.items():
+        for cell in _cells(job):
+            expected = HOSTED["arm64" if name == "acceptance" else cell.get("arch", "amd64")]
+            assert _runner_labels(job, event, cell, pools_online=online) == expected, (
+                name,
+                cell.get("name"),
+            )
+
+
+def test_the_cache_warmer_cannot_delay_ci() -> None:
+    """An optional cache warmer must not hold up the CI verdict Publish waits on.
 
     `pr-caches` runs dev's reviewed code on a hosted VM so that a pull request's
     caches match its own VM. Its separate workflow prevents a queued or slow
@@ -351,6 +406,32 @@ def test_every_dependency_sync_refuses_a_stale_lock(workflow: Path) -> None:
         assert syncing, f"{workflow.name} no longer syncs; the check would prove nothing"
 
 
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_every_uv_install_is_the_release_ci_pins(workflow: Path) -> None:
+    """setup-uv without a `version` installs whichever uv release is newest that day.
+
+    The jobs that only `uv run` install uv too, and some hold more than a
+    read-only token while it runs: publication's cells beside `packages: write`
+    and the signing identity, CI's trusted cells on the persistent runners. So
+    every install names the one version CI pins, whether or not its job syncs.
+    """
+    document = yaml.safe_load(workflow.read_text())
+    installs = [
+        (name, step)
+        for name, job in document["jobs"].items()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    for name, step in installs:
+        assert step.get("with", {}).get("version") == "${{ env.UV_VERSION }}", (
+            f"{workflow.name}: {name}"
+        )
+    if installs:
+        assert document["env"]["UV_VERSION"] == _document()["env"]["UV_VERSION"]
+    if workflow.name in {"ci.yml", "publish.yml", "pr-caches.yml"}:
+        assert installs, f"{workflow.name} installs no uv; the check would prove nothing"
+
+
 def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
     """`make ci` is the local copy of these jobs; it must fail where they fail."""
     launcher = (WORKFLOW.parents[2] / "scripts/ci-local.sh").read_text()
@@ -360,17 +441,107 @@ def test_the_local_launcher_refuses_a_stale_lock_like_ci() -> None:
         assert "--locked" in command.split(), command
 
 
-def test_checkouts_leave_no_token_in_the_unreviewed_repository() -> None:
-    for document in (_document(), _cache_document()):
-        for name, job in document["jobs"].items():
-            for step in job["steps"]:
-                if str(step.get("uses", "")).startswith("actions/checkout@"):
-                    assert step.get("with", {}).get("persist-credentials") is False, name
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_no_checkout_leaves_its_token_for_the_steps_after_it(workflow: Path) -> None:
+    """A persisted token is one every later step can read and use.
+
+    actions/checkout keeps it in a credentials file that git reads in the
+    workspace. In a pull request's jobs the next steps are unreviewed code;
+    in publication they are dependencies running beside `packages: write`
+    or `contents: write`. No job fetches or pushes after its checkout but
+    sync-main's, and that push is handed the token itself (below).
+    """
+    checkouts = [
+        (name, step)
+        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    ]
+    assert checkouts, f"{workflow.name} checks nothing out; the check would prove nothing"
+    for name, step in checkouts:
+        assert step.get("with", {}).get("persist-credentials") is False, (workflow.name, name)
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push"])
+_RECORDING_GIT = r"""#!/bin/sh
+{
+  printf 'call\n'
+  printf 'argv %s\n' "$*"
+  printf 'count %s\n' "${GIT_CONFIG_COUNT:-}"
+  printf 'key %s\n' "${GIT_CONFIG_KEY_0:-}"
+  printf 'value %s\n' "${GIT_CONFIG_VALUE_0:-}"
+} >> "$GIT_CALLS"
+if [ "$1" = rev-parse ]; then echo 0123456789abcdef0123456789abcdef01234567; fi
+exit 0
+"""
+
+
+def test_sync_main_hands_its_token_to_the_push_alone(tmp_path: Path) -> None:
+    """The fast-forward pushes with the header checkout would have persisted.
+
+    Run with a recording git: the push alone carries it, in git's environment
+    for that one command, never in an argument (any account on a shared runner
+    can read a process's arguments) and never in a file.
+    """
+    sync = yaml.safe_load(WORKFLOW.with_name("sync-main.yml").read_text())["jobs"]["sync"]
+    step = next(s for s in sync["steps"] if s.get("name") == "Fast-forward main to dev")
+    assert step["env"] == {"PUSH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+    script = step["run"]
+    assert "${{" not in script, "the token reaches the script through its environment"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "git").write_text(_RECORDING_GIT)
+    (bin_dir / "git").chmod(0o755)
+    calls = tmp_path / "git-calls"
+    # Longer than base64 writes on one line, so a wrapped header would show.
+    token = "ghs_" + "recorded0123456789" * 6
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG")}
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        cwd=tmp_path,
+        env={
+            **inherited,
+            "BASH_ENV": "/dev/null",
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GIT_CALLS": str(calls),
+            "PUSH_TOKEN": token,
+            "GITHUB_SERVER_URL": "https://github.com",
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    records = [
+        {key: value for key, _, value in (line.partition(" ") for line in block.splitlines())}
+        for block in calls.read_text().split("call\n")[1:]
+    ]
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    pushes = [record for record in records if record["argv"].startswith("push")]
+    assert [record["argv"] for record in pushes] == ["push origin main"]
+    assert pushes[0]["count"] == "1"
+    assert pushes[0]["key"] == "http.https://github.com/.extraheader"
+    assert pushes[0]["value"] == f"AUTHORIZATION: basic {basic}"
+    for record in records:
+        assert token not in record["argv"] and basic not in record["argv"], record["argv"]
+        if record is not pushes[0]:
+            assert record["count"] == record["value"] == "", record["argv"]
+    # The runner masks the header; nothing else names it or the token.
+    printed = result.stdout.replace(f"::add-mask::{basic}\n", "") + result.stderr
+    assert token not in printed and basic not in printed
+
+
+@pytest.mark.parametrize(
+    ("event", "environment"),
+    [
+        ("pull_request", "github-hosted"),
+        ("push", "self-hosted"),
+        # A trusted event that fell back to a hosted VM: its runner name has
+        # spaces, which buildx refuses, and the VM is discarded anyway.
+        ("push", "github-hosted"),
+    ],
+)
 def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
-    tmp_path: Path, event: str
+    tmp_path: Path, event: str, environment: str
 ) -> None:
     """Execute both branches without contacting a daemon or a registry."""
     steps = _document()["jobs"]["artifacts"]["steps"]
@@ -394,21 +565,23 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_EVENT_NAME": event,
-        "GITHUB_REPOSITORY": "HarvardMadSys/hybridInference-cloud-agent",
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "2",
         "GITHUB_ENV": str(github_env),
         "RUNNER_TEMP": str(runner_temp),
         "RUNNER_WORKSPACE": str(runner_workspace),
-        "RUNNER_NAME": "trusted-runner",
+        "RUNNER_NAME": "GitHub Actions 1000050955"
+        if environment == "github-hosted"
+        else "trusted-runner",
+        "RUNNER_ENVIRONMENT": environment,
     }
     subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, check=True)
     outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
-    if event == "pull_request":
+    if environment == "github-hosted":
         assert outputs["BUILDX_CONFIG"] == str(runner_temp / "buildx")
-        assert (
-            outputs["BUILDER"]
-            == "ci-pr-harvardmadsys-hybridinference-cloud-agent-trusted-runner-123-2-sandbox"
+        assert outputs["BUILDER"] == (
+            "ci-pr-harvardmadsys-cloud-agent-github-actions-1000050955-123-2-sandbox"
         )
         assert not runner_workspace.parent.exists()
     else:
@@ -467,6 +640,7 @@ def test_a_persistent_builder_caps_its_cache_and_is_recreated_when_the_cap_chang
         "RUNNER_TEMP": str(tmp_path / "job-temp"),
         "RUNNER_WORKSPACE": str(runner_workspace),
         "RUNNER_NAME": "trusted-runner",
+        "RUNNER_ENVIRONMENT": "self-hosted",
         "REMOVAL_FAILS": str(tmp_path / "removal-fails"),
     }
     config = runner_workspace.parent / "buildx" / "trusted-runner" / "buildkitd.toml"
@@ -682,7 +856,7 @@ def test_real_kata_probe_is_unreachable_from_pull_requests_and_reported_as_skipp
     kata = jobs["kata"]
     assert "github.event_name != 'pull_request'" in str(kata.get("if", ""))
     assert "github.ref == 'refs/heads/dev'" in kata["if"]
-    assert kata["runs-on"] == ["self-hosted", "Linux", "X64", "image-verify-x64"]
+    assert kata["runs-on"] == ["self-hosted", "Linux", "X64", "chameleon"]
     report = next(
         step
         for step in jobs["ci-gate"]["steps"]
@@ -753,7 +927,7 @@ def test_only_a_hosted_runner_installs_the_browser_system_packages(
     """
     steps = {
         id(step): step
-        for _, job, _, _ in _self_hosted_routes(_document())
+        for job in _document()["jobs"].values()
         for step in job.get("steps", [])
         if "playwright install" in _script(step)
     }

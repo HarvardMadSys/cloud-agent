@@ -26,7 +26,7 @@ import { WindowCard } from './WindowCard';
 export const TWO_COLUMNS_PX = 760;
 export const TOP_PAIR_PX = 600;
 
-export type DashboardLayout = 'wide' | 'medium' | 'narrow';
+type DashboardLayout = 'wide' | 'medium' | 'narrow';
 
 export function layoutFor(width: number): DashboardLayout {
   if (width >= TWO_COLUMNS_PX) return 'wide';
@@ -87,7 +87,7 @@ export function ContextDashboard({
   const layout = layoutFor(width || TWO_COLUMNS_PX);
   const settled = `${view.turns.length}:${view.turns.at(-1)?.state ?? ''}`;
   const { timing, loading } = useThreadTiming(jobId, conversationKey, settled);
-  const keys = view.category_keys ?? [];
+  const keys = view.category_keys;
   const point = view.requests.find((p) => p.index === selected) ?? view.requests.at(-1) ?? null;
   const top = (
     <div className={layout === 'narrow' ? 'grid gap-3' : 'grid grid-cols-2 gap-3'}>

@@ -5,7 +5,10 @@ Adapted from HybridInference ``integrations/tencent_cloud/ses.py`` at
 Harvard SEAS). SES sends only templates its operator had approved, so each
 kind of account mail maps to one template and passes scalar variables, HTML
 escaped, never markup of its own; anything without a dedicated template goes
-through the plain ``notice`` template with its text body. Selected with
+through the plain ``notice`` template with its text body. A verification mail
+shows its code only through a template approved with it,
+``verification_code``, when one is configured; through ``verification`` it
+carries the link alone, as the template expects. Selected with
 ``accounts.email_provider = tencent_ses``; credentials and template ids are
 this service's own settings.
 """
@@ -53,10 +56,19 @@ def _template_id(template: str) -> int:
     return integer_setting(f"accounts.tencent_ses_template_{template}")
 
 
+def _template(mail: AccountMail) -> str:
+    """The approved template a message goes through."""
+    if mail.kind == "verify_email" and mail.code and _template_id("verification_code"):
+        return "verification_code"
+    return TEMPLATE_FOR_KIND.get(mail.kind, "notice")
+
+
 def _data(mail: AccountMail, template: str) -> dict[str, str]:
     if template == "notice":
         return {"site_name": SITE_NAME, "body": render(mail)[1]}
     data = {"site_name": SITE_NAME, "link": mail.link}
+    if template == "verification_code":
+        data["code"] = mail.code
     data.update({key: value for key, value in mail.details.items() if key != "html"})
     return data
 
@@ -78,7 +90,7 @@ def template_refusal(mail: AccountMail) -> str | None:
     :data:`TEMPLATE_DATA_LIMIT_BYTES`. Administrator mail is told this when
     it is previewed and created, not by every recipient failing later.
     """
-    template = TEMPLATE_FOR_KIND.get(mail.kind, "notice")
+    template = _template(mail)
     if not _template_id(template):
         return (
             f"Tencent SES has no approved {template} template configured "
@@ -112,9 +124,14 @@ class TencentSesMailer:
             and _template_id("password_reset")
         )
 
+    @property
+    def carries_codes(self) -> bool:
+        """Whether a template approved with the verification code is configured."""
+        return bool(_template_id("verification_code"))
+
     def send(self, mail: AccountMail) -> bool:
         """Deliver one message; whether SES accepted it. Never raises."""
-        template = TEMPLATE_FOR_KIND.get(mail.kind, "notice")
+        template = _template(mail)
         template_id = _template_id(template)
         if not self.configured or not template_id:
             logger.warning(

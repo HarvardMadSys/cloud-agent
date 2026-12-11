@@ -38,6 +38,17 @@ export function formatAge(seconds: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
+export function everyInterval(seconds: number): string {
+  const [count, unit] =
+    seconds >= 3600 && seconds % 3600 === 0
+      ? [seconds / 3600, 'hour']
+      : seconds >= 60 && seconds % 60 === 0
+        ? [seconds / 60, 'minute']
+        : [seconds, 'second'];
+  return count === 1 ? `every ${unit}` : `every ${count} ${unit}s`;
+}
+
 /**
  * Every (runtime, versions) pair the pool as a whole offers.
  *
@@ -61,7 +72,7 @@ export function runtimeMenu(hosts: AgentRunnerHost[]): [string, string[]][] {
 }
 
 /** Physical inventory only. Deployment IDs remain the targets for every action. */
-export function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
+function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]][] {
   const groups = new Map<string, AgentRunnerHost[]>();
   for (const host of hosts) {
     const reported = host.labels?.physical_host;
@@ -73,7 +84,7 @@ export function groupHosts(hosts: AgentRunnerHost[]): [string, AgentRunnerHost[]
   return [...groups.entries()];
 }
 
-/** A server exposes one executor for new chats; legacy owners stay in the API. */
+/** A server exposes one executor for new chats; its other enrollments stay in the API. */
 export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
   return groupHosts(hosts).map(([name, members]) => {
     const compatible = members.filter(
@@ -93,7 +104,7 @@ export function serverInventory(hosts: AgentRunnerHost[], profile: string) {
       host,
       // Every enrollment behind this physical name, for the capacity columns:
       // one member's CPU is the machine's, but retained sandboxes are counted
-      // across all of them, and a legacy environment's containers are real.
+      // across all of them, and a previous enrollment's containers are real.
       members,
       available: Boolean(host?.enrolled && host.status === 'online'),
       selected: members.some((member) => member.active),

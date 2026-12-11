@@ -9,6 +9,7 @@ owner and counted against an hourly limit shared by every replica.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
 import uuid
 import weakref
@@ -38,9 +39,13 @@ from cloud_agent.domain.ssh_servers import (
     MAX_DESCRIPTION_CHARS,
     SshServerConflict,
     SshServerUnavailable,
+    require_host_name,
 )
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
+    SshAccessError,
     host_key_fingerprint,
+    require_public_ipv4,
     require_server_name,
     require_username,
 )
@@ -50,10 +55,6 @@ if TYPE_CHECKING:
 
 router = APIRouter(prefix="/v1/agent/ssh-servers", tags=["ssh-servers"])
 
-_HOSTNAME = re.compile(
-    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-)
-_IPV4 = re.compile(r"(?:\d{1,3}\.){3}\d{1,3}")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _CHECK_MESSAGES = {
     "not_public": "Only public IPv4 servers can be reached from a sandbox.",
@@ -88,12 +89,37 @@ def _refused(status: int, kind: str, message: str) -> HTTPException:
 
 
 def _address(value: str) -> str:
+    """A host name as written, or a public IPv4 address.
+
+    An address is checked now, against the ranges the first check refuses:
+    the built-in ones and the deployment's own (``AGENT_EGRESS_PROTECTED_CIDRS``).
+    So one no sandbox can reach (private, loopback, link-local or protected
+    here) is refused when it is saved rather than at that check. An address
+    is four decimal numbers from 0 to 255 with no leading zeros, and anything
+    else whose last label is a number is refused with how to write one: a
+    resolver reads some such names as IPv4 addresses (``127.1``,
+    ``010.0.0.5``, ``0x7f.0.0.1``, ``2130706433``), and the others
+    (``1.2.3.256``, ``example.127``) are no host names either, since no
+    top-level domain is a number. A host name is resolved by that check
+    instead, since what it points to can change.
+    """
     address = value.strip().lower().rstrip(".")
     if ":" in address:
         raise ValueError("Only IPv4 addresses and host names are supported")
-    if not (_IPV4.fullmatch(address) or _HOSTNAME.fullmatch(address)):
-        raise ValueError("Enter a host name or an IPv4 address")
-    return address
+    try:
+        literal = ipaddress.IPv4Address(address)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        try:
+            return require_public_ipv4(str(literal), protected_cidrs())
+        except SandboxNetworkError:
+            raise ValueError(
+                "Addresses cannot be checked until this deployment's protected ranges are corrected"
+            ) from None
+        except SshAccessError as exc:
+            raise ValueError(str(exc)) from None
+    return require_host_name(address)
 
 
 def _description(value: str) -> str:

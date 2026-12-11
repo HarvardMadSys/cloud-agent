@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
+import subprocess
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -33,9 +34,9 @@ from cloud_agent_host.observe.guest_observer_scripts import WINDOW_DELTA_SCRIPT
 
 if TYPE_CHECKING:
     import builtins
-    import subprocess
     import threading
 
+    from cloud_agent_host.container.census_channel import CensusChannels
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
     from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
 
@@ -56,6 +57,9 @@ GUEST_OBSERVER_PROBE_ATTEMPTS = 3
 #: Long enough for the observer's poll loop, its ring drain and its first status
 #: publication to get clear of whatever was still starting behind them.
 GUEST_OBSERVER_PROBE_RETRY_S = 2.0
+#: What one fixed observer script's exec may hold of stdout: a journal slice at
+#: its bound, and the publications printed beside it.
+OBSERVER_REPLY_MAX_BYTES = guest_observer.MAX_OBSERVATION_BYTES + 64 * 1024
 
 
 class _ObserverProbeRace(SandboxError):
@@ -77,6 +81,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     """Probe, run and read a chat's guest observer and tool marks; part of ``ChatSandboxManager``."""
 
     _guest_observers: GuestObserverLocks
+    _census_channels: CensusChannels
 
     def probe_guest_observer(self) -> str | None:
         """Prove the guest kernel, retained exec isolation and real eBPF delivery.
@@ -307,26 +312,20 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     def _check_observer_self_test(self, stdout: str) -> None:
         """Accept the helper's identity line and report its window matrix.
 
-        The helper answers with ``freeinference-guest-observer-v<N>`` and, from
-        version 2, a second line naming the live counters this guest can
-        actually read. A capability this kernel lacks is reported here, where
-        an operator reads preflight output, rather than being discovered as a
-        permanently partial window later. It is deliberately not fatal: a
-        guest without a live census still observes process lifecycles, and
-        the platform offers what it can prove rather than refusing the host.
+        The helper answers with ``freeinference-guest-observer-v<N>`` and a
+        second line naming the live counters this guest can actually read. A
+        capability this kernel lacks is reported here, where an operator reads
+        preflight output, rather than being discovered as a permanently partial
+        window later. It is deliberately not fatal: a guest without a live
+        census still observes process lifecycles, and the platform offers what
+        it can prove rather than refusing the host.
         """
         lines = [line.strip() for line in stdout.splitlines() if line.strip()]
         if not lines or not lines[0].startswith("freeinference-guest-observer-v"):
             raise SandboxError("Kata guest observer self-test failed: unrecognised helper identity")
-        if len(lines) < 2:
-            logger.warning(
-                "Kata guest observer reports no member window capability",
-                extra={"event": "guest_observer_window_capability_absent"},
-            )
-            return
         try:
             capability = json.loads(lines[1]).get("window") or {}
-        except (ValueError, AttributeError):
+        except (IndexError, ValueError, AttributeError):
             logger.warning(
                 "Kata guest observer capability report is unreadable",
                 extra={"event": "guest_observer_window_capability_unreadable"},
@@ -349,18 +348,6 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         """Keep the observer-only seam explicit for tests and call sites."""
         return self._kata_privileged_exec(spec, argv, **options)
 
-    def _guest_observer_snapshot(
-        self,
-        spec: ChatSandboxSpec,
-        *,
-        after_poll_seq: int | None = None,
-    ) -> guest_observer.GuestObserverSnapshot:
-        """Read an atomic status/size/guest-clock tuple from the root journal."""
-        try:
-            return self._guest_observer_controller(spec).snapshot(after_poll_seq=after_poll_seq)
-        except guest_observer.GuestObserverRuntimeError as exc:
-            raise SandboxError(str(exc)) from exc
-
     def member_window_journal_delta(
         self,
         spec: ChatSandboxSpec,
@@ -375,7 +362,9 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         fenced exactly like the observation read is: the device, inode and size
         must all still describe the same journal, because a restarted observer
         would otherwise hand back bytes from a different file under the same
-        path and silently restart the counters.
+        path and silently restart the counters. One read holds at most what
+        one observation may, :data:`~guest_observer.MAX_OBSERVATION_BYTES`; a
+        longer backlog is the next read's, from the offset this one ended at.
         """
         if not cursor.available or not cursor.journal_ino:
             return b"", cursor.offset
@@ -390,11 +379,13 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 str(cursor.offset),
                 str(cursor.journal_dev),
                 str(cursor.journal_ino),
+                str(guest_observer.MAX_OBSERVATION_BYTES),
             ],
             workdir="/",
             timeout_s=timeout_s,
             user_uid=0,
             user_gid=0,
+            max_stdout_bytes=guest_observer.MAX_OBSERVATION_BYTES,
         )
         if getattr(result, "returncode", 1) != 0:
             detail = getattr(result, "stderr", b"")
@@ -437,7 +428,31 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
         :class:`~cloud_agent_host.observe.member_resources.MemberWindowSampler`, and
         the container is the same label-verified sandbox the turn is already
         running in.
+
+        A census -- ``sample``, asked once a second about every running member
+        -- goes to the container's long-lived ``serve`` helper instead
+        (:mod:`cloud_agent_host.container.census_channel`), and is answered
+        with the exit status this exec would have returned. ``register`` and
+        ``close``, once each per turn, still take one exec each.
         """
+        if argv[1:2] == ["sample"]:
+            current, _ = self.exact.exec_target(spec)
+            status = self._census_channels.request(
+                spec.container_name,
+                self.build_exec_command(
+                    spec,
+                    [argv[0], "serve"],
+                    workdir="/",
+                    interactive=True,
+                    user_uid=0,
+                    user_gid=0,
+                    container_id=current.container_id,
+                ),
+                argv[1:],
+                timeout_s=timeout_s,
+                env=self.exec_client_env(),
+            )
+            return subprocess.CompletedProcess(argv, status, b"", b"")
         return self.exec_capture(
             spec,
             argv,
@@ -469,6 +484,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 timeout_s=timeout_s,
                 user_uid=0,
                 user_gid=0,
+                max_stdout_bytes=OBSERVER_REPLY_MAX_BYTES,
             )
 
         def privileged(
@@ -526,6 +542,10 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 measurement_id=measurement_id,
             )
             observers.admit(cursor)
+            if observers.active:
+                # A census may start this container's channel only while a
+                # cursor, and so a window, is open here.
+                self._census_channels.open(spec.container_name)
             return cursor
 
     def finish_guest_observation(
@@ -540,12 +560,27 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             if cursor is not None:
                 with self._guest_observers.container(spec.container_name) as observers:
                     observers.release(cursor)
+                    # No cursor left open here is no window left either. The
+                    # channel goes, and until another cursor opens a census
+                    # still queued for a window that just closed is refused
+                    # rather than starting a helper that nothing would close.
+                    idle = (
+                        None
+                        if observers.active
+                        else self._census_channels.retire(spec.container_name)
+                    )
+                if idle is not None:
+                    idle.close()
+
+    def close_census_channels(self) -> None:
+        """End every container's census helper: the manager is stopping."""
+        self._census_channels.close_all()
 
     def tool_mark_reader(self, spec: ChatSandboxSpec) -> tool_windows.ToolMarkReader:
         """Return a bounded reader for hook marks inside one retained container."""
         if self.backend.runtime == KATA_RUNTIME:
             # Kata accepts marks only through the guest-root observer socket.
-            # The agent-owned compatibility file is deliberately not an
+            # The agent-owned mark file is deliberately not an
             # attribution authority in an untrusted sandbox.
             return tool_windows.ToolMarkReader(None)
         path = f"{CHAT_STATE_DIR}/{tool_windows.TOOL_MARK_FILE}"
@@ -590,6 +625,7 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 timeout_s=5,
                 user_uid=self.backend.uid,
                 user_gid=self.backend.gid,
+                max_stdout_bytes=bounded,
             )
             if result.returncode != 0 or len(result.stdout) > bounded:
                 raise SandboxError("tool-mark slice could not be read")

@@ -1,6 +1,15 @@
 import type { AgentConfigApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
-import { findSource, isProvidedId, ownConnections, providedSources } from './providedModels';
+import {
+  type ComposerMode,
+  findSource,
+  isProvidedId,
+  isSubscriptionId,
+  ownConnections,
+  providedSources,
+  sourceMode,
+  subscriptionSources,
+} from './providedModels';
 
 // Where a model runs is part of the choice, not a detail of it.
 //
@@ -60,12 +69,20 @@ export function storedChoice(model: unknown, connectionId: unknown): ModelChoice
 
 /**
  * Every model a runtime's picker lists: the provided sources' models first,
- * then each of the owner's enabled connections', where this runtime can run
- * them. A model is listed only once its own verification found a way for this
- * agent to use it.
+ * then each of the owner's enabled connections', then the agent's own
+ * subscription's, where this runtime can run them. A model is listed only once
+ * its own verification found a way for this agent to use it. A composer `mode`
+ * keeps to its own kind: subscriptions, or everything else.
  */
-export function listedChoices(config: AgentConfigApi | null, runtime: string): ModelChoice[] {
-  return [...providedSources(config), ...ownConnections(config)].flatMap((source) =>
+export function listedChoices(
+  config: AgentConfigApi | null,
+  runtime: string,
+  mode?: ComposerMode,
+): ModelChoice[] {
+  return [
+    ...(mode === 'subscription' ? [] : [...providedSources(config), ...ownConnections(config)]),
+    ...(mode === 'models' ? [] : subscriptionSources(config)),
+  ].flatMap((source) =>
     source.models
       .filter((model) => source.model_runtimes?.[model]?.includes(runtime))
       .map((model) => ({ model, connectionId: source.id })),
@@ -105,7 +122,7 @@ export function resolvedChoice(config: AgentConfigApi): ModelChoice {
   return storedChoice(config.default_model, config.default_model_connection_id);
 }
 
-export interface LabelOptions {
+interface LabelOptions {
   /** Not on offer here: marked, never swapped for another source. */
   unavailable?: boolean;
   /** The agent it would run with. Kept for callers; which API it uses is never shown. */
@@ -114,14 +131,25 @@ export interface LabelOptions {
 
 /** The sources that list a model: the owner's enabled connections and the provided ones. */
 function sourcesOf(config: AgentConfigApi | null, model: string): number {
-  return [...(config?.provided_sources ?? []), ...(config?.model_connections ?? [])].filter(
-    (entry) => entry.models.includes(model),
-  ).length;
+  return [
+    ...(config?.provided_sources ?? []),
+    ...(config?.model_connections ?? []),
+    ...(config?.subscription_sources ?? []),
+  ].filter((entry) => entry.models.includes(model)).length;
 }
 
-/** A choice's model, with its source's name where another source lists the same model. */
+/**
+ * A choice's model, with its source's name where another source lists the same
+ * model. A subscription always says so: it runs on the owner's own plan, after
+ * they sign in, which no other source asks of them.
+ */
 function sourceLabel(config: AgentConfigApi | null, choice: ModelChoice, t: Translator): string {
   const source = findSource(config, choice.connectionId);
+  if (isSubscriptionId(choice.connectionId)) {
+    return source
+      ? t('subscription.choice', { model: choice.model, account: source.name })
+      : t('subscription.choiceUnknown', { model: choice.model });
+  }
   if (!source) {
     const provided = isProvidedId(choice.connectionId);
     return t(provided ? 'modelSource.providedUnknown' : 'modelSource.personalUnknown', {
@@ -151,7 +179,7 @@ export function choiceLabel(
   return unavailable ? t('modelSource.unavailable', { label }) : label;
 }
 
-export interface ModelPickerProps {
+interface ModelPickerProps {
   value: string;
   options: string[];
   optionLabels: Record<string, string>;
@@ -206,7 +234,9 @@ export function modelPicker(
 
 /**
  * The picker for one turn of a conversation on `runtime`, or null when there
- * is nothing to offer — the caller then names the model it inherits.
+ * is nothing to offer — the caller then names the model it inherits. It keeps
+ * to the kind of source the conversation runs on (`ComposerMode`): a chat on a
+ * model connection is not offered the owner's own plan, nor the reverse.
  */
 export function turnModelPicker(
   config: AgentConfigApi | null,
@@ -216,7 +246,7 @@ export function turnModelPicker(
   t: Translator,
   inherited: ModelChoice,
 ): ModelPickerProps | null {
-  const listed = listedChoices(config, runtime);
+  const listed = listedChoices(config, runtime, sourceMode(inherited.connectionId));
   if (!listed.length) return null;
   return modelPicker(config, listed, current, onChange, t, {
     kept: current.model ? current : inherited,
@@ -239,5 +269,18 @@ export function modelOverride(
   return {
     model: choice.model,
     ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
+  };
+}
+
+/**
+ * What the prompt rewriter is given: the model the composer shows and the
+ * connection it is on. Hidden while connections are switched off, when no
+ * model can be called.
+ */
+export function rewriteSource(config: AgentConfigApi | null, choice: ModelChoice) {
+  return {
+    model: choice.model,
+    connectionId: choice.connectionId,
+    hidden: config?.model_connections_enabled === false,
   };
 }

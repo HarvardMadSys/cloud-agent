@@ -22,6 +22,7 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from tests.support.process_state import forget_applied_profiling_policy, forget_profiling
 
 from cloud_agent.api import admin_profiling_control, host_profiling
 from cloud_agent.application.profiling_control import ProfilingControlService
@@ -38,10 +39,11 @@ from cloud_agent.domain.profiling_control import (
 )
 from cloud_agent.profiling import profiling_control_config
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.policy import reset_policy
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN
 
 ADMIN = {"Authorization": "Bearer test-admin-token"}
 HOST = "gpu-1"
-HOST_CREDENTIAL = "host-credential-for-the-test"
 
 
 class _FakeControl:
@@ -266,15 +268,14 @@ def _control_app(storage: _FakeStorage) -> FastAPI:
 def _default_admin_mode(monkeypatch):
     """Admin control works without a profiling mode or static experiment."""
     monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
     monkeypatch.setenv("ADMIN_TOKEN", "test-admin-token")
     monkeypatch.setenv("AGENT_OPERATION_PROFILING_DEPLOYMENT", "test")
-    operation_profiling.reset_cache()
-    operation_profiling.reset_policy()
+    forget_profiling()
+    reset_policy()
     yield
-    operation_profiling.reset_cache()
-    operation_profiling.reset_policy()
+    forget_profiling()
+    reset_policy()
 
 
 def _client(storage: _FakeStorage) -> TestClient:
@@ -652,7 +653,7 @@ def test_a_deployment_without_admin_control_says_so() -> None:
 def test_environment_mode_reports_itself_as_unmanaged(monkeypatch) -> None:
     """The page must not offer a Stop that has nothing to stop."""
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
-    operation_profiling.reset_cache()
+    forget_profiling()
     storage = _FakeStorage()
     with _client(storage) as client:
         snapshot = client.get("/admin/agent/profiling-control")
@@ -713,9 +714,7 @@ def _host_app(storage: _FakeStorage, monkeypatch) -> FastAPI:
 def test_a_host_is_told_the_configuration_in_force() -> None:
     """The exchange answers with the experiment, its operations and its end."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None
 
@@ -744,9 +743,7 @@ def test_a_host_poll_never_counts_the_runs_samples() -> None:
     two-second budget that is also how a Stop reaches the host.
     """
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
 
     with TestClient(_host_app(storage, None)) as client:
@@ -760,9 +757,7 @@ def test_a_host_poll_never_counts_the_runs_samples() -> None:
 def test_the_configuration_exchange_records_nothing_about_the_host() -> None:
     """Sync is allowed to lag, so there is no acknowledgement to record."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     _run_sync(service.start, service, now=datetime.now(UTC))
     before = dict(storage.profiling_control.control or {})
     with TestClient(_host_app(storage, None)) as client:
@@ -785,9 +780,9 @@ def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
     app.dependency_overrides[host_profiling.authenticate_host] = _authenticate
     original = host_profiling.build_policy_for_host
 
-    async def _spy(*, host: Any, reported: Any, store: Any) -> dict[str, Any]:
+    async def _spy(*, host: Any, **kwargs: Any) -> dict[str, Any]:
         seen.append(str(host.get("host")))
-        return await original(host=host, reported=reported, store=store)
+        return await original(host=host, **kwargs)
 
     host_profiling.read_host_profiling_policy.__globals__["build_policy_for_host"] = _spy
     try:
@@ -802,9 +797,7 @@ def test_a_host_cannot_ask_for_another_hosts_configuration() -> None:
 def test_a_stopped_deployment_hands_the_host_no_run() -> None:
     """A policy with no run is a command to stop, not an absence of news."""
     storage = _FakeStorage()
-    service = ProfilingControlService(
-        control=storage.profiling_control, deployment="test", host_pool=storage.host_pool
-    )
+    service = ProfilingControlService(control=storage.profiling_control, deployment="test")
     started = _run_sync(service.start, service, now=datetime.now(UTC))
     assert started is not None and started.run_id
     _run_sync(
@@ -824,7 +817,6 @@ def test_a_stopped_deployment_hands_the_host_no_run() -> None:
 
 def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> None:
     """Reordered pushes cannot undo a Stop, and a repeat is idempotent."""
-    from cloud_agent_host import sandbox_manager_profiling_policy
     from cloud_agent_host.container.sandbox import ProcessBackend
     from cloud_agent_host.sandbox_manager import create_app
 
@@ -834,8 +826,8 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
         token=monkeypatch_token,
         shared_session_supervisor=_IdleSupervisor(),  # type: ignore[arg-type]
     )
-    sandbox_manager_profiling_policy.reset_applied_state()
-    operation_profiling.reset_policy()
+    forget_applied_profiling_policy()
+    reset_policy()
     headers = {"X-Agent-Workspace-Token": monkeypatch_token}
     run = {
         "run_id": "admin-a",
@@ -878,10 +870,8 @@ def test_the_sandbox_manager_applies_a_policy_and_refuses_a_lower_revision() -> 
 
 def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
     """A policy message is the only thing that lets a sandbox manager collect."""
-    from cloud_agent_host import sandbox_manager_profiling_policy
-
-    sandbox_manager_profiling_policy.reset_applied_state()
-    operation_profiling.reset_policy()
+    forget_applied_profiling_policy()
+    reset_policy()
     context = {
         "run_id": "admin-a",
         "operation": "files.open",
@@ -889,7 +879,7 @@ def test_a_sandbox_manager_without_a_policy_records_nothing() -> None:
         "expires_at": __import__("time").time() + 60,
         "call_id": "c1",
     }
-    assert operation_profiling.start_stage_recording(context, producer="broker") is None
+    assert operation_profiling.start_stage_recording(context, producer="sandbox_manager") is None
 
 
 class _IdleSupervisor:

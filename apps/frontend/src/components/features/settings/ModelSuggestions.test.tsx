@@ -6,6 +6,7 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // Model IDs can be picked from the provider's own list, in the add and the
@@ -35,6 +36,8 @@ const ready = (model: string): api.ModelStatus => ({
   paths: [],
   protocols: {},
   checked_at: '2026-10-28T00:00:00Z',
+  efforts: {},
+  efforts_checked_at: null,
 });
 const connection: api.ModelConnection = {
   id: `mconn_${'a'.repeat(32)}`,
@@ -68,13 +71,7 @@ function deferred() {
 
 function renderSettings(locale: 'en' | 'zh-CN' = 'en', connections = [connection]) {
   localStorage.setItem(LOCALE_STORAGE_KEY, locale);
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    checks_per_hour: 20,
-    max_models: 16,
-    connections,
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList(connections));
   return render(
     <LocaleProvider>
       <ModelConnectionsSettings />
@@ -231,6 +228,20 @@ describe('a new connection', () => {
     expect(screen.queryByText(/upstream text/)).not.toBeInTheDocument();
   });
 
+  it('says a typed Base URL must be HTTPS, not to type the Base URL and key', async () => {
+    await openNew();
+    type('Base URL', 'http://provider.example/v1');
+    type('API key', KEY);
+    expect(screen.getByRole('button', { name: LOAD })).toBeDisabled();
+    expect(
+      screen.getByText(
+        'To load models, use an HTTPS Base URL without a username, password, query or fragment.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Enter the Base URL and API key/)).not.toBeInTheDocument();
+    expect(api.discoverModels).not.toHaveBeenCalled();
+  });
+
   it('reads in Chinese without naming any API', async () => {
     vi.mocked(api.discoverModels).mockRejectedValue(
       new APIError('model_connection_endpoint_missing', 'x', 422),
@@ -239,8 +250,12 @@ describe('a new connection', () => {
     fireEvent.click(await screen.findByRole('button', { name: '添加连接' }));
     const load = screen.getByRole('button', { name: '从服务商获取模型' });
     expect(screen.getByText(/填写 Base URL 和 API key 后即可获取/)).toBeVisible();
-    type('Base URL', URL);
     type('API key', KEY);
+    type('Base URL', 'http://provider.example/v1');
+    expect(
+      screen.getByText('要获取模型，请使用 HTTPS Base URL，不含用户名、密码、查询参数或片段。'),
+    ).toBeVisible();
+    type('Base URL', URL);
     fireEvent.click(load);
     expect(await screen.findByText('服务商未提供模型列表，请手动输入模型 ID。')).toBeVisible();
     const form = screen.getByRole('region', { name: '个人模型连接' }).querySelector('form')!;

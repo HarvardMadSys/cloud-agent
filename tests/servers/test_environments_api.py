@@ -75,6 +75,30 @@ async def test_invalid_import_is_atomic_and_errors_do_not_echo_values(client, te
     assert "variables" not in response.json()
 
 
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (
+            "REGION=east\nGITHUB_TOKEN=demo-private-token",
+            "Variable GITHUB_TOKEN is reserved by the platform",
+        ),
+        (
+            "REGION=east\nBUNDLE=" + "x" * 40000,
+            "Variable values must be UTF-8 without NUL and at most 32 KiB",
+        ),
+    ],
+)
+async def test_refused_import_says_which_variable_and_why(client, text, reason):
+    """A .env import refused for one variable says why, as saving that variable does."""
+    http, _ = client
+    response = await http.post(
+        "/v1/agent/environment-import/preview",
+        json={"environment_id": "env", "revision": 1, "text": text},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": reason}
+
+
 async def test_cross_owner_environment_is_not_visible(client):
     http, repo = client
     repo.get_environment.side_effect = EnvironmentNotFound("Environment not found")
@@ -135,7 +159,7 @@ async def test_withdrawn_test_owner_gets_no_credentials_or_container(monkeypatch
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         response = await http.post(
             "/v1/agent/worker/environment-runs/claim",
-            json={"capabilities": ["environment-v1"], "attestation": {}},
+            json={"attestation": {}},
         )
     assert response.status_code == 503
     entitlement.assert_not_awaited()

@@ -28,15 +28,13 @@ from cloud_agent.domain.sandbox_group import (
     INITIAL_GROUP_STATE,
     DeletionState,
     GroupState,
-    deletion_state_change_allowed,
-    group_state_change_allowed,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
 P, S, R = GroupState.PROVISIONING, GroupState.STARTING, GroupState.RUNNING
-STOPPING, STOPPED, DIRTY = GroupState.STOPPING, GroupState.STOPPED, GroupState.STOPPED_DIRTY
+STOPPING, STOPPED = GroupState.STOPPING, GroupState.STOPPED
 LOST, COLD, RESTORING = GroupState.LOST, GroupState.COLD, GroupState.RESTORING
 ANY = frozenset(GroupState)
 
@@ -83,15 +81,23 @@ STATE_SITES = (
         "_sql/sandbox_observations.py",
         "record_running_container",
         "state",
-        _m({S, R, STOPPING, STOPPED, DIRTY, LOST}, {R}),
+        _m({S, R, STOPPING, STOPPED, LOST}, {R}),
     ),
-    # ``WHERE state IN (stopped, stopping, stopped_dirty, lost) OR (running,
-    # past its idle deadline)``.
+    # The same write over a chunk of a beat's running groups, each decided on
+    # its locked rows as the single observation decides it.
+    _site(
+        "_sql/sandbox_observations.py",
+        "RECORD_RUNNING_CONTAINERS_SQL",
+        "state",
+        _m({S, R, STOPPING, STOPPED, LOST}, {R}),
+    ),
+    # ``WHERE state IN (stopped, stopping, lost) OR (running, past its idle
+    # deadline)``.
     _site(
         "_sql/sandbox_observations.py",
         "record_stopped_container",
         "state",
-        _m({STOPPING, DIRTY, LOST, R}, {STOPPED}),
+        _m({STOPPING, LOST, R}, {STOPPED}),
     ),
     # A stale running row the host proved stopped is repaired to stopped.
     _site(TRANSITIONS, "REQUEST_ADMIN_DELETION_SQL", "state", _m({R}, {STOPPED})),
@@ -111,14 +117,14 @@ STATE_SITES = (
         _m({RESTORING}, {LOST, COLD}),
         _m(ANY - {RESTORING}, {LOST, P, R, STOPPING}),
     ),
-    # The reservation refuses lost, stopped_dirty, stopping and cold groups;
-    # running and restoring keep their state.
+    # The reservation refuses lost, stopping and cold groups; running and
+    # restoring keep their state.
     _site(TRANSITIONS, "RESERVE_ACTIVATE_GROUP_SQL", "state", _m({P, STOPPED}, {S})),
     _site(
         TRANSITIONS, "STOP_ORPHANED_PROVISIONING_GROUP_SQL", "state", _m({P}, {STOPPING, STOPPED})
     ),
-    # Provisioning, cold and restoring groups returned earlier; lost and
-    # stopped_dirty keep their state.
+    # Provisioning, cold and restoring groups returned earlier; a lost group
+    # keeps its state.
     _site(TRANSITIONS, "STOP_LOST_ONLY_GROUP_SQL", "state", _m({S, R, STOPPED}, {STOPPING})),
     _site(TRANSITIONS, "RECORD_SESSION_FORK_MATERIALIZED_GROUP_SQL", "state", _m(ANY, {R})),
     _site(TRANSITIONS, "CLAIM_COLD_GROUP_FOR_RESTORE_SQL", "state", _m({COLD}, {RESTORING})),
@@ -211,14 +217,5 @@ def test_a_new_group_starts_where_the_column_defaults_put_it() -> None:
     assert (INITIAL_GROUP_STATE, INITIAL_DELETION_STATE) == (P, NONE)
 
 
-def test_nothing_moves_a_group_into_stopped_dirty_or_out_of_deleted() -> None:
-    assert all(DIRTY not in targets for targets in GROUP_STATE_TRANSITIONS.values())
+def test_nothing_moves_a_group_out_of_deleted() -> None:
     assert DELETION_STATE_TRANSITIONS[DELETED] == frozenset()
-
-
-def test_the_predicates_read_the_tables() -> None:
-    assert group_state_change_allowed(COLD, COLD)
-    assert group_state_change_allowed(COLD, RESTORING)
-    assert not group_state_change_allowed(RESTORING, P)
-    assert deletion_state_change_allowed(PENDING, ARCHIVED)
-    assert not deletion_state_change_allowed(ARCHIVED, PENDING)

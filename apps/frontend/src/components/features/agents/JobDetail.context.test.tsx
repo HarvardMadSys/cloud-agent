@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// First, so the hoisted mock of the API client can use it.
+import { agentConfig } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -24,12 +26,13 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
   createAgentJob: vi.fn(),
-  getAgentConfig: vi.fn().mockResolvedValue({
-    repos: ['owner/repository'],
-    runtimes: ['claude-code'],
-    models: ['qwen-test'],
-    github_connected: true,
-  }),
+  getAgentConfig: vi.fn().mockResolvedValue(
+    agentConfig({
+      repos: ['owner/repository'],
+      runtimes: ['claude-code'],
+      github_connected: true,
+    }),
+  ),
   getAgentJobUsage: vi.fn().mockResolvedValue(null),
   refreshAgentJobUsage: vi.fn().mockResolvedValue(null),
   getAgentThreadStats: vi.fn().mockResolvedValue(null),
@@ -117,24 +120,23 @@ function job(id: string, threadId: string): AgentJob {
     threadId,
     title: `Task ${threadId}`,
     prompt: 'Fix the issue',
-    state: 'succeeded',
+    state: 'done',
+    conversationState: 'idle',
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
     branch: 'agent/task',
     runtime: 'claude-code',
     model: 'qwen-test',
-    spentUsd: 0,
-    hasLedger: false,
     sandbox: 'container',
-    attempts: [{ no: 1, status: 'done' }],
+    attempts: [{ no: 1, status: 'finished' }],
     currentAttemptNo: 1,
+    turnNo: 1,
     events: [],
     diffFiles: [],
     diffStat: { add: 0, del: 0 },
     gates: [],
-    usage: { tokensIn: '0', tokensOut: '0', cachePct: 0, turns: 1 },
-  } as unknown as AgentJob;
+  };
 }
 
 /** A conversation's view whose largest request names the conversation. */
@@ -178,8 +180,10 @@ function contextOf(threadId: string, peak: number): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
+    tokens: null,
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
   };
@@ -228,6 +232,17 @@ it('/context opens the main Context view and sends nothing', async () => {
   expect(submitThreadMessage).not.toHaveBeenCalled();
   expect(createAgentJob).not.toHaveBeenCalled();
   expect(box).toHaveValue('');
+});
+
+it('offers in its placeholder only what the box does: / commands, no @ mentions', async () => {
+  render(<JobDetail job={job('job-a', 'thread-a')} />);
+  const box = await screen.findByLabelText('Add a follow-up');
+  expect(box).toHaveAttribute('placeholder', 'Message or run a task, / commands');
+  fireEvent.change(box, { target: { value: '/' } });
+  expect(screen.getByRole('option', { name: /Context/ })).toBeInTheDocument();
+  // Nothing completes files or sessions after an @, so the box does not offer it.
+  fireEvent.change(box, { target: { value: '@' } });
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
 });
 
 it('keeps the draft that followed the command for the chat', async () => {

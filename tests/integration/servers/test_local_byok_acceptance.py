@@ -19,10 +19,7 @@ from typing import Any
 import httpx
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_independent_accounts_acceptance import (
-    _ADMIN as ADMIN_TOKEN,
-    _mail_token,
-)
+from tests.support.independent_accounts import ADMIN as ADMIN_TOKEN, mail_token as _mail_token
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, open_pool
 from tests.unit.test_model_connection_anthropic_check import _KEY as ROTATED_PROVIDER_KEY
 from tests.unit.test_model_connection_compat_check import _KEY as PROVIDER_KEY, _chunk, _sse
@@ -102,11 +99,10 @@ async def byok(monkeypatch):
         "AGENT_SESSION_COOKIE_SECURE": "true",
         "AGENT_WEB_BASE_URL": _WEB,
         "ADMIN_TOKEN": ADMIN_TOKEN,
-        # A legacy deployment default must confer no model access in local mode.
+        # A deployment-wide default model must confer no model access.
         "AGENT_DEFAULT_MODEL": _MODEL,
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     monkeypatch.delenv("AGENT_EGRESS_PROTECTED_CIDRS", raising=False)
 
     async def forbidden_network(*args, **kwargs):
@@ -152,14 +148,15 @@ async def byok(monkeypatch):
 
 async def _login(state, email: str = "byok-owner@example.edu", *, client=None) -> dict[str, Any]:
     client = client or state.client
-    credentials = {"email": email, "password": PASSWORD}
-    response = await client.post("/v1/auth/signup", json={**credentials, "accepted_tos": True})
+    response = await client.post(
+        "/v1/auth/signup", json={"email": email, "password": PASSWORD, "accepted_tos": True}
+    )
     assert response.status_code == 200, response.text
     assert state.mails[-1].to == email
     token = _mail_token(state.mails[-1])
     verified = await client.post("/v1/auth/verify-email", json={"token": token})
     assert verified.status_code == 200, verified.text
-    response = await client.post("/v1/auth/login", json=credentials)
+    response = await client.post("/v1/auth/login", json={"identifier": email, "password": PASSWORD})
     assert response.status_code == 200, response.text
     # One account system: the session names no mode to choose between.
     assert "auth_mode" not in response.json()
@@ -313,8 +310,10 @@ async def test_local_accounts_honor_an_explicitly_disabled_model_connection_gate
             "models": [_MODEL],
         },
     )
+    # With the key a new Base URL needs, so that the gate is what refuses the edit.
     verified = await state.client.patch(
-        f"{_CONNECTIONS}/{connection['id']}", json={"base_url": _OTHER_BASE}
+        f"{_CONNECTIONS}/{connection['id']}",
+        json={"base_url": _OTHER_BASE, "api_key": PROVIDER_KEY},
     )
     task = await _create_job(state.client, connection["id"])
     for refused in (created, verified):

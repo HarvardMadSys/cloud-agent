@@ -38,7 +38,7 @@ Each runtime reports these differently; the readers below are per protocol:
   model's context window; ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``
   lifecycle events for completed compactions (collected since context
-  insights; stored raw before).
+  insights).
 - OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` events in
   the bridge's stored raw lines.
 """
@@ -46,9 +46,8 @@ Each runtime reports these differently; the readers below are per protocol:
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
@@ -78,8 +77,6 @@ MAX_ATTEMPT_EVENTS = 200
 MAX_ATTEMPT_PREFIXES = 20
 #: Names one platform injection lists (skills, attachments); counted beyond.
 MAX_INJECTION_NAMES = 20
-#: The reference plugin's density, and the harness token meter it mirrors.
-CHARS_PER_TOKEN = 4
 
 ContentCategory = Literal[
     "user_messages",
@@ -119,24 +116,14 @@ _CONTENT_EVENT: dict[str, ContentCategory] = {
     # the job's, counted from ``task_prompt``.
     "user_message": "user_messages",
 }
-#: Where each runtime's evidence came from, as a profile names it.
-RequestSource = Literal["claude_usage", "codex_token_usage", "pi_usage", "opencode_step"]
 CompactionSource = Literal[
     "cli_compact_boundary",
     "codex_context_compaction",
     "codex_thread_compacted",
-    "pi_compaction_raw",
     "opencode_session_compacted",
 ]
 
 _CODEX_COMPACTION_ITEM = "contextCompaction"
-_PI_RAW_COMPACTION = re.compile(r"^unknown type '(compaction_end)'$")
-_RAW_TRIGGER = re.compile(r'"reason"\s*:\s*"(manual|threshold|overflow)"')
-
-
-def estimate_tokens(chars: int) -> int:
-    """Price stored characters at the reference density, rounding up."""
-    return -(-max(0, chars) // CHARS_PER_TOKEN)
 
 
 def _count(value: Any) -> int | None:
@@ -672,10 +659,6 @@ class ContextProfileAccumulator:
         if isinstance(notification, Mapping):
             self._codex(notification, meta, subagent=subagent)
             return
-        reason = payload.get("reason")
-        if isinstance(reason, str) and _PI_RAW_COMPACTION.match(reason):
-            self._pi_raw_compaction(payload.get("raw_text"), meta)
-            return
         text = payload.get("raw_text")
         if isinstance(text, str):
             self._opencode(text, meta)
@@ -724,36 +707,6 @@ class ContextProfileAccumulator:
             if not (c.source == "codex_thread_compacted" and c.turn_key == turn)
         ]
         self._codex_compacted_turns.discard(turn)
-
-    def _pi_raw_compaction(self, text: Any, meta: tuple[int, int | None, str | None]) -> None:
-        """A ``compaction_end`` stored raw, before pi compactions were classified.
-
-        The stored line is its first 4000 characters and pi writes the summary
-        before the outcome, so a long one no longer says whether it finished.
-        """
-        trigger = None
-        completed: bool | None = None
-        pre = None
-        if isinstance(text, str):
-            match = _RAW_TRIGGER.search(text[:200])
-            trigger = match.group(1) if match else None
-            try:
-                value = json.loads(text)
-            except ValueError:
-                value = None
-            if isinstance(value, Mapping):
-                result = value.get("result")
-                completed = isinstance(result, Mapping) and value.get("aborted") is not True
-                pre = _count(result.get("tokensBefore")) if isinstance(result, Mapping) else None
-        self._compacted(
-            _Compaction(
-                *meta,
-                source="pi_compaction_raw",
-                trigger=trigger,
-                pre_tokens=pre,
-                completed=completed,
-            )
-        )
 
     def _opencode(self, text: str, meta: tuple[int, int | None, str | None]) -> None:
         try:
@@ -971,15 +924,6 @@ def _bounded(requests: list[_Request]) -> tuple[list[_Request], int]:
         return requests, 0
     half = MAX_ATTEMPT_POINTS // 2
     return [*requests[:half], *requests[-half:]], len(requests) - MAX_ATTEMPT_POINTS
-
-
-@dataclass(frozen=True)
-class StoredProfile:
-    """A stored attempt profile, read back with the identity it belongs to."""
-
-    attempt_id: int
-    job_id: str
-    profile: dict[str, Any] = field(default_factory=dict)
 
 
 def main_prefix(profile: Mapping[str, Any] | None) -> Mapping[str, Any] | None:

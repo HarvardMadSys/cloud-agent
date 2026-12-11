@@ -15,11 +15,34 @@ and is serving a running, leased, unstopped turn on an enrolled host
 a rotated residency or a removed host take effect on the next request, with
 nothing to revoke.
 
-**The owner's token is used only for the conversation's own repository.**
-GitHub cannot narrow a user token to one repository, so
-:mod:`cloud_agent.source_control.github_relay_policy` does: a request about any other
-repository, or any other page, goes to GitHub with no credential at all, and
-the repository's administration, secrets, tags and branch deletion are refused.
+**The owner's token is used only for the conversation's own repository**, and
+for the reads of ``/user`` and ``/rate_limit`` that ``gh`` makes first. GitHub
+cannot narrow a user token to one repository, so
+:mod:`cloud_agent.source_control.github_relay_policy` does: a request about any
+other repository, or any other page, goes to GitHub with no credential at all.
+The policy refuses GraphQL, which can name any repository, and in the
+conversation's repository what a session may not do there: deleting a branch
+or a tag, pushing or creating any ref but a branch, an API write it does not
+list, reading the repository's administration and secrets or its security
+alerts and advisories, comparing with another repository, an API path with an
+empty or a dot segment, also as a lenient router would read it, or a
+backslash, and anything but git's smart HTTP protocol at its Git address.
+Before any credential is looked at, a path with a dot segment, a request with
+a fragment, or a path with an escape in the segments that name a repository,
+is refused here (:func:`_unsafe_path`).
+
+**GitHub is sent the body that was checked.** A write whose JSON body the
+relay checks (creating a ref or a pull request) goes to GitHub as the document
+the checks read, written out again, never as the bytes it came as
+(:func:`_bounded_json`). Such a write is refused with a query string, as
+another type than JSON, or naming a key twice: GitHub could read any of them
+as saying what the checked document does not.
+
+**Each caller has a share of the connections to GitHub.** A request holds one
+until its answer has been relayed, so a residency may have
+``CALLER_MAX_IN_FLIGHT`` at once, the requests that present no placeholder
+share half the pool, and a request past either, or past the pool, is answered
+429 at once (``api._github_relay_limits``).
 
 **Name resolution is a convenience, not the boundary.** A sandbox may reach
 GitHub's real addresses over the public egress, but it holds no GitHub
@@ -33,10 +56,15 @@ request is forwarded as sent, exactly as it would have gone directly.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import hashlib
 import json
+import re
+import time
 import zlib
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
@@ -46,7 +74,13 @@ from starlette.background import BackgroundTask
 from starlette.datastructures import Headers
 
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
-from cloud_agent.api.deps import get_agent_app_credentials, get_http_client, get_storage
+from cloud_agent.api._github_relay_limits import (
+    MAX_IN_FLIGHT,
+    RETRY_AFTER_S,
+    RelayBusy,
+    RelayLimits,
+)
+from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import text_setting
 from cloud_agent.source_control.github_relay_policy import (
@@ -71,7 +105,7 @@ from cloud_agent.tokens import InvalidAgentToken, parse_residency_github_token
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Hashable
 
     from starlette.types import Scope
 
@@ -98,16 +132,103 @@ _HOP_HEADERS = frozenset(
     }
 )
 
+#: Never forwarded to GitHub: each asks a server to treat the request as
+#: another method than the one the policy decided on. A name is compared with
+#: each ``_`` read as ``-``, since Rack and other CGI-style servers file
+#: ``X_HTTP_Method_Override`` and ``X-HTTP-Method-Override`` under one key.
+_METHOD_OVERRIDE_HEADERS = frozenset(
+    {"x-http-method-override", "x-http-method", "x-method-override"}
+)
+#: What a request says of its body. A body the relay wrote out again goes with
+#: none of the request's: the relay names its type, and httpx counts its length.
+_BODY_HEADERS = frozenset(
+    {"content-type", "content-encoding", "content-length", "transfer-encoding"}
+)
+
 #: A push of a large repository can take minutes either way; a stalled
 #: connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
+#: Connections to GitHub. A clone, fetch or push holds one for as long as it
+#: runs, and this process forwards every running turn's git and gh: at httpx's
+#: default of 100, the next request waited up to the pool timeout for one to
+#: come free, then was answered 502. Each is a file descriptor, beside the
+#: caller's own (the ``github-relay`` service's ``ulimits``). No request waits
+#: for one now: past as many requests as there are connections, or past its
+#: caller's share of them, a request is answered 429 at once
+#: (``api._github_relay_limits``).
+#:
+#: Of those whose requests ended it keeps httpx's default of twenty, for
+#: httpx's five seconds. Not more: httpcore 1.0's pool walks every connection
+#: it holds, once for each idle one, whenever a request starts or ends, and
+#: keeping all of 150 made the next 150 requests take four seconds to dispatch
+#: on this process's one event loop (``model_relay._UPSTREAM_LIMITS``).
+_UPSTREAM_LIMITS = httpx.Limits(
+    max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
+)
 #: The body of ``POST /pulls`` and ``POST /git/refs`` is a small JSON document.
 _MAX_JSON_BODY = 1 << 20
+#: A pull request's page on GitHub, as the API's ``html_url`` names it.
+_PULL_REQUEST_URL = re.compile(
+    r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)"
+)
+#: The most of a push, as it arrives, held before its ref updates are whole.
+#: Inflated, they may take :data:`MAX_PUSH_COMMAND_BYTES`. Their gzip encoding
+#: is barely longer: deflate adds a few hundred bytes to a megabyte, and a gzip
+#: header is ten bytes unless it carries a name, a comment or extra fields,
+#: which a push has no use for. Twice the inflated bound leaves room to spare,
+#: and still stops gzip that inflates to nothing (a header comment that never
+#: ends, one empty block after another) from growing what is held without end.
+_MAX_PUSH_HEAD_BYTES = 2 * MAX_PUSH_COMMAND_BYTES
+#: How long a push's ref updates may take to arrive. git writes them first,
+#: before the pack, and they are at most a megabyte: a minute is time to send
+#: them at 17 KB/s. Nothing else ends a body that stops arriving while what
+#: came of it is held.
+_PUSH_HEAD_DEADLINE_S = 60.0
+#: How long GitHub's acceptance of a token is taken as still standing, so a
+#: sandbox that keeps asking an endpoint that answers 401 does not spend the
+#: owner's rate limit a second time on every such request.
+_TOKEN_ACCEPTED_S = 60.0
+_TOKEN_ACCEPTED_MAX = 1024
+#: When each token was last accepted, by its digest and the monotonic clock.
+_token_accepted: dict[str, float] = {}
 
 
 class _RelayStorage(Protocol):
     github_relay: GitHubRelayRepository
     source_control: SourceControlRepository
+
+
+def get_relay_client(request: Request) -> httpx.AsyncClient | None:
+    """Dependency: the listener's upstream client; ``None`` opens one for the request."""
+    return getattr(request.app.state, "github_relay_http", None)
+
+
+#: The requests this process has at GitHub, per caller and in all. A test
+#: replaces it through :func:`get_limits`.
+_LIMITS = RelayLimits()
+
+
+def get_limits() -> RelayLimits:
+    """Dependency: the process's requests at GitHub (``api._github_relay_limits``)."""
+    return _LIMITS
+
+
+def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
+    """The client the relay forwards with: a pool of its own, and no cookies.
+
+    Not the process's shared pool, which is lent to calls made at a bounded
+    rate: this one carries every running turn's git and gh. It forwards every
+    owner's requests with their tokens, so it keeps nothing between them. Left
+    to itself it would store a cookie an answer set and send it with the next
+    request to that host, another owner's included. ``transport`` replaces the
+    network in a test.
+    """
+    return httpx.AsyncClient(
+        transport=transport,
+        limits=_UPSTREAM_LIMITS,
+        timeout=_UPSTREAM_TIMEOUT,
+        cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
+    )
 
 
 def _refusal(host: str, status: int, message: str) -> Response:
@@ -159,30 +280,72 @@ def _presented_credential(header: str | None) -> str | None:
 
 
 def _unsafe_path(request: Request, host: str) -> bool:
-    """Refuse a path that could name one repository here and another at GitHub.
+    """Refuse a path that could name one repository, or one page, here and another at GitHub.
 
     The decision reads the decoded path, and GitHub reads the encoded one. They
     agree on which repository a request is about as long as the segments that
     name it (``owner/repo`` on github.com, ``repos/owner/repo`` on the API)
     carry no escapes, and no segment is a dot segment. Later segments may be
     escaped: a branch named ``feature/x`` is sent as ``feature%2Fx``.
+
+    A client never sends a fragment, and a server that keeps one in the path
+    (as h11 does) would have the decision read ``hooks#x`` where GitHub reads
+    ``hooks``: a ``#`` anywhere in the request target is refused.
     """
     decoded = request.scope.get("path") or ""
     if any(segment in {".", ".."} for segment in decoded.split("/")):
         return True
     raw = (request.scope.get("raw_path") or b"").split(b"?", 1)[0]
+    if b"#" in raw or b"#" in (request.scope.get("query_string") or b""):
+        return True
     naming = 4 if host == API_HOST else 3
     return any(b"%" in segment for segment in raw.split(b"/")[:naming])
 
 
-def _upstream_headers(request: Request, *, authorization: str | None) -> dict[str, str]:
+def _upstream_url(request: Request, host: str) -> httpx.URL:
+    """GitHub's URL for ``request``: its host one of the two, its path and query as sent.
+
+    Built from those parts rather than joined as text, so nothing a path or a
+    query holds can move it into another part of the URL, or to another host.
+
+    Raises:
+        httpx.InvalidURL: the path is not one a URL can hold as it is.
+    """
+    raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0]
+    query = request.scope.get("query_string") or b""
+    target = raw_path + (b"?" + query if query else b"")
+    return httpx.URL(scheme="https", host=host).copy_with(raw_path=target)
+
+
+def _busy(host: str, busy: RelayBusy) -> Response:
+    """A request past the relay's bounds: refused at once, with when to try again."""
+    response = _refusal(host, 429, str(busy))
+    response.headers["Retry-After"] = str(RETRY_AFTER_S)
+    return response
+
+
+def _upstream_headers(
+    request: Request, *, authorization: str | None, content_type: str | None = None
+) -> dict[str, str]:
+    """The request's headers as GitHub is sent them.
+
+    Never this hop's, a method override or the caller's credential. With
+    ``content_type``, the body is the relay's own, and so is all it says of it.
+    """
+    dropped = _METHOD_OVERRIDE_HEADERS | (
+        _BODY_HEADERS if content_type is not None else frozenset()
+    )
     headers = {
         name: value
         for name, value in request.headers.items()
-        if name.lower() not in _HOP_HEADERS and name.lower() != "authorization"
+        if name.lower() not in _HOP_HEADERS
+        and name.lower().replace("_", "-") not in dropped
+        and name.lower() != "authorization"
     }
     if authorization is not None:
         headers["authorization"] = authorization
+    if content_type is not None:
+        headers["content-type"] = content_type
     return headers
 
 
@@ -207,33 +370,20 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
 
     The body is forwarded byte for byte; only a decompressed copy of its head
     is read, so a gzip-encoded push is checked without being re-encoded.
-    Returns the body to forward, or the reason the push is refused.
+    What arrives is held until the ref updates are whole, so they must be
+    whole within :data:`_MAX_PUSH_HEAD_BYTES` as received and
+    :data:`_PUSH_HEAD_DEADLINE_S`. Returns the body to forward, or the reason
+    the push is refused.
     """
     stream = request.stream()
     gzip = request.headers.get("content-encoding", "").lower() == "gzip"
-    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
-    received: list[bytes] = []
-    plain = b""
-    async for chunk in stream:
-        received.append(chunk)
-        try:
-            plain += inflater.decompress(chunk) if inflater is not None else chunk
-        except zlib.error:
-            return None, "the push body is not valid gzip"
-        try:
-            split = split_push_commands(plain)
-        except PushRefused as exc:
-            return None, str(exc)
-        if split is not None:
-            try:
-                check_push_commands(split[0])
-            except PushRefused as exc:
-                return None, str(exc)
-            break
-        if len(plain) > MAX_PUSH_COMMAND_BYTES:
-            return None, "the push names more ref updates than this session may send"
-    else:
-        return None, "the push ended before its ref updates did"
+    try:
+        async with asyncio.timeout(_PUSH_HEAD_DEADLINE_S):
+            received = await _push_head(stream, gzip=gzip)
+    except TimeoutError:
+        return None, "the push's ref updates took too long to arrive"
+    except PushRefused as exc:
+        return None, str(exc)
 
     async def body() -> AsyncIterator[bytes]:
         for chunk in received:
@@ -244,14 +394,141 @@ async def _checked_push_body(request: Request) -> tuple[AsyncIterator[bytes] | N
     return body(), None
 
 
-async def _bounded_json(request: Request) -> Any:
-    body = await request.body()
-    if len(body) > _MAX_JSON_BODY:
+async def _push_head(stream: AsyncIterator[bytes], *, gzip: bool) -> list[bytes]:
+    """The chunks of a push as received, through the end of its ref updates.
+
+    Raises :class:`PushRefused` when the ref updates are refused or are not
+    whole within :data:`MAX_PUSH_COMMAND_BYTES` inflated or
+    :data:`_MAX_PUSH_HEAD_BYTES` as received, and when the body is not what it
+    says it is.
+    """
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS) if gzip else None
+    received: list[bytes] = []
+    size = 0
+    plain = bytearray()
+    # The size at which the head is next worth reading again. It doubles, so a
+    # body that arrives in many small pieces is read a few times, not once per
+    # piece: each read starts from the first byte, on the loop every chat shares.
+    read_at = 0
+    read_size = -1
+
+    def ref_updates_checked() -> bool:
+        """Whether the whole command section has arrived, and is allowed."""
+        nonlocal read_at, read_size
+        read_size = len(plain)
+        read_at = 2 * read_size
+        split = split_push_commands(bytes(plain))
+        if split is None:
+            return False
+        check_push_commands(split[0])
+        return True
+
+    async for chunk in stream:
+        received.append(chunk)
+        size += len(chunk)
+        try:
+            if inflater is not None:
+                # No more than could still be ref updates: a small body
+                # must not inflate to whatever it claims to hold.
+                plain += inflater.decompress(chunk, MAX_PUSH_COMMAND_BYTES + 1 - len(plain))
+            else:
+                plain += chunk
+        except zlib.error as exc:
+            raise PushRefused("the push body is not valid gzip") from exc
+        # Past either bound the ref updates are whole now, or they never will be.
+        over = len(plain) > MAX_PUSH_COMMAND_BYTES or size > _MAX_PUSH_HEAD_BYTES
+        if len(plain) < read_at and not over:
+            continue
+        if ref_updates_checked():
+            return received
+        if over:
+            raise PushRefused("the push names more ref updates than this session may send")
+    if read_size == len(plain) or not ref_updates_checked():
+        raise PushRefused("the push ended before its ref updates did")
+    return received
+
+
+def _names_json(content_type: str) -> bool:
+    """Whether a ``Content-Type`` is JSON: ``application/json`` or an ``application/*+json``."""
+    media = content_type.split(";", 1)[0].strip().lower()
+    return media == "application/json" or (
+        media.startswith("application/") and media.endswith("+json")
+    )
+
+
+def _named_once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """A JSON object, refused if it names a key twice in any letter case.
+
+    Readers differ on which of two such values they keep, so a check could read
+    one where GitHub would read the other.
+    """
+    if len({key.casefold() for key, _ in pairs}) != len(pairs):
+        raise PushRefused("the request body names a key twice")
+    return dict(pairs)
+
+
+async def _bounded_json(request: Request) -> tuple[Any, bytes]:
+    """The request's JSON document, read up to the bound, and the bytes GitHub is sent.
+
+    GitHub is sent the document written out again, never the bytes it came as,
+    so whatever reads it there reads what the relay's checks read. The bound is
+    applied while reading: a body is never held whole only to be found too
+    large. A body sent as another type than JSON, or naming a key twice, is
+    refused, and so is one nested deeper than the parser follows, or holding a
+    number JSON cannot write (``NaN``, ``Infinity``, ``1e999``), as one it
+    cannot read at all is.
+    """
+    content_type = request.headers.get("content-type")
+    if content_type is not None and not _names_json(content_type):
+        raise PushRefused("the request body must be sent as JSON (Content-Type: application/json)")
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > _MAX_JSON_BODY:
         raise PushRefused("the request body is too large")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > _MAX_JSON_BODY:
+            raise PushRefused("the request body is too large")
     try:
-        return json.loads(body or b"{}")
-    except ValueError as exc:
+        document = json.loads(bytes(body) or b"{}", object_pairs_hook=_named_once)
+        return document, json.dumps(document, allow_nan=False).encode()
+    except (ValueError, RecursionError) as exc:
         raise PushRefused("the request body is not JSON") from exc
+
+
+async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
+    """Whether GitHub refuses the token itself, asked where any live token is accepted.
+
+    A 401 to one request does not say so: some endpoints take only another
+    kind of credential and answer 401 to every user token. An acceptance is
+    remembered for a minute; a token revoked within it is forgotten at the
+    first 401 after.
+    """
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    accepted = _token_accepted.get(digest)
+    if accepted is not None and time.monotonic() - accepted < _TOKEN_ACCEPTED_S:
+        return False
+    client = http if http is not None else relay_client()
+    try:
+        answer = await client.get(
+            f"https://{API_HOST}/user",
+            headers={"authorization": f"Bearer {token}", "accept": "application/vnd.github+json"},
+            timeout=_UPSTREAM_TIMEOUT,
+            follow_redirects=False,
+        )
+    except httpx.HTTPError:
+        return False
+    finally:
+        if http is None:
+            await client.aclose()
+    if answer.status_code == 401:
+        _token_accepted.pop(digest, None)
+        return True
+    if answer.status_code == 200:
+        if len(_token_accepted) >= _TOKEN_ACCEPTED_MAX:
+            _token_accepted.clear()
+        _token_accepted[digest] = time.monotonic()
+    return False
 
 
 @router.api_route(
@@ -264,7 +541,8 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
     request: Request,
     store: _RelayStorage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
-    http: httpx.AsyncClient | None = Depends(get_http_client),
+    http: httpx.AsyncClient | None = Depends(get_relay_client),
+    limits: RelayLimits = Depends(get_limits),
 ) -> Response:
     """Forward one request to GitHub as the conversation's owner, as nobody, or not at all."""
     del path  # The decision reads the decoded path from the request itself.
@@ -272,22 +550,29 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
     if host not in RELAY_HOSTS:
         return _refusal(host, 421, "This relay serves github.com and api.github.com only.")
     if _unsafe_path(request, host):
-        return _refusal(host, 400, "Encoded or dot path segments are not relayed.")
+        return _refusal(host, 400, "Encoded or dot path segments, and fragments, are not relayed.")
 
     presented = _presented_credential(request.headers.get("authorization"))
     if presented is not None and not is_residency_github_credential(presented):
         # The owner's own credential, injected on purpose: as sent.
         return await _forward(
-            request, http, host=host, authorization=request.headers.get("authorization")
+            request,
+            http,
+            limits,
+            None,
+            host=host,
+            authorization=request.headers.get("authorization"),
         )
     if presented is None:
         # git asks its credential helper only after GitHub says it must.
-        return await _forward(request, http, host=host, authorization=None)
+        return await _forward(request, http, limits, None, host=host, authorization=None)
 
     try:
         residency = parse_residency_github_token(presented)
     except InvalidAgentToken:
         return _refusal(host, 401, "This GitHub credential is not one this relay issued.")
+    # Whatever is decided below, every request with this placeholder is its residency's.
+    key = (residency["thread_id"], residency["residency_generation"])
     if store is None:
         return _refusal(host, 503, "GitHub is unavailable without a configured database.")
     caller = await store.github_relay.resolve_github_caller(
@@ -303,25 +588,18 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
         host=host,
         method=request.method,
         path=request.scope.get("path") or "",
-        query=request.url.query,
+        # Read as bytes: a query that is not UTF-8 is refused at the forward,
+        # rather than failing here.
+        query=(request.scope.get("query_string") or b"").decode("latin-1"),
         session_repo=caller.get("repo"),
     )
     if decision.outcome is Outcome.REFUSE:
-        logger.info(
-            "agent_github_relay_refused",
-            extra={
-                "event": "agent_github_relay_refused",
-                "thread_id": caller["thread_id"],
-                "job_id": caller["job_id"],
-                "method": request.method,
-                "host": host,
-            },
-        )
+        _log_refusal(caller, request.method, host)
         if decision.inspect_push:
             return _push_refusal(decision.reason)
         return _refusal(host, 403, decision.reason)
     if decision.outcome is Outcome.ANONYMOUS:
-        return await _forward(request, http, host=host, authorization=None)
+        return await _forward(request, http, limits, key, host=host, authorization=None)
 
     if app_credentials is None:
         return _refusal(host, 503, "GitHub is not configured on this deployment.")
@@ -338,7 +616,23 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
             "The owner of this chat has not connected GitHub, or must reconnect it, "
             f"in {_application_name()} before this chat can act on GitHub as them.",
         )
-    return await _forward_as_owner(request, http, store, caller, decision, host, token)
+    return await _forward_as_owner(
+        request, http, store, caller, decision, host, token, limits=limits, key=key
+    )
+
+
+def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
+    """Record, for the operator, that the policy or a body check refused a request."""
+    logger.info(
+        "agent_github_relay_refused",
+        extra={
+            "event": "agent_github_relay_refused",
+            "thread_id": caller["thread_id"],
+            "job_id": caller["job_id"],
+            "method": method,
+            "host": host,
+        },
+    )
 
 
 def _application_name() -> str:
@@ -354,6 +648,9 @@ async def _forward_as_owner(
     decision: Decision,
     host: str,
     token: LiveUserToken,
+    *,
+    limits: RelayLimits,
+    key: Hashable,
 ) -> Response:
     content: AsyncIterator[bytes] | bytes | None = None
     if decision.inspect_push:
@@ -368,29 +665,44 @@ async def _forward_as_owner(
                 },
             )
             return _push_refusal(refusal)
-    elif decision.inspect_ref_creation or decision.records_pull_request:
+    elif decision.inspect_json:
         try:
-            document = await _bounded_json(request)
+            # ``content`` is the checked document, written out again.
+            document, content = await _bounded_json(request)
             if decision.inspect_ref_creation:
                 check_ref_creation(document.get("ref") if isinstance(document, dict) else None)
         except PushRefused as exc:
+            _log_refusal(caller, request.method, host)
             return _refusal(host, 403 if decision.inspect_ref_creation else 400, str(exc))
-        content = await request.body()
 
     response = await _forward(
         request,
         http,
+        limits,
+        key,
         host=host,
         authorization=_authorization_for(host, token.value),
         content=content,
+        content_type="application/json" if decision.inspect_json else None,
         buffer=decision.records_pull_request,
     )
-    if response.status_code == 401:
-        # GitHub refused the owner's token outright: forget it so they reconnect.
+    if response.status_code == 401 and await _token_refused(http, token.value):
+        # GitHub refuses the owner's token outright: forget it so they reconnect.
         await forget_revoked_token(str(caller["user_id"]), token, store=store.source_control)
     if decision.records_pull_request and response.status_code == 201:
         await _record_pull_request(store, caller, response)
     return response
+
+
+def _pull_request_page(url: object, repo: str, number: int) -> str:
+    """``url``, if it is GitHub's page for pull request ``number`` of ``repo``.
+
+    The conversation shows it as a link, so nothing else is recorded.
+    """
+    page = _PULL_REQUEST_URL.fullmatch(url) if isinstance(url, str) else None
+    if page is None or page[1].casefold() != repo.casefold() or page[2] != str(number):
+        raise ValueError("not the page of this pull request in the conversation's repository")
+    return page[0]
 
 
 async def _record_pull_request(
@@ -399,7 +711,7 @@ async def _record_pull_request(
     try:
         created = json.loads(bytes(response.body))
         number = int(created["number"])
-        url = str(created["html_url"])
+        url = _pull_request_page(created["html_url"], str(caller["repo"]), number)
         head_ref = str((created.get("head") or {}).get("ref") or "")
         base_ref = str((created.get("base") or {}).get("ref") or "")
     except (ValueError, KeyError, TypeError):
@@ -433,39 +745,61 @@ async def _record_pull_request(
 async def _forward(
     request: Request,
     http: httpx.AsyncClient | None,
+    limits: RelayLimits,
+    caller: Hashable | None,
     *,
     host: str,
     authorization: str | None,
     content: AsyncIterator[bytes] | bytes | None = None,
+    content_type: str | None = None,
     buffer: bool = False,
 ) -> Response:
-    """Send the request to GitHub and stream GitHub's answer back unchanged."""
-    client = http if http is not None else httpx.AsyncClient()
+    """Send the request to GitHub and stream GitHub's answer back unchanged.
+
+    ``caller`` is the residency the request's placeholder named, or ``None``.
+    The request holds one of the caller's places at GitHub
+    (``api._github_relay_limits``) until its answer has been relayed to its end.
+    ``content`` replaces the body, and ``content_type`` all the request said of it.
+    """
+    try:
+        # The path exactly as the client encoded it, so GitHub reads what was sent.
+        url = _upstream_url(request, host)
+    except (httpx.InvalidURL, UnicodeDecodeError):
+        return _refusal(host, 400, "This request's path is not one the relay forwards.")
+    try:
+        slot = limits.admit(caller)
+    except RelayBusy as busy:
+        return _busy(host, busy)
+    client = http if http is not None else relay_client()
     owned = http is None
-    # The path exactly as the client encoded it, so GitHub reads what was sent.
-    raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("ascii")
-    query = request.url.query
-    url = httpx.URL(f"https://{host}{raw_path}" + (f"?{query}" if query else ""))
     if content is None and request.method not in {"GET", "HEAD"}:
         content = request.stream()
-    upstream = client.build_request(
-        request.method,
-        url,
-        headers=_upstream_headers(request, authorization=authorization),
-        content=content,
-        timeout=_UPSTREAM_TIMEOUT,
-    )
     try:
+        upstream = client.build_request(
+            request.method,
+            url,
+            headers=_upstream_headers(
+                request, authorization=authorization, content_type=content_type
+            ),
+            content=content,
+            timeout=_UPSTREAM_TIMEOUT,
+        )
         answer = await client.send(upstream, stream=True, follow_redirects=False)
-    except httpx.HTTPError:
+    except BaseException as exc:
+        slot.release()
         if owned:
             await client.aclose()
-        return _refusal(host, 502, "GitHub could not be reached from the relay.")
+        if isinstance(exc, httpx.HTTPError):
+            return _refusal(host, 502, "GitHub could not be reached from the relay.")
+        raise
 
     async def close() -> None:
-        await answer.aclose()
-        if owned:
-            await client.aclose()
+        try:
+            await answer.aclose()
+            if owned:
+                await client.aclose()
+        finally:
+            slot.release()
 
     if buffer:
         try:

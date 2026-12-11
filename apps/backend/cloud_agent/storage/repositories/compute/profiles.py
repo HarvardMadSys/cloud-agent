@@ -7,6 +7,7 @@ from typing import Any
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.rows import load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
     _json,
@@ -63,6 +64,41 @@ class ProfilesMixin(ComputeRepositoryBase):
         if row is None:
             raise StorageConflict(ConflictCode.DEPLOYMENT_PROFILE_EXISTS)
         return _row(row)
+
+    async def remove_deployment_profile(
+        self, *, profile_id: str, expected_revision: int
+    ) -> dict[str, Any]:
+        """Delete a setup nothing uses or may still deploy from; return its metadata.
+
+        A server's snapshot names the stored setup rather than holding its
+        bundle, inputs and keys, so nothing deploys from a removed setup
+        again. A server keeps its setup until it has ended and no acquisition,
+        upgrade or rotation of it is in flight (the deploys
+        ``advance_host_release`` waits for). A setup the saved automatic
+        setup request is still preparing stays until that run activates it or
+        a new request replaces it. The fence is the one that admits a server
+        or an autoscaling reservation to a setup (``_check_profile_available``,
+        ``_require_stored_profile``), so none can take it meanwhile.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            row = await conn.fetchrow(
+                """SELECT id,label,configuration,source_sha256,revision,created_at,updated_at
+                   FROM agent_compute_deployment_profiles WHERE id=$1 FOR UPDATE""",
+                profile_id,
+            )
+            if row is None:
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            if row["revision"] != expected_revision:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            profile = _row(row)
+            refusal = await _removal_refusal(conn, profile)
+            if refusal is not None:
+                raise StorageConflict(refusal)
+            await conn.execute(
+                "DELETE FROM agent_compute_deployment_profiles WHERE id=$1", profile_id
+            )
+        return profile
 
     async def advance_host_release(
         self,
@@ -225,6 +261,7 @@ class ProfilesMixin(ComputeRepositoryBase):
     ) -> dict[str, Any]:
         """Replace one provider's defaults without disturbing other providers."""
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             stored = await conn.fetchval(
                 "SELECT compute_defaults FROM agent_runner_policy WHERE id FOR UPDATE"
             )
@@ -236,3 +273,42 @@ class ProfilesMixin(ComputeRepositoryBase):
                 _json(current),
             )
         return dict(defaults)
+
+
+async def _removal_refusal(conn: Any, profile: dict[str, Any]) -> ConflictCode | None:
+    """Why this setup must stay, if it must; read under the compute fence."""
+    if await conn.fetchval(
+        """SELECT 1 FROM agent_cloudlab_autoscaling_profile_reservations
+           WHERE deployment_profile=$1
+           UNION ALL
+           SELECT 1 FROM agent_cloudlab_autoscaling_policy
+           WHERE $1=ANY(deployment_profiles)
+           LIMIT 1""",
+        profile["id"],
+    ):
+        return ConflictCode.DEPLOYMENT_PROFILE_RESERVED
+    if await conn.fetchval(
+        """SELECT 1 FROM agent_compute_allocations AS allocation
+           WHERE allocation.deployment_profile->>'id'=$1
+             AND (allocation.observed_state NOT IN ('terminated','absent')
+                  OR EXISTS (
+                    SELECT 1 FROM agent_compute_operations AS operation
+                    WHERE operation.allocation_id=allocation.id
+                      AND operation.kind IN ('acquire','upgrade','rotate')
+                      AND operation.state IN ('pending','running','waiting','unknown')))
+           LIMIT 1""",
+        profile["id"],
+    ):
+        return ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER
+    automatic = profile["configuration"].get("automatic_setup")
+    if automatic is None or automatic.get("ready", True):
+        return None
+    # The run saves the request before its setups, so this is its own.
+    defaults = load_json(
+        await conn.fetchval("SELECT compute_defaults FROM agent_runner_policy WHERE id")
+    )
+    saved = (defaults or {}).get("automatic_setup")
+    request = saved.get("request") if isinstance(saved, dict) else None
+    if isinstance(request, dict) and request.get("request_id") == automatic.get("request_id"):
+        return ConflictCode.DEPLOYMENT_PROFILE_PENDING
+    return None

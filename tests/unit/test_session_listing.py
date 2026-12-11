@@ -11,6 +11,7 @@ from cloud_agent.storage.assembly import Storage
 @pytest.mark.parametrize("include_summary, queries", [(False, 1), (True, 2)])
 async def test_session_summary_is_only_queried_when_requested(include_summary: bool, queries: int):
     conn = MagicMock()
+    conn.execute = AsyncMock()  # the transaction's plan setting, not a query
     conn.fetch = AsyncMock(return_value=[])
     pool = MagicMock()
     pool.acquire.return_value.__aenter__.return_value = conn

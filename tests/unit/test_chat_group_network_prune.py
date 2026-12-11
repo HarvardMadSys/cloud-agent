@@ -53,10 +53,10 @@ def test_prune_keeps_a_young_bridge_and_the_live_bridge_of_a_retained_chat(monke
     assert docker.network(live) is not None
 
 
-def test_prune_reports_but_never_touches_legacy_or_foreign_networks(monkeypatch, caplog):
+def test_prune_reports_but_never_touches_unrecognized_or_foreign_networks(monkeypatch, caplog):
     manager, docker, _ = _world(monkeypatch)
-    legacy = docker.add_network(
-        "freeinference-chat-net-legacy",
+    unrecognized = docker.add_network(
+        "freeinference-chat-net-internal",
         subnet="10.240.200.0/29",
         internal=True,
         labels={CHAT_NETWORK_LABEL: "true", CHAT_NAMESPACE_LABEL: _NAMESPACE},
@@ -76,9 +76,9 @@ def test_prune_reports_but_never_touches_legacy_or_foreign_networks(monkeypatch,
     with caplog.at_level(logging.WARNING):
         manager.network.prune_orphan_networks([])
 
-    assert docker.network(legacy["Id"]) is not None
+    assert docker.network(unrecognized["Id"]) is not None
     assert docker.network(foreign["Id"]) is not None
-    assert "chat_legacy_network_found" in caplog.text
+    assert "chat_network_unrecognized" in caplog.text
 
 
 def test_prune_lists_only_this_namespace_and_inspects_its_bridges_together(monkeypatch):

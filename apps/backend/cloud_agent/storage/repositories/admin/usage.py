@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.storage._sql.attempt_rollups import (
+    STALE_STATE_SQL,
     partition_attempt_rollups,
     refresh_attempt_rollups,
     store_attempt_rollups,
@@ -85,12 +86,6 @@ _COHORT_BATCH_SQL = f"""
     LIMIT $7
 """
 
-#: The earliest run the cohort predicate selects for one owner.
-_FIRST_RUN_SQL = """
-    SELECT MIN(j.created_at)
-    FROM agent_jobs j
-    WHERE j.user_id = $1 AND j.fork_source_job_id IS NULL
-"""
 
 #: How many attempts the selection holds, counted before any is read.
 _ATTEMPT_COUNT_SQL = """
@@ -99,15 +94,17 @@ _ATTEMPT_COUNT_SQL = """
     WHERE a.job_id = ANY($1::text[])
 """
 
-#: Each attempt of the cohort, its newest event and its cached rollup.
-_ATTEMPT_ROLLUPS_SQL = """
+#: Each attempt of the cohort, its newest event, its cached rollup and, when
+#: that is stale, the state to resume it from.
+_ATTEMPT_ROLLUPS_SQL = f"""
     SELECT a.job_id,
            a.id AS attempt_id,
            a.attempt_no,
            latest.event_seq,
            rollup.event_seq AS rollup_event_seq,
            rollup.reducer_version,
-           rollup.rollup
+           rollup.rollup,
+           {STALE_STATE_SQL}
     FROM agent_attempts a
     LEFT JOIN LATERAL (
         SELECT e.seq AS event_seq
@@ -265,14 +262,6 @@ class PostgresAdminUsageQueries:
         if stale:
             rollups.extend(await refresh_attempt_rollups(conn, stale))
         return attempts, rollups, stale
-
-    async def first_run_at(self, user_id: str) -> datetime | None:
-        """When the owner's first run the cohort can select was created."""
-        try:
-            async with self._read() as conn:
-                return await conn.fetchval(_FIRST_RUN_SQL, user_id)
-        except Exception as error:
-            raise UsageQueryUnavailable from error
 
     async def batched_selection(
         self,

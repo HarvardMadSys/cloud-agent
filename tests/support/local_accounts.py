@@ -1,39 +1,33 @@
-"""Shared setup for local-account database tests: a pool and ready-made accounts."""
+"""Shared setup for local-account database tests: a pool and ready-made accounts.
+
+The ``pool`` fixture is :func:`open_pool` for one test, closed by
+:func:`close_pool`; ``storage`` is the assembly over it. Unlike
+``tests.support.db.db``, a database out of reach fails the test.
+
+:func:`finish_termination` runs the real termination pass until an account's
+open record closes, and :func:`termination_open` says whether one still
+waits for its cleanup.
+"""
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
-from tests.support.db import reset_agent_tables
+import pytest_asyncio
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.passwords import hash_password
+from cloud_agent.storage.assembly import Storage
 
 if TYPE_CHECKING:
-    from cloud_agent.storage.assembly import Storage
+    from collections.abc import AsyncIterator
 
 LOCAL_SECRET = "local-session-secret-for-tests-0123456789"
 PASSWORD = "Correct1Horse"
-
-
-def db_config() -> dict[str, Any]:
-    """The per-worker test database; anything not named ``*_test_*`` is refused."""
-    base = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    name = base if worker_id == "master" else f"{base}_{worker_id}"
-    if "_test_" not in name:
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 async def open_pool(max_size: int = 8) -> asyncpg.Pool:
@@ -43,9 +37,13 @@ async def open_pool(max_size: int = 8) -> asyncpg.Pool:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=max_size)
     except Exception as exc:  # pragma: no cover - the tier's precondition
         pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
-    apply_migrations(config)
-    async with pool.acquire() as conn:
-        await reset_agent_tables(conn)
+    try:
+        apply_migrations(config)
+        async with pool.acquire() as conn:
+            await reset_agent_tables(conn)
+    except BaseException:
+        await pool.close()
+        raise
     return pool
 
 
@@ -54,6 +52,22 @@ async def close_pool(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         await reset_agent_tables(conn)
     await pool.close()
+
+
+@pytest_asyncio.fixture
+async def pool() -> AsyncIterator[asyncpg.Pool]:
+    """A pool over the emptied per-worker database at head, for one test."""
+    created = await open_pool()
+    try:
+        yield created
+    finally:
+        await close_pool(created)
+
+
+@pytest_asyncio.fixture
+async def storage(pool: asyncpg.Pool) -> Storage:
+    """The storage assembly over ``pool``."""
+    return Storage(pool)
 
 
 async def make_account(
@@ -126,3 +140,19 @@ async def act(storage: Storage, account_id: str, action: str, **kwargs: Any) -> 
         actor_account_id=kwargs.pop("actor_account_id", None),
         admin_ip="test",
     )
+
+
+async def finish_termination(storage: Storage, account_id: str) -> None:
+    """Run the real termination pass for the account's open record until it closes."""
+    from cloud_agent.application.owner_termination import terminate_owner_access
+
+    for account, generation in await storage.local_accounts.open_terminations(limit=50):
+        if account == account_id:
+            assert await terminate_owner_access(storage, account_id, generation)
+    assert not await termination_open(storage, account_id)
+
+
+async def termination_open(storage: Storage, account_id: str) -> bool:
+    """Whether a termination of the account still waits for its cleanup."""
+    pending = await storage.local_accounts.open_terminations(limit=1000)
+    return any(account == account_id for account, _generation in pending)

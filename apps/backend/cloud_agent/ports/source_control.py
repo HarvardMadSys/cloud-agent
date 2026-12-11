@@ -146,10 +146,22 @@ class SourceControlRepository(Protocol):
         """Serialize whole-grant GitHub authorization changes for one user."""
         ...
 
+    def try_serialize_github_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
+        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
+        ...
+
     def serialize_gitlab_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitLabAccountSession]:
         """Serialize GitLab connect and disconnect for one user."""
+        ...
+
+    def try_serialize_gitlab_account(
+        self, *, user_id: str
+    ) -> AbstractAsyncContextManager[GitLabAccountSession | None]:
+        """Take that same lock only if it is free; ``None``, holding nothing, if not."""
         ...
 
     async def connect_github_account(
@@ -218,6 +230,13 @@ class SourceControlRepository(Protocol):
         self, *, state_hash: str, user_id: str, provider: str
     ) -> dict[str, Any] | None:
         """Consume one live state exactly once for its owning user/provider."""
+        ...
+
+    async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
+        """How many states the user was issued for ``provider`` in the last ``seconds``.
+
+        Consumed or not: each one is a flow the user started.
+        """
         ...
 
     async def upsert_gitlab_connection(

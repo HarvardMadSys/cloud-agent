@@ -1,11 +1,12 @@
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import type { GoalPauseReason, GoalReportOutcome, GoalReportParse } from '@/lib/api/agents';
+import type { LiveNote } from './trajectory/agentLiveStatus';
 // UI types for the cloud agent sandbox (roadmap: issue #1041).
 //
 // The normalized event kinds mirror the agent_job_events schema decided in the
 // roadmap — thinking | message | tool_use | tool_result | diff | usage |
 // error | lifecycle. Tool results are folded into their matching activity when
-// possible, but remain renderable on their own for older/partial event logs.
+// possible, but remain renderable on their own for partial event logs.
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
 export type ConversationState = 'queued' | 'running' | 'idle' | 'failed';
@@ -16,9 +17,9 @@ export interface AgentAttempt {
   status: 'live' | 'superseded' | 'finished';
   /** Shown in the audit banner when a lease takeover superseded the attempt. */
   note?: string;
-  /** Metrics from this attempt only; absent on servers predating this contract. */
+  /** Metrics from this attempt only; absent when it recorded none. */
   telemetry?: {
-    continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+    continuityMode?: 'hot' | 'warm_native';
     contextStatus?: 'new' | 'live' | 'restored' | 'lost';
     durationMs?: number;
     resources?: TurnResources;
@@ -131,17 +132,13 @@ export interface AgentThreadMessage {
 export interface AgentHistoryTurn {
   jobId: string;
   turnNo: number;
-  /**
-   * State of the job that produced this turn, when the thread reported one.
-   * Absent on older payloads; a preview says nothing rather than guessing that
-   * a turn it cannot classify succeeded.
-   */
-  state?: AgentJobState;
+  /** State of the job that produced this turn. */
+  state: AgentJobState;
   /** Only a completed native assistant boundary is a valid fork anchor. */
   forkable: boolean;
   messages: AgentThreadMessage[];
   events: AgentEvent[];
-  /** How this turn came to exist and what it reported. Absent on older rows. */
+  /** How this turn came to exist and what it reported; absent for a person's turn. */
   goalTurn?: GoalTurn;
   /** When the turn ran, which places the images its tools saved under it. */
   startedAt?: string | null;
@@ -325,22 +322,31 @@ export interface AgentJob {
   pinnedAt?: string | null;
   archivedAt?: string | null;
   title: string;
-  /** Complete current-turn prompt. Older fixtures may only have `title`. */
+  /** Complete current-turn prompt; a fixture may set only `title`. */
   prompt?: string;
   state: AgentJobState;
   /** A cancelled live turn must no longer request an answer or approval. */
   cancelRequested?: boolean;
   /** Authoritative activity across all turns, including when viewing a historical job. */
-  conversationState?: ConversationState;
+  conversationState: ConversationState;
   /** Short badge text next to the title, e.g. gate hold or failure reason. */
   stateNote?: string;
   /**
    * Why a failed turn failed, when the cause outlives the attempt: a follow-up
    * would meet it again, so the run guidance must not suggest one. A
    * `site_misconfigured` turn is the deployment's fault, which only an admin
-   * can clear, so it is shown as an alert rather than a run outcome.
+   * can clear, so it is shown as an alert rather than a run outcome. A
+   * `subscription_sign_in_required` turn found its agent not signed in to the
+   * owner's own subscription: its card offers the sign-in.
    */
-  failureCause?: 'repository_too_large' | 'site_misconfigured';
+  failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
+  /** How many files the owner attached to this turn's message; absent for none. */
+  attachmentCount?: number;
+  /**
+   * A transcript page's bounded copy of the turn: its prompt may be cut short,
+   * and its files and goal are left out.
+   */
+  threadPreview?: true;
   repo: string;
   baseRef?: string;
   baseSha: string;
@@ -361,8 +367,6 @@ export interface AgentJob {
   elapsedLabel?: string;
   sandbox: string;
   attempts: AgentAttempt[];
-  /** Server supports fetching a single attempt's resource detail. */
-  attemptTelemetryAvailable?: boolean;
   /** Display number for the server-authoritative current attempt, when it has emitted an event. */
   currentAttemptNo?: number;
   /** Durable attempt identity shared by list and detail projections. */
@@ -371,7 +375,7 @@ export interface AgentJob {
   telemetryAttemptNo?: number;
   events: AgentEvent[];
   /** Current attempt's tool or model activity, derived from its live events. */
-  liveNote?: string;
+  liveNote?: LiveNote;
   /** Recorded start of the current activity, retained across refreshes. */
   liveNoteStartedAt?: string;
   diffFiles: string[];
@@ -388,8 +392,8 @@ export interface AgentJob {
   diffFileDetails?: AgentDiffFile[];
   diffStat?: { add: number; del: number };
   gates: AgentGate[];
-  /** Attempt continuity telemetry; `replay` can occur only on historical rows. */
-  continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+  /** Attempt continuity telemetry. */
+  continuityMode?: 'hot' | 'warm_native';
   /** Canonical user-facing context state; independent of process-id reuse. */
   contextStatus?: 'new' | 'live' | 'restored' | 'lost';
   /** Process residency is distinct from context correctness. */
@@ -401,16 +405,16 @@ export interface AgentJob {
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   workspaceEpoch?: number;
-  /** Wall time of the turn's newest attempt (legacy/default view). */
+  /** Wall time of the turn's newest attempt (the default view). */
   durationMs?: number;
-  /** Host-measured consumption for the newest attempt (legacy/default view). */
+  /** Host-measured consumption for the newest attempt (the default view). */
   resources?: TurnResources;
   /** e.g. "draft PR #1044" once the agent opened one. */
   prLabel?: string;
   prUrl?: string;
-  threadId?: string;
+  threadId: string;
   parentJobId?: string;
-  turnNo?: number;
+  turnNo: number;
   /** Completed turns before this job. The current prompt/activity are separate. */
   threadMessages?: AgentThreadMessage[];
   /** Historical turns with their tool activity restored from the event log. */

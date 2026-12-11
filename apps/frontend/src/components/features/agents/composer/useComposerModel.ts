@@ -6,10 +6,12 @@ import {
   modelPicker,
   NO_MODEL,
   resolvedChoice,
+  rewriteSource,
   sameChoice,
   storedChoice,
   type ModelChoice,
 } from './modelSource';
+import { sourceMode, type ComposerMode } from './providedModels';
 
 /** The pick a draft kept, with its source; see `NewTaskDraft`. */
 interface DraftedPick {
@@ -38,12 +40,26 @@ interface DraftedPick {
  * that cannot run here — another agent was chosen, or the connection was
  * disabled or no longer lists it — stays on screen marked so and holds Run. It never gives
  * way to the resolved model: that would bill another account.
+ *
+ * The composer's `mode` lists one kind of source. A value of the other kind is
+ * not shown at all, neither marked nor run, and comes back when the owner
+ * switches back to its mode. A draft keeps the pick of the mode it was in.
  */
-export function useComposerModel(drafted: DraftedPick | null, runtime: string) {
+export function useComposerModel(drafted: DraftedPick | null, runtime: string, mode: ComposerMode) {
   const t = useT();
   const [config, setConfig] = useState<AgentConfigApi | null>(null);
-  const [chosen, choose] = useState<ModelChoice>(() =>
-    drafted ? storedChoice(drafted.chosenModel, drafted.chosenModelConnectionId) : NO_MODEL,
+  // One pick per mode, each kept while the owner is in the other.
+  const [picks, setPicks] = useState<Partial<Record<ComposerMode, ModelChoice>>>(() => {
+    const kept = drafted
+      ? storedChoice(drafted.chosenModel, drafted.chosenModelConnectionId)
+      : NO_MODEL;
+    return kept.model ? { [sourceMode(kept.connectionId)]: kept } : {};
+  });
+  const chosen = picks[mode] ?? NO_MODEL;
+  const choose = useCallback(
+    (pick: ModelChoice) =>
+      setPicks((current) => ({ ...current, [sourceMode(pick.connectionId)]: pick })),
+    [],
   );
   const [resolved, setResolved] = useState<ModelChoice>(NO_MODEL);
   const trigger = useRef<HTMLButtonElement | null>(null);
@@ -56,11 +72,11 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string) {
     // its connection disappears and the server resolves another default.
     setResolved((current) => (current.connectionId ? current : resolvedChoice(loaded)));
   }, []);
-  const listed = useMemo(() => listedChoices(config, runtime), [config, runtime]);
+  const listed = useMemo(() => listedChoices(config, runtime, mode), [config, runtime, mode]);
   let choice = NO_MODEL;
   let unavailable: ModelChoice | null = null;
   for (const candidate of [chosen, resolved]) {
-    if (!candidate.model) continue;
+    if (!candidate.model || sourceMode(candidate.connectionId) !== mode) continue;
     if (listed.some((option) => sameChoice(option, candidate))) {
       choice = candidate;
       break;
@@ -106,6 +122,8 @@ export function useComposerModel(drafted: DraftedPick | null, runtime: string) {
       ...(choice.connectionId ? { model_connection_id: choice.connectionId } : {}),
     },
     unavailableHint,
+    // What the prompt rewriter calls: the model shown, on its own connection.
+    rewrite: rewriteSource(config, choice),
     adoptModels,
     missingModel,
     picker,

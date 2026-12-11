@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setComputePolicy, type ComputeAllocation } from '@/lib/api/compute';
+import { renewalPolicy } from '@/test/compute';
 
 import ComputeResourcePanel from './ComputeResourcePanel';
 
@@ -33,19 +34,7 @@ function allocation(policy: Partial<ComputeAllocation['policy']> = {}): ComputeA
     allowed_actions: ['policy'],
     blocked_reasons: [],
     nodes: [{ id: 'node-a', name: 'node 1', hosts: ['host-a'] }],
-    policy: {
-      enabled: false,
-      renew_before_seconds: 3600,
-      extend_to_horizon_seconds: 14400,
-      stop_new_groups_before_seconds: 1800,
-      stop_claims_before_seconds: 300,
-      rotation_enabled: false,
-      max_node_age_seconds: 604800,
-      node_types: [],
-      node_type_binding: 'phystype',
-      reason: '',
-      ...policy,
-    },
+    policy: renewalPolicy(policy),
   };
 }
 
@@ -139,5 +128,17 @@ describe('renewal timing fields', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save renewal policy' }));
     expect(setComputePolicy).not.toHaveBeenCalled();
+  });
+});
+
+describe('provider check interval', () => {
+  it('names the interval in whole units, hourly while the account is rejected', () => {
+    renderPanel({ ...allocation(), check_interval_seconds: 3600 });
+    expect(screen.getByText(/Periodic provider checks: about every hour\./)).toBeInTheDocument();
+    cleanup();
+    renderPanel({ ...allocation(), check_interval_seconds: 120 });
+    expect(
+      screen.getByText(/Periodic provider checks: about every 2 minutes\./),
+    ).toBeInTheDocument();
   });
 });

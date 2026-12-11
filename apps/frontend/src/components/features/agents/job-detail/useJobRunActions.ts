@@ -3,6 +3,7 @@
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
+import { failure, say } from '@/lib/i18n/translate';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
@@ -62,9 +63,9 @@ export function useJobRunActions({
     } catch (cause: unknown) {
       stopRequestedRef.current = false;
       setStopping(false);
-      onError(cause instanceof Error ? cause.message : 'Could not stop this run');
+      onError(say(t, failure(cause, 'conversationPage.stopFailed')));
     }
-  }, [job.id, onReload, onError]);
+  }, [job.id, onReload, onError, t]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -95,9 +96,7 @@ export function useJobRunActions({
     if (
       job.workspaceShared &&
       typeof globalThis.confirm === 'function' &&
-      !globalThis.confirm(
-        'This creates another chat sharing the same workspace. Concurrent edits can conflict or overwrite each other. Continue?',
-      )
+      !globalThis.confirm(t('conversationPage.forkSharedConfirm'))
     ) {
       return;
     }
@@ -115,7 +114,7 @@ export function useJobRunActions({
         }
       }
       if (forkGenerationRef.current !== generation) return;
-      toast.success('Conversation forked');
+      toast.success(t('conversationPage.forked'));
       router.push(`/${fork.id}`);
       // Keep the source mutation guard closed until the child job actually
       // replaces it. App Router intentionally leaves this component showing
@@ -124,7 +123,7 @@ export function useJobRunActions({
     } catch (cause: unknown) {
       if (forkGenerationRef.current !== generation) return;
       forkRequestedRef.current = false;
-      onError(cause instanceof Error ? cause.message : 'Could not fork the conversation');
+      onError(say(t, failure(cause, 'conversationPage.forkFailed')));
       setForking(false);
     }
   }
@@ -137,7 +136,7 @@ export function useJobRunActions({
       await restoreAgentJob(job.id);
       onReload?.();
     } catch (cause: unknown) {
-      onError(cause instanceof Error ? cause.message : t('sessionArchive.restoreFailed'));
+      onError(say(t, failure(cause, 'sessionArchive.restoreFailed')));
     } finally {
       setRestoring(false);
     }

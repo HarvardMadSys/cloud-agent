@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { downloadAgentWorkspace } from '@/lib/api/agents';
 import { translate } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { APIError } from '@/lib/utils/errors';
 
 import { projectLabel, projectTitle } from '../sidebar/conversations';
 import { OutcomeCard } from '../job-detail/RunOutcome';
 import { WorkspaceDownloadButton } from './TemporaryWorkspace';
 import type { AgentJob } from '../types';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
@@ -25,15 +27,20 @@ vi.mock('@/lib/api/agents', () => ({ downloadAgentWorkspace: vi.fn() }));
 function job(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'Plot the survey results',
     prompt: 'Plot the survey results',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: TEMPORARY_WORKSPACE,
     baseSha: '77bbec2',
     branch: '',
     runtime: 'claude-code',
     model: 'qwen-test',
     sandbox: '',
+    // A turn that ran: a host made the chat's sandbox, which keeps its files.
+    sandboxId: 'asbx_1',
     attempts: [{ no: 1, status: 'finished' }],
     events: [],
     diffFiles: [],
@@ -119,6 +126,18 @@ describe('WorkspaceDownloadButton', () => {
     );
     expect(screen.getByRole('button', { name: 'Download workspace' })).toBeEnabled();
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it('says a download failed when its error came with no words of its own', async () => {
+    // An error body without a message: the sentence was kept off screen with it.
+    vi.mocked(downloadAgentWorkspace).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+    render(<WorkspaceDownloadButton jobId="ajob_1" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download workspace' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /^Could not download the workspace\.\s*$/,
+    );
   });
 });
 

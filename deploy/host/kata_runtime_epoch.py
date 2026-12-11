@@ -1,9 +1,9 @@
 """Serialize supported Kata updates and publish their host-wide generation.
 
-Only the installer and a networkless deployment helper write this directory.
-Runners mount the directory read-only and never treat an updating generation
-as qualification evidence. Atomic replacement keeps readers from seeing half
-a marker; flock covers installation and concurrent first-time initialization.
+Only the installer writes this directory. Runners mount the directory
+read-only and never treat an updating generation as qualification evidence.
+Atomic replacement keeps readers from seeing half a marker; flock serializes
+installations.
 """
 
 from __future__ import annotations
@@ -34,19 +34,18 @@ def _trusted(info: os.stat_result, *, directory: bool = False, owner: int | None
         raise RuntimeError("Kata epoch state must be owner-controlled, non-writable by others")
 
 
-def open_directory(root: Path, *, mounted: bool = False, create: bool = False) -> int | None:
+def open_directory(root: Path, *, create: bool = False) -> int | None:
     """Open each fixed component without following symlinks, anchored at root.
 
     The extract root is the installer's existing test seam. Production uses
-    `/`, requires root, and all ancestors belong to root. A helper container
-    only sees the dedicated directory at `/run/agent-kata-runtime`.
+    `/`, requires root, and all ancestors belong to root.
     """
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     owner = 0 if root == Path("/") else os.geteuid()
     descriptor = os.open(root, flags)
     try:
         _trusted(os.fstat(descriptor), directory=True, owner=owner)
-        for name in ("run", "agent-kata-runtime") if mounted else STATE_PARTS:
+        for name in STATE_PARTS:
             if create:
                 with suppress(FileExistsError):
                     os.mkdir(name, mode=0o755, dir_fd=descriptor)
@@ -137,35 +136,24 @@ def inherited_lock(directory: int) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "begin", "initialize", "verify-path"))
+    parser.add_argument("action", choices=("install", "begin"))
     parser.add_argument("--root", type=Path, default=Path("/"))
-    parser.add_argument("--mounted", action="store_true")
     args, command = parser.parse_known_args(argv)
     if command[:1] == ["--"]:
         command = command[1:]
-    if args.root == Path("/") and os.geteuid() != 0 and args.action != "verify-path":
+    if args.root == Path("/") and os.geteuid() != 0:
         parser.error("Kata epoch publication requires root")
-    directory = open_directory(args.root, mounted=args.mounted, create=args.action == "install")
+    directory = open_directory(args.root, create=args.action == "install")
     if directory is None:
-        if args.action == "verify-path":
-            return 0
         parser.error("Kata epoch directory is missing")
     try:
-        if args.action == "verify-path":
-            return 0
         if args.action == "begin":
             inherited_lock(directory)
             write_epoch(directory, state="updating", generation=str(uuid.uuid4()))
             return 0
         with install_lock(directory) as lock:
-            previous = read_epoch(directory)
-            if args.action == "initialize":
-                if previous is not None:
-                    if previous["state"] != "ready":
-                        raise RuntimeError("Kata update is incomplete; re-run the installer")
-                    return 0
-                write_epoch(directory, state="ready", generation=str(uuid.uuid4()))
-                return 0
+            # Refuse a symlinked or malformed marker before the installer runs.
+            read_epoch(directory)
             if not command:
                 parser.error("install requires the installer command")
             result = subprocess.run(

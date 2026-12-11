@@ -6,13 +6,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
-import { getConversationState, toConversationState } from '../sidebar/conversationState';
+import type { AgentJobEventApi } from '@/lib/api/agents';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
-import { lifecyclePhaseLabel, subagentDisplayEvents, toDisplayEvent } from './events';
+import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails, toDiffFiles } from './diff';
+import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+
+/** A conversation's first two turns, as the control plane sends them. */
+const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
+const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
 
 describe('owner failure wording', () => {
   it.each([
@@ -63,11 +67,6 @@ describe('owner failure wording', () => {
       [
         "source archive exceeds this host's 1.00 GiB retained import size limit",
         'This repository is larger than this server allows (the limit is 1.00 GiB).',
-      ],
-      // A host older than the size report names neither.
-      [
-        'source checkout exceeds the retained import size limit',
-        'This repository is larger than this server allows.',
       ],
     ];
     for (const [detail, expected] of cases) {
@@ -137,23 +136,6 @@ describe('owner failure wording', () => {
   });
 });
 
-const JOB: AgentJobApi = {
-  id: 'ajob_1',
-  repo: 'o/n',
-  task_prompt: 'fix the flaky test\nmore detail',
-  runtime: 'claude-code',
-  model: 'glm-5.1',
-  base_sha: 'abcdef1234567890',
-  state: 'running',
-  cancel_requested: false,
-  current_attempt_id: 1,
-  published_pr_url: null,
-  detail: null,
-  metadata: null,
-  created_at: null,
-  updated_at: null,
-};
-
 function event(
   id: number,
   event_type: string,
@@ -165,15 +147,11 @@ function event(
 
 describe('toDisplayState', () => {
   it('separates published from merely finished', () => {
-    // Both are idle conversations; per-turn results retain their legacy values.
+    // Both are idle conversations; each turn keeps whether it opened a pull request.
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: 'u' })).toBe('done');
     expect(toDisplayState({ ...JOB, state: 'succeeded', published_pr_url: null })).toBe(
       'needs_review',
     );
-  });
-
-  it('shows publishing as still running', () => {
-    expect(toDisplayState({ ...JOB, state: 'publishing' })).toBe('running');
   });
 
   it.each([
@@ -191,21 +169,20 @@ describe('conversation display state', () => {
     const job = toDisplayJob({ ...JOB, state: 'cancelled', conversation_state: 'running' });
     expect(job.state).toBe('cancelled');
     expect(job.conversationState).toBe('running');
-    expect(getConversationState(job)).toBe('running');
   });
   it.each([
-    ['queued', null, 'queued'],
-    ['running', null, 'running'],
-    ['publishing', null, 'running'],
-    ['succeeded', null, 'idle'],
-    ['succeeded', 'https://github.com/o/n/pull/1', 'idle'],
-    ['failed', null, 'failed'],
-    ['cancelled', null, 'idle'],
-  ] as const)('displays %s with PR %s as %s', (state, published_pr_url, expected) => {
-    const job = toDisplayJob({ ...JOB, state, published_pr_url });
-    expect(toConversationState(job.state)).toBe(expected);
-    // Presentation never rewrites the individual turn's result or PR metadata.
+    ['queued', null],
+    ['running', null],
+    ['succeeded', null],
+    ['succeeded', 'https://github.com/o/n/pull/1'],
+    ['failed', null],
+    ['cancelled', null],
+  ] as const)('keeps a %s turn with PR %s as its own result', (state, published_pr_url) => {
+    const job = toDisplayJob({ ...JOB, state, published_pr_url, conversation_state: 'idle' });
+    // Presentation never rewrites the individual turn's result or PR metadata,
+    // and the conversation's activity is the one the control plane reported.
     expect(job.state).toBe(toDisplayState({ ...JOB, state, published_pr_url }));
+    expect(job.conversationState).toBe('idle');
   });
 });
 
@@ -222,20 +199,11 @@ describe('toDisplayEvent', () => {
     expect(
       toDisplayEvent(
         event(1, 'raw', {
-          text: '{"type":"system","subtype":"thinking_tokens","estimated_tokens":1}',
+          text: '{"type":"system","subtype":"future_counter","count":1}',
+          reason: "unclassified system subtype 'future_counter'",
         }),
       ),
     ).toBeNull();
-  });
-
-  it('reads an older host-only failure as a connection that failed, not a block', () => {
-    // Earlier runs recorded failed connections with only the host. The network
-    // is open to the public internet, so the row must not claim a policy did it.
-    expect(toDisplayEvent(event(1, 'error', { host: 'example.com', attempts: 3 }))).toEqual({
-      kind: 'lifecycle',
-      text: 'Could not reach example.com',
-      sourceEventId: 1,
-    });
   });
 
   it('keeps the MCP server a Codex call went to, and names none for other calls', () => {
@@ -633,37 +601,6 @@ describe('recorded reasoning', () => {
     ]);
     expect(rows).toHaveLength(3);
   });
-
-  it('joins historical deltas only when the same attempt recorded their native owner', () => {
-    const historical = (id: number, attemptId: number) =>
-      event(
-        id,
-        'raw',
-        {
-          text: JSON.stringify({
-            method: 'item/reasoning/summaryTextDelta',
-            params: { itemId: 'r', delta: 'Partial ' },
-          }),
-        },
-        attemptId,
-      );
-    const rows = toDisplayJob(JOB, {
-      events: [
-        historical(1, 1),
-        historical(2, 2),
-        event(3, 'thinking', { native_item_id: 'r', text: 'Complete.' }, 2),
-      ],
-    }).events;
-    expect(rows).toEqual([
-      {
-        kind: 'thinking',
-        text: 'Complete.',
-        reasoningBlocks: [{ channel: 'summary', text: 'Complete.' }],
-        sourceEventId: 2,
-        attemptNo: 2,
-      },
-    ]);
-  });
 });
 
 describe('toDisplayJob', () => {
@@ -676,8 +613,8 @@ describe('toDisplayJob', () => {
     },
   );
 
-  it('states the branch the publisher will use', () => {
-    expect(toDisplayJob(JOB).branch).toBe('agent/ajob_1');
+  it('states the branch the control plane names for the workspace', () => {
+    expect(toDisplayJob(JOB).branch).toBe('agent/athr_1');
   });
 
   it("carries the conversation goal and this round's report", () => {
@@ -751,10 +688,9 @@ describe('toDisplayJob', () => {
   });
 
   it('says nothing about a goal on a conversation that has none', () => {
-    // A deployment older than this feature, and every conversation nobody set
-    // a goal on: the transcript must not grow an empty band for either, and a
-    // turn must not carry a goal relationship it does not have. Written out
-    // inline, this object was on every job in the product.
+    // A conversation nobody set a goal on: the transcript must not grow an
+    // empty band, and a turn must not carry a goal relationship it does not
+    // have.
     const job = toDisplayJob(JOB);
     expect(job.goal).toBeUndefined();
     expect(job.goalTurn).toBeUndefined();
@@ -809,9 +745,7 @@ describe('toDisplayJob', () => {
   it.each([
     ['container', 'runc', 'Container'],
     ['process', '', 'Host process'],
-    ['kata', '', 'Isolated VM'],
-    ['io.containerd.kata.v2', '', 'Isolated VM'],
-    ['', 'io.containerd.kata.v2', 'Isolated VM'],
+    ['container', 'io.containerd.kata.v2', 'Isolated VM'],
   ])('describes the %s boundary accurately', (backend, runtime, label) => {
     const job = toDisplayJob(JOB, {
       events: [
@@ -835,9 +769,9 @@ describe('toDisplayJob', () => {
     });
     expect(job.startedAt).toBe('2026-09-10T10:05:00Z');
     expect(job.finishedAt).toBe('2026-09-10T10:06:00Z');
-    const legacy = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
-    expect(legacy.startedAt).toBeUndefined();
-    expect(legacy.finishedAt).toBeUndefined();
+    const untimed = toDisplayJob({ ...JOB, created_at: '2026-09-10T10:00:00Z' });
+    expect(untimed.startedAt).toBeUndefined();
+    expect(untimed.finishedAt).toBeUndefined();
   });
 
   it('distinguishes a readable empty workspace from an unavailable diff', () => {
@@ -899,7 +833,7 @@ describe('toDisplayJob', () => {
           {
             attempt_id: 10,
             attempt_no: 1,
-            continuity_mode: 'replay',
+            continuity_mode: null,
             context_status: 'lost',
             duration_ms: 3_000,
           },
@@ -925,7 +859,6 @@ describe('toDisplayJob', () => {
     });
     expect(job.attempts.map((attempt) => attempt.id)).toEqual([10, 11]);
     expect(job.attempts.every((attempt) => attempt.telemetry?.resources === undefined)).toBe(true);
-    expect(job.attemptTelemetryAvailable).toBe(true);
   });
 
   it('does not assign a cached snapshot to a new attempt missing from the summary', () => {
@@ -940,7 +873,7 @@ describe('toDisplayJob', () => {
           {
             attempt_id: 10,
             attempt_no: 1,
-            continuity_mode: 'replay',
+            continuity_mode: null,
             context_status: 'lost',
             duration_ms: 3_000,
           },
@@ -952,7 +885,7 @@ describe('toDisplayJob', () => {
     expect(job.attempts[1].telemetry).toBeUndefined();
   });
 
-  it('never uses top-level fallback when a modern server reports no summaries', () => {
+  it("takes attempt telemetry only from attempt summaries, never from the turn's totals", () => {
     const job = toDisplayJob(
       { ...JOB, attempt_telemetry: [], duration_ms: 3_000 },
       { events: [event(1, 'message')] },
@@ -1085,7 +1018,7 @@ describe('toDisplayJob', () => {
       ),
     ).toEqual({ kind: 'user_message', text: 'also check the docs', sourceEventId: 9 });
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1113,7 +1046,7 @@ describe('toDisplayJob', () => {
 
   it('renders earlier thread messages without duplicating the current turn', () => {
     const job = toDisplayJob(
-      { ...JOB, thread_id: 'thread_1', parent_job_id: 'ajob_0', turn_no: 2 },
+      { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
           thread_id: 'thread_1',
@@ -1157,20 +1090,11 @@ describe('toDisplayJob', () => {
   });
 
   it('reconstructs a previous turn with its tool activity in stream order', () => {
-    const current = { ...JOB, id: 'ajob_2', thread_id: 'thread_1', turn_no: 2 };
+    const current = SECOND_TURN;
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [
-          {
-            ...JOB,
-            id: 'ajob_1',
-            thread_id: 'thread_1',
-            turn_no: 1,
-            native_fork_available: true,
-          },
-          current,
-        ],
+        jobs: [{ ...FIRST_TURN, native_fork_available: true }, current],
         messages: [
           { id: 1, role: 'user', content: 'first question', job_id: 'ajob_1', created_at: null },
           { id: 2, role: 'assistant', content: 'first answer', job_id: 'ajob_1', created_at: null },
@@ -1212,23 +1136,17 @@ describe('toDisplayJob', () => {
     // A turn that failed is not the same as a turn that was never classified:
     // the rail says so from the thread's job row rather than from whichever
     // events that turn happens to carry.
-    const current = {
-      ...JOB,
-      id: 'ajob_2',
-      thread_id: 'thread_1',
-      turn_no: 2,
-      state: 'succeeded' as const,
-    };
+    const current = { ...SECOND_TURN, state: 'succeeded' as const };
     const job = toDisplayJob(current, {
       thread: {
         thread_id: 'thread_1',
-        jobs: [{ ...JOB, id: 'ajob_1', thread_id: 'thread_1', turn_no: 1, state }, current],
+        jobs: [{ ...FIRST_TURN, state }, current],
         messages: [],
       },
       threadEvents: [],
     });
 
-    expect(toConversationState(job.state)).toBe('idle');
+    expect(job.state).toBe('needs_review');
     expect(job.historyTurns?.[0].state).toBe(expected);
   });
 
@@ -1618,24 +1536,16 @@ describe('lifecycle noise', () => {
   });
 
   const job = {
-    id: 'ajob_1',
+    ...JOB,
     repo: 'owner/repo',
     task_prompt: 'walk through this repo',
-    runtime: 'claude-code',
-    model: 'glm-5.1',
     base_sha: null,
     state: 'succeeded' as const,
-    cancel_requested: false,
-    current_attempt_id: 1,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
+    conversation_state: 'idle' as const,
   };
 
   it('does not render an unknown phase as a completed milestone', () => {
-    // The staging run stored 408 of these; each one was drawn with a ✓.
+    // A runtime progress counter, which can arrive hundreds of times a turn.
     const { text, milestone } = lifecyclePhaseLabel('thinking_tokens');
     expect(milestone).toBe(false);
     expect(text).toBe('thinking tokens');
@@ -1731,65 +1641,6 @@ describe('lifecycle noise', () => {
       .map((e) => (e.kind === 'lifecycle' ? lifecyclePhaseLabel(e.text).text : ''));
 
     expect(texts).toEqual(['Repository ready']);
-  });
-});
-
-describe('subagentDisplayEvents', () => {
-  const stored = (
-    id: number,
-    event_type: string,
-    payload: Record<string, unknown>,
-  ): AgentJobEventApi => ({ id, attempt_id: 1, seq: id, event_type, payload, created_at: null });
-
-  it('reads one subagent’s records as its own conversation', () => {
-    const events = [
-      stored(1, 'tool_use', { id: 'delegate', name: 'Agent', input: { prompt: 'Review' } }),
-      stored(2, 'thinking', { text: 'Looking at the tests', parent_tool_use_id: 'delegate' }),
-      stored(3, 'tool_use', {
-        id: 'child-read',
-        name: 'Read',
-        input: { file_path: 'a.ts' },
-        parent_tool_use_id: 'delegate',
-      }),
-      stored(4, 'tool_result', {
-        tool_use_id: 'child-read',
-        content: 'file body',
-        parent_tool_use_id: 'delegate',
-      }),
-      stored(5, 'message', { text: 'Tests pass', parent_tool_use_id: 'delegate' }),
-      stored(6, 'lifecycle', { phase: 'result', parent_tool_use_id: 'delegate' }),
-      stored(7, 'message', { text: 'Another agent', parent_tool_use_id: 'other' }),
-      stored(8, 'message', { text: 'The main reply' }),
-    ];
-    const rows = subagentDisplayEvents(events, { callId: 'delegate', threads: [] });
-    expect(rows.map((row) => row.kind)).toEqual(['thinking', 'tool_use', 'message']);
-    expect(rows[1]).toMatchObject({ tool: 'Read', output: ['file body'], resultState: 'received' });
-    expect(rows[1]).not.toHaveProperty('parentToolUseId');
-    expect(rows[2]).toMatchObject({ kind: 'message', text: 'Tests pass' });
-  });
-
-  it('keeps a Codex thread apart from its siblings started by the same call', () => {
-    const owned = (thread: string) => ({
-      agent_thread_id: thread,
-      parent_tool_use_id: 'call-spawn',
-    });
-    const events = [
-      stored(1, 'message', { text: 'From the thread', ...owned('thread-1') }),
-      stored(2, 'message', { text: 'From a sibling', ...owned('thread-2') }),
-      // Recorded after a restart forgot which call started the thread.
-      stored(3, 'message', { text: 'Thread only', agent_thread_id: 'thread-1' }),
-    ];
-    expect(
-      subagentDisplayEvents(events, { callId: 'call-spawn', threads: ['thread-1'] }).map(
-        (row) => row.kind === 'message' && row.text,
-      ),
-    ).toEqual(['From the thread', 'Thread only']);
-    // Before the spawn returns its threads, the call is the only owner known.
-    expect(
-      subagentDisplayEvents(events, { callId: 'call-spawn', threads: [] }).map(
-        (row) => row.kind === 'message' && row.text,
-      ),
-    ).toEqual(['From the thread', 'From a sibling']);
   });
 });
 

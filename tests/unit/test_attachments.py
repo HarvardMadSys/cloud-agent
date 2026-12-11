@@ -7,6 +7,7 @@ import tarfile
 from typing import Any
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent.attachments.models import (
     MAX_ATTACHMENT_PATH_LENGTH,
@@ -440,6 +441,7 @@ def _job(**overrides: Any) -> Any:
 
     return ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "j",
             "thread_id": "t",
             "attempt_id": 1,

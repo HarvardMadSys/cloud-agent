@@ -219,6 +219,17 @@ finally:
 ARTIFACTS_RELATIVE = ".cloud-agent-artifacts"
 #: How large an image the image read answers; the text preview stays smaller.
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
+#: What a reply's JSON holds besides its content or its entries: its other
+#: fields, and the path it answers for at the longest a request names it,
+#: every character escaped.
+_REPLY_FIELDS_BYTES = 64 * 1024
+#: What one listed entry's JSON holds besides the path it is listed under: its
+#: fields, and its name twice, as itself and in its path, at a name's longest.
+_LISTED_ENTRY_BYTES = 1024
+#: What the image read's exec may hold of stdout: an image at its bound, as
+#: base64. A file in an image format whose bytes also decode as text would
+#: travel as text too, past this; its read is stopped and fails instead.
+_IMAGE_REPLY_BYTES = 4 * (IMAGE_MAX_BYTES // 3 + 1) + _REPLY_FIELDS_BYTES
 #: How many images one listing answers, newest first, and how many entries it
 #: looks at to find them.
 ARTIFACT_IMAGES_MAX = 200
@@ -387,6 +398,21 @@ finally:
 """
 
 
+def _read_reply_limit(relative: str, *, max_preview_bytes: int, max_directory_entries: int) -> int:
+    """What a read's exec may hold of stdout: the largest reply an honest tree gives.
+
+    A file's content is at most ``max_preview_bytes``, which JSON escapes to
+    at most six bytes a byte, and a file in an image format also travels as
+    base64. A listing holds at most ``max_directory_entries`` entries, each
+    naming the path it is under. A reply past this, such as a listing of
+    names a sandbox made to escape at length, stops the read's exec and fails
+    the read, rather than the sandbox manager holding what the sandbox printed.
+    """
+    content = 6 * max_preview_bytes + 4 * (max_preview_bytes // 3 + 1)
+    entry = _LISTED_ENTRY_BYTES + len(relative.encode("utf-8", "surrogatepass"))
+    return max(content, max_directory_entries * entry) + _REPLY_FIELDS_BYTES
+
+
 def _error_from_result(returncode: int, stdout: bytes, stderr: bytes) -> RetainedWorkspaceError:
     messages = {
         40: (400, "workspace path crosses an invalid directory"),
@@ -441,6 +467,11 @@ def read_retained_file(
         workdir="/",
         timeout_s=60,
         observer=observer,
+        max_stdout_bytes=_read_reply_limit(
+            relative,
+            max_preview_bytes=max_preview_bytes,
+            max_directory_entries=max_directory_entries,
+        ),
     )
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)
@@ -481,6 +512,7 @@ def read_retained_image(
         workdir="/",
         timeout_s=60,
         observer=observer,
+        max_stdout_bytes=_IMAGE_REPLY_BYTES,
     )
     if result.returncode != 0:
         raise _error_from_result(result.returncode, result.stdout, result.stderr)

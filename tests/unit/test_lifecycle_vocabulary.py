@@ -8,11 +8,10 @@ silent: adding a state constant with no migration produces code that raises a
 produces rows no reader recognizes.
 
 This file derives the schema's own answer by walking the migration chain rather
-than by copying the constant: the jobs state ``CHECK`` is dropped and re-added
-by ``0005_queued_follow_ups`` (it retired ``waiting``), so a test that read the
-baseline would assert against a constraint that no longer exists. Reading the
-chain is the difference between pinning today's schema and pinning the *process*
-that produces it.
+than by copying the constant: a revision that replaces the jobs state ``CHECK``
+changes the answer, so a test that read only the baseline would assert against
+a constraint that may no longer exist. Reading the chain is the difference
+between pinning today's schema and pinning the *process* that produces it.
 
 What is deliberately not asserted: that ``storage/repositories`` uses only
 these constants. It does not -- job-state literals appear inline in SQL in
@@ -33,14 +32,15 @@ from cloud_agent.domain import execution
 
 REPO = Path(__file__).resolve().parents[2]
 VERSIONS = REPO / "apps/backend/migrations/versions"
+BASELINE = VERSIONS / "0141_schema_baseline.py"
+BASELINE_PARTS = VERSIONS / "baseline"
 STORAGE = REPO / "apps" / "backend" / "cloud_agent/storage"
 
-#: The states ``0005_queued_follow_ups`` removed, and why. Kept here so a
-#: future reader who greps for ``waiting`` and finds it in the baseline knows
-#: it is history rather than a state the code may use.
+#: Job states the schema no longer accepts, and why. ``waiting`` is still a
+#: compute operation's state, which is why the storage layer's SQL spells it.
 RETIRED_JOB_STATES = {
-    "waiting": "retired by 0005_queued_follow_ups; the scheduler checks "
-    "earlier unfinished turns instead of gating them",
+    "waiting": "retired before launch; the scheduler checks earlier unfinished "
+    "turns instead of gating them",
 }
 
 
@@ -83,11 +83,11 @@ def _upgrade_source(path: Path) -> str:
     """The literal text an ``upgrade()`` body finally executes, as one string.
 
     Only ``upgrade()``, never ``downgrade()``. This matters and it is not
-    pedantry: ``0005_queued_follow_ups`` re-adds the state ``CHECK`` twice, once
-    in ``upgrade()`` without ``waiting`` and once in ``downgrade()`` with it
-    restored. Walking the whole file takes whichever comes last in the text and
-    asserts against the *downgrade* -- the wrong answer, failing in the
-    direction that looks like a product bug rather than a parser bug.
+    pedantry: a revision that replaces the state ``CHECK`` adds it twice, once
+    in ``upgrade()`` as it becomes and once in ``downgrade()`` as it was.
+    Walking the whole file takes whichever comes last in the text and asserts
+    against the *downgrade* -- the wrong answer, failing in the direction that
+    looks like a product bug rather than a parser bug.
 
     The statements are also assembled from adjacent Python string literals, so
     the quotes at a line break are source syntax rather than SQL. Joining the
@@ -121,20 +121,12 @@ def _jobs_state_check() -> tuple[str, ...]:
         r"\"?\s*CHECK \(state IN \(([^)]*)\)\)",
         re.S,
     )
-    baseline = re.compile(
-        r"CREATE TABLE agent_jobs \(.*?state TEXT NOT NULL DEFAULT 'queued'\s*\n\s*"
-        r"CHECK \(state IN \(([^)]*)\)\)",
-        re.S,
-    )
     for path in _migration_order():
-        if path.name.startswith("0001_"):
-            # The baseline keeps its DDL in a module-level ``_STATEMENTS``
-            # tuple and its ``upgrade()`` only iterates it, so the whole file
-            # is the right source here -- unlike every later revision, whose
-            # ``downgrade()`` must be excluded.
-            match = baseline.search(path.read_text(encoding="utf-8"))
-            if match:
-                states = _split(match.group(1))
+        if path == BASELINE:
+            # The baseline's DDL lives in its parts, which its ``upgrade()``
+            # only runs, so they are the right source here -- unlike every later
+            # revision, whose ``downgrade()`` must be excluded.
+            states = _baseline_check("agent_jobs_state_check", "state")
             continue
         for match in pattern.finditer(_upgrade_source(path)):
             states = _split(match.group(1))
@@ -146,17 +138,19 @@ def _split(raw: str) -> tuple[str, ...]:
     return tuple(part.strip().strip("'").strip('"') for part in raw.split(",") if part.strip())
 
 
+def _baseline_check(name: str, column: str) -> tuple[str, ...]:
+    """The values a ``CHECK (<column> IN (...))`` named ``name`` accepts, in the baseline."""
+    source = "\n".join(
+        part.read_text(encoding="utf-8") for part in sorted(BASELINE_PARTS.glob("*.py"))
+    )
+    matches = re.findall(rf"CONSTRAINT {name} CHECK \({column} IN \(([^)]*)\)\)", source)
+    assert len(matches) == 1, f"the baseline's {name} moved; update this parser with it"
+    return _split(matches[0])
+
+
 def _attempt_status_check() -> tuple[str, ...]:
     """The ``agent_attempts`` status ``CHECK``, from the baseline."""
-    source = (VERSIONS / "0001_schema_baseline.py").read_text(encoding="utf-8")
-    match = re.search(
-        r"CREATE TABLE agent_attempts \(.*?status TEXT NOT NULL DEFAULT 'running'\s*\n\s*"
-        r"CHECK \(status IN \(([^)]*)\)\)",
-        source,
-        re.S,
-    )
-    assert match, "the attempt status CHECK moved; update this parser with it"
-    return _split(match.group(1))
+    return _baseline_check("agent_attempts_status_check", "status")
 
 
 def _job_state_constants() -> dict[str, str]:
@@ -228,7 +222,7 @@ def test_every_job_state_the_schema_accepts_is_accounted_for() -> None:
 
 
 def test_the_retired_register_is_still_retired() -> None:
-    """``waiting`` was removed by 0005; nothing may quietly bring it back.
+    """``waiting`` was retired; nothing may quietly bring it back.
 
     If the schema re-accepts it, this fails and whoever did it says why. That
     is the point: the state was two scheduler generations ago, and a partial
@@ -262,28 +256,6 @@ def test_every_attempt_status_the_code_names_is_one_the_schema_accepts() -> None
     assert named, "no attempt-status constants were discovered"
     rejected = {value for value in named.values() if value not in schema_statuses}
     assert not rejected, f"attempt statuses the schema rejects: {sorted(rejected)}"
-
-
-def test_attempt_statuses_are_distinct_values() -> None:
-    """Two constants sharing a value would collapse two lifecycle outcomes.
-
-    ``aborted`` and ``superseded`` in particular must not alias: the first does
-    not spend a retry, the second does.
-    """
-    values = [
-        execution.ATTEMPT_RUNNING,
-        execution.ATTEMPT_SUPERSEDED,
-        execution.ATTEMPT_FINISHED,
-        execution.ATTEMPT_ABORTED,
-    ]
-    assert len(set(values)) == len(values), f"duplicate attempt status values: {values}"
-    assert execution.ATTEMPT_ABORTED != execution.ATTEMPT_SUPERSEDED
-
-
-def test_event_names_are_distinct_and_non_empty() -> None:
-    events = {execution.EVENT_ATTEMPT_SUPERSEDED, execution.EVENT_ATTEMPT_ABORTED}
-    assert len(events) == 2
-    assert all(event and event == event.strip() for event in events)
 
 
 # ── the inline literals agree, even though they are not refactored ────────

@@ -61,6 +61,8 @@ const call: McpInvocationApi = {
   decided_at: null,
   result_summary: null,
   guidance: '',
+  thread_title: null,
+  always_allow_status: null,
 };
 const list = vi.mocked(listMcpInvocations);
 const questions = vi.mocked(listThreadQuestions);
@@ -230,11 +232,9 @@ describe('session human review markers', () => {
     ['owner queue', 1, 'approval'],
     ['owner queue', 0, 'none'],
     ['owner queue', null, 'none'],
-    ['owner queue', undefined, 'none'],
     ['older-page lookup', 1, 'approval'],
     ['older-page lookup', 0, 'none'],
     ['older-page lookup', null, 'none'],
-    ['older-page lookup', undefined, 'none'],
   ] as const)(
     'scopes an approval from the %s to attempt %s',
     async (source, attemptId, expected) => {

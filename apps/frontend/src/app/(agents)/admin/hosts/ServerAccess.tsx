@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import {
+  getComputeConnections,
   validateComputeConnection,
   type ComputeAllocation,
   type ComputeCatalog,
@@ -22,18 +23,8 @@ function usesCloudLabHostKeyPolicy(
     allocation.provider_id === 'cloudlab' &&
     allocation.ssh_connection_id === connection.id &&
     connection.provider_id === 'existing_ssh' &&
-    ['unchecked', 'registration'].includes(allocation.ssh_host_key_policy ?? '')
+    allocation.ssh_host_key_policy === 'registration'
   );
-}
-
-function cloudLabHostKeyPolicyMessage(allocation: ComputeAllocation): string | null {
-  if (allocation.ssh_host_key_policy === 'unchecked') {
-    return 'SSH host-key checking is disabled for this CloudLab server.';
-  }
-  if (allocation.ssh_host_key_policy === 'registration') {
-    return 'This CloudLab server registers its SSH host key at first boot.';
-  }
-  return null;
 }
 
 export default function ServerAccess({
@@ -133,6 +124,14 @@ export default function ServerAccess({
                           );
                         } catch (error) {
                           setError(getErrorMessage(error));
+                          // A refused credential is recorded on the account;
+                          // show its new state without a page reload.
+                          const fresh = await getComputeConnections()
+                            .then(({ connections: all }) =>
+                              all.find((item) => item.id === connection.id),
+                            )
+                            .catch(() => undefined);
+                          if (fresh) onSaved(fresh);
                         } finally {
                           setBusy(null);
                         }
@@ -145,7 +144,7 @@ export default function ServerAccess({
               </div>
               {usesCloudLabHostKeyPolicy(allocation, connection) && (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {cloudLabHostKeyPolicyMessage(allocation)}
+                  This CloudLab server registers its SSH host key at first boot.
                 </p>
               )}
               <Reasons

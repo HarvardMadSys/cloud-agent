@@ -54,6 +54,8 @@ class SessionOwner:
 
     session_id: str
     account: AccountRecord
+    #: When the session was opened: how recently its owner proved who they are.
+    session_started_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class BrowserAccount:
     account: AccountRecord
     session_id: str
     session_live: bool
+    session_started_at: datetime | None = None
 
 
 @dataclass
@@ -111,7 +114,9 @@ class PasswordReset:
     account_id: str
     verified_identity: bool
     #: The reset proved an address accepted unproven while verification was
-    #: off: its holder took the account back from whoever claimed it.
+    #: off: its holder took the account back from whoever claimed it, with
+    #: the phone number and the sign-in provider link the claimant could
+    #: still have signed in with, and the vendor sign-ins kept for its chats.
     reclaimed: bool = False
 
 
@@ -273,6 +278,16 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Create an approved, imported account; ``False`` if any of its identifiers is taken."""
         ...
 
+    async def create_provider_account(
+        self, *, account_id: str, subject: str, identity_key: str
+    ) -> bool:
+        """Create an account proven by the identity provider; ``False`` if it is linked."""
+        ...
+
+    async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
+        """The account linked to an identity provider account, deleted or not, or ``None``."""
+        ...
+
     async def password_login(self, email_normalized: str) -> PasswordLogin | None:
         """Return the account signed in with this email, or ``None``."""
         ...
@@ -326,12 +341,35 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ttl_s: float,
         pending_email: str | None = None,
         pending_email_normalized: str | None = None,
+        code_hash: bytes | None = None,
     ) -> None:
-        """Store a new token, consuming every earlier open one of the same purpose."""
+        """Store a new token, consuming every earlier open one of the same purpose.
+
+        ``code_hash`` is a verification link's code, which its mail shows.
+        """
+        ...
+
+    async def consume_email_tokens(self, *, account_id: str, purpose: EmailTokenPurpose) -> None:
+        """Consume every open token of one purpose, so no link already sent for it works."""
+        ...
+
+    async def open_email_token(self, *, token_hash: bytes) -> tuple[EmailTokenPurpose, str] | None:
+        """The purpose and account of an open token, or ``None``; nothing is consumed."""
         ...
 
     async def verify_email(self, *, token_hash: bytes) -> str | None:
         """Consume a verification token and mark its email verified; its account id."""
+        ...
+
+    async def verify_email_code(
+        self, *, account_id: str, code_hash: bytes, max_attempts: int
+    ) -> bool:
+        """Spend one check of the open verification link's code; whether it matched.
+
+        A match consumes the link and marks the email verified, as the link
+        does. Every check counts, and a code checked ``max_attempts`` times
+        matches nothing more.
+        """
         ...
 
     async def bind_email(self, *, token_hash: bytes) -> EmailBinding | None:
@@ -341,7 +379,12 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
     async def reset_password(
         self, *, token_hash: bytes, password_hash: str
     ) -> PasswordReset | None:
-        """Consume a reset token, set the password and end every session."""
+        """Consume a reset token, set the password and end every session.
+
+        A reset that proves an address accepted unproven also removes the
+        claimant's phone number and sign-in provider link, and forgets the
+        vendor sign-ins kept for the account's chats (``reclaimed``).
+        """
         ...
 
     async def rehash_password(self, *, account_id: str, old_hash: str, new_hash: str) -> bool:
@@ -367,6 +410,18 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """Bind a proven phone number to an active account that has none."""
         ...
 
+    async def link_provider(self, *, account_id: str, subject: str, identity_key: str) -> bool:
+        """Link a proven identity provider account to an active account that has none."""
+        ...
+
+    async def unlink_provider(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the provider link while another way to sign in remains; end other sessions."""
+        ...
+
+    async def remove_phone(self, *, account_id: str, keep_session_id: str | None) -> str:
+        """Remove the phone number while another way to sign in remains; end other sessions."""
+        ...
+
     async def identifier_owner(self, kind: str, normalized: str) -> str | None:
         """The account an identifier belongs to, or ``None``."""
         ...
@@ -380,12 +435,9 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ttl_s: float,
         password_hash: str | None = None,
         phone: str | None = None,
+        provider_key: str | None = None,
     ) -> AccountRecord | None:
         """Open a session if the account may still sign in with the proof it gave."""
-        ...
-
-    async def session_owner(self, token_hash: bytes) -> SessionOwner | None:
-        """Return a live session's account, or ``None``."""
         ...
 
     async def revoke_session(self, token_hash: bytes, *, reason: str) -> None:
@@ -492,10 +544,6 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
         """Revocations whose cleanup is not yet acknowledged: ``(account, generation)``."""
-        ...
-
-    async def termination_open(self, account_id: str) -> bool:
-        """Whether a termination of the account still waits for its cleanup."""
         ...
 
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
@@ -634,7 +682,7 @@ class OwnerWorkTermination(Protocol):
         """Cancel queued turns, ask running ones to stop and release residencies.
 
         Returns ``cancelled`` and ``stopping`` job counts and the
-        ``released_residencies`` whose grants and processes the caller closes.
+        ``released_residencies`` whose processes the caller closes.
         """
         ...
 

@@ -106,6 +106,24 @@ class ComputeResourceRepository(Protocol):
         """Create or compare-and-swap encrypted connection metadata."""
         ...
 
+    async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
+        """Delete an account no server or autoscaling names, with its encrypted credential."""
+        ...
+
+    async def remove_deployment_profile(
+        self, *, profile_id: str, expected_revision: int
+    ) -> dict[str, Any]:
+        """Delete a setup no live server or autoscaling uses; return its metadata."""
+        ...
+
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Mark the credential saved at ``revision`` rejected; False if changed or already so."""
+        ...
+
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Clear the provider's rejection of the credential saved at ``revision``; False if not so."""
+        ...
+
     async def create_allocation_operation(
         self,
         *,
@@ -134,6 +152,19 @@ class ComputeResourceRepository(Protocol):
 
     async def get_allocation(self, allocation_id: str) -> dict[str, Any] | None:
         """Read one allocation and its stable node and Host bindings."""
+        ...
+
+    async def record_allocation_gone(
+        self, *, allocation_id: str, expected_revision: int, quiet_seconds: int
+    ) -> int | None:
+        """Record an administrator's statement that a server's machine is gone.
+
+        Ends the server as a provider's terminal answer would and cancels its
+        operations that are not running, without asking the provider. Refused
+        while one of its Hosts reported within ``quiet_seconds`` or something
+        still uses the server. Returns the new revision, or ``None`` when the
+        server had already ended.
+        """
         ...
 
     async def remove_allocation(self, *, allocation_id: str, expected_revision: int) -> None:
@@ -369,8 +400,12 @@ class ComputeResourceRepository(Protocol):
         worker_id: str,
         step: str,
         result: dict[str, Any] | None = None,
+        drop: tuple[str, ...] = (),
     ) -> bool:
-        """Merge a durable step receipt without releasing the external-call lease."""
+        """Merge a durable step receipt without releasing the external-call lease.
+
+        ``drop`` names result keys to remove first, as if never written.
+        """
         ...
 
     async def finish_operation(

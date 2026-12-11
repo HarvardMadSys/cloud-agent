@@ -48,11 +48,9 @@ from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 logger = logging.getLogger(__name__)
 
-# Final states that never upload. ``blocked`` is the pre-skip spelling written
-# by older brokers; it is read exactly like ``skipped`` so groups those brokers
-# quarantined finish their lifecycle and continue after an upgrade.
-_UNARCHIVED_FINAL_STATES = frozenset({"skipped", "blocked"})
-_COMPLETED_FINAL_STATES = frozenset({"uploaded"}) | _UNARCHIVED_FINAL_STATES
+# The final states that complete a stopped lifecycle: ``uploaded``, and
+# ``skipped``, which never uploads.
+_COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",
@@ -70,6 +68,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
+    from cloud_agent_host.archive.sandbox_archive_s3 import S3ArchiveClient
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
@@ -321,14 +320,21 @@ class SandboxArchiveController:
         manager: ChatSandboxManager,
         *,
         namespace: str,
+        s3_client: S3ArchiveClient | None = None,
         service_factory: Callable[[SandboxArchiveS3Config], _ArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_upload_dir: Path | None = None,
     ) -> None:
+        """Archive through ``s3_client``, shared by every policy's service and closed last.
+
+        The default ``service_factory`` needs the client; a factory given
+        instead makes its own services.
+        """
         if not namespace:
             raise ValueError("sandbox archive namespace must not be empty")
         self._manager = manager
         self._namespace = namespace
+        self._s3_client = s3_client
         self._checkpoint_capture = checkpoint_capture
         # A first prompt waits only for its initial bundle to be durable here,
         # one directory per deployment namespace; a worker uploads it after.
@@ -359,27 +365,8 @@ class SandboxArchiveController:
         self._started = False
         self._closed = False
 
-    def _config_for(self, policy: SandboxArchivePolicy) -> SandboxArchiveS3Config:
-        """Build an uploader config for one pinned policy.
-
-        Markers inside the sandbox omit credentials. A recovered upload uses
-        the access key the sandbox manager currently holds; the marker still chooses
-        the region, KMS key, owner and size limits.
-        """
-        current = self._policy
-        access_key_id = policy.aws_access_key_id
-        secret = policy.aws_secret_access_key
-        if secret == "" and current is not None and current.aws_secret_access_key:
-            access_key_id = current.aws_access_key_id
-            secret = current.aws_secret_access_key
-        return SandboxArchiveS3Config.from_policy(
-            policy,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret,
-        )
-
     def _new_service(self, config: SandboxArchiveS3Config) -> _ArchiveService:
-        uploader = SandboxArchiveS3Uploader(config)
+        uploader = SandboxArchiveS3Uploader(config, client=self._s3_client)
         return SandboxArchiveService(
             self._manager,
             namespace=self._namespace,
@@ -401,12 +388,6 @@ class SandboxArchiveController:
         """Whether the last applied policy enables new archive captures."""
         with self._condition:
             return bool(self._policy and self._policy.enabled)
-
-    @property
-    def applied_revision(self) -> int | None:
-        """The exact desired revision this sandbox manager accepted."""
-        with self._condition:
-            return None if self._policy is None else self._policy.revision
 
     def start(self) -> None:
         """Admit policy application and start an already-configured service."""
@@ -452,9 +433,10 @@ class SandboxArchiveController:
     def _upload_spooled_initial(self, entry: SpooledInitialUpload) -> bool:
         """Store one committed hand-off under the policy its marker pinned.
 
-        ``False`` until a policy has been delivered: the credentials a marker
-        omits come with it. A disabled or rotated policy does not abandon it,
-        as for a baseline whose upload result is unresolved.
+        ``False`` until a policy has been delivered: until the runner has
+        heard from the control plane, nothing is signed for this host. A
+        disabled or rotated policy does not abandon it, as for a baseline
+        whose upload result is unresolved.
         """
         try:
             marker = SandboxInitialArchiveMarker.decode(entry.marker)
@@ -478,7 +460,8 @@ class SandboxArchiveController:
         """Stop policy changes after lifecycle callers have drained.
 
         The background upload stops after its attempt in flight; what it has
-        not stored stays committed on disk for the next start.
+        not stored stays committed on disk for the next start. The S3 client
+        closes after every service that used it.
         """
         if self._initial_upload_worker is not None:
             self._initial_upload_worker.close()
@@ -494,7 +477,11 @@ class SandboxArchiveController:
             self._retired.clear()
             self._final_pins.clear()
             self._final_receipts.clear()
-        self._close_services([slot.service for slot in slots])
+        try:
+            self._close_services([slot.service for slot in slots])
+        finally:
+            if self._s3_client is not None:
+                self._s3_client.close()
 
     def apply(self, settings: Mapping[str, Any]) -> dict[str, object]:
         """Validate and atomically apply one complete DB policy revision."""
@@ -543,7 +530,7 @@ class SandboxArchiveController:
         self._close_services(services_to_close)
         if error is not None:
             raise error
-        # A restart's committed hand-offs wait for the credentials this brings.
+        # A restart's committed hand-offs wait for the first policy.
         self._wake_initial_uploads()
         return self.status()
 
@@ -915,7 +902,9 @@ class SandboxArchiveController:
                         None,
                     )
                     if slot is None:
-                        service = self._service_factory(self._config_for(marker_policy))
+                        service = self._service_factory(
+                            SandboxArchiveS3Config.from_policy(marker_policy)
+                        )
                         try:
                             service.start()
                         except BaseException:
@@ -1087,7 +1076,7 @@ class SandboxArchiveController:
         """Load a moved group's checkpoint image with the currently applied policy.
 
         The checkpoint lives in the archive bucket, so restoring needs enabled
-        archives and the credentials they carry.
+        archives.
         """
         with self._condition:
             if self._closed or not self._started:
@@ -1111,11 +1100,6 @@ class SandboxArchiveController:
                 raise SandboxError("sandbox checkpoints are disabled; snapshots are unavailable")
             slot.active += 1
             return slot
-
-    @property
-    def snapshots_available(self) -> bool:
-        """Whether this sandbox manager can build and load installation snapshots."""
-        return self._checkpoint_capture is not None
 
     def capture_environment_snapshot(
         self,
@@ -1220,7 +1204,7 @@ class SandboxArchiveController:
             None,
         )
         if slot is None:
-            service = self._service_factory(self._config_for(policy))
+            service = self._service_factory(SandboxArchiveS3Config.from_policy(policy))
             try:
                 service.start()
             except BaseException:

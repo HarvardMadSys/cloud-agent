@@ -57,7 +57,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_shared import operation_profiling
-from cloud_agent_shared.sandbox_manager_compat import SANDBOX_MANAGER_PRODUCER
+from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -107,11 +107,6 @@ FILE_CANDIDATES = (FILES_LIST, FILES_OPEN)
 #: correlation handle: it cannot name a host or a workspace, and it only
 #: resolves to an interaction this process already authorized.
 INTERACTION_HEADER = "X-Agent-Interaction-Id"
-
-#: The id this replaced. Accepted during the migration so a client that already
-#: echoes a measurement id keeps correlating; it is resolved through the
-#: server-side table and is never reused as a new record's id.
-LEGACY_MEASUREMENT_HEADER = "X-Agent-Measurement-Id"
 
 #: Longest id accepted, matching the minted shape with room to spare.
 MAX_ID_CHARS = 64
@@ -478,9 +473,9 @@ def continuation(request_headers: Mapping[str, str] | None) -> str | None:
     """
     if not request_headers:
         return None
-    wanted = {INTERACTION_HEADER.lower(), LEGACY_MEASUREMENT_HEADER.lower()}
+    wanted = INTERACTION_HEADER.lower()
     for name, value in request_headers.items():
-        if str(name).lower() not in wanted:
+        if str(name).lower() != wanted:
             continue
         text = str(value).strip()
         if not text or len(text) > MAX_ID_CHARS:
@@ -704,26 +699,17 @@ def operation(op: str, scope: Root, *, continuing: str | None = None) -> Iterato
         selection.finish()
 
 
-def reset() -> None:
-    """Forget every remembered interaction. Tests call this."""
-    global _INTERACTIONS
-    with _INTERACTION_LOCK:
-        _INTERACTIONS = None
-
-
 __all__ = [
     "FILES_LIST",
     "FILES_OPEN",
     "FILE_CANDIDATES",
     "FILE_KINDS",
     "INTERACTION_HEADER",
-    "LEGACY_MEASUREMENT_HEADER",
     "MAX_ID_CHARS",
     "PRODUCER",
     "REQUEST_KINDS",
     "ROUTE_FILES",
     "ROUTE_TERMINALS",
-    "SANDBOX_MANAGER_PRODUCER",
     "TERMINAL_CREATE",
     "TERMINAL_LIST",
     "TERMINAL_OPEN",
@@ -734,7 +720,6 @@ __all__ = [
     "continuation",
     "observe",
     "operation",
-    "reset",
     "root_scope",
     "scope_facts",
     "start",

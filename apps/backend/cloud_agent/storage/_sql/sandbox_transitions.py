@@ -25,8 +25,8 @@ from __future__ import annotations
 
 from cloud_agent.domain.sandbox_group import DeletionState, GroupState, sql_list
 from cloud_agent.storage._sql.accounts import local_access_ended
-from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST, UNDELETED_GROUP_SQL
+from cloud_agent.storage._sql.fences import LIVE_ATTEMPT, leased_attempt_sql
+from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.mcp_residency import mint_residency_sql
 from cloud_agent.storage._sql.sandbox import (
     FENCE_START_SQL,
@@ -516,12 +516,12 @@ STOP_ORPHANED_PROVISIONING_GROUP_SQL = f"""
 STOP_LOST_ONLY_GROUP_SQL = f"""
                     UPDATE agent_sandboxes
                     SET state = CASE
-                            WHEN state IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY)} THEN state
+                            WHEN state = {GroupState.LOST.sql} THEN state
                             ELSE {GroupState.STOPPING.sql}
                         END,
                         idle_deadline = NULL, updated_at = NOW()
                     WHERE id = $1
-                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPED_DIRTY, GroupState.STOPPING)}
+                      AND (state NOT IN {sql_list(GroupState.LOST, GroupState.STOPPING)}
                            OR idle_deadline IS NOT NULL)
                     RETURNING state
                     """
@@ -707,8 +707,7 @@ REAP_STALLED_SESSION_FORKS_MEMBERS_2_SQL = """
                         WHERE m.thread_id = $1 AND m.residency_generation = $2
                           AND g.id = m.sandbox_id AND g.host = $3
                           AND m.residency_status <> 'none'
-                        RETURNING m.thread_id, m.residency_generation AS generation,
-                                  m.residency_grant_id AS grant_id
+                        RETURNING m.thread_id, m.residency_generation AS generation
                         """
 
 #: Executed by ``reap_stalled_session_forks``.
@@ -895,7 +894,7 @@ REAP_ATTEMPT_MEMBERS_2_SQL = """
                           AND g.id = m.sandbox_id
                         RETURNING m.thread_id,
                                   m.residency_generation AS generation,
-                                  g.host, m.residency_grant_id AS grant_id
+                                  g.host
                         """
 
 #: Executed by ``_reap_attempt``.
@@ -922,7 +921,10 @@ REAP_ATTEMPT_MEMBERS_3_SQL = """
 
 # -- repositories/residency.py ------------------------------------------------
 
-#: Executed by ``establish_residency``.
+#: Executed by ``establish_residency``. The attempt ``$3`` under lease
+#: generation ``$5`` must be :data:`~cloud_agent.storage._sql.fences.LIVE_ATTEMPT`,
+#: the fence every relay reads: a turn that was stopped, or whose host was
+#: removed, mints no residency, and so is handed no key.
 ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                 UPDATE agent_thread_sandbox_memberships AS m
                 SET {mint_residency_sql("$2")},
@@ -933,17 +935,14 @@ ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                   AND g.id = m.sandbox_id AND g.host = $4
                   AND ($6::text IS NULL OR m.sandbox_id = $6)
                   AND j.thread_id = m.thread_id
-                  AND j.current_attempt_id = a.id
-                  AND {leased_attempt_sql("$3", "$5")}
+                  AND a.id = $3 AND a.lease_generation = $5
                   AND a.job_id = j.id AND a.host_id = $4
-                  AND {LIVE_ATTEMPT_HOST}
+                  AND {LIVE_ATTEMPT}
                   AND NOT {local_access_ended("j.user_id")}
                 RETURNING m.thread_id, m.sandbox_id,
                           m.residency_generation AS generation,
                           m.residency_status AS status,
                           m.residency_lease_expires_at AS lease_expires_at,
-                          m.residency_grant_id AS grant_id,
-                          m.residency_binding_id AS ledger_binding_id,
                           m.residency_established_at AS established_at,
                           m.residency_last_active_at AS last_active_at
                 """
@@ -962,8 +961,7 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
                       AND NOT {_OWNER_ACCESS_ENDED}
-                    RETURNING m.thread_id, m.residency_generation,
-                              COALESCE(m.residency_grant_id, '') AS grant_id
+                    RETURNING m.thread_id, m.residency_generation
                     """
 
 #: Executed by ``release_residency``.
@@ -974,7 +972,7 @@ RELEASE_RESIDENCY_MEMBERS_SQL = """
                 WHERE m.thread_id = $1 AND m.residency_generation = $2
                   AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id AND ($3::text IS NULL OR g.host = $3)
-                RETURNING COALESCE(m.residency_grant_id, '')
+                RETURNING m.thread_id
                 """
 
 #: Executed by ``release_shared_residency_if_quiescent``.
@@ -989,15 +987,23 @@ RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL = """
                   AND m.resident_state IN ('stopped', 'lost')
                   AND m.active_attempt_id IS NULL
                   AND g.active_operation_count = 0
-                RETURNING COALESCE(m.residency_grant_id, '')
+                RETURNING m.thread_id
                 """
 
 #: Executed by ``reap_expired_residencies``.
+#:
+#: The page is chosen and locked from the memberships alone, and each group's
+#: host is read only for the rows on it. No index orders the hot set by expiry
+#: (a renewal must not change an indexed column, or it cannot update in
+#: place), so the page is sorted after the scan. Joined to the groups before
+#: the page is cut, the planner may read every group: it cannot estimate a
+#: comparison with ``clock_timestamp()`` and assumes a third of the hot set
+#: has lapsed. A membership never changes group, and its group cannot be
+#: deleted under it, so the rows and the lock are the same.
 REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 WITH expired AS (
-                    SELECT m.thread_id, g.host
+                    SELECT m.thread_id, m.sandbox_id
                     FROM agent_thread_sandbox_memberships m
-                    JOIN agent_sandboxes g ON g.id = m.sandbox_id
                     WHERE m.residency_status = 'hot'
                       AND m.residency_lease_expires_at <= clock_timestamp()
                     ORDER BY m.residency_lease_expires_at, m.thread_id
@@ -1007,9 +1013,9 @@ REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL = """
                 UPDATE agent_thread_sandbox_memberships m
                 SET residency_status = 'none'
                 FROM expired
+                JOIN agent_sandboxes g ON g.id = expired.sandbox_id
                 WHERE m.thread_id = expired.thread_id
-                RETURNING m.thread_id, m.residency_generation AS generation, expired.host,
-                          m.residency_grant_id AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 
@@ -1037,8 +1043,7 @@ RELEASE_THREADS_RESIDENCIES_SQL = """
                 FROM agent_sandboxes g
                 WHERE m.thread_id = ANY($1::text[]) AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 
@@ -1056,8 +1061,7 @@ RELEASE_STALE_RESIDENCIES_MEMBERS_SQL = f"""
                   AND g.id = m.sandbox_id
                   AND t.id = m.thread_id AND t.user_id = $2
                   AND NOT {_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 # -- repositories/operator_models.py ------------------------------------------
@@ -1082,8 +1086,7 @@ RELEASE_STALE_OPERATOR_RESIDENCIES_MEMBERS_SQL = f"""
                   AND m.residency_status <> 'none'
                   AND g.id = m.sandbox_id
                   AND NOT {_OPERATOR_STILL_CURRENT}
-                RETURNING m.thread_id, m.residency_generation AS generation, g.host,
-                          COALESCE(m.residency_grant_id, '') AS grant_id
+                RETURNING m.thread_id, m.residency_generation AS generation, g.host
                 """
 
 

@@ -12,7 +12,7 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
-import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, RunState } from './shared';
+import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, number, RunState } from './shared';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
@@ -223,7 +223,7 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                     )}
                     {/* The repository gives way first, so a narrow table keeps titles. */}
                     <span
-                      className="min-w-0 shrink-[4] truncate text-xs text-gray-400 dark:text-gray-500"
+                      className="min-w-0 shrink-[4] truncate text-xs text-muted"
                       title={run.repo ?? 'Start from scratch'}
                     >
                       {repoName(run.repo)}
@@ -250,11 +250,11 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   </span>
                 </td>
                 <td className="px-3 py-2.5">
-                  <RunHosts hosts={run.physical_hosts ?? run.hosts} />
+                  <RunHosts hosts={run.physical_hosts} />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
-                  <span className="block truncate" title={run.tool_calls.toLocaleString()}>
-                    {run.tool_calls.toLocaleString()}
+                  <span className="block truncate" title={number(run.tool_calls)}>
+                    {number(run.tool_calls)}
                   </span>
                 </td>
                 {[cells.cpu, cells.memory].map((cell, index) => (
@@ -352,13 +352,13 @@ function RunHosts({ hosts }: { hosts: string[] }) {
             {hosts[0]}
           </span>
           {hosts.length > 1 && (
-            <span aria-hidden className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+            <span aria-hidden className="shrink-0 text-xs text-muted">
               +{hosts.length - 1}
             </span>
           )}
         </div>
       ) : (
-        <span className="block truncate text-xs text-gray-400 dark:text-gray-500">Unassigned</span>
+        <span className="block truncate text-xs text-muted">Unassigned</span>
       )}
     </>
   );

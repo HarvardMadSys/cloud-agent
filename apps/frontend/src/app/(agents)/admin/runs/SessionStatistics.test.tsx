@@ -51,7 +51,6 @@ describe('turn statistics', () => {
   });
 
   it.each([
-    undefined,
     null,
     {
       model_seconds: null,

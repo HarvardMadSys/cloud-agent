@@ -7,21 +7,25 @@ import { JobComposer } from './job-detail/JobComposer';
 import { JobDetailHeader } from './job-detail/JobDetailHeader';
 import { JobDetailProviders } from './job-detail/JobDetailProviders';
 import { JobDetailSidePanels } from './job-detail/JobDetailSidePanels';
+import { JobSubagentPane, useSubagentPane } from './job-detail/JobSubagentPane';
 import { JobTranscript } from './job-detail/JobTranscript';
 import { ContextView, TrajectoryView } from './job-detail/LazyPanels';
 import { inheritedFrom, useJobComposerSettings } from './job-detail/useJobComposerSettings';
 import { useJobConversation } from './job-detail/useJobConversation';
 import { useJobDetailPanels, type SubagentTarget } from './job-detail/useJobDetailPanels';
 import { useJobRunActions } from './job-detail/useJobRunActions';
+import { useSignInAgain } from './job-detail/useSignInAgain';
+import { useTerminalWorkspaceReady } from './job-detail/terminalWorkspaceReady';
+import { trajectorySubagentOptions } from './job-detail/trajectorySubagentOptions';
+import { subagentSteps, subagentTranscript } from './job-detail/subagentTranscripts';
 import { useT } from '@/components/providers';
 import { submitThreadMessage, type ThreadMessageResultApi } from '@/lib/api/pendingMessages';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, failureText } from '@/lib/utils/errors';
 
 import type { AgentJobApi, AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { ActivityWindow } from './conversation/ActivityWindow';
-import { ownedBySubagent, subagentDisplayEvents } from './adapt/events';
-import { SubagentLinks, type SubagentOfCall } from './conversation/ChatMessages';
+import { SubagentLinks, type SubagentOfCall } from './conversation/SubagentSwitch';
 import { composerOverrides } from './composer/ConversationComposer';
 import { FloatingActivityWindow } from './conversation/FloatingActivityWindow';
 import { LedgerUsage, useLedgerUsage } from './conversation/LedgerUsage';
@@ -32,12 +36,11 @@ import {
   hasActivityOverview,
   subagentStartedBy,
   turnActivityOverview,
-  type OverviewSubagent,
 } from './conversation/activityOverview';
 import { useAttachments } from './attachments/useAttachments';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { composerCommandMatches } from './composer/composerCommands';
-import { hasLostContext, isActiveConversationState, isBusyJob, latestJob } from './conversationJob';
+import { hasLostContext, isActiveConversationState, latestJob } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { isGoalRevisionConflict, writeGoal } from './goal/goalApi';
 import { hasLiveWork } from './goal/liveWork';
@@ -51,10 +54,7 @@ import { useComposerDraftStore } from './composer/useComposerDraft';
 import { usePendingMessages } from './composer/usePendingMessages';
 import { watchPullRequestPrompt, watchPullRequestRequestId } from './conversation/watchPullRequest';
 
-export {
-  INSPECTOR_WIDTH_STORAGE_KEY,
-  WORKSPACE_WIDTH_STORAGE_KEY,
-} from './job-detail/useJobDetailPanels';
+export { WORKSPACE_WIDTH_STORAGE_KEY } from './job-detail/useJobDetailPanels';
 
 const EMPTY_STORED_EVENTS: (AgentJobEventApi | AgentThreadEventApi)[] = [];
 const EMPTY_THREAD_JOBS: AgentJobApi[] = [];
@@ -89,7 +89,7 @@ export function JobDetail({
 }) {
   const t = useT();
   const usage = useLedgerUsage(job);
-  const threadId = job.threadId ?? job.id;
+  const threadId = job.threadId;
   const panels = useJobDetailPanels({ job, userId, events, threadJobs });
   const {
     tab,
@@ -157,8 +157,7 @@ export function JobDetail({
   // Follow-ups append to the thread's latest turn, even from an older URL, and
   // an omitted skill set, model (with its source) or effort is inherited from it.
   const newestTurn = latestJob(threadJobs);
-  const parentTurn =
-    newestTurn && (newestTurn.turn_no ?? 1) > (job.turnNo ?? 1) ? newestTurn : undefined;
+  const parentTurn = newestTurn && newestTurn.turn_no > job.turnNo ? newestTurn : undefined;
   const inheritedSkills = parentTurn ? (parentTurn.skills ?? []) : (job.skills ?? []);
   const inherited = inheritedFrom(parentTurn, job);
   // Unsent choices (skills here; model and effort in the composer settings) belong
@@ -175,7 +174,7 @@ export function JobDetail({
   const ssh = useThreadComposerSsh(job.threadId);
   const selectedSkills = chosenSkills ?? inheritedSkills;
   const mcpBlockedReason =
-    config?.mcp_runtimes && !config.mcp_runtimes.includes(job.runtime)
+    config && !config.mcp_runtimes.includes(job.runtime)
       ? t('attach.mcpUnsupported', { runtime: job.runtime })
       : undefined;
   const [submitting, setSubmitting] = useState(false);
@@ -193,7 +192,7 @@ export function JobDetail({
   // The first turn of the owner's first conversation explains itself as it
   // goes, and says where its pull request is when it has one.
   const { onlyThreadId } = useFirstRun();
-  const firstRun = (job.turnNo ?? 1) === 1 && onlyThreadId === threadId;
+  const firstRun = job.turnNo === 1 && onlyThreadId === threadId;
   useEffect(() => setAttemptNo(liveAttempt), [liveAttempt]);
 
   // Edit & rewind creates the native child immediately, then leaves the
@@ -217,15 +216,13 @@ export function JobDetail({
   // current membership truth, so it also closes the composer when someone is
   // viewing an older successful turn after a later admitted turn was lost.
   const contextLost = hasLostContext(job);
-  const latestQuestionTurn = latestJob(
-    threadJobs.filter((turn) => !turn.thread_id || turn.thread_id === threadId),
-  );
+  const latestQuestionTurn = latestJob(threadJobs.filter((turn) => turn.thread_id === threadId));
   let questionTurn = {
     id: job.id,
     attemptId: job.currentAttemptId,
     active: job.state === 'running' && !contextLost,
   };
-  if (latestQuestionTurn && (latestQuestionTurn.turn_no ?? 1) > (job.turnNo ?? 1)) {
+  if (latestQuestionTurn && latestQuestionTurn.turn_no > job.turnNo) {
     questionTurn = {
       id: latestQuestionTurn.id,
       attemptId: latestQuestionTurn.current_attempt_id,
@@ -235,26 +232,7 @@ export function JobDetail({
         latestQuestionTurn.native_state !== 'lost',
     };
   }
-  const latestTerminalPhase = useMemo(() => {
-    for (let index = job.events.length - 1; index >= 0; index -= 1) {
-      const event = job.events[index];
-      if (
-        event.kind === 'lifecycle' &&
-        event.attemptNo === job.currentAttemptNo &&
-        (event.text === 'workspace_preparing' ||
-          event.text === 'workspace_ready' ||
-          event.text === 'workspace_finalizing')
-      ) {
-        return event.text;
-      }
-    }
-    return undefined;
-  }, [job.events, job.currentAttemptNo]);
-  const terminalWorkspaceReady =
-    !isActive ||
-    (job.state === 'running' &&
-      job.currentAttemptNo !== undefined &&
-      latestTerminalPhase === 'workspace_ready');
+  const terminalWorkspaceReady = useTerminalWorkspaceReady(job);
 
   useEffect(() => setWatchPrAcceptedJobId(null), [job.id]);
 
@@ -361,7 +339,7 @@ export function JobDetail({
       return result;
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== snapshot.scope) return null;
-      setActionError(cause instanceof Error ? cause.message : 'Could not send the message');
+      setActionError(failureText(cause, t('transcript.sendFailed')));
       return null;
     } finally {
       sendRequestedRef.current = false;
@@ -414,7 +392,15 @@ export function JobDetail({
     selectAttempt,
   } = conversation;
   const activityOverview = useMemo(() => turnActivityOverview(visibleEvents), [visibleEvents]);
-  const hasActivity = hasActivityOverview(activityOverview);
+  const subagentPane = useSubagentPane({
+    panels,
+    overview: activityOverview,
+    events,
+    threadJobs,
+    jobId: currentTurn.jobId,
+    holdReading: scroll.holdReading,
+  });
+  const hasActivity = hasActivityOverview(subagentPane.windowOverview);
   const activityVisible = activityOpen && hasActivity && !workspaceOpen && inspector === null;
   const closeActivity = useCallback(() => {
     setActivityOpen(false);
@@ -454,33 +440,18 @@ export function JobDetail({
     },
     [turnOf],
   );
-  // Codex threads outlive a turn; read only the turn and attempt that started one.
-  const subagentScope = useCallback(
-    (jobId: string, agent: OverviewSubagent) => {
-      const source = events.find((event) => event.id === agent.sourceEvent.sourceEventId);
-      return {
-        inScope: (event: AgentJobEventApi | AgentThreadEventApi) =>
-          (!('job_id' in event) || event.job_id === jobId) &&
-          (!source || event.attempt_id === source.attempt_id),
-        owner: { callId: agent.sourceEvent.id, threads: agent.activity.targets },
-      };
-    },
-    [events],
-  );
   const openSubagent = subagentAt(subagent);
   const openSubagentJobId = openSubagent ? subagent?.jobId : undefined;
   useEffect(() => {
     if (subagent !== null && !openSubagent) setSubagent(null);
   }, [openSubagent, setSubagent, subagent]);
-  const subagentEvents = useMemo(() => {
-    if (!openSubagent || !openSubagentJobId) return [];
-    const { inScope, owner } = subagentScope(openSubagentJobId, openSubagent);
-    return subagentDisplayEvents(
-      events.filter(inScope),
-      owner,
-      threadJobs.find((turn) => turn.id === openSubagentJobId),
-    );
-  }, [events, openSubagent, openSubagentJobId, subagentScope, threadJobs]);
+  const subagentEvents = useMemo(
+    () =>
+      openSubagent && openSubagentJobId
+        ? subagentTranscript(events, openSubagentJobId, openSubagent, threadJobs)
+        : [],
+    [events, openSubagent, openSubagentJobId, threadJobs],
+  );
   const showingSubagent = tab === 'chat' && openSubagent !== undefined;
   // Every delegating call reads this through context. It keeps one identity while
   // the run streams, and reads the turns as they are whenever a call's row is drawn.
@@ -492,7 +463,7 @@ export function JobDetail({
       const agent = turn && subagentStartedBy(turnActivityOverview(turn.events), event);
       if (!agent) return undefined;
       return {
-        title: agent.activity.description ?? agent.activity.title,
+        activity: agent.activity,
         open: () => {
           setTab('chat');
           setSubagent({ jobId, key: agent.key });
@@ -502,27 +473,19 @@ export function JobDetail({
     [setSubagent, setTab],
   );
   // Every turn's subagents, for narrowing the trajectory to one of them.
-  const trajectorySubagents = useMemo(() => {
-    if (tab !== 'trajectory') return [];
-    return [...historyTurns, currentTurn].flatMap((turn) =>
-      turnActivityOverview(turn.events).subagents.map((agent) => ({
-        value: JSON.stringify([turn.jobId, agent.key]),
-        label: `Turn ${turn.displayNo} · ${agent.activity.description ?? agent.activity.title}`,
-      })),
-    );
-  }, [currentTurn, historyTurns, tab]);
+  const trajectorySubagents = useMemo(
+    () =>
+      tab === 'trajectory' ? trajectorySubagentOptions([...historyTurns, currentTurn], t) : [],
+    [currentTurn, historyTurns, t, tab],
+  );
   // The subagent being read narrows the trajectory to its own steps.
-  const shownTrajectorySteps = useMemo(() => {
-    if (!openSubagent || !openSubagentJobId) return trajectorySteps;
-    const { inScope, owner } = subagentScope(openSubagentJobId, openSubagent);
-    // The call that started the subagent, then what the subagent recorded.
-    return trajectorySteps.filter(
-      (step) =>
-        step.sourceEvents.some(inScope) &&
-        ((step.callId !== undefined && step.callId === owner.callId) ||
-          step.sourceEvents.some((event) => ownedBySubagent(event.payload, owner))),
-    );
-  }, [openSubagent, openSubagentJobId, subagentScope, trajectorySteps]);
+  const shownTrajectorySteps = useMemo(
+    () =>
+      openSubagent && openSubagentJobId
+        ? subagentSteps(trajectorySteps, events, openSubagentJobId, openSubagent)
+        : trajectorySteps,
+    [events, openSubagent, openSubagentJobId, trajectorySteps],
+  );
   useEffect(() => {
     if (!activityVisible) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -570,11 +533,9 @@ export function JobDetail({
       if (how.requested || how.after === viewedJobId) followTurn(jobId);
     },
   });
+  const signInAgain = useSignInAgain({ job, config, queue, panels, onError: setActionError });
   const watchPrPrompt = watchPullRequestPrompt(job);
-  const conversationBusy =
-    job.conversationState !== undefined
-      ? isActiveConversationState(job.conversationState)
-      : Boolean(latestQuestionTurn && isBusyJob(latestQuestionTurn));
+  const conversationBusy = isActiveConversationState(job.conversationState);
   // An idle send resumes a paused queue oldest-first. This action must start
   // its own request, so wait until the queue is known to have no other work.
   const canWatchPr = Boolean(
@@ -622,7 +583,7 @@ export function JobDetail({
     } catch (cause: unknown) {
       if (!composerMounted.current || currentDraftScope.current !== watchScope) return;
       if (cause instanceof APIError && cause.code === 'conversation_changed') void queue.refresh();
-      setActionError(cause instanceof Error ? cause.message : t('watchPr.sendFailed'));
+      setActionError(failureText(cause, t('watchPr.sendFailed')));
     } finally {
       watchPrRequestedRef.current = false;
       if (composerMounted.current) setSubmitting(false);
@@ -660,6 +621,7 @@ export function JobDetail({
         activityVisible={activityVisible}
         activityToggleRef={activityToggleRef}
         toggleActivity={toggleActivity}
+        subagentPane={subagentPane}
         stopping={stopping}
         onStop={() => void stop()}
       />
@@ -675,7 +637,7 @@ export function JobDetail({
           <div
             ref={scroll.containerRef}
             role="region"
-            aria-label="Task progress"
+            aria-label={t('conversationPage.progress')}
             // A scrollable region belongs in the tab order: without it the
             // transcript can only be scrolled by focusing something inside it,
             // and the one thing this feature must never do is move a reader
@@ -748,6 +710,8 @@ export function JobDetail({
                     recordedOutputs={recordedOutputs}
                     onReview={canReview ? openReview : undefined}
                     onWatchPr={canWatchPr ? () => void watchPr() : undefined}
+                    signIn={signInAgain.outcome}
+                    inPane={subagentPane.inPane}
                   />
                 </SubagentLinks.Provider>
               )}
@@ -790,7 +754,7 @@ export function JobDetail({
               <ActivityWindow
                 moveHandleProps={moveHandleProps}
                 maximize={maximize}
-                overview={activityOverview}
+                overview={subagentPane.windowOverview}
                 turnNo={currentTurn.displayNo}
                 attemptNo={attemptNo}
                 onClose={closeActivity}
@@ -863,6 +827,13 @@ export function JobDetail({
           ) : null}
         </div>
 
+        <JobSubagentPane
+          state={subagentPane}
+          panels={panels}
+          turnNo={currentTurn.displayNo}
+          presentation={presentation}
+        />
+
         <JobDetailSidePanels
           panels={panels}
           job={job}
@@ -873,6 +844,7 @@ export function JobDetail({
           terminalWorkspaceReady={terminalWorkspaceReady}
           onReview={canReview ? openReview : undefined}
           onWatchPr={canWatchPr ? () => void watchPr() : undefined}
+          onSignedIn={signInAgain.signedIn}
         />
       </div>
     </section>

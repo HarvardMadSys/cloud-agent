@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { listModelConnections, type ModelConnection } from '@/lib/api/modelConnections';
-import { providedSource } from '@/test/connectionConfig';
+import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { agentConfig, providedSource } from '@/test/connectionConfig';
 
 import { ModelConnectionsLink } from './ModelConnectionsLink';
 import { ModelsSettingsView } from './ModelsSettingsView';
@@ -17,16 +18,20 @@ vi.mock('@/lib/api/modelConnections', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/modelConnections')>()),
   listModelConnections: vi.fn(),
 }));
+vi.mock('@/lib/api/subscriptionLogins', () => ({
+  listKeptSignIns: vi.fn(),
+  forgetKeptSignIn: vi.fn(),
+}));
 
 function config(overrides: Partial<AgentConfigApi> = {}): AgentConfigApi {
-  return {
+  return agentConfig({
     repos: [],
     runtimes: ['codex'],
     github_connected: true,
     github_install_url: null,
     model_connections_enabled: true,
     ...overrides,
-  };
+  });
 }
 
 const own: ModelConnection = {
@@ -69,6 +74,7 @@ beforeEach(() => {
     max_models: 8,
     connections: [own],
   });
+  vi.mocked(listKeptSignIns).mockReset().mockResolvedValue([]);
   window.location.hash = '';
 });
 afterEach(() => {
@@ -77,6 +83,20 @@ afterEach(() => {
 });
 
 describe('the models a deployment provides, in Settings', () => {
+  it('lists below them the sign-ins kept for the owner’s chats', async () => {
+    providing(providedSource(['house-fast']));
+    vi.mocked(listKeptSignIns).mockResolvedValue([
+      { runtime: 'codex', agent: 'Codex', account: 'ChatGPT', kept_at: '2026-12-09T00:00:00Z' },
+    ]);
+    render(<ModelsSettingsView />);
+
+    const kept = await screen.findByRole('region', { name: 'Sign-ins kept for your chats' });
+    expect(within(kept).getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
+    expect(
+      (await provided()).compareDocumentPosition(kept) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it('lists each by name and nothing else', async () => {
     providing(providedSource(['house-fast', 'house-open', 'house-spent']));
     render(<ModelsSettingsView />);
@@ -257,7 +277,7 @@ describe('where nothing is provided', () => {
     await unfolded();
   });
 
-  it('is the same on a control plane that predates provided models', async () => {
+  it('is the same when no model is provided', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     await unfolded();
   });

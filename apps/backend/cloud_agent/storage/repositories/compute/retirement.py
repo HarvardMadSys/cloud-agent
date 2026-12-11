@@ -52,6 +52,7 @@ class RetirementMixin(ComputeRepositoryBase):
             raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
         hosts = [h["host"] for h in allocation["hosts"]]
         reasons: list[str] = []
+        now = await conn.fetchval("SELECT NOW()")
         # A create that never received an experiment has no scope to adopt and
         # no observation that can become fresh. Those checks would wait forever.
         uncreated = provider_resource_absent(allocation)
@@ -97,7 +98,6 @@ class RetirementMixin(ComputeRepositoryBase):
         # Inventory verification comes from a trusted provider + sandbox manager scan,
         # not from heartbeat slot counts. Even zero registered hosts may hide
         # unadopted containers, so absence is not proof of an empty resource.
-        now = await conn.fetchval("SELECT NOW()")
         verified = allocation["inventory_verified_at"]
         if not uncreated and (verified is None or (now - verified).total_seconds() > 120):
             reasons.append("inventory_unverified")

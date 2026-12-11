@@ -1,7 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { memo, useCallback, useRef, type ComponentProps, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { AttemptTurnFooter } from '../conversation/AttemptTurnFooter';
 import {
   EventList,
@@ -23,25 +23,58 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import type { AgentEvent, AgentJob } from '../types';
-import { OutcomeCard } from './RunOutcome';
+import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
 import type { JobDetailPanels } from './useJobDetailPanels';
+
+/**
+ * Every stored turn. Its size is remembered whenever it is laid out
+ * (`contain-intrinsic-size: auto`), for when the browser skips it (below).
+ *
+ * A turn the browser may skip is contained, which keeps its children's margins
+ * from merging with the neighbouring turns'. So every turn carries the 16px
+ * below itself (the run link's), and the opening's own top margin is dropped,
+ * since it only ever merged into that gap. The first turn keeps its opening's
+ * margin, which had no neighbour to merge with. Every row sits where it did,
+ * contained or not. The clip margin keeps focus rings at a contained turn's
+ * edges whole.
+ */
+const STORED_TURN_CLASS =
+  '[contain-intrinsic-size:auto_1000px] [overflow-clip-margin:8px] mb-4 [&>:last-child]:mb-0 [&:not(:first-child)>:first-child]:mt-0';
+
+/**
+ * A stored turn the browser may skip laying out while it is far from the view.
+ * It then holds the size it last had, or a guess before it was first laid out.
+ * Find in page, focus and assistive technology still reach it;
+ * `useConversationScroll` holds the reader still while it takes its real size.
+ *
+ * Not the newest stored turn. A moment ago that was the live turn, now mounted
+ * afresh with no size to remember: a guess would shrink the page under a reader
+ * following the end, for the frame before the browser lays it out. It can also
+ * still be running behind a queued turn. It is laid out until a newer turn
+ * arrives, by which time its size is remembered.
+ */
+const SKIPPABLE_TURN_CLASS = `[content-visibility:auto] ${STORED_TURN_CLASS}`;
 
 /** A stored turn of the transcript, with the results it recorded. */
 function StoredTurnView({
   outputs,
   onOpenFile,
   threadId,
+  skippable,
   ...props
-}: Omit<ComponentProps<typeof HistoryTurn>, 'results'> & {
+}: Omit<ComponentProps<typeof HistoryTurn>, 'results' | 'className'> & {
   outputs?: RecordedTurnOutputs | null;
   onOpenFile: (selection: RecordedFileSelection) => void;
   /** The conversation, so every turn shares one listing of its images. */
-  threadId?: string;
+  threadId: string;
+  /** Whether the browser may skip laying it out (see `SKIPPABLE_TURN_CLASS`). */
+  skippable: boolean;
 }) {
   const { turn } = props;
   return (
     <HistoryTurn
       {...props}
+      className={skippable ? SKIPPABLE_TURN_CLASS : STORED_TURN_CLASS}
       results={
         <>
           <TurnDeliverables
@@ -91,6 +124,8 @@ export function JobTranscript({
   recordedOutputs,
   onReview,
   onWatchPr,
+  signIn,
+  inPane,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -113,6 +148,10 @@ export function JobTranscript({
   recordedOutputs: Map<string, RecordedTurnOutputs | null>;
   onReview?: () => void;
   onWatchPr?: () => void;
+  /** The sign-in the shown turn offers, when it failed for want of one. */
+  signIn?: OutcomeSignIn;
+  /** The shown turn's rows the subagent pane shows instead, while it is open. */
+  inPane?: (event: AgentEvent) => boolean;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -139,7 +178,10 @@ export function JobTranscript({
     [],
   );
   const threadMessages = currentTurn.messages;
-  const visibleEvents = currentTurn.events;
+  const visibleEvents = useMemo(
+    () => (inPane ? currentTurn.events.filter((event) => !inPane(event)) : currentTurn.events),
+    [currentTurn.events, inPane],
+  );
   const selectedAttempt = job.attempts.find((attempt) => attempt.no === attemptNo);
   const runNote = ownerRunNote(job);
   const isSuccessful = job.state === 'done' || job.state === 'needs_review';
@@ -161,6 +203,7 @@ export function JobTranscript({
           <StoredTurn
             key={turn.key}
             turn={turn}
+            skippable={index < historyTurns.length - 1}
             presentation={presentation}
             onInspectEvent={hasStoredEvents ? inspectStoredEvent : undefined}
             outputs={recordedOutputs.get(turn.jobId)}
@@ -226,7 +269,7 @@ export function JobTranscript({
         )}
 
         {runNote && job.state !== 'failed' ? (
-          <p className="mb-2 text-xs text-gray-400 dark:text-gray-500">{runNote}</p>
+          <p className="mb-2 text-xs text-muted">{runNote}</p>
         ) : null}
 
         {job.attempts.length > 1 ? (
@@ -244,9 +287,7 @@ export function JobTranscript({
                 ? ` · ${t('conversation.viewingExecution', { number: attemptNo })}`
                 : ''}
             </summary>
-            <p className="mt-2 text-gray-400 dark:text-gray-500">
-              {t('conversation.executionHistoryHint')}
-            </p>
+            <p className="mt-2 text-muted">{t('conversation.executionHistoryHint')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {job.attempts.map((attempt) => (
                 <button
@@ -275,7 +316,7 @@ export function JobTranscript({
           </div>
         ) : null}
 
-        <div aria-label="Agent activity" className="mt-2">
+        <div aria-label={t('conversationPage.activity')} className="mt-2">
           <EventList
             events={visibleEvents}
             presentation={presentation}
@@ -308,7 +349,7 @@ export function JobTranscript({
           {job.state === 'queued' && visibleEvents.length === 0 ? (
             <div className="flex items-center gap-2 py-1 text-[13px] text-gray-500 dark:text-gray-400">
               <span className="h-2 w-2 animate-pulse rounded-full bg-gray-400 dark:bg-gray-600" />
-              Waiting to start
+              {t('jobPage.waitingToStart')}
             </div>
           ) : null}
         </div>
@@ -330,10 +371,10 @@ export function JobTranscript({
         <div className="mt-2">
           <button
             type="button"
-            onClick={() => openRun(job.id, job.turnNo ?? 1)}
-            className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100"
+            onClick={() => openRun(job.id, job.turnNo)}
+            className="inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11"
           >
-            View execution
+            {t('transcript.viewExecution')}
           </button>
         </div>
 
@@ -343,6 +384,7 @@ export function JobTranscript({
           onOpenDiff={() => openWorkspace('git')}
           onReview={onReview}
           onWatchPr={onWatchPr}
+          signIn={signIn}
         />
         {usageFooter && lastVisibleMessageIndex < 0 && currentReplyId === undefined ? (
           <div className="mt-2">{usageFooter}</div>

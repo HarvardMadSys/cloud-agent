@@ -99,3 +99,96 @@ class ConnectionsMixin(ComputeRepositoryBase):
             if row is None:
                 raise StorageConflict(ConflictCode.REVISION_CONFLICT)
             return _row(row)
+
+    async def remove_connection(self, *, connection_id: str, expected_revision: int) -> None:
+        """Delete an account or SSH key nothing names, and its encrypted credential with it.
+
+        A server names its accounts until its records are removed, whether or
+        not it has ended, and the CloudLab autoscaling policy names its two
+        whether or not it is enabled. Either keeps the account. The fence is
+        the one new servers and autoscaling changes take to name an account.
+        """
+        async with self._pool.acquire() as conn, conn.transaction():
+            await lock_compute_entry(conn, exclusive=True)
+            revision = await conn.fetchval(
+                "SELECT revision FROM agent_compute_connections WHERE id=$1 FOR UPDATE",
+                connection_id,
+            )
+            if revision is None:
+                raise StorageConflict(ConflictCode.RECORD_NOT_FOUND)
+            if revision != expected_revision:
+                raise StorageConflict(ConflictCode.REVISION_CONFLICT)
+            if await conn.fetchval(
+                """SELECT 1 FROM agent_compute_allocations
+                   WHERE connection_id=$1 OR ssh_connection_id=$1
+                   UNION ALL
+                   SELECT 1 FROM agent_cloudlab_autoscaling_policy
+                   WHERE connection_id=$1 OR ssh_connection_id=$1
+                   LIMIT 1""",
+                connection_id,
+            ):
+                raise StorageConflict(ConflictCode.CONNECTION_IN_USE)
+            await conn.execute("DELETE FROM agent_compute_connections WHERE id=$1", connection_id)
+
+    async def reject_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider refused the credential saved at ``revision``.
+
+        This is an observation, not an edit, so the revision stays: an
+        administrator already replacing the credential saves without a
+        conflict, and a credential saved since (a newer revision) is never
+        marked by its predecessor's failure.
+        """
+        async with self._pool.acquire() as conn:
+            # A refusal of a credential already rejected changes nothing, so
+            # a plain read settles it without waiting for the compute fence.
+            if not await conn.fetchval(
+                """SELECT status<>'rejected' FROM agent_compute_connections
+                   WHERE id=$1 AND revision=$2""",
+                connection_id,
+                revision,
+            ):
+                return False
+            async with conn.transaction():
+                await lock_compute_entry(conn, exclusive=True)
+                return bool(
+                    await conn.fetchval(
+                        """UPDATE agent_compute_connections
+                           SET status='rejected', observed_at=NOW()
+                           WHERE id=$1 AND revision=$2 AND status<>'rejected'
+                           RETURNING TRUE""",
+                        connection_id,
+                        revision,
+                    )
+                )
+
+    async def accept_connection(self, *, connection_id: str, revision: int) -> bool:
+        """Record that the provider accepted the rejected credential saved at ``revision``.
+
+        The refusal was passing (during a portal outage, for example), so the
+        account is verified again. Like a refusal this keeps the revision, and
+        only a rejected credential changes: an unverified one still waits for
+        its own check.
+        """
+        async with self._pool.acquire() as conn:
+            # Every answered read of a working account comes here, so a plain
+            # read settles those without waiting for the compute fence, which
+            # host admission also waits for.
+            if not await conn.fetchval(
+                """SELECT status='rejected' FROM agent_compute_connections
+                   WHERE id=$1 AND revision=$2""",
+                connection_id,
+                revision,
+            ):
+                return False
+            async with conn.transaction():
+                await lock_compute_entry(conn, exclusive=True)
+                return bool(
+                    await conn.fetchval(
+                        """UPDATE agent_compute_connections
+                           SET status='verified', observed_at=NOW()
+                           WHERE id=$1 AND revision=$2 AND status='rejected'
+                           RETURNING TRUE""",
+                        connection_id,
+                        revision,
+                    )
+                )

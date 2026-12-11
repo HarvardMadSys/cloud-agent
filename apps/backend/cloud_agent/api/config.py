@@ -18,13 +18,17 @@ from cloud_agent.api.deps import (
     get_github_app_state,
     get_storage,
 )
+from cloud_agent.application.kept_logins import kept_sign_in_runtimes
+from cloud_agent.application.kept_models import readable_connections
 from cloud_agent.application.model_connection_status import model_efforts, usable_runtimes
 from cloud_agent.application.model_connections import model_connections_enabled
+from cloud_agent.application.model_sign_in import sign_in_offer
 from cloud_agent.application.operator_models import (
     provided_default,
     provided_sources,
     without_own_models,
 )
+from cloud_agent.application.subscriptions import subscription_sources
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.profile.model_preference import resolve_connection_default
@@ -33,7 +37,9 @@ from cloud_agent.schemas import (
     McpConnectionSummary,
     ModelConnectionOption,
     ModelEffortOffer,
+    ModelSignInOffer,
     ProvidedModelSource,
+    SubscriptionModelSource,
 )
 from cloud_agent.schemas.model_preferences import ModelPreferenceView
 from cloud_agent.source_control.entitlement import repos_for_user
@@ -41,6 +47,7 @@ from cloud_agent.source_control.source_control import github_connect_configured
 from cloud_agent.source_control.source_control_runtime import (
     GitHubAppState,  # noqa: TC001 — FastAPI resolves it.
 )
+from cloud_agent_shared.model_connections import runtime_protocol
 from cloud_agent_shared.plugins import supported_plugin_runtimes
 from cloud_agent_shared.runtime_catalog import (
     registered_runtimes,
@@ -127,10 +134,14 @@ async def get_agent_config(
         _model_connections_for_user(store, user["user_id"]),
         _provided_sources(store),
     )
+    # Agents the owner may run on their own vendor subscription: the
+    # administrator's offer, the same for every owner.
+    subscriptions = subscription_sources()
     if not model_connections_enabled():
         # Switched off: nothing is offered, so the control stays empty.
         model_connections = []
         provided = []
+        subscriptions = []
     # One name, one source: a model the owner's own connection offers runs on
     # their key, and the deployment's copy of it is not listed for them.
     provided = without_own_models(provided, model_connections)
@@ -140,43 +151,77 @@ async def get_agent_config(
     # connection is not moved there: a source is never swapped for another of
     # the same model name, since the two bill different accounts.
     connection_default = resolve_connection_default(
-        preference, [*model_connections, *provided]
+        preference, [*model_connections, *provided, *subscriptions]
     ) or provided_default(provided)
     options = [_connection_option(row) for row in model_connections if row.get("enabled")]
+    # Where the owner can create or link a provider account for a key: none
+    # once one of their connections already uses that provider.
+    offer = sign_in_offer(model_connections)
     sources = [ProvidedModelSource(**source) for source in provided]
+    subscribed = [
+        SubscriptionModelSource.model_validate(
+            {key: value for key, value in source.items() if key != "enabled"}
+        )
+        for source in subscriptions
+    ]
     if github.load_status == "unavailable":
         # The create endpoint answers 503 until the App is back, so a form that
         # looked ready would only fail on submit — whatever else is true.
         github_connected = False
     elif github_connect_configured(github.credentials):
         # Where users can connect their own GitHub, connecting comes first —
-        # an operator-allowlisted repository does not stand in for it. It used
-        # to: "connected" was computed as "has any repository", so the
-        # allowlist let a user skip connecting, and a user who had connected
-        # but whose installations covered no repository was asked to connect
-        # again. Repository access is its own state: ``repos`` is empty.
+        # an operator-allowlisted repository does not stand in for it, and a
+        # user whose installations cover no repository is still connected.
+        # Repository access is its own state: ``repos`` is empty.
         #
         # And a connection is one GitHub can still be asked about as the user:
-        # one from before users' tokens were kept, or whose token GitHub has
-        # refused, has to be made again — the composer's Connect does it.
+        # one whose token GitHub has refused has to be made again — the
+        # composer's Connect does it.
         github_connected = bool(github_account and github_account.get("access_token_ciphertext"))
     else:
         # Nothing to connect to: the allowlist is the whole entitlement, and an
         # allowlisted public repository runs without a GitHub App at all (the
         # runner clones it anonymously).
         github_connected = bool(repos)
+    # An agent that speaks no connection's protocol (Grok Build) runs only on
+    # its owner's own sign-in: offered while that is, so the picker never
+    # offers an agent nothing could run.
+    signed_in = {
+        runtime
+        for source in subscribed
+        for runtimes in source.model_runtimes.values()
+        for runtime in runtimes
+    }
+    runtimes = [
+        runtime
+        for runtime in registered_runtimes()
+        if runtime_protocol(runtime) or runtime in signed_in
+    ]
     return AgentConfigResponse(
         repos=repos,
-        runtimes=registered_runtimes(),
+        runtimes=runtimes,
+        # The composer keeps these to its own-subscription mode, apart from the
+        # agents a connection runs.
+        sign_in_only_runtimes=[runtime for runtime in runtimes if not runtime_protocol(runtime)],
+        # Where an owner signs in once for all their chats, the sign-in
+        # says so instead of asking again in every chat.
+        kept_sign_in_runtimes=kept_sign_in_runtimes(),
         plugin_runtimes=supported_plugin_runtimes(),
         # An owner runs nothing until one of their own connections has a model
         # verified for some Agent; the composer then offers the way to set one
         # up instead of an empty picker that looks like an outage.
         # A connection the deployment provides counts too: with one, an
-        # owner runs a task without setting anything up.
+        # owner runs a task without setting anything up. The owner's own
+        # subscription does not: the composer lists it in a mode of its own,
+        # and the mode that runs on connections still needs one.
         model_connection_required=not (
             any(option.model_runtimes for option in options)
             or any(source.model_runtimes for source in sources)
+        ),
+        # A disabled connection that could run is one Enable away: the composer
+        # says so instead of asking for a connection the owner already has.
+        disabled_model_connections=sum(
+            1 for row in model_connections if not row.get("enabled") and usable_runtimes(row)
         ),
         # What each runtime can express, in its own vocabulary.
         runtime_reasoning_efforts=runtime_reasoning_efforts(),
@@ -190,16 +235,29 @@ async def get_agent_config(
         default_model=connection_default[0] if connection_default else None,
         default_model_connection_id=connection_default[1] if connection_default else None,
         model_connections_enabled=model_connections_enabled(),
+        model_sign_in=(
+            ModelSignInOffer(
+                name=offer.name,
+                base_url=offer.base_url,
+                creates_account=offer.creates_account,
+            )
+            if offer
+            else None
+        ),
+        # Whether to ask what the sign-in provider keeps for this deployment:
+        # only an owner with a connection it could be added to is ever asked.
+        kept_models=bool(readable_connections(model_connections)),
         # The owner's own enabled connections, and beside them what the
         # deployment provides to this owner: the only models there are.
         model_connections=options,
         provided_sources=sources,
+        subscription_sources=subscribed,
         mcp_runtimes=runtimes_supporting_mcp(),
         github_connected=github_connected,
-        # OAuth must start on the authenticated integrations page so the
-        # server can issue state bound to this user. Never expose the old raw
-        # operator URL here: it had no CSRF binding.
-        github_install_url="/agents/integrations" if github.credentials is not None else None,
+        # OAuth starts on the signed-in integrations settings, so the server
+        # issues state bound to this user. Never the App's own install URL:
+        # it carries no such binding.
+        github_install_url="/settings/integrations" if github.credentials is not None else None,
         github_load_status=github.load_status,
     )
 

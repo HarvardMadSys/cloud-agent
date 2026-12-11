@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_host_pool_store import (
-    HOST_DRAINING,
-    HOST_OFFLINE,
-    HOST_ONLINE,
-    PostgresHostPoolRepository,
-    _age_heartbeat,
-    _drain_epoch,
-    _enrol,
-    db,  # noqa: F401 - pytest fixture
-    hosts,  # noqa: F401 - pytest fixture
-    store,  # noqa: F401 - pytest fixture
+from tests.support.host_pool import (
+    age_heartbeat as _age_heartbeat,
+    drain_epoch as _drain_epoch,
+    enrol as _enrol,
 )
+
+from cloud_agent.domain.host_pool import HOST_DRAINING, HOST_OFFLINE, HOST_ONLINE
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 async def test_a_released_drain_receipt_survives_a_missed_heartbeat_between_rollouts(
-    db, store, hosts: PostgresHostPoolRepository
+    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """The next rollout must still find the token its predecessor released.
 
@@ -32,7 +29,7 @@ async def test_a_released_drain_receipt_survives_a_missed_heartbeat_between_roll
     the host offline, so after a four-minute network blip every later rollout
     saw a host with no receipt and refused to take ownership.
     """
-    await _enrol(store, "runner-a", hosts=hosts)
+    await _enrol(host_pool_store, "runner-a", hosts=hosts)
     first = uuid4()
     acquired = await hosts.acquire_host_drain_fence(
         host="runner-a",
@@ -43,7 +40,7 @@ async def test_a_released_drain_receipt_survives_a_missed_heartbeat_between_roll
     released = await hosts.release_host_drain_fence(host="runner-a", fence_token=first)
     assert acquired[0] == released[0] == "ok"
 
-    await _age_heartbeat(db, store, "runner-a", seconds=600)
+    await _age_heartbeat(host_pool_db, host_pool_store, "runner-a", seconds=600)
     assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == ["runner-a"]
     offline = await hosts.get_host(host="runner-a")
     assert offline["status"] == HOST_OFFLINE

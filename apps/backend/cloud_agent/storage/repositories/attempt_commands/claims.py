@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 from typing import Any
 
@@ -43,6 +42,7 @@ from cloud_agent.storage._sql.jobs import (
     runnable_queued_turn,
 )
 from cloud_agent.storage._sql.rows import job_row_to_dict, load_json
+from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage._sql.sandbox import (
     THREAD_SANDBOX_CLAIM_SOURCE,
     THREAD_SANDBOX_SOURCE,
@@ -55,28 +55,24 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     SET_RESTORE_ATTEMPT_SQL,
 )
 from cloud_agent.storage.repositories.attempt_commands._common import AttemptCommandsBase
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicyError,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 from cloud_agent_shared.sandbox_restore import (
     MAX_RESTORE_ATTEMPTS,
     RESTORE_FAILED_RELEASE_REASON,
-    SANDBOX_RESTORE_CAPABILITY,
 )
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 
 
 class ClaimsMixin(AttemptCommandsBase):
     """Claim turns and release claims."""
 
     async def sweep_queued_follow_ups(self) -> None:
-        """Fail queued follow-ups whose earlier native context is unavailable.
+        """Fail queued follow-ups whose chat lost its sandbox.
 
         Claiming already excludes these rows. This periodic safety net gives
         them a terminal answer using the partial queued indexes, without a
-        cleanup scan on every claim poll: legacy pending turns, and the turns a
-        Fork sibling had queued when a writer for another chat lost the group
-        they share.
+        cleanup scan on every claim poll: the turns a Fork sibling had queued
+        when a writer for another chat lost the group they share.
         """
         async with self._pool.acquire() as conn, conn.transaction():
             await fail_discontinuous_follow_ups(conn)
@@ -110,18 +106,18 @@ class ClaimsMixin(AttemptCommandsBase):
         without portable storage, sending that follow-up to the newly selected
         host would be data loss disguised as failover.
 
-        The policy read is the first statement of the *claiming* transaction and
-        takes the row shared, so it cannot be overtaken by a switch committing
-        between the check and the dequeue. The same query uses that decision to
-        exclude new chats from the old host while still admitting only retained
-        groups whose immutable ``host`` is that old host.
+        The policy lock is the first statement of the *claiming* transaction
+        and is held shared to its end, so the policy read after it cannot be
+        overtaken by a switch committing between the check and the dequeue. The
+        same query uses that decision to exclude new chats from the old host
+        while still admitting only retained groups whose immutable ``host`` is
+        that old host.
 
         **The pool gate sits after the pin and answers the same way.**
         A reported host must be ``online`` and have a free slot under the lower
-        of its reported executor count and the size an operator asked for, and the job it
-        takes must require nothing the host did not declare. All three refusals
-        return ``None`` — the same "nothing for you" a drained or unpinned
-        runner already gets — because a runner has no useful different
+        of its reported executor count and the size an operator asked for. Both
+        refusals return ``None`` — the same "nothing for you" a drained or
+        unpinned runner already gets — because a runner has no useful different
         behaviour for "the queue is empty" and "the queue has work you cannot
         run". Capacity and capability are operator-visible on the admin
         surface, which is where the question is answerable.
@@ -162,11 +158,12 @@ class ClaimsMixin(AttemptCommandsBase):
         if not host or not host_credential_hash or not followup_attestation:
             return None
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn)
             policy = await conn.fetchrow(
                 """
                 SELECT active_host, runtime_versions, sandbox_archive_settings,
                        sandbox_archive_revision
-                FROM agent_runner_policy WHERE id FOR SHARE
+                FROM agent_runner_policy WHERE id
                 """
             )
             await lock_compute_topology(conn)
@@ -203,9 +200,7 @@ class ClaimsMixin(AttemptCommandsBase):
             archive_required = archive_policy.enabled
             archive_revision = archive_policy.revision
             if archive_required and (
-                SANDBOX_ARCHIVE_CAPABILITY not in capabilities
-                or host_row["sandbox_archive_settings_applied_revision"] != archive_revision
-                or SANDBOX_ARCHIVE_CAPABILITY not in runner_capabilities
+                host_row["sandbox_archive_settings_applied_revision"] != archive_revision
                 or isinstance(attested_archive_revision, bool)
                 or not isinstance(attested_archive_revision, int)
                 or attested_archive_revision != archive_revision
@@ -213,16 +208,14 @@ class ClaimsMixin(AttemptCommandsBase):
                 return None
             # A cold group lives only in its checkpoint, which this replica's
             # sandbox manager must be able to download (archives on) and turn
-            # back into the group (it attests restore). The host row and the
-            # replica both say so: during a rolling deploy the row describes
-            # whichever replica beat last. Restoring creates the group's only
-            # container here, so the machine must also still take new groups:
-            # not one whose lease is about to end, or that a hold keeps empty.
+            # back into the group (every shared-live replica restores, and this
+            # one attested the contract). The host row must say so too: during
+            # a rolling deploy the row describes whichever replica beat last.
+            # Restoring creates the group's only container here, so the machine
+            # must also still take new groups: not one whose lease is about to
+            # end, or that a hold keeps empty.
             restore_capable = bool(
-                resource_new
-                and archive_required
-                and SANDBOX_RESTORE_CAPABILITY in capabilities
-                and SANDBOX_RESTORE_CAPABILITY in runner_capabilities
+                resource_new and archive_required and SHARED_SANDBOX_CAPABILITY in capabilities
             )
             credential_matches = bool(host_row["credential_matches"])
             secure_attestation = bool(
@@ -250,17 +243,16 @@ class ClaimsMixin(AttemptCommandsBase):
                 -- An automatic round is re-checked against the goal it was
                 -- created for here, immediately before it is handed out.
                 WHERE {runnable_queued_turn("j")}
-                  AND COALESCE(j.metadata->'requires', '[]'::jsonb) <@ $1::jsonb
                   AND (
                         t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
                         OR (
                             t.execution_profile = '{ExecutionProfile.UNTRUSTED_KATA_V1.value}'
-                            AND $3::boolean
+                            AND $2::boolean
                         )
                   )
                   AND (
                         (
-                            s.thread_id IS NULL AND $5::boolean AND $4::boolean
+                            s.thread_id IS NULL AND $4::boolean AND $3::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_jobs parent
                                 WHERE parent.id = j.parent_job_id
@@ -268,8 +260,8 @@ class ClaimsMixin(AttemptCommandsBase):
                             )
                         )
                         OR (
-                            s.host = $2
-                            AND $6::boolean
+                            s.host = $1
+                            AND $5::boolean
                             AND NOT EXISTS (
                                 SELECT 1 FROM agent_sandboxes deleting
                                 WHERE deleting.id = s.sandbox_id
@@ -282,7 +274,6 @@ class ClaimsMixin(AttemptCommandsBase):
                                 {GroupState.PROVISIONING.sql}, {GroupState.STARTING.sql},
                                 {GroupState.RUNNING.sql}, {GroupState.STOPPED.sql}
                             )
-                            AND s.shared_live
                         )
                         OR (
                             -- A group whose host is gone, held by its
@@ -295,9 +286,9 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- and may be retried where it ran, after the wait
                             -- that follows each failed try.
                             s.state = {GroupState.COLD.sql}
-                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $2)
-                            AND $7::boolean
+                            AND (s.container_id IS NULL OR s.host IS DISTINCT FROM $1)
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.restore_attempts < {MAX_RESTORE_ATTEMPTS}
                             AND {restore_claim_due("s.restore_attempts", "s.group_last_activity_at")}
                             AND NOT EXISTS (
@@ -308,7 +299,6 @@ class ClaimsMixin(AttemptCommandsBase):
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                         )
                         OR (
                             -- A stopped group of a Host silent for a long
@@ -317,13 +307,12 @@ class ClaimsMixin(AttemptCommandsBase):
                             -- over and rehomes it. Until then it stays, so a
                             -- Host that returns continues with it.
                             s.state = {GroupState.STOPPED.sql}
-                            AND s.host IS DISTINCT FROM $2
-                            AND $7::boolean
+                            AND s.host IS DISTINCT FROM $1
                             AND $6::boolean
+                            AND $5::boolean
                             AND s.fork_operation_id IS NULL
                             AND s.context_status <> 'lost'
                             AND s.native_state <> 'lost'
-                            AND s.shared_live
                             AND EXISTS (
                                 SELECT 1 FROM agent_sandboxes g
                                 WHERE g.id = s.sandbox_id AND {SILENT_HOST_GROUP_SQL}
@@ -334,7 +323,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 LIMIT 1
                 FOR UPDATE OF j SKIP LOCKED
                 """,
-                json.dumps(capabilities),
                 host,
                 secure_attestation,
                 shared_attestation,
@@ -409,20 +397,13 @@ class ClaimsMixin(AttemptCommandsBase):
                   AND NOT EXISTS (SELECT 1 FROM agent_environment_runs er
                       WHERE er.host=$1 AND {env_run_blocks_host("er")})
                   AND credential_hash = $2
-                  AND (
-                        $3::boolean
-                        OR (
-                            sandbox_archive_settings_applied_revision = $4
-                            AND capabilities @> $5::jsonb
-                        )
-                  )
+                  AND ($3::boolean OR sandbox_archive_settings_applied_revision = $4)
                 RETURNING slots_used
                 """,
                 host,
                 host_credential_hash,
                 not archive_required,
                 archive_revision,
-                json.dumps([SANDBOX_ARCHIVE_CAPABILITY]),
             )
             if took_slot is None:
                 if handover is not None:
@@ -621,7 +602,9 @@ class ClaimsMixin(AttemptCommandsBase):
             # The store's own answer, not the caller's. `agent_job_events.job_id`
             # has no foreign key, so a mismatched (job_id, attempt_id) pair would
             # write a control event into a different job's stream — potentially a
-            # different tenant's.
+            # different tenant's. The attempt's row is locked above, as every
+            # writer of its events locks it first: the batch insert
+            # (``_sql/events.py``) relies on that.
             await insert_event(
                 conn,
                 job_id=released,
@@ -730,4 +713,6 @@ class ClaimsMixin(AttemptCommandsBase):
                 # terminal outcome: fail any child that cannot preserve
                 # continuity in this transaction.
                 await fail_discontinuous_follow_ups(conn, parent_job_id=released)
+        # Committed: the job's streams read the control event.
+        await self._wakes.committed(job_events=(released,))
         return True

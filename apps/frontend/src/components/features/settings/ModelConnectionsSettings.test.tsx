@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import * as api from '@/lib/api/modelConnections';
 import { APIError } from '@/lib/utils/errors';
+import { connectionList } from '@/test/modelConnections';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 
 // The calls are mocked; the error helpers and the vocabulary are the real ones.
@@ -59,6 +61,8 @@ function ready(model: string, runtimes = EVERY): api.ModelStatus {
       },
     },
     checked_at: '2026-10-28T00:00:00Z',
+    efforts: {},
+    efforts_checked_at: null,
   };
 }
 
@@ -126,13 +130,7 @@ function fillNew(models: string[]) {
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
-  vi.mocked(api.listModelConnections).mockResolvedValue({
-    configured: true,
-    enabled: true,
-    checks_per_hour: 20,
-    max_models: 16,
-    connections: [connection],
-  });
+  vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([connection]));
 });
 afterEach(cleanup);
 
@@ -255,12 +253,7 @@ describe('adding a connection', () => {
   });
 
   it('adds model IDs from the keyboard and caps them at the server limit', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      max_models: 2,
-      connections: [],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { max_models: 2 }));
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
     const input = screen.getByLabelText('Model IDs');
@@ -292,12 +285,39 @@ describe('editing a connection', () => {
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: `${connection.base_url}/` },
     });
+    expect(screen.getByLabelText('API key')).not.toBeRequired();
     expect(screen.queryByText(/may bill/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { name: 'Renamed' }),
     );
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
+  });
+
+  it('takes focus when the form opens and gives it back to what opened it', async () => {
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'later',
+    });
+    renderSettings();
+    // Add connection goes away while the form is open: focus moves into it,
+    // and back to Add connection when it is cancelled.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus(),
+    );
+
+    // Edit is disabled while the form is open; once the edit is saved, focus
+    // is on Edit again, on the card drawn for the saved version.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const card = await screen.findByRole('article', { name: 'Renamed' });
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Edit' })).toHaveFocus());
   });
 
   it('saves nothing when nothing changed, and removing a model needs no verification', async () => {
@@ -353,6 +373,48 @@ describe('editing a connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
     expect(screen.getByRole('article', { name: connection.name })).toBeVisible();
+  });
+
+  it('saves a changed Base URL only with a key, which it sends with the new address', async () => {
+    const moved = 'https://elsewhere.example/v1';
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      base_url: moved,
+      updated_at: 'later',
+    });
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const key = screen.getByLabelText('API key');
+    expect(key).toHaveAttribute('placeholder', 'Leave blank to keep the saved key');
+
+    // The saved key is only ever used at the URL it was saved with.
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
+    expect(key).toBeRequired();
+    expect(key).toHaveAttribute('placeholder', 'Enter the API key for the changed Base URL');
+    const save = screen.getByRole('button', { name: 'Verify and save' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(key).toHaveAttribute('aria-invalid', 'true');
+    expect(api.updateModelConnection).not.toHaveBeenCalled();
+
+    // Back at the saved address, a blank key keeps the saved one again.
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: `${connection.base_url}/` },
+    });
+    expect(key).not.toBeRequired();
+    expect(key).toHaveAttribute('placeholder', 'Leave blank to keep the saved key');
+
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
+    fireEvent.change(key, { target: { value: 'key-for-elsewhere' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
+        base_url: moved,
+        api_key: 'key-for-elsewhere',
+      }),
+    );
+    expect(await screen.findByText(moved, { exact: true })).toBeVisible();
   });
 
   it('adds a model through a verified save', async () => {
@@ -449,11 +511,9 @@ describe('a saved connection', () => {
   });
 
   it('allows cleanup while the deployment gate is off but prevents new use', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: false,
-      connections: [{ ...connection, enabled: false }],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, enabled: false }], { enabled: false }),
+    );
     renderSettings();
     expect(await screen.findByText(/not available on this deployment/)).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Add connection' })).not.toBeInTheDocument();
@@ -523,13 +583,14 @@ describe('reasoning levels', () => {
       anthropic_messages: { status: 'unknown', levels: [], reason: 'listing_unavailable' },
     },
   };
+  // The server stamps every refresh it commits, so its answer is a newer
+  // version of the connection and the page draws that card anew.
+  const refreshedAt = '2026-11-30T00:00:00Z';
 
   it('says what the provider declares, and that a model verified earlier is unknown', async () => {
-    vi.mocked(api.listModelConnections).mockResolvedValue({
-      configured: true,
-      enabled: true,
-      connections: [{ ...connection, model_status: [declared, ready('another-model')] }],
-    });
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
+    );
     renderSettings();
     expect(
       await within(region()).findByText('Reasoning levels the provider declares: high, max'),
@@ -546,6 +607,7 @@ describe('reasoning levels', () => {
     vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
       ...connection,
       model_status: [declared, ready('another-model')],
+      updated_at: refreshedAt,
     });
     renderSettings();
     fireEvent.click(
@@ -554,8 +616,183 @@ describe('reasoning levels', () => {
     expect(
       await within(region()).findByText('Reasoning levels the provider declares: high, max'),
     ).toBeVisible();
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Reasoning levels updated from the provider.',
+    );
     expect(api.refreshModelConnectionEfforts).toHaveBeenCalledWith(connection.id);
     expect(api.updateModelConnection).not.toHaveBeenCalled();
+  });
+
+  it('says while it refreshes, and when the provider declares the same levels', async () => {
+    let answer!: (value: api.ModelConnection) => void;
+    vi.mocked(api.refreshModelConnectionEfforts).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    expect(within(region()).getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    // Only when the levels were read differs: nothing on the card changes.
+    await act(async () =>
+      answer({
+        ...connection,
+        model_status: connection.model_status.map((status) => ({
+          ...status,
+          efforts_checked_at: refreshedAt,
+        })),
+        updated_at: refreshedAt,
+      }),
+    );
+    expect(within(region()).getByRole('status')).toHaveTextContent(
+      'Checked again: the provider declares the same reasoning levels.',
+    );
+    expect(
+      within(region()).getByRole('button', { name: 'Refresh reasoning levels' }),
+    ).toBeEnabled();
+  });
+
+  it('keeps the line only while the card shows the answer it describes', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts)
+      .mockResolvedValueOnce({ ...connection, updated_at: refreshedAt })
+      .mockRejectedValueOnce(new Error('limit'))
+      .mockResolvedValueOnce({ ...connection, updated_at: 'refreshed again' });
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'renamed',
+    });
+    renderSettings();
+    const refresh = async () =>
+      fireEvent.click(
+        await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+      );
+    const same = 'Checked again: the provider declares the same reasoning levels.';
+
+    await refresh();
+    expect(await within(region()).findByRole('status')).toHaveTextContent(same);
+    // The next action starts afresh: a failed refresh says only that it failed.
+    await refresh();
+    expect(await within(region()).findByRole('alert')).toHaveTextContent(
+      'Could not refresh the reasoning levels.',
+    );
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
+
+    await refresh();
+    expect(await within(region()).findByRole('status')).toHaveTextContent(same);
+    // An edit is a newer version still, which the line does not describe.
+    fireEvent.click(within(region()).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says when a model list it read before could not be read, and that its levels stay', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [declared, ready('another-model')],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    // Not "the same": one list was not read, and what it declared before stands.
+    expect(await within(region()).findByRole('status')).toHaveTextContent(
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
+    );
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  // Every API declared `high, max` at the save. A refresh then read only the
+  // OpenAI-style list, which now declares `high`, and kept what the Anthropic
+  // one declared: the union the model line shows does not change.
+  const everyApi = (levels: string[]): api.ModelStatus['efforts'] => ({
+    chat_completions: { status: 'supported', levels },
+    responses: { status: 'supported', levels },
+    anthropic_messages: { status: 'supported', levels },
+  });
+  const savedHighMax: api.ModelStatus = {
+    ...ready('shared-model'),
+    efforts: everyApi(['high', 'max']),
+  };
+  const narrowedKept: api.ModelStatus = {
+    ...savedHighMax,
+    efforts: {
+      ...everyApi(['high']),
+      anthropic_messages: { status: 'supported', levels: ['high', 'max'] },
+    },
+  };
+  const refreshNarrowedKept = () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [savedHighMax] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [narrowedKept],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+  };
+
+  it('says the levels were updated when a refresh also kept a list it could not read', async () => {
+    refreshNarrowedKept();
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      'Reasoning levels updated from the provider. One of its model lists could not be read; what was last read from it was kept.',
+    );
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  it('says what was kept without claiming levels a list never declared', async () => {
+    // At the save, the Anthropic list did not list the model and the
+    // OpenAI-style one declared nothing for it: no level was declared.
+    const silent: api.ModelStatus = {
+      ...ready('shared-model'),
+      efforts: {
+        chat_completions: { status: 'unknown', levels: [], reason: 'not_declared' },
+        responses: { status: 'unknown', levels: [], reason: 'not_declared' },
+        anthropic_messages: { status: 'unknown', levels: [], reason: 'not_listed' },
+      },
+    };
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [silent] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+      ...connection,
+      model_status: [silent],
+      updated_at: refreshedAt,
+      kept_previous_efforts: true,
+    });
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const status = await within(region()).findByRole('status');
+    expect(status).toHaveTextContent(
+      "One of the provider's model lists could not be read; what was last read from it was kept.",
+    );
+    expect(status).not.toHaveTextContent('reasoning levels');
+    expect(
+      within(region()).getByText(
+        'The provider does not say which reasoning levels it accepts; tasks run at Auto.',
+      ),
+    ).toBeVisible();
   });
 
   it('keeps the card as it was when a refresh fails', async () => {
@@ -567,5 +804,150 @@ describe('reasoning levels', () => {
     expect(await within(region()).findByRole('alert')).toHaveTextContent(
       'Could not refresh the reasoning levels. Nothing was changed; try again later.',
     );
+  });
+
+  // The server refuses a refresh that could read neither listing (a 503, a
+  // timeout), and keeps the levels it had; when the provider refused the key,
+  // or neither list can be read at this Base URL at all, it says so instead,
+  // since trying again later cannot help.
+  const unreadable = () =>
+    new APIError('model_connection_listing_unavailable', 'Nothing was changed.', 422);
+  const keyRefused = () =>
+    new APIError('model_connection_key_refused', 'Nothing was changed.', 422);
+  const unusable = () =>
+    new APIError('model_connection_listing_unusable', 'Nothing was changed.', 422);
+
+  it("says plainly when the provider's model list could not be read", async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([{ ...connection, model_status: [declared, ready('another-model')] }]),
+    );
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    expect(await within(region()).findByRole('alert')).toHaveTextContent(
+      "Could not read the provider's model list. Nothing was changed; try again later.",
+    );
+    // Neither "updated" nor "the same": the provider said nothing.
+    expect(within(region()).queryByRole('status')).not.toBeInTheDocument();
+    expect(
+      within(region()).getByText('Reasoning levels the provider declares: high, max'),
+    ).toBeVisible();
+  });
+
+  it('says to update the key when the provider refused it, not to try again later', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const alert = await within(region()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The provider refused this connection's key. Nothing was changed; update the key to read the reasoning levels again.",
+    );
+    expect(alert).not.toHaveTextContent('try again later');
+  });
+
+  it('says when trying again cannot help, not to try again later', async () => {
+    vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+    renderSettings();
+    fireEvent.click(
+      await within(region()).findByRole('button', { name: 'Refresh reasoning levels' }),
+    );
+    const alert = await within(region()).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      "The provider's model list cannot be read at this Base URL. Nothing was changed; trying again will not help.",
+    );
+    expect(alert).not.toHaveTextContent('try again later');
+  });
+
+  describe('in Chinese', () => {
+    beforeAll(async () => {
+      await loadDictionary('zh-CN');
+    });
+
+    it("says that the provider's model list could not be read", async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unreadable());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '无法读取服务商的模型列表，未做任何更改，请稍后重试。',
+      );
+    });
+
+    it('says that a model list could not be read and its levels were kept', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockResolvedValue({
+        ...connection,
+        updated_at: refreshedAt,
+        kept_previous_efforts: true,
+      });
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('status')).toHaveTextContent(
+        '服务商的其中一份模型列表无法读取，已保留上次从它读取的结果。',
+      );
+    });
+
+    it('says that the model list cannot be read at this Base URL, and retrying will not help', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(unusable());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '无法在此 Base URL 读取服务商的模型列表，未做任何更改，重试也无济于事。',
+      );
+    });
+
+    it('says the levels were updated and a list it could not read was kept', async () => {
+      refreshNarrowedKept();
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('status')).toHaveTextContent(
+        '已根据服务商更新推理强度。其中一份模型列表无法读取，已保留上次从它读取的结果。',
+      );
+    });
+
+    it('says that the provider refused the key, and to update it', async () => {
+      vi.mocked(api.refreshModelConnectionEfforts).mockRejectedValue(keyRefused());
+      renderSettings('zh-CN');
+      fireEvent.click(await within(region()).findByRole('button', { name: '刷新推理强度' }));
+      expect(await within(region()).findByRole('alert')).toHaveTextContent(
+        '服务商拒绝了此连接的密钥，未做任何更改。请更新密钥，保存时会重新读取推理强度。',
+      );
+    });
+  });
+});
+
+describe('signing in at the deployment provider', () => {
+  const offer = { name: 'Example Inference', base_url: 'https://api.provider.example/v1' };
+
+  it('offers it above adding a connection by hand, and steps aside while a form is open', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
+    renderSettings();
+    const button = await screen.findByRole('button', {
+      name: 'Create or link a Example Inference account',
+    });
+    expect(region()).toHaveTextContent(
+      'Sign up at Example Inference, or sign in to the account you have there',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
+    expect(button).not.toBeInTheDocument();
+  });
+
+  it('offers nothing while connections are switched off', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(
+      connectionList([connection], { enabled: false, sign_in: offer }),
+    );
+    renderSettings();
+    await screen.findByRole('article', { name: connection.name });
+    expect(screen.queryByRole('button', { name: /Create or link/ })).not.toBeInTheDocument();
+  });
+
+  it('reads in Chinese', async () => {
+    vi.mocked(api.listModelConnections).mockResolvedValue(connectionList([], { sign_in: offer }));
+    renderSettings('zh-CN');
+    expect(
+      await screen.findByRole('button', { name: '创建或关联 Example Inference 账号' }),
+    ).toBeInTheDocument();
   });
 });

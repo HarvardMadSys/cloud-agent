@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -81,6 +80,7 @@ import {
   UNKNOWN_REASON_SENTENCE,
 } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {
@@ -98,7 +98,9 @@ function run(overrides: Partial<AdminRun> = {}): AdminRun {
     created_at: '2026-09-10T08:00:00Z',
     updated_at: '2026-09-10T08:02:00Z',
     hosts: ['host-a'],
+    physical_hosts: ['host-a'],
     tool_calls: 1,
+    resource_summary: null,
     ...overrides,
   };
 }
@@ -171,10 +173,12 @@ describe('turn level', () => {
     expect(screen.queryByText('+1')).not.toBeInTheDocument();
   });
 
-  it('keeps legacy runner names when the API has no physical host field', async () => {
+  it('counts tool calls in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminRuns).mockResolvedValue(page([run({ tool_calls: 1_234 })]));
     render(<SessionsPage />);
     await screen.findByTitle('job-1');
-    expect(screen.getByTitle('host-a')).toBeInTheDocument();
+    expect(within(row('job-1')).getByTitle('1,234')).toHaveTextContent(/^1,234$/);
   });
 
   it('shows the number of additional physical machines', async () => {

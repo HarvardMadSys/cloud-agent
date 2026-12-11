@@ -25,13 +25,11 @@ KEYS_DIR = Path("/run/cloud-agent/keys")
 DATABASE_URL = "AGENT_DATABASE_URL"
 LOCAL_SESSION_SECRET = "AGENT_LOCAL_SESSION_SECRET"
 SETTINGS_ROOT = "AGENT_SETTINGS_ENCRYPTION_KEY"
-#: An older deployment's settings root.
-LEGACY_SETTINGS_ROOT = "AGENT_SESSION_SECRET"
 
 #: What a control-plane process reads from the volume. The bundled database's
 #: password is not among them: it is the Postgres user's file, and the
 #: connection carries it.
-FILLED = (DATABASE_URL, LOCAL_SESSION_SECRET, SETTINGS_ROOT, LEGACY_SETTINGS_ROOT)
+FILLED = (DATABASE_URL, LOCAL_SESSION_SECRET, SETTINGS_ROOT)
 
 
 def read(directory: Path, name: str) -> str:

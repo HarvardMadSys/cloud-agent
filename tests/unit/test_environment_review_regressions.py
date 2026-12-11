@@ -9,21 +9,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from tests.unit.test_agent_sandbox_manager import (
-    _RunningTerminalProcess,
-    _SlowSpawner,
-    _Spawner,
-    _TerminalProcess,
-    _wait_for,
-)
+from tests.support.sandbox_manager_stand_ins import RecordingTerminalProcess, RunningTerminalProcess
+from tests.unit.test_agent_sandbox_manager import _SlowSpawner, _Spawner, _wait_for
 
-from cloud_agent.sandbox_manager.sandbox_manager_client import (
-    SandboxManagerClient,
-    SandboxManagerError,
-)
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_host import environment_tests
 from cloud_agent_host.action_receipts import ActionReceipts
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
 from cloud_agent_shared.environment import (
@@ -63,9 +55,8 @@ def test_multiline_secret_does_not_turn_short_lines_or_pem_headers_into_global_p
     redactor = SecretRedactor({"KEY": value})
     ordinary = "1 test passed\n-----BEGIN PRIVATE KEY-----"
     assert redactor.text(ordinary) == ordinary
-    assert not redactor.contains(ordinary.encode())
     assert redactor.text(value) == "[secret:KEY]"
-    assert redactor.contains(b"example-private-body")
+    assert redactor.text("example-private-body") != "example-private-body"
     for index in range(1, len(value)):
         stream = SecretRedactor({"KEY": value})
         assert (
@@ -82,7 +73,7 @@ def test_completed_action_is_not_reexecuted_after_reaping_or_broker_restart(tmp_
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    backend = _Spawner(_TerminalProcess(), _TerminalProcess())
+    backend = _Spawner(RecordingTerminalProcess(), RecordingTerminalProcess())
     args = {
         "rows": 24,
         "cols": 80,
@@ -122,7 +113,7 @@ def test_reading_an_expired_action_terminal_closes_it_and_returns_its_result(tmp
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    process = _RunningTerminalProcess()
+    process = RunningTerminalProcess()
     created = manager.create(
         "workspace",
         "/workspace",
@@ -159,7 +150,7 @@ def test_action_result_disk_failure_releases_activity_but_still_blocks_replay(
     bound = BoundEnvironment(
         binding_id="b", actions=[EnvironmentAction(id="deploy", name="Deploy", command="deploy")]
     )
-    backend = _Spawner(_TerminalProcess(), _TerminalProcess())
+    backend = _Spawner(RecordingTerminalProcess(), RecordingTerminalProcess())
     args = {
         "rows": 24,
         "cols": 80,
@@ -518,7 +509,7 @@ def test_closing_the_environment_worker_still_cancels_its_run(monkeypatch, tmp_p
     assert reports[-1]["state"] == "cancelled"
 
 
-class _Verification:
+class _Verification(SandboxProcess):
     """A verify script's process: it exits with ``exit_code``, or runs until killed."""
 
     def __init__(self, exit_code, *, until_killed):
@@ -577,7 +568,7 @@ def test_a_stopped_verification_is_recorded_as_cancelled_and_a_failed_one_as_fai
     assert reports[-1]["state"] == ("cancelled" if stopped else "failed")
 
 
-class _ChattyScript:
+class _ChattyScript(SandboxProcess):
     """A script's process that prints until it is killed."""
 
     def __init__(self):
@@ -609,7 +600,9 @@ def _run_a_chatty_step(monkeypatch, tmp_path, phase, *, answer):
         manager=SimpleNamespace(
             inspect=lambda _name: SimpleNamespace(
                 container_id="container-1", running=True, started_at="boot"
-            )
+            ),
+            exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            backend=SimpleNamespace(gid=10001),
         ),
         spawn=lambda spec: script,
     )
@@ -676,9 +669,7 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
         requests.append(request)
         return httpx.Response(
             200,
-            json={"capabilities": ["environment-v1"]}
-            if request.url.path == "/health"
-            else {"id": "term"},
+            json={"ok": True} if request.url.path == "/health" else {"id": "term"},
         )
 
     bound = BoundEnvironment(binding_id="b", setup_script="install" if configured else "")
@@ -688,27 +679,6 @@ async def test_terminal_prepares_at_the_broker_once_and_empty_bindings_need_no_c
     assert len(requests) == (2 if configured else 1)
     assert not any("environment/prepare" in str(request.url) for request in requests)
     assert (b'"environment"' in requests[-1].content) == configured
-
-
-@pytest.mark.asyncio
-async def test_old_broker_receives_no_secret_bearing_payload():
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json={"capabilities": []})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        broker = SandboxManagerClient("http://broker", "credential", client=client)
-        with pytest.raises(SandboxManagerError, match="upgraded"):
-            await broker.create_terminal(
-                "workspace",
-                rows=24,
-                cols=80,
-                environment=BoundEnvironment(binding_id="b", setup_script="install"),
-            )
-    assert len(requests) == 1
-    assert requests[0].url.path == "/health"
 
 
 @pytest.mark.asyncio

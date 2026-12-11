@@ -16,7 +16,6 @@ from dataclasses import replace
 import pytest
 
 from cloud_agent_host.drivers import (
-    FLOOR_EVENT_TYPES,
     TURN_COMPLETED,
     TURN_FAILED,
     TURN_STARTED,
@@ -33,12 +32,15 @@ from cloud_agent_host.runtimes import (
     PiRuntime,
     registered_runtimes,
 )
+from cloud_agent_host.runtimes.acp.session import AcpSession
 from cloud_agent_host.runtimes.claude.session import ClaudeCodeLiveSession
 from cloud_agent_host.runtimes.codex.session import CodexAppServerSession
 from cloud_agent_host.runtimes.http_bridge.session import HttpAgentLiveSession
 from cloud_agent_host.runtimes.live import driver_for, get_driver
 from cloud_agent_host.runtimes.pi.session import PiRpcSession
 
+#: The floor events a driver adds around every turn, which the runner does not store.
+FLOOR_EVENT_TYPES = frozenset({TURN_STARTED, TURN_COMPLETED, TURN_FAILED})
 _ANSWER = {
     "type": "assistant",
     "message": {"content": [{"type": "text", "text": "done"}], "usage": {}},
@@ -77,6 +79,10 @@ class _LiveProcess:
 
     def stderr_text(self) -> str:
         return ""
+
+    def request_prefixes(self) -> list[dict]:
+        """No request meter runs beside this stand-in."""
+        return []
 
 
 def _live(
@@ -555,6 +561,9 @@ _LIVE_SESSION_TYPES = {
     "pi": PiRpcSession,
     "opencode": HttpAgentLiveSession,
     "kilo": HttpAgentLiveSession,
+    "grok": AcpSession,
+    "muse": AcpSession,
+    "antigravity": AcpSession,
 }
 
 
@@ -787,6 +796,9 @@ def test_codex_sandbox_mode_follows_the_backend_boundary(tmp_path, isolated, san
     assert start["params"]["sandbox"] == sandbox
     assert start["params"]["model"] == "glm-5.1"
     assert start["params"]["modelProvider"] == "hybridinference"
+    # The rollout history the fork, clone and path rewrites read; 0.174.0
+    # would otherwise make a new thread paginated.
+    assert start["params"]["historyMode"] == "legacy"
 
 
 def test_codex_resumes_its_thread_by_id_and_runs_the_next_turn_on_it(tmp_path):

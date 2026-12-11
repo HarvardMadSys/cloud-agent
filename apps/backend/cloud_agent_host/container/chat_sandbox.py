@@ -38,6 +38,7 @@ import tty
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.archive.sandbox_checkpoints import checkpoint_image_reference
+from cloud_agent_host.container.census_channel import CensusChannels
 from cloud_agent_host.container.chat_sandbox_create import ContainerCreationMixin
 from cloud_agent_host.container.chat_sandbox_exec import network_proof, spawn_target
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection, inspect_many
@@ -85,7 +86,10 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost as RetainedChatLost,
     SandboxActionFacts as SandboxActionFacts,
     SandboxRestoreFailed as SandboxRestoreFailed,
+    antigravity_member_home as antigravity_member_home,
     claude_member_config_dir as claude_member_config_dir,
+    grok_member_home as grok_member_home,
+    muse_member_home as muse_member_home,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
 from cloud_agent_host.container.chat_sandbox_terminal import (
@@ -145,6 +149,8 @@ class ChatSandboxManager(
         # observer startup/rotation and its live cursors therefore need one
         # critical section per container; other containers do not wait on it.
         self._guest_observers = GuestObserverLocks()
+        # Each container's long-lived census helper, while windows are open there.
+        self._census_channels = CensusChannels()
 
     # ── the group network ──────────────────────────────────────────────
     #
@@ -557,9 +563,8 @@ class ChatSandboxManager(
     def _belongs_to_namespace(self, inspection: ChatSandboxInspection) -> bool:
         """Fence daemon-wide discovery to this independently deployed stack.
 
-        Ownership is the immutable namespace label and nothing else. Containers
-        without one predate that label and the single-network change; they are
-        left for the one-time cleanup rather than adopted by guesswork.
+        Ownership is the immutable namespace label and nothing else: a container
+        without one is never adopted by guesswork.
         """
         return inspection.labels.get(CHAT_NAMESPACE_LABEL) == self.backend.sandbox_namespace
 
@@ -896,13 +901,28 @@ class ChatSandboxManager(
         cols: int,
         argv: builtins.list[str] | None = None,
         user_uid: int | None = None,
+        member_slot: int | None = None,
     ) -> TerminalProcess:
-        """Attach a PTY to one shell without creating or killing a container."""
+        """Attach a PTY to one shell without creating or killing a container.
+
+        ``member_slot`` runs ``argv`` as that member instead, with the
+        environment given and nothing prepared: a member's sign-in, which
+        writes its login into the member's own private home. Its pidfile is in
+        the member's own tmpfs, and only that member's UID signals it.
+        """
         current, env = spawn_target(
             self, spec, env, not_running="chat sandbox must be started before terminal exec"
         )
         token = secrets.token_hex(16)
-        if user_uid is not None:
+        member_uid: int | None = None
+        if member_slot is not None:
+            if user_uid is not None or not argv:
+                raise SandboxError("a member terminal runs one command as that member only")
+            if not 0 <= member_slot < spec.resident_slot_capacity:
+                raise SandboxError("member terminal slot is outside sandbox capacity")
+            member_uid = MEMBER_UID_BASE + member_slot
+            pidfile = f"{MEMBER_TMPFS_ROOT}/{member_slot}/terminal-{token}.pid"
+        elif user_uid is not None:
             from cloud_agent_host.environment_process import (
                 prepare_home,
                 prepare_tool_home,
@@ -974,8 +994,8 @@ class ChatSandboxManager(
             workdir=workdir,
             interactive=True,
             tty=True,
-            user_uid=user_uid,
-            user_gid=self.backend.gid if user_uid is not None else None,
+            user_uid=member_uid if member_uid is not None else user_uid,
+            user_gid=(self.backend.gid if user_uid is not None or member_uid is not None else None),
             container_id=current.container_id,
         )
         master_fd, slave_fd = os.openpty()
@@ -1009,50 +1029,8 @@ class ChatSandboxManager(
             pidfile=pidfile,
             input_fd=master_fd,
             operation_uid=user_uid,
+            member_uid=member_uid,
         )
-
-    def reap_stale_terminal_processes(self, spec: ChatSandboxSpec) -> None:
-        """Remove PTYs whose sandbox manager client disappeared before graceful close.
-
-        Interactive terminal streams are intentionally ephemeral and cannot
-        be reattached after a sandbox manager process restart.  The retained container
-        is durable, however, and Docker may leave an exec process alive after
-        its attaching client dies.  Match both the unguessable pidfile and the
-        exact argv before signalling, so a stale/reused numeric PID can never
-        target the Agent CLI or PID 1.  The ``sh`` wrapper's argv carries the
-        pidfile; a bash terminal's carries its rcfile, named after the pidfile.
-        """
-        current = self.exact.require(spec)
-        if not current.running:
-            return
-        script = (
-            "set -eu; command -v tr >/dev/null; command -v grep >/dev/null; "
-            f"for pidfile in {ACTIVATION_TMPFS}/terminal-*.pid; do "
-            '[ -e "$pidfile" ] || continue; '
-            'rcfile="${pidfile%.pid}.bashrc"; '
-            'pid=$(cat "$pidfile" 2>/dev/null || :); '
-            'case "$pid" in ""|*[!0-9]*) rm -f "$pidfile" "$rcfile"; continue;; esac; '
-            'if [ -r "/proc/$pid/cmdline" ] '
-            '&& tr "\\000" "\\n" < "/proc/$pid/cmdline" '
-            '| grep -Fqx -e "$pidfile" -e "$rcfile"; then '
-            'kill -CONT -"$pid" 2>/dev/null || :; '
-            'kill -KILL -"$pid" 2>/dev/null || :; '
-            'attempt=0; while kill -0 -"$pid" 2>/dev/null; do '
-            'attempt=$((attempt + 1)); test "$attempt" -lt 100 || exit 124; '
-            "sleep 0.05; done; "
-            'fi; rm -f "$pidfile" "$rcfile"; done'
-        )
-        result = self.exec_capture(
-            spec,
-            ["/bin/sh", "-c", script],
-            workdir="/",
-            timeout_s=15,
-        )
-        if result.returncode != 0:
-            raise SandboxError(
-                "stale retained terminal cleanup failed: "
-                + result.stderr.decode("utf-8", "replace")[:300]
-            )
 
 
 __all__ = [

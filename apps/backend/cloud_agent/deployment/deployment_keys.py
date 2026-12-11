@@ -3,14 +3,13 @@
 The values every control-plane process needs before it can read a setting live
 as one file each in the ``agent-keys`` volume: the database connection, the
 bundled database's password, the account system's key and the settings root
-key (or the legacy ``AGENT_SESSION_SECRET`` root of an older deployment). The
-Compose ``keys`` service runs this module before anything else starts:
+key. The Compose ``keys`` service runs this module before anything else starts:
 
 * a value set in the environment (a deployment's ``.env`` or the deploying
-  process) is stored, so an existing deployment can delete those lines after
-  one start on this release. A settings root key is the exception: one that
-  differs from the stored root is refused, never stored over it, because the
-  stored root may be the only copy of the key every saved secret needs;
+  process) is stored, so the environment need not keep it after one start. A
+  settings root key is the exception: one that differs from the stored root
+  is refused, never stored over it, because the stored root may be the only
+  copy of the key every saved secret needs;
 * a value already stored is kept;
 * a missing value is generated only on a provably new installation: the
   database is the bundled one and its volume holds no database yet. Anywhere
@@ -29,7 +28,7 @@ the environment leaves unset from its file when it imports ``cloud_agent``
 which writes the keys an operator must back up apart from the database as
 ``.env`` lines on standard output; that text restores them on another machine.
 
-See docs/agents/specs/2026-11-09-no-env-file.zh-CN.md.
+Operators: see "Deployment keys" in ENVIRONMENT.md.
 """
 
 from __future__ import annotations
@@ -47,7 +46,6 @@ from urllib.parse import quote, unquote, urlsplit
 from cloud_agent.deployment.key_files import (
     DATABASE_URL,
     KEYS_DIR,
-    LEGACY_SETTINGS_ROOT,
     LOCAL_SESSION_SECRET,
     SETTINGS_ROOT,
     given as _given,
@@ -68,13 +66,11 @@ STORED = (
     POSTGRES_PASSWORD,
     LOCAL_SESSION_SECRET,
     SETTINGS_ROOT,
-    LEGACY_SETTINGS_ROOT,
 )
 #: Without these no control-plane process starts.
 REQUIRED = (DATABASE_URL, POSTGRES_PASSWORD, LOCAL_SESSION_SECRET)
-#: Never replaced from the environment. The legacy root is stored when set and
-#: never generated: a dedicated key generated beside it would replace that root.
-ROOTS = (SETTINGS_ROOT, LEGACY_SETTINGS_ROOT)
+#: Never replaced from the environment.
+ROOTS = (SETTINGS_ROOT,)
 
 #: ``postgres:16-alpine`` runs as uid and gid 70; the control-plane image as 10001.
 POSTGRES_UID = 70
@@ -154,11 +150,10 @@ def database_mismatch(environ: Mapping[str, str], url: str) -> str:
     The Postgres healthcheck, pgAdmin's bundled server and the documented
     backup, drain and undrain commands open the database ``AGENT_POSTGRES_DB``
     names, and a new installation's connection is generated from it. A
-    deployment that later moved to another database on the bundled server (the
-    independent-accounts cutover's new, empty one) and changed only
-    ``AGENT_DATABASE_URL`` left all of them on the database it moved from:
-    pgAdmin and ``psql`` show its old state, and the backup dumps it. The name
-    is reported, never the connection, which holds the password.
+    deployment that moves to another database on the bundled server and
+    changes only ``AGENT_DATABASE_URL`` leaves all of them on the database it
+    moved from: pgAdmin and ``psql`` show its old state, and the backup dumps
+    it. The name is reported, never the connection, which holds the password.
     """
     if not url or not bundled(url):
         return ""
@@ -175,8 +170,8 @@ def database_mismatch(environ: Mapping[str, str], url: str) -> str:
         f"{DATABASE_URL} uses the bundled database {used}, but AGENT_POSTGRES_DB is {named}: "
         f"the Postgres healthcheck, pgAdmin's bundled server and the documented backup open "
         f"{named}, not the database this deployment uses. Set AGENT_POSTGRES_DB={used} in the "
-        "deployment's environment (its .env); docs/developer/upgrade-notes.md"
-        "#the-bundled-database-is-the-one-agent_postgres_db-names has the steps."
+        "deployment's environment (its .env) and deploy, set pgAdmin's bundled server's "
+        f"maintenance database to {used}, and take a new backup: every earlier one is of {named}."
     )
 
 
@@ -261,7 +256,7 @@ def _generate(
         fresh[DATABASE_URL] = _bundled_url(environ, password)
     if not values.get(LOCAL_SESSION_SECRET):
         fresh[LOCAL_SESSION_SECRET] = _new_secret()
-    if not values.get(SETTINGS_ROOT) and not values.get(LEGACY_SETTINGS_ROOT):
+    if not values.get(SETTINGS_ROOT):
         fresh[SETTINGS_ROOT] = _new_secret()
     for name in STORED:
         if name in fresh:
@@ -281,7 +276,7 @@ def prepare(environ: Mapping[str, str], keys: Path, database: Path) -> Outcome:
     values = _collect(environ, keys, outcome)
     _complete_password(values, keys, outcome)
     missing = [name for name in REQUIRED if not values.get(name)]
-    no_root = not values.get(SETTINGS_ROOT) and not values.get(LEGACY_SETTINGS_ROOT)
+    no_root = not values.get(SETTINGS_ROOT)
     if not missing and not no_root:
         return outcome
     reason = not_new_reason(values.get(DATABASE_URL, ""), database)

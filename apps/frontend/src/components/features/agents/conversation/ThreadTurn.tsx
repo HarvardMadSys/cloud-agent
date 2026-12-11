@@ -5,13 +5,16 @@ import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
+import { failure, say } from '@/lib/i18n/translate';
 import { GoalIcon } from '../composer/ComposerPlusMenu';
-import { AssistantMessage, ForkIcon, MessageActionButton, UserMessage } from './ChatMessages';
+import { AssistantMessage, MessageActionButton, UserMessage } from './ChatMessages';
+import { ForkIcon } from './messageIcons';
 import type { AgentThreadMessage, GoalTurn } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
 /** A preview stays explicit, and each expansion fetches only one bounded chunk. */
 export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
+  const t = useT();
   const { message } = props;
   const [expanded, setExpanded] = useState<{
     id: number;
@@ -40,7 +43,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
         });
     } catch (cause) {
       if (current.current === message.id)
-        setError(cause instanceof Error ? cause.message : 'Could not load message');
+        setError(say(t, failure(cause, 'transcript.loadMoreFailed')));
     } finally {
       if (current.current === message.id) setLoading(false);
     }
@@ -54,14 +57,14 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
       />
       {incomplete && (
         <div className="px-3 pb-3 text-xs text-muted">
-          <span>Message preview. </span>
+          <span>{t('transcript.preview')} </span>
           <button
             type="button"
             className="underline"
             disabled={loading}
             onClick={() => void load()}
           >
-            {loading ? 'Loading…' : 'Load more of this message'}
+            {loading ? t('common.loading') : t('transcript.loadMore')}
           </button>
           {error && <p role="alert">{error}</p>}
         </div>
@@ -100,9 +103,9 @@ function ThreadTurnBody({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label="Fork from here" onClick={onFork} disabled={busy}>
+            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
               <ForkIcon />
-              Fork from here
+              {t('transcript.forkHere')}
             </MessageActionButton>
           ) : undefined
         }
@@ -133,7 +136,7 @@ function ThreadTurnBody({
             ) : null}
             {goalTurn.reportDetail ? (
               <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[10px] text-gray-400 dark:text-gray-500"
+                className="min-w-0 max-w-64 shrink-0 truncate text-[10px] text-muted"
                 title={goalTurn.reportDetail}
               >
                 {goalTurn.reportDetail}

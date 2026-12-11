@@ -1,8 +1,8 @@
 """The account routes' boundary, without a database.
 
 The routes refuse cross-site writes without a cookie, accept only JSON, never
-echo a refused password or token, and a retired Gateway cookie or JWT signs
-nobody in. The removed Gateway sign-in and usage routes are gone.
+echo a refused password or token, and a Gateway cookie or JWT signs nobody
+in: there is no Gateway sign-in or usage route (AGENTS.md § 5).
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ async def test_sign_up_closes_without_mail(client, monkeypatch):
     monkeypatch.setenv("AGENT_SMTP_FROM", "no-reply@example.org")
     response = await client.get("/v1/auth/config")
     assert response.json() == {"signup_enabled": True}
-    monkeypatch.setenv(config.ENV_SIGNUP_ENABLED, "false")
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_ENABLED", "false")
     assert (await client.get("/v1/auth/config")).json()["signup_enabled"] is False
 
 
@@ -73,7 +73,7 @@ async def test_a_cross_site_auth_post_is_refused_without_any_cookie(client, path
 async def test_auth_posts_accept_only_json(client):
     response = await client.post(
         "/v1/auth/login",
-        content="email=a%40example.org&password=x",
+        content="identifier=a%40example.org&password=x",
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert response.status_code == 415
@@ -84,12 +84,18 @@ async def test_auth_posts_accept_only_json(client):
     ("path", "body"),
     [
         ("/v1/auth/signup", {"email": "a@example.org", "password": _SENTINEL}),
-        ("/v1/auth/login", {"email": "a@example.org", "password": _SENTINEL}),
-        ("/v1/auth/login", {"email": "a@example.org", "password": _SENTINEL, "role": "admin"}),
+        ("/v1/auth/login", {"identifier": "a@example.org", "password": _SENTINEL}),
+        ("/v1/auth/login", {"identifier": "a@example.org", "password": _SENTINEL, "role": "admin"}),
         ("/v1/auth/reset-password", {"token": _SENTINEL, "password": "Correct1Horse"}),
         ("/v1/auth/reset-password", {"token": "t", "password": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": _SENTINEL}),
+        ("/v1/auth/verify-email", {"token": "t", "password": _SENTINEL}),
         ("/v1/auth/verify-email", {"token": 12345678901234567890}),
+        ("/v1/auth/verify-email/code", {"email": "a@example.org", "code": _SENTINEL}),
+        (
+            "/v1/auth/verify-email/code",
+            {"email": "a@example.org", "code": "12345", "password": _SENTINEL},
+        ),
     ],
 )
 async def test_a_refused_body_never_repeats_a_password_or_token(client, caplog, path, body):
@@ -102,12 +108,12 @@ async def test_a_refused_body_never_repeats_a_password_or_token(client, caplog, 
     assert all(set(error) == {"loc", "msg", "type"} for error in response.json()["detail"])
 
 
-async def test_gateway_sign_in_is_gone(client):
+async def test_there_is_no_gateway_sign_in(client):
     for path in ("/v1/session/login", "/v1/session/callback?code=c&state=s"):
         assert (await client.get(path)).status_code == 404
 
 
-async def test_a_retired_gateway_session_signs_nobody_in(client):
+async def test_a_gateway_session_signs_nobody_in(client):
     client._transport.app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SessionAccounts()
     )
@@ -127,9 +133,3 @@ async def test_a_retired_gateway_session_signs_nobody_in(client):
         "/v1/agent/profile", headers={"authorization": f"Bearer {gateway_session}"}
     )
     assert response.status_code == 401
-
-
-async def test_removed_gateway_usage_views_are_gone(client):
-    admin = {"authorization": "Bearer admin-token-for-tests-0123456789abcdef"}
-    for path in ("/admin/agent/runs/j1/llm-requests", "/admin/agent/steps?job_id=j1"):
-        assert (await client.get(path, headers=admin)).status_code == 404

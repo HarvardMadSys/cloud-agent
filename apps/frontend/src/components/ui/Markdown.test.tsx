@@ -55,6 +55,42 @@ describe('Markdown', () => {
     expect(block!.textContent).toBe('browser ──▶ apps/frontend/\n   ▼\napps/backend/');
   });
 
+  it('draws every heading level as a heading, below the page and in order', () => {
+    render(
+      <Markdown
+        text={[1, 2, 3, 4, 5, 6].map((level) => `${'#'.repeat(level)} Level ${level}`).join('\n\n')}
+      />,
+    );
+    // `####` and deeper had no element of their own and drew as body text.
+    // The page's own headings come first, so `#` is an h3 and the rest follow
+    // it down; only the two ends share a level.
+    const levels = [3, 3, 4, 5, 6, 6];
+    for (const [index, level] of levels.entries()) {
+      const heading = screen.getByRole('heading', { name: `Level ${index + 1}` });
+      expect(heading.tagName).toBe(`H${level}`);
+      expect(heading.className).toContain('font-semibold');
+    }
+    // `#` and `##` share an element, so their sizes tell them apart.
+    const sizes = [1, 2, 3, 4, 5, 6].map(
+      (level) => /text-\[([\d.]+)em\]/.exec(screen.getByText(`Level ${level}`).className)?.[1],
+    );
+    expect(sizes).toEqual(['1.35', '1.2', '1.1', '1', '0.9', '0.9']);
+  });
+
+  it('keeps the alignment a table column asks for, at the width its columns need', () => {
+    const { container } = render(
+      <Markdown text={'| File | Lines |\n|:--|--:|\n| `csv.ts` | 48 |\n| `csv.test.ts` | 120 |'} />,
+    );
+    const table = container.querySelector('table')!;
+    // At full width a two-column summary spread across the whole reply.
+    expect(table.className).not.toContain('w-full');
+    expect(screen.getByRole('columnheader', { name: 'Lines' })).toHaveStyle({
+      textAlign: 'right',
+    });
+    expect(screen.getByRole('cell', { name: '120' })).toHaveStyle({ textAlign: 'right' });
+    expect(screen.getByRole('cell', { name: 'csv.test.ts' })).toHaveStyle({ textAlign: 'left' });
+  });
+
   it('colours the keywords of a fence that names its language', () => {
     const { container } = render(
       <Markdown text={'```python\ndef go(x):\n    return "ok"  # done\n```'} />,

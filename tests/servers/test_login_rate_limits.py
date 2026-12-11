@@ -1,10 +1,11 @@
 """How sign-in attempts are counted, without a database.
 
 The counters are an in-memory stand-in for ``hit_rate_limit`` that counts the
-way the Postgres one does: every call adds one, refused or not. What is under
-test is which windows an attempt reaches: both per-address windows always,
-and the account's own window only after both let the attempt through, so one
-address cannot lock an account's owner out of every other address.
+way the Postgres one does: every call adds one, refused or not. Which windows
+an attempt reaches, so that one address cannot lock an account's owner out of
+every other address, is tested over HTTP and real Postgres in
+``tests/integration/servers/test_login_lockout.py``; these cases cover how
+addresses are keyed, a counter that cannot be read, and sign-ups.
 """
 
 from __future__ import annotations
@@ -18,13 +19,12 @@ from starlette.requests import Request
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.tokens import rate_limit_key
-from cloud_agent.api import auth
+from cloud_agent.api import auth, auth_phone
 from cloud_agent.api.deps import ENV_TRUST_PROXY_HEADERS
 
 pytestmark = pytest.mark.asyncio
 
 _OWNER = "owner@example.org"
-_OWNER_ADDRESS = "203.0.113.200"
 
 
 class _Counters:
@@ -67,63 +67,6 @@ async def _attempt(counters: _Counters, email: str, address: str) -> int:
     except HTTPException as refused:
         return refused.status_code
     return 200
-
-
-async def test_one_address_over_its_limit_never_reaches_the_account_window(counters):
-    statuses = [await _attempt(counters, _OWNER, "198.51.100.7") for _ in range(100)]
-    assert statuses == [200] * 5 + [429] * 95
-    # Every attempt counted per address; only the five let through per account.
-    assert counters.count("login_email_ip", f"{_OWNER}\x00198.51.100.7") == 100
-    assert counters.count("login_ip", "198.51.100.7") == 100
-    assert counters.count("login_email", _OWNER) == 5
-    assert counters.calls.count("login_email") == 5
-    # The owner, anywhere else, still reaches the password check.
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def test_an_address_over_its_hourly_limit_adds_nothing_to_any_account(counters):
-    for index in range(20):
-        assert await _attempt(counters, f"user{index}@example.org", "198.51.100.8") == 200
-    assert await _attempt(counters, _OWNER, "198.51.100.8") == 429
-    assert counters.count("login_email_ip", f"{_OWNER}\x00198.51.100.8") == 1
-    assert counters.count("login_email", _OWNER) == 0
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def _flood(counters: _Counters, addresses: int) -> list[list[int]]:
-    """Each address tries well past its own allowance."""
-    return [
-        [await _attempt(counters, _OWNER, f"198.51.100.{index}") for _ in range(8)]
-        for index in range(1, addresses + 1)
-    ]
-
-
-async def test_nine_addresses_do_not_fill_the_account_window(counters):
-    assert await _flood(counters, 9) == [[200] * 5 + [429] * 3] * 9
-    assert counters.count("login_email", _OWNER) == 45
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 200
-
-
-async def test_ten_addresses_are_what_fills_the_account_window(counters):
-    assert await _flood(counters, 10) == [[200] * 5 + [429] * 3] * 10
-    assert counters.count("login_email", _OWNER) == 50
-    assert await _attempt(counters, _OWNER, _OWNER_ADDRESS) == 429
-
-
-@pytest.mark.parametrize(
-    "spelling",
-    [
-        "OWNER@EXAMPLE.ORG",
-        "  owner@example.org\t",
-        "owner@\uff45\uff58\uff41\uff4d\uff50\uff4c\uff45.org",
-        "Owner@Example.Org",
-    ],
-)
-async def test_every_spelling_of_one_address_shares_its_windows(counters, spelling):
-    for _ in range(5):
-        assert await _attempt(counters, _OWNER, "198.51.100.9") == 200
-    assert await _attempt(counters, spelling, "198.51.100.9") == 429
-    assert counters.count("login_email", _OWNER) == 5
 
 
 async def test_unicode_spellings_of_one_mailbox_share_its_windows(counters):
@@ -205,3 +148,89 @@ async def test_a_deployment_may_refuse_sign_ups_without_an_address(counters, mon
         auth.signup_rules(_unresolved_request(counters))
     assert refused.value.status_code == 503
     assert counters.calls == []
+
+
+# ── Behind a proxy the control plane does not believe (finding 7) ─────────
+
+
+async def test_junk_sign_ins_behind_a_proxy_lock_nobody_out(counters):
+    """Every client there arrives from the proxy's address: a window on it would be everyone's."""
+    statuses = [await _attempt(counters, f"junk{n}@example.org", "172.18.0.5") for n in range(30)]
+
+    assert statuses == [200] * 30
+    assert await _attempt(counters, _OWNER, "172.18.0.5") == 200
+    assert {"login_ip", "login_email_ip"}.isdisjoint(counters.calls)
+
+
+async def test_behind_a_proxy_the_accounts_own_window_still_counts(counters, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "3")
+
+    statuses = [await _attempt(counters, _OWNER, "10.0.0.7") for _ in range(4)]
+
+    assert statuses == [200, 200, 200, 429]
+    assert counters.count("login_email", _OWNER) == 4
+
+
+async def test_sign_ins_behind_a_proxy_share_one_wide_window(counters, monkeypatch):
+    """Guesses spread over many accounts stay capped, at ten times one address's limit."""
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP", "2")
+
+    statuses = [await _attempt(counters, f"guess{n}@example.org", "172.18.0.5") for n in range(21)]
+
+    assert statuses == [200] * 20 + [429]
+    assert counters.count("login_ip_unresolved", "") == 21
+    # Every request without an address of its own shares it, from any proxy.
+    assert await _attempt(counters, _OWNER, "10.0.0.7") == 429
+    # A refused attempt never reaches the account's own window.
+    assert counters.count("login_email", _OWNER) == 0
+    # A client whose address can be told keeps its own windows.
+    assert await _attempt(counters, _OWNER, "198.51.100.7") == 200
+
+
+async def test_behind_a_proxy_mail_shares_one_wide_window_and_sign_up_its_budget(counters):
+    request = _request(counters, "192.168.1.20")
+
+    assert auth.mail_rules(request, _OWNER)[0] == ("mail_ip_unresolved", "", 3600, 100)
+    assert [rule[0] for rule in auth.mail_rules(request, _OWNER)[1:]] == [
+        "mail_email",
+        "mail_email_day",
+    ]
+    # Sign-up treats such a client as one whose address it cannot tell.
+    assert [rule[0] for rule in auth.signup_rules(request)] == [
+        "signup_unresolved",
+        "signup_unresolved_day",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("address", "buckets"),
+    [
+        ("10.0.0.7", ["phone_send_ip_unresolved", "phone_send_ip_day_unresolved"]),
+        ("198.51.100.7", ["phone_send_ip", "phone_send_ip_day"]),
+    ],
+)
+async def test_text_messages_sent_are_capped_with_or_without_an_address(
+    counters, monkeypatch, address, buckets
+):
+    """Each text costs money, and the per-number windows cannot see many numbers."""
+    settings = {
+        "accounts.sms_send_per_ip_hour": 1,
+        "accounts.sms_send_per_ip_day": 100,
+        "accounts.sms_send_per_phone_hour": 5,
+        "accounts.sms_send_per_phone_day": 10,
+    }
+    monkeypatch.setattr(auth_phone, "integer_setting", settings.__getitem__)
+    limit = 10 if address == "10.0.0.7" else 1
+    sent = [f"+1555000{n:04d}" for n in range(limit + 1)]
+
+    statuses = []
+    for phone in sent:
+        try:
+            await auth_phone._send_quota(_request(counters, address), phone)
+        except HTTPException as refused:
+            statuses.append(refused.status_code)
+        else:
+            statuses.append(200)
+
+    assert statuses == [200] * limit + [429]
+    assert counters.calls[:2] == buckets

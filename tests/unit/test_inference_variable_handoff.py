@@ -15,7 +15,6 @@ from tests.support.owners import launch_connection
 
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     SandboxManagerClient as ControlPlaneClient,
-    SandboxManagerError as ControlPlaneError,
 )
 from cloud_agent_host.container.chat_sandbox import (
     MEMBER_TMPFS_ROOT,
@@ -31,7 +30,6 @@ from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTranspor
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
-    SandboxManagerError,
 )
 from cloud_agent_host.sandbox_mcp import GATEWAY
 from cloud_agent_shared.environment import (
@@ -39,7 +37,6 @@ from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentVariable,
     inference_handoff,
-    uses_inference_names,
     validate_name,
 )
 
@@ -127,19 +124,6 @@ def test_no_inference_credential_means_no_script():
     assert inference_handoff({"TOKEN": "private-example"}) == ({"TOKEN": "private-example"}, "")
 
 
-def test_a_binding_or_its_json_names_inference_credentials():
-    plain = _bound(EnvironmentVariable(name="TOKEN", value="private-example"))
-    refreshed = plain.model_copy(
-        update={
-            "runtime_variables": [EnvironmentVariable(name="OPENAI_API_KEY", value=OWNER_OPENAI)]
-        }
-    )
-    assert not uses_inference_names(plain)
-    assert not uses_inference_names(plain.model_dump(mode="json"))
-    assert uses_inference_names(refreshed)
-    assert uses_inference_names(refreshed.model_dump(mode="json"))
-
-
 def _launch_context(environment: BoundEnvironment | None):
     events: list[tuple] = []
 
@@ -164,7 +148,6 @@ def _launch_context(environment: BoundEnvironment | None):
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
     )
     launch = ResidentLaunch(
         thread_id="athr_owner",
@@ -224,7 +207,6 @@ def test_the_script_crosses_stdin_into_the_member_tmpfs():
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     script = f"unset OPENAI_API_KEY OPENAI_BASE_URL\nexport OPENAI_API_KEY={OWNER_OPENAI}\n"
     path = ChatSandboxManager.write_member_inference_env(
@@ -266,7 +248,7 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     manager = SimpleNamespace(
         exec_capture=exec_capture,
         ensure_member_process_reaper=lambda spec: None,
-        backend=SimpleNamespace(gid=10001, base_env=lambda: {}),
+        backend=SimpleNamespace(gid=10001, base_env=lambda: {}, runtime=None),
         spawn=lambda spec, argv, **kwargs: object(),
         await_member_launch=lambda spec, **kwargs: None,
         exact=HELPER_IN_PLACE,
@@ -280,7 +262,6 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
         sandbox_id="asbx_owner",
         generation=1,
         runtime_id="codex",
-        shared_live=True,
     )
     stored = root / "1" / "inference-env.sh"
 
@@ -313,100 +294,35 @@ _OWNER_KEY = EnvironmentVariable(name="OPENAI_API_KEY", value=OWNER_OPENAI)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "capabilities,accepted",
-    [(["environment-v1"], False), (["environment-v1", "environment-inference-v1"], True)],
-)
-async def test_an_older_broker_receives_no_inference_credential(capabilities, accepted):
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        if request.url.path == "/health":
-            return httpx.Response(200, json={"capabilities": capabilities})
-        return httpx.Response(200, json={"id": "term"})
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        broker = ControlPlaneClient("http://broker", "credential", client=client)
-        call = broker.create_terminal("workspace", rows=24, cols=80, environment=_bound(_OWNER_KEY))
-        if accepted:
-            await call
-        else:
-            with pytest.raises(ControlPlaneError, match="upgraded"):
-                await call
-    assert [request.url.path == "/health" for request in requests] == (
-        [True, False] if accepted else [True]
-    )
-
-
-def test_the_runner_refuses_an_older_supervisor_before_sending_values():
-    client = SandboxManagerClient("http://sandbox_manager", "sandbox-manager-secret")
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        return httpx.Response(200, json={"capabilities": ["environment-v1"]})
-
-    client._client = httpx.Client(transport=httpx.MockTransport(respond))
-    with pytest.raises(SandboxManagerError, match="does not support"):
-        client.prepare_environment("athr_owner", _bound(_OWNER_KEY))
-    assert [request.url.path for request in requests] == ["/health"]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("client_kind", ["control-plane", "runner"])
-@pytest.mark.parametrize("inference_capable", [False, True])
-@pytest.mark.parametrize("snapshot_capable", [False, True])
-async def test_preparation_negotiates_inference_and_snapshot_capabilities_independently(
-    client_kind, inference_capable, snapshot_capable
-):
+async def test_preparation_sends_the_whole_binding(client_kind):
     bound = _bound(_OWNER_KEY).model_copy(
         update={"update_script": "npm run generate", "setup_fingerprint": "f" * 64}
     )
-    capabilities = ["environment-v1"]
-    if inference_capable:
-        capabilities.append("environment-inference-v1")
-    if snapshot_capable:
-        capabilities.append("environment-snapshot-v1")
     requests = []
 
     def respond(request):
         requests.append(request)
         if request.url.path == "/health":
-            return httpx.Response(200, json={"capabilities": capabilities})
+            return httpx.Response(200, json={"ok": True})
         return httpx.Response(200, json={"status": "ready"})
 
     if client_kind == "control-plane":
         async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
             broker = ControlPlaneClient("http://broker", "credential", client=client)
-            if inference_capable:
-                await broker.prepare_environment("workspace", bound)
-            else:
-                with pytest.raises(ControlPlaneError, match="upgraded"):
-                    await broker.prepare_environment("workspace", bound)
+            await broker.prepare_environment("workspace", bound)
     else:
         supervisor = SandboxManagerClient("http://broker", "credential")
         supervisor._client.close()
         with httpx.Client(transport=httpx.MockTransport(respond)) as client:
             supervisor._client = client
-            if inference_capable:
-                supervisor.prepare_environment("workspace", bound)
-            else:
-                with pytest.raises(SandboxManagerError, match="does not support"):
-                    supervisor.prepare_environment("workspace", bound)
+            supervisor.prepare_environment("workspace", bound)
 
-    if not inference_capable:
-        assert [request.url.path for request in requests] == ["/health"]
-        return
     assert [request.url.path for request in requests] == [
         "/health",
         "/workspaces/workspace/environment/prepare",
     ]
     environment = json.loads(requests[-1].content)["environment"]
     assert environment["variables"][0]["value"] == OWNER_OPENAI
-    if snapshot_capable:
-        assert environment["update_script"] == "npm run generate"
-        assert environment["setup_fingerprint"] == "f" * 64
-    else:
-        assert "update_script" not in environment
-        assert "setup_fingerprint" not in environment
+    assert environment["update_script"] == "npm run generate"
+    assert environment["setup_fingerprint"] == "f" * 64

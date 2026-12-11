@@ -79,8 +79,7 @@ def test_a_residencys_placeholder_is_masked_like_a_key() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        # An owner's connection is never relayed, and always carries its key.
-        {"connection_id": _OWNER, "relayed": True},
+        # An owner's connection carries its key unless it is relayed.
         {"connection_id": _OWNER, "relayed": False},
         {"connection_id": _OWNER, "relayed": False, "api_key": ""},
         # A provided one is always relayed.
@@ -91,6 +90,23 @@ def test_a_residencys_placeholder_is_masked_like_a_key() -> None:
 def test_the_two_kinds_cannot_be_mixed(fields) -> None:
     with pytest.raises(ValidationError):
         _access(**fields)
+
+
+def test_an_owners_connection_may_be_relayed_and_then_carries_no_key() -> None:
+    """The control plane keeps its key when the provider must be sent a secret."""
+    access = _access(connection_id=_OWNER)
+    sent = access.model_dump(mode="json")
+    assert sent == {
+        "connection_id": _OWNER,
+        "revision": 4,
+        "base_url": "https://provider.example/v1",
+        "protocol": "chat_completions",
+        "relayed": True,
+    }
+    assert access.secrets() == {}
+    assert access.launch_fields()["inference_relayed"] == "1"
+    assert access.launch_fields()["inference_source"] == f"{_OWNER}@4"
+    assert ModelConnectionAccess.model_validate(sent) == access
 
 
 def test_a_translated_relayed_claim_still_carries_its_members_token() -> None:

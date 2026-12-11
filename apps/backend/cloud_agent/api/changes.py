@@ -1,14 +1,21 @@
-"""An owner's change stream: one SSE connection per tab, for their whole account.
+"""An owner's change stream: one SSE connection per browser, for their whole account.
 
 The chat list, the sidebar and an open conversation used to ask for state,
-title and pull request link every few seconds. A tab now holds this stream, and
-it sends each changed job or thread the moment Postgres says it changed
-(migration ``0031``): its id, its ``revision`` and the values the tab shows.
-A job's usage is sent when it changes (migration ``0032``), as its usage read
+title and pull request link every few seconds. A tab now holds this stream, one
+tab per browser and account, and relays it to the account's other tabs (each tab
+holds its own where the browser cannot coordinate tabs). The stream
+sends each changed job or thread the moment Postgres says it changed: its
+id, its ``revision`` and the values the tab shows.
+A thread also carries its goal's ``goal_revision``, so a tab can tell a goal
+written elsewhere from a stored answer (see :func:`_thread`).
+A job's usage is sent when it changes, as its usage read
 returns it. The message queue and tool approvals are named as hints, and the
 tab reads that one thing again: both are lists. A pull request a turn opened
 arrives on the job itself (``published_pr_url``). Lists still
-read their own pages; what they no longer do is ask on a clock.
+read their own pages; what they no longer do is ask on a clock. The owner's
+tabs are woken by the same notification, and tabs told of the same changes
+share one read of them
+(:class:`~cloud_agent.workers.owner_change_signal.SharedReads`).
 
 The stream replays nothing. It says ``hello`` once it collects the owner's
 changes, so a tab that reads its lists after that misses none, and
@@ -16,7 +23,7 @@ changes, so a tab that reads its lists after that misses none, and
 listening. ``live`` in both says whether pushes are flowing at all; while it is
 false a tab keeps reading on its own clock.
 
-It ends after ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
+It ends within ``OWNER_STREAM_MAX_S``, as every owner stream does: admission is
 checked when it opens, and the tab's reconnect, whose ``hello`` has it read its
 lists again, is admitted afresh.
 """
@@ -33,6 +40,7 @@ from fastapi.responses import StreamingResponse
 from cloud_agent.api._job_views import _iso
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
+    owner_stream_closes_at,
     owner_stream_guard,
     require_agent_owner,
 )
@@ -42,6 +50,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.usage import job_usage_response
 from cloud_agent.workers.owner_change_signal import (
     HINT_KINDS,
+    OwnerChanges,
     OwnerChangeSignal,
 )
 
@@ -54,7 +63,10 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/v1/agent")
 
 #: A comment frame after this long without a frame keeps proxies from reaping
-#: an idle connection.
+#: an idle connection. It is also how the web client tells a live connection
+#: from a dead one: it gives up a stream that delivers nothing for 45 s
+#: (``STREAM_IDLE_TIMEOUT_MS`` in ``apps/frontend/src/lib/api/streamWatchdog.ts``).
+#: Keep this well under that, and raise both together.
 _KEEPALIVE_S = 15.0
 
 _SSE_HEADERS = {
@@ -87,6 +99,21 @@ def _job(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _thread(row: dict[str, Any]) -> dict[str, Any]:
+    """A conversation's push.
+
+    A tab skips its reads for a push one revision after the last it was sent
+    in which only ``revision`` and ``updated_at`` moved: that is a stored
+    answer (``onlyActivityMoved`` in the web app's ``agentPush.ts``). So a
+    write that moves ``updated_at`` and changes something a tab reads must
+    change a value here too, or come with a job's push or a hint. Every goal
+    write moves ``updated_at``, and ``goal_revision`` is what it changes here.
+    A write that leaves ``updated_at`` alone still moves ``revision``, so a
+    push that merged it with an answer is more than one revision on, and is
+    read for.
+
+    The tab compares two pushes field by field with ``===``, so each value
+    here is flat: a string, a number, a boolean or ``None``.
+    """
     return {
         "id": row["id"],
         "revision": row["revision"],
@@ -96,7 +123,31 @@ def _thread(row: dict[str, Any]) -> dict[str, Any]:
         "archived_at": _iso(row.get("archived_at")),
         "deleted_at": _iso(row.get("deleted_at")),
         "updated_at": _iso(row.get("updated_at")),
+        "goal_revision": row["goal_revision"],
     }
+
+
+async def _rows(
+    store: _ChangesStorage, signal: OwnerChangeSignal, user_id: str, changes: OwnerChanges
+) -> dict[str, list[dict[str, Any]]]:
+    """The current values of the changed jobs and threads, as the owner holds them.
+
+    Every tab the owner has open is woken by the same notifications and takes
+    the same changes, so the tabs share one read: one of exactly these rows,
+    made since the newest notification among them. A tab whose changes differ
+    (it opened later, or was still sending when one arrived) reads its own.
+    The tabs that share a read get the same row objects, so a tab only reads
+    them: each frame is built anew (``_job``, ``_thread``), and no row is
+    changed.
+    """
+    job_ids, thread_ids = sorted(changes.jobs), sorted(changes.threads)
+    return await signal.reads.read(
+        ("rows", user_id, tuple(job_ids), tuple(thread_ids)),
+        after=changes.sequence,
+        read=lambda: store.conversation_queries.owner_changes(
+            user_id=user_id, job_ids=job_ids, thread_ids=thread_ids
+        ),
+    )
 
 
 async def _usage(
@@ -155,7 +206,7 @@ async def stream_owner_changes(
         clock = asyncio.get_running_loop().time
         # Admission was checked once, for this connection, so the connection
         # does not outlive the cap.
-        closes_at = clock() + OWNER_STREAM_MAX_S
+        closes_at = owner_stream_closes_at(clock(), OWNER_STREAM_MAX_S)
         still_admitted = owner_stream_guard(request, user_id)
         with signal.subscribe(user_id) as subscription:
             yield _frame("hello", {"live": signal.listening})
@@ -170,11 +221,7 @@ async def stream_owner_changes(
                 if changes.resync:
                     yield _frame("resync", {"live": signal.listening})
                 if changes.jobs or changes.threads:
-                    rows = await job_store.conversation_queries.owner_changes(
-                        user_id=user_id,
-                        job_ids=sorted(changes.jobs),
-                        thread_ids=sorted(changes.threads),
-                    )
+                    rows = await _rows(job_store, signal, user_id, changes)
                     found_threads = {row["id"]: row for row in rows["threads"]}
                     for thread_id in sorted(changes.threads):
                         row = found_threads.get(thread_id)

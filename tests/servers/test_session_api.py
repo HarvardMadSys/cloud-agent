@@ -100,10 +100,10 @@ async def test_me_says_503_and_when_to_retry_when_the_session_cannot_be_read(
     """The database restarting under the session read: no answer, and when to ask again."""
     client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
 
-    async def restarting(_session_hash: bytes) -> None:
+    async def restarting(_browser_hash: bytes) -> None:
         raise asyncpg.CannotConnectNowError("the database system is starting up")
 
-    monkeypatch.setattr(accounts, "session_owner", restarting)
+    monkeypatch.setattr(accounts, "browser_state", restarting)
     response = await client.get("/v1/session/me")
     assert response.status_code == 503
     assert response.headers["retry-after"] == str(RETRY_AFTER_SECONDS)
@@ -115,7 +115,7 @@ async def test_an_ended_session_is_a_401(client: AsyncClient, accounts: SessionA
     assert (await client.get("/v1/session/me")).status_code == 401
 
 
-async def test_the_retired_gateway_cookie_is_not_read(
+async def test_the_gateway_sign_in_cookie_is_not_read(
     client: AsyncClient, accounts: SessionAccounts
 ):
     """Even holding a live session's value, that name authenticates nothing."""
@@ -144,8 +144,3 @@ async def test_sign_out_with_no_session_still_clears_the_cookie(client: AsyncCli
 async def test_a_malformed_cookie_needs_no_store_to_sign_out(client: AsyncClient):
     client.cookies.set(LOCAL_SESSION_COOKIE, "not-a-session")
     assert (await client.post("/v1/session/logout")).status_code == 200
-
-
-@pytest.mark.parametrize("path", ["/v1/session/login", "/v1/session/callback"])
-async def test_gateway_sign_in_routes_are_gone(client: AsyncClient, path: str):
-    assert (await client.get(path)).status_code == 404

@@ -4,11 +4,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as accounts from '@/lib/api/accounts';
 import * as admin from '@/lib/api/accountAdmin';
+import type { MailPreview } from '@/lib/api/accountAdmin';
 import type { AccountEntry } from '@/lib/api/accounts';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { APIError } from '@/lib/utils/errors';
+import { LanguageMenu } from '@/test/locale';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import { ActionEditor, actionsFor } from './AccountActions';
-import { AccountNotes } from './AccountDetails';
+import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
 import { MailComposer } from './mail/MailComposer';
 
@@ -55,7 +59,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [] });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('account decisions', () => {
   it('offers deletion of live accounts and resumption of deleted ones, nothing once erased', () => {
@@ -152,7 +159,7 @@ describe('account decisions', () => {
       target: { value: base.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    const result = await screen.findByText(/Erased 1 rows/);
+    const result = await screen.findByText(/Erased 1 row of Agent data\./);
     expect(result).toHaveTextContent('1 team(s) it owned alone were deleted.');
     expect(result).toHaveTextContent('2 team environment(s) it made stay with their teams.');
   });
@@ -218,6 +225,52 @@ describe('account decisions', () => {
   });
 });
 
+describe('sign-in history', () => {
+  const attempt = (method: string, failure_reason: string | null, ip: string) => ({
+    method,
+    outcome: failure_reason ? ('failure' as const) : ('success' as const),
+    failure_reason,
+    ip,
+    user_agent: null,
+    created_at: '2026-10-29T00:00:00Z',
+  });
+  const events = [
+    attempt('password', 'invalid_password', '192.0.2.1'),
+    attempt('phone', null, '192.0.2.2'),
+    attempt('passkey', 'device_lost', '192.0.2.3'),
+  ];
+
+  it('names each attempt in words, and a code it does not know as recorded', async () => {
+    vi.mocked(admin.listLoginEvents).mockResolvedValue({ events });
+    render(<SignInHistory accountId={base.id} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
+    expect(
+      await screen.findByText(/ · Password · Refused \(wrong password\) · 192\.0\.2\.1$/),
+    ).toBeVisible();
+    expect(screen.getByText(/ · Phone code · Signed in · 192\.0\.2\.2$/)).toBeVisible();
+    expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
+  });
+
+  it('follows the administrator’s language', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    try {
+      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: events.slice(0, 2) });
+      render(
+        <LocaleProvider>
+          <SignInHistory accountId={base.id} />
+        </LocaleProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: '显示登录记录' }));
+      expect(
+        await screen.findByText(/ · 密码 · 登录被拒（密码错误） · 192\.0\.2\.1$/),
+      ).toBeVisible();
+      expect(screen.getByText(/ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/)).toBeVisible();
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+});
+
 describe('sign-up policy', () => {
   it('lists the allowlist, explains the policy and adds a wildcard', async () => {
     vi.mocked(admin.listSignupDomains).mockResolvedValue({
@@ -251,6 +304,21 @@ describe('sign-up policy', () => {
     expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
     expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
   });
+  it('asks for the number of days before it offers to purge', () => {
+    vi.mocked(admin.listSignupDomains).mockResolvedValue({
+      domains: [],
+      approval_policy: 'manual',
+    });
+    render(<AccountPolicyPage />);
+    const days = screen.getByLabelText('Older than (days)');
+    fireEvent.change(days, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
+    // The browser says the field is empty; no "older than  days?" to confirm.
+    expect(days).toBeInvalid();
+    expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete them' })).not.toBeInTheDocument();
+    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
+  });
 });
 
 describe('mail to accounts', () => {
@@ -266,7 +334,7 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={sent} />);
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Upgrade' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: '**Hi**' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
@@ -307,6 +375,192 @@ describe('mail to accounts', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says a time already past instead of asking to schedule it', async () => {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    const when = screen.getByLabelText('Send at (leave empty to send now)');
+    // The picker offers nothing before the current minute.
+    const earliest = new Date(when.getAttribute('min') ?? '').getTime();
+    expect(Math.abs(earliest - Date.now())).toBeLessThan(2 * 60_000);
+    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // A time still to come is confirmed as before.
+    fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  /**
+   * A message previewed for two accounts, to go at `when`; returns the Send at
+   * field. `switchable` renders it in a language the account menu changes in
+   * place, as the admin pages do.
+   */
+  async function previewScheduled(when: string, { switchable = false } = {}) {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+    });
+    const composer = <MailComposer onSent={vi.fn()} />;
+    render(
+      switchable ? (
+        <LocaleProvider>
+          <LanguageMenu />
+          {composer}
+        </LocaleProvider>
+      ) : (
+        composer
+      ),
+    );
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    const field = screen.getByLabelText('Send at (leave empty to send now)');
+    fireEvent.change(field, { target: { value: when } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    return field;
+  }
+  it('checks Send at again at Confirm, as the server measures it then', async () => {
+    // 50 s into 10:00, the current minute can still be scheduled.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 1, 10, 0, 50));
+    await previewScheduled('2026-12-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    // Confirmed at 10:01:05, it is more than the server's minute of grace past.
+    vi.setSystemTime(new Date(2026, 11, 1, 10, 1, 5));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  it('says a time the server finds past as it says one of its own', async () => {
+    // This browser's clock may be behind the server's: the server has the last word.
+    vi.mocked(admin.createMail).mockRejectedValue(
+      new APIError(
+        'scheduled_in_past',
+        'Choose a time in the future, or leave Send at empty to send now.',
+        422,
+      ),
+    );
+    await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(await screen.findByText(/That time has passed/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    expect(admin.createMail).toHaveBeenCalledOnce();
+  });
+  it('asks again once Send at changes, and checks the new time', async () => {
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    // A time picked while the confirmation is open is not the one it asked about.
+    fireEvent.change(when, { target: { value: '2020-01-01T10:00' } });
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/That time has passed/)).toBeInTheDocument();
+    // Choosing another time answers it.
+    fireEvent.change(when, { target: { value: '2999-01-01T11:00' } });
+    expect(screen.queryByText(/That time has passed/)).not.toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  it('says a time later than the server can store instead of asking to schedule it', async () => {
+    // West of UTC, this is in the year 10000 there: it would be sent as
+    // `+010000-…Z`, which the server cannot read.
+    const when = await previewScheduled('9999-12-31T23:00');
+    // The picker offers nothing later than a day before the end of the year
+    // 9999, which is still in that year in UTC from any time zone.
+    expect(when).toHaveAttribute('max', '9999-12-30T00:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // Choosing another time answers it. A year past 9999, which a picker may
+    // take and `Date` cannot read, is refused too.
+    fireEvent.change(when, { target: { value: '10000-01-01T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/later than the server can store/)).toBeInTheDocument();
+    expect(screen.queryByText(/Schedule this message/)).not.toBeInTheDocument();
+    // The latest time offered is confirmed as before.
+    fireEvent.change(when, { target: { value: '9999-12-30T00:00' } });
+    expect(screen.queryByText(/later than the server can store/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    expect(admin.createMail).not.toHaveBeenCalled();
+  });
+  /** A request still on its way, and the function that answers it. */
+  function onItsWay<T>() {
+    let answer!: (value: T) => void;
+    const request = new Promise<T>((resolve) => {
+      answer = resolve;
+    });
+    return { request, answer };
+  }
+  it('holds Send at while the message is being scheduled, at the time it was sent with', async () => {
+    const { request, answer } = onItsWay<never>();
+    vi.mocked(admin.createMail).mockReturnValue(request);
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+    expect(admin.createMail).toHaveBeenCalledOnce();
+    // A time changed now would close the confirmation as if cancelled, and the
+    // answer for the old time would then stand under the new one.
+    expect(when).toBeDisabled();
+    // So would an edit to the message or its audience, which was not what was sent.
+    expect(screen.getByLabelText('Subject')).toBeDisabled();
+    expect(screen.getByLabelText('Body (Markdown)')).toBeDisabled();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
+    expect(screen.getByText(/Schedule this message to 2 accounts for/)).toBeInTheDocument();
+    answer({ recipient_count: 2 } as never);
+    expect(await screen.findByText('Queued for 2 accounts.')).toBeInTheDocument();
+    expect(when).toBeEnabled();
+    expect(screen.getByLabelText('Subject')).toBeEnabled();
+    expect(when).toHaveValue('2999-01-01T10:00');
+  });
+  it('holds Send at while a test is on its way', async () => {
+    const { request, answer } = onItsWay<{ ok: boolean }>();
+    vi.mocked(admin.testMail).mockReturnValue(request);
+    const when = await previewScheduled('2999-01-01T10:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Send me a test' }));
+    expect(when).toBeDisabled();
+    answer({ ok: true });
+    expect(await screen.findByText(/A test was sent/)).toBeInTheDocument();
+    expect(when).toBeEnabled();
+  });
+  it('leaves the message open while a preview is on its way, which an edit then makes stale', async () => {
+    const { request, answer } = onItsWay<MailPreview>();
+    vi.mocked(admin.previewMail).mockReturnValue(request);
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(admin.previewMail).toHaveBeenCalledOnce();
+    // A preview sends nothing, so nothing is held but the actions.
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
+    expect(screen.getByLabelText('Subject')).toBeEnabled();
+    expect(screen.getByLabelText('Body (Markdown)')).toBeEnabled();
+    expect(screen.getByLabelText('Send at (leave empty to send now)')).toBeEnabled();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeEnabled();
+    // An edit made meanwhile is not what the preview shows, so it asks for another.
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'y' } });
+    answer({ recipient_count: 2, subject: 'S', html: '<p>x</p>', text: 'x' });
+    expect(await screen.findByText(/changed since the preview/)).toBeInTheDocument();
+    expect(screen.queryByText(/2 recipients/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
   it('asks for a new preview once the message or its audience changes (review R2)', async () => {
     vi.mocked(admin.previewMail).mockResolvedValue({
       recipient_count: 4,
@@ -321,7 +575,7 @@ describe('mail to accounts', () => {
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     // Widen the audience and rewrite the body after the preview.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), {
       target: { value: 'unreviewed text' },
     });
@@ -337,9 +591,109 @@ describe('mail to accounts', () => {
     expect(await screen.findByRole('button', { name: 'Send' })).toBeEnabled();
     expect(admin.createMail).not.toHaveBeenCalled();
   });
+  it('says at preview that the deployment cannot send mail, and offers no send or test', async () => {
+    vi.mocked(admin.previewMail).mockResolvedValue({
+      recipient_count: 2,
+      subject: 'S',
+      html: '<p>x</p>',
+      text: 'x',
+      delivery_problem: 'Account mail is not configured, so this message cannot be sent.',
+    });
+    render(<MailComposer onSent={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'S' } });
+    fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: 'x' } });
+    expect(screen.getByRole('button', { name: 'Send me a test' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    // The preview still shows the message and its audience, and why it cannot go.
+    expect(await screen.findByText(/2 recipients/)).toBeInTheDocument();
+    expect(screen.getByText(/Account mail is not configured/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Send me a test' })).toBeDisabled();
+  });
   it('offers no deleted accounts as an audience', () => {
     render(<MailComposer onSent={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Deleted' })).not.toBeInTheDocument();
+  });
+  it('labels a template’s fields in words', () => {
+    render(<MailComposer onSent={vi.fn()} />);
+    chooseOption(screen.getByLabelText('Message'), 'Scheduled maintenance');
+    expect(screen.getByLabelText('Date')).toHaveAttribute('placeholder', 'Date');
+    expect(screen.getByLabelText('Duration')).toHaveAttribute('placeholder', 'Duration');
+    chooseOption(screen.getByLabelText('Message'), 'Announcement');
+    expect(screen.getByLabelText('Feature name')).toHaveAttribute('placeholder', 'Feature name');
+    expect(screen.getByLabelText('Description')).toHaveAttribute('placeholder', 'Description');
+  });
+  describe('through a change of language', () => {
+    // The language menu stores the choice, which the next test would open in.
+    afterEach(() => localStorage.clear());
+    it('names the audience by the states the account list shows, in the new language too', async () => {
+      render(
+        <LocaleProvider>
+          <LanguageMenu />
+          <MailComposer onSent={vi.fn()} />
+        </LocaleProvider>,
+      );
+      const boxes = () =>
+        screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
+      expect(boxes()).toEqual([
+        'Active',
+        'Suspended',
+        'Approved',
+        'Waiting for review',
+        'Not applied',
+        'Declined',
+        'Access withdrawn',
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      await waitFor(() =>
+        expect(boxes()).toEqual([
+          '正常',
+          '已停用',
+          '已批准',
+          '等待审核',
+          '未申请',
+          '已拒绝',
+          '已撤销权限',
+        ]),
+      );
+    });
+    it.each([
+      [
+        '9999-12-31T23:00',
+        /later than the server can store/,
+        '这个时间太晚，服务器无法保存。请选择更早的时间。',
+      ],
+      [
+        '2020-01-01T10:00',
+        /That time has passed/,
+        '这个时间已经过去。请选择将来的时间，或把发送时间留空以立即发送。',
+      ],
+    ])(
+      'says why Send at %s is refused in the new language, until it changes',
+      async (time, said, zh) => {
+        const when = await previewScheduled(time, { switchable: true });
+        fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+        expect(screen.getByText(said)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+        expect(await screen.findByText(zh)).toBeInTheDocument();
+        expect(screen.queryByText(said)).not.toBeInTheDocument();
+        // Choosing another time answers it, whatever language it was said in.
+        fireEvent.change(when, { target: { value: '2999-01-01T10:00' } });
+        expect(screen.queryByText(zh)).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: '定时发送' }));
+        expect(screen.getByText(/把这封邮件发给 2 个账号？/)).toBeInTheDocument();
+        expect(admin.createMail).not.toHaveBeenCalled();
+      },
+    );
+    it('says a notice already on screen again in the new language', async () => {
+      vi.mocked(admin.createMail).mockResolvedValue({ recipient_count: 2 } as never);
+      await previewScheduled('2999-01-01T10:00', { switchable: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm schedule' }));
+      expect(await screen.findByText('Queued for 2 accounts.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      expect(await screen.findByText('已排队，将发给 2 个账号。')).toBeInTheDocument();
+    });
   });
 });

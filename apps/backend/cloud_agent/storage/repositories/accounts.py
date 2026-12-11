@@ -291,6 +291,35 @@ class PostgresLocalAccountRepository(
             purpose=purpose,
         )
 
+    async def create_provider_account(
+        self, *, account_id: str, subject: str, identity_key: str
+    ) -> bool:
+        """Create an account proven by the identity provider, without a password.
+
+        The identity is verified by ``provider``, so the account may sign in at
+        once. The Terms are recorded as accepted: the button that starts the
+        sign-in says that continuing accepts them. It has not applied for Agent
+        use; approving it is the caller's choice. ``False`` if the provider
+        account is linked to an account already.
+        """
+        return await self._create(
+            account_id,
+            [("provider", subject, identity_key, "provider")],
+            password_hash=None,
+            user_name=None,
+            tos_accepted=True,
+            purpose=None,
+        )
+
+    async def find_provider_account(self, identity_key: str) -> AccountRecord | None:
+        """The account linked to an identity provider account, deleted or not, or ``None``."""
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} WHERE v.value_normalized = $1",
+                identity_key,
+            )
+        return record(row) if row is not None else None
+
     async def import_account(
         self,
         *,
@@ -978,11 +1007,6 @@ class PostgresLocalAccountRepository(
                 limit,
             )
         return [(row["account_id"], int(row["generation"])) for row in rows]
-
-    async def termination_open(self, account_id: str) -> bool:
-        """Whether a termination of this account is still waiting for its cleanup."""
-        async with self._pool.acquire() as conn:
-            return await _cleanup_open(conn, account_id)
 
     async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
         """The record's current revision, read by a pass before it starts its cleanup."""

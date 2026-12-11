@@ -27,7 +27,6 @@ from cryptography.x509.oid import NameOID
 from pydantic import ValidationError
 
 from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
     AcquireRequest,
     ExtendRequest,
     NodeRegistration,
@@ -111,13 +110,26 @@ def _profile_list() -> httpx.Response:
     )
 
 
+def _never_reserves(handler):
+    """Fail a test whose adapter calls CloudLab's reservation API at all."""
+
+    def respond(request):
+        if "/resgroups" in request.url.path:
+            raise AssertionError(
+                "the adapter never searches, makes or deletes CloudLab reservations"
+            )
+        return handler(request)
+
+    return respond
+
+
 def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
     resolver.resolve.return_value = TOKEN
     return CloudLabProvider(
         api_url="https://cloudlab-api.example.org/v1",
         resolver=resolver,
-        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(_never_reserves(handler))),
     )
 
 
@@ -217,48 +229,12 @@ async def test_cloudlab_attach_collects_full_node_scope_and_manifest_vm_ssh_port
     connection = receipt.observation.nodes[0].connection
     assert connection.port == 2207
     assert connection.known_hosts_ref == "ssh-1:known_hosts"
-    assert connection.verify_host_key and "verify_host_key" not in connection.model_dump(
-        mode="json"
-    )
     assert (
         receipt.observation.nodes[0].instance_identity
         == EXPERIMENT + ":urn:aggregate:vm1:urn:node:1"
     )
     assert all(request.method == "GET" for request in requests)
     assert TOKEN not in receipt.model_dump_json()
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_explicitly_allows_ssh_without_host_key_verification():
-    def respond(request):
-        if request.url.path.endswith("/manifests"):
-            return httpx.Response(
-                200,
-                json={
-                    "urn:aggregate": '<rspec xmlns="http://www.geni.net/resources/rspec/3"><node client_id="vm1"><services><login authentication="ssh-keys" username="agent" hostname="node.example.org" port="2207"/></services></node></rspec>'
-                },
-            )
-        return httpx.Response(200, json=resource())
-
-    observation = await provider(respond).inspect(
-        ResourceRef(
-            external_id=EXPERIMENT,
-            config={
-                **CONFIG,
-                "ssh_username": "agent",
-                "ssh_credential_ref": "ssh-1",
-                "host_key_source": "known_hosts",
-                "ssh_known_hosts_ref": UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-            },
-        )
-    )
-    connection = observation.nodes[0].connection
-    assert connection.credential_ref == "ssh-1"
-    assert connection.port == 2207
-    assert connection.known_hosts_ref == UNCHECKED_CLOUDLAB_HOST_KEY_REF
-    assert connection.host_key is None
-    assert connection.verify_host_key is False
-    assert "verify_host_key" not in connection.model_dump(mode="json")
 
 
 @pytest.mark.asyncio
@@ -336,16 +312,6 @@ def _provision(name: str | None = None) -> dict[str, object]:
     if name is not None:
         config["name"] = name
     return config
-
-
-def _routes(responses: dict[tuple[str, str], httpx.Response]):
-    def respond(request):
-        key = (request.method, request.url.path)
-        if key not in responses:
-            raise AssertionError(key)
-        return responses[key]
-
-    return respond
 
 
 @pytest.mark.asyncio
@@ -427,276 +393,6 @@ async def test_cloudlab_provision_retains_returned_uuid_and_matches_create_contr
     assert "credential_ref" not in payload and "ssh_credential_ref" not in payload
     assert "sshpubkey" not in payload
     assert requests[0].url.path == "/v1/experiments/"
-
-
-@pytest.mark.parametrize(
-    "updates",
-    [
-        {"node_types": ["r6615", "r6615"]},
-        {"node_types": [f"type-{index}" for index in range(21)]},
-        {"node_types": [""]},
-        {"node_types": ["r6615/c6620"]},
-        {"node_types": [" r6615"]},
-        {"node_types": ["r" * 33]},
-        {"node_type_binding": "hardware.type"},
-        {"node_type_binding": ""},
-    ],
-)
-def test_cloudlab_validates_the_preference_order_and_binding_identifier(updates):
-    with pytest.raises(ValidationError):
-        provider(lambda request: httpx.Response(201)).validate_config(
-            "provision", {**_provision(), **updates}
-        )
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_tries_preferred_types_in_order_and_persists_the_selected_type():
-    requests = []
-
-    def respond(request):
-        requests.append(request)
-        if request.method == "GET":
-            return _profile_list()
-        node_type = json.loads(request.content)["bindings"]["phystype"]
-        return (
-            httpx.Response(201, json={"id": EXPERIMENT})
-            if node_type == "r650"
-            else httpx.Response(429, json={"error": "Not enough free nodes of type r6615"})
-        )
-
-    config = {
-        **_provision(),
-        "node_types": ["r6615", "c6620", "r650"],
-        "bindings": {"cluster": "specified-cluster", "useVMs": False},
-    }
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config=config), intent()
-    )
-    payloads = [json.loads(request.content) for request in requests if request.method == "POST"]
-    assert [payload["bindings"]["phystype"] for payload in payloads] == [
-        "r6615",
-        "c6620",
-        "r650",
-    ]
-    assert len({payload["name"] for payload in payloads}) == 1
-    assert all(payload["bindings"]["cluster"] == "specified-cluster" for payload in payloads)
-    assert all(payload["bindings"]["useVMs"] == "False" for payload in payloads)
-    assert [request.method for request in requests] == ["GET", "POST", "POST", "POST"]
-    assert receipt.outcome == "pending"
-    assert receipt.resource.external_id == EXPERIMENT
-    assert receipt.resource.config["bindings"] == {
-        "cluster": "specified-cluster",
-        "useVMs": False,
-        "phystype": "r650",
-    }
-    assert "phystype" not in config["bindings"]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("binding", ["phystype", "hardware"])
-async def test_cloudlab_explicit_node_type_wins_over_preferences_and_is_not_replaced(binding):
-    attempted = []
-
-    def respond(request):
-        if request.method == "GET":
-            return _profile_list()
-        attempted.append(json.loads(request.content)["bindings"])
-        return httpx.Response(429, json={"error": "Insufficient physical nodes"})
-
-    config = {
-        **_provision(),
-        "node_types": ["r6615", "c6620"],
-        "node_type_binding": binding,
-        "bindings": {binding: "r650"},
-    }
-    with pytest.raises(ProviderError) as caught:
-        await provider(respond).acquire(AcquireRequest(mode="provision", config=config), intent())
-    assert caught.value.code == "capacity_unavailable"
-    assert attempted == [{binding: "r650"}]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("blank", [None, "", "   "])
-async def test_cloudlab_blank_node_type_binding_uses_preferences(blank):
-    attempted = []
-
-    def respond(request):
-        if request.method == "GET":
-            return _profile_list()
-        attempted.append(json.loads(request.content)["bindings"])
-        return httpx.Response(201, json={"id": EXPERIMENT})
-
-    config = {
-        **_provision(),
-        "node_types": ["r6615", "c6620"],
-        "node_type_binding": "hardware",
-        "bindings": {"hardware": blank},
-    }
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config=config), intent()
-    )
-    assert attempted == [{"hardware": "r6615"}]
-    assert receipt.resource.config["bindings"] == {"hardware": "r6615"}
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_exhausted_preferences_remain_retryable_and_restart_at_the_top():
-    attempted = []
-
-    def respond(request):
-        if request.method == "GET":
-            return _profile_list()
-        attempted.append(json.loads(request.content)["bindings"]["phystype"])
-        return httpx.Response(429, json={"error": "Insufficient physical nodes"})
-
-    adapter = provider(respond)
-    request = AcquireRequest(
-        mode="provision", config={**_provision(), "node_types": ["r6615", "c6620"]}
-    )
-    for _ in range(2):
-        with pytest.raises(ProviderError) as caught:
-            await adapter.acquire(request, intent())
-        assert (caught.value.code, caught.value.retryable) == ("capacity_unavailable", True)
-    assert attempted == ["r6615", "c6620", "r6615", "c6620"]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_empty_preferences_preserve_the_profiles_hardware_choice():
-    attempted = []
-
-    def respond(request):
-        if request.method == "GET":
-            return _profile_list()
-        attempted.append(json.loads(request.content)["bindings"])
-        return httpx.Response(201, json={"id": EXPERIMENT})
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config={**_provision(), "node_types": []}), intent()
-    )
-    assert attempted == [{}]
-    assert receipt.resource.config["bindings"] == {}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "diagnostic",
-    [
-        "Insufficient nodes of type r6615",
-        "Not enough available physical nodes to instantiate this experiment",
-        "Not enough free nodes of type r6615",
-        "Insufficient resources at this site",
-        "Resource capacity is exhausted",
-    ],
-)
-async def test_cloudlab_server_capacity_error_does_not_blindly_try_another_node_type(diagnostic):
-    attempted = []
-    requests = []
-
-    def respond(request):
-        requests.append((request.method, request.url.path))
-        if request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        attempted.append(json.loads(request.content)["bindings"]["phystype"])
-        return httpx.Response(500, json={"error": diagnostic})
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config={**_provision(), "node_types": ["r6615", "c6620"]}),
-        intent(),
-    )
-    assert receipt.outcome == "unknown"
-    assert attempted == ["r6615"]
-    assert requests == [("GET", "/v1/profiles/"), ("POST", "/v1/experiments/")]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_capacity_error_does_not_adopt_a_matching_name():
-    requests = []
-
-    def respond(request):
-        requests.append((request.method, request.url.path))
-        if request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        if request.method == "GET":
-            return httpx.Response(
-                200,
-                json={
-                    "experiments": [{"id": EXPERIMENT, "name": "probe-exp", "project": "research"}]
-                },
-            )
-        return httpx.Response(500, json={"error": "Insufficient physical nodes"})
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(
-            mode="provision", config={**_provision("probe-exp"), "node_types": ["r6615", "c6620"]}
-        ),
-        intent(),
-    )
-    assert receipt.outcome == "unknown"
-    assert requests == [("GET", "/v1/profiles/"), ("POST", "/v1/experiments/")]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "failure,code",
-    [
-        (httpx.Response(401), "credential_invalid"),
-        (httpx.Response(403), "permission_denied"),
-        (httpx.Response(400), "request_rejected"),
-        (httpx.Response(429), "rate_limited"),
-        (httpx.Response(429, json={"error": "Request rate limit reached"}), "rate_limited"),
-        (httpx.Response(500, json={"error": "Internal server error"}), None),
-        (httpx.Response(500, json={"error": "Invalid parameter phystype"}), None),
-        (httpx.ConnectTimeout("handshake timed out"), "temporarily_unavailable"),
-        (httpx.ReadTimeout("create timed out"), None),
-        (httpx.Response(201, json={"error": "missing experiment ID"}), None),
-        (httpx.Response(201, text="not JSON"), None),
-    ],
-)
-async def test_cloudlab_never_falls_back_after_a_noncapacity_or_ambiguous_create(failure, code):
-    attempted = []
-
-    def respond(request):
-        if request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        if request.method == "GET":
-            return httpx.Response(200, json={"experiments": []})
-        attempted.append(json.loads(request.content)["bindings"]["phystype"])
-        if isinstance(failure, httpx.RequestError):
-            raise failure
-        return failure
-
-    request = AcquireRequest(
-        mode="provision", config={**_provision(), "node_types": ["r6615", "c6620"]}
-    )
-    if code:
-        with pytest.raises(ProviderError) as caught:
-            await provider(respond).acquire(request, intent())
-        assert caught.value.code == code
-        if code == "rate_limited":
-            assert caught.value.retryable is True
-    else:
-        assert (await provider(respond).acquire(request, intent())).outcome == "unknown"
-    assert attempted == ["r6615"]
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_capacity_error_with_unknown_creation_status_does_not_fall_back():
-    attempted = []
-
-    def respond(request):
-        if request.url.path.endswith("/profiles/"):
-            return _profile_list()
-        if request.method == "GET":
-            return httpx.Response(503)
-        attempted.append(json.loads(request.content)["bindings"]["phystype"])
-        return httpx.Response(500, json={"error": "Insufficient physical nodes"})
-
-    receipt = await provider(respond).acquire(
-        AcquireRequest(mode="provision", config={**_provision(), "node_types": ["r6615", "c6620"]}),
-        intent(),
-    )
-    assert attempted == ["r6615"]
-    assert receipt.outcome == "unknown"
 
 
 @pytest.mark.asyncio
@@ -1341,44 +1037,6 @@ async def test_openssh_uses_pinned_host_keys_and_does_not_place_key_in_arguments
 
 
 @pytest.mark.asyncio
-async def test_openssh_explicitly_unchecked_mode_uses_no_host_key_files(monkeypatch):
-    resolver = AsyncMock()
-    resolver.resolve.return_value = "PRIVATE KEY\n"
-    process = _ssh_process(b"identity")
-    captured = {}
-
-    async def launch(*args, **_kwargs):
-        captured["args"] = args
-        return process
-
-    monkeypatch.setattr("asyncio.create_subprocess_exec", launch)
-    connection = SshConnection(
-        address="node.example.org",
-        username="agent",
-        credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-    )
-    assert await OpenSshTransport(resolver).run(connection, "cat /etc/machine-id") == "identity"
-    resolver.resolve.assert_awaited_once_with("ssh-1")
-    args = captured["args"]
-    assert "StrictHostKeyChecking=no" in args
-    assert "UserKnownHostsFile=/dev/null" in args
-    assert "GlobalKnownHostsFile=/dev/null" in args
-    assert not any(str(argument).startswith("UserKnownHostsFile=/tmp/") for argument in args)
-
-
-def test_unchecked_marker_does_not_override_a_registered_host_key():
-    connection = SshConnection(
-        address="node.example.org",
-        username="agent",
-        credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-        host_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k=",
-    )
-    assert connection.verify_host_key
-
-
-@pytest.mark.asyncio
 async def test_openssh_strict_mode_refuses_missing_host_material_before_launch(monkeypatch):
     resolver = AsyncMock()
     resolver.resolve.return_value = "PRIVATE KEY\n"
@@ -1393,12 +1051,13 @@ async def test_openssh_strict_mode_refuses_missing_host_material_before_launch(m
     launch.assert_not_awaited()
 
 
-def _unchecked_connection() -> SshConnection:
+def _registered_connection() -> SshConnection:
+    """A node that registered its host key: no known-hosts reference to resolve."""
     return SshConnection(
         address="node.example.org",
         username="agent",
         credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
+        host_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k=",
     )
 
 
@@ -1432,7 +1091,7 @@ async def test_openssh_refuses_a_remote_that_keeps_writing_without_waiting_for_e
     started = time.monotonic()
     with pytest.raises(ProviderError) as refused:
         await OpenSshTransport(resolver).run(
-            _unchecked_connection(), "cat /etc/machine-id", timeout=20
+            _registered_connection(), "cat /etc/machine-id", timeout=20
         )
     assert refused.value.code == "invalid_response"
     assert time.monotonic() - started < 15
@@ -1450,7 +1109,7 @@ async def test_openssh_delivers_a_large_stdin_while_reading_the_answer(monkeypat
     )
     archive = b"x" * (8 * 1024 * 1024)
     answer = await OpenSshTransport(resolver).run(
-        _unchecked_connection(), "deploy", stdin=archive, timeout=20
+        _registered_connection(), "deploy", stdin=archive, timeout=20
     )
     assert answer == str(len(archive))
 
@@ -1987,7 +1646,6 @@ async def test_a_registering_node_is_reached_through_its_registered_key_only():
     )
     connection = observation.nodes[0].connection
     assert connection.known_hosts_ref is None and connection.host_key is None
-    assert connection.verify_host_key is True
 
 
 def test_registration_applies_only_to_nodes_this_control_plane_creates():

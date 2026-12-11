@@ -31,8 +31,8 @@ _RETAINED_LOCAL_ENV = (
 )
 
 
-def _local_up(tmp_path: Path, *, check_status: int) -> tuple[subprocess.CompletedProcess, list]:
-    """`dev.sh up --no-build` over a stand-in Compose; the namespace check answers ``check_status``."""
+def _local_up(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list]:
+    """`dev.sh up --no-build` over a stand-in Compose."""
     script = tmp_path / "repo/deploy/local/dev.sh"
     script.parent.mkdir(parents=True)
     shutil.copy2(_LOCAL_DEV_SCRIPT, script)
@@ -41,8 +41,9 @@ def _local_up(tmp_path: Path, *, check_status: int) -> tuple[subprocess.Complete
     fake_bin.mkdir()
     compose_log = tmp_path / "compose.log"
     docker = fake_bin / "docker"
-    # No legacy containers to retire; every other question goes unanswered.
-    docker.write_text('#!/bin/sh\n[ "$1" = ps ] && exit 0\nexit 1\n')
+    # Every question goes unanswered, `docker compose version` included, so the
+    # script runs the stand-in Compose below.
+    docker.write_text("#!/bin/sh\nexit 1\n")
     docker.chmod(0o755)
     compose = fake_bin / "docker-compose"
     compose.write_text(
@@ -50,7 +51,6 @@ def _local_up(tmp_path: Path, *, check_status: int) -> tuple[subprocess.Complete
         'printf "%s\\n" "$*" >>"$COMPOSE_LOG"\n'
         'case "$*" in\n'
         "  *' exec -T postgres pg_isready') exit 0 ;;\n"
-        f"  *' migrate python -m cloud_agent.deployment.identity_namespace --check') exit {check_status} ;;\n"
         # The full stack is where this test stops: nothing after it is asked.
         "  *' up --detach --no-build') exit 23 ;;\n"
         "  *) exit 0 ;;\n"
@@ -71,9 +71,9 @@ def _local_up(tmp_path: Path, *, check_status: int) -> tuple[subprocess.Complete
     return result, compose_log.read_text().splitlines()
 
 
-def test_local_up_checks_the_database_read_only_before_migrating_it(tmp_path: Path) -> None:
-    """The order the production deploy keeps: probe, check, then migrate, then start."""
-    _result, calls = _local_up(tmp_path, check_status=0)
+def test_local_up_probes_the_database_before_migrating_it(tmp_path: Path) -> None:
+    """The order the production deploy keeps: probe, migrate, then start."""
+    _result, calls = _local_up(tmp_path)
 
     def first(fragment: str) -> int:
         return next(index for index, call in enumerate(calls) if call.endswith(fragment))
@@ -81,22 +81,9 @@ def test_local_up_checks_the_database_read_only_before_migrating_it(tmp_path: Pa
     probe = next(
         index for index, call in enumerate(calls) if " run --rm --no-deps migrate python -c" in call
     )
-    check = first(
-        " run --rm --no-deps migrate python -m cloud_agent.deployment.identity_namespace --check"
-    )
     migrate = first(" run --rm --no-deps migrate")
-    assert probe < check < migrate
+    assert probe < migrate
     assert any(call.endswith(" up --detach --no-build") for call in calls[migrate:])
-
-
-def test_a_refused_namespace_check_migrates_and_starts_nothing(tmp_path: Path) -> None:
-    """A Gateway-era database is left as it was: no migration, no full stack."""
-    result, calls = _local_up(tmp_path, check_status=1)
-
-    assert result.returncode != 0
-    assert any(call.endswith("identity_namespace --check") for call in calls)
-    assert not any(call.endswith(" run --rm --no-deps migrate") for call in calls)
-    assert not any(" up --detach --no-build" in call for call in calls)
 
 
 def _local_config(script: Path, fake_bin: Path) -> subprocess.CompletedProcess:
@@ -166,42 +153,15 @@ def test_a_fresh_local_env_is_private_with_its_own_account_and_settings_keys(
     assert all(first[name] != second[name] for name in _SECRET_NAMES)
 
 
-def test_an_upgraded_local_env_gains_its_account_keys_and_keeps_every_other(
-    tmp_path: Path,
-) -> None:
+def test_an_existing_local_env_is_used_as_it_is(tmp_path: Path) -> None:
+    """Credentials are written once: a later run neither rotates nor adds to them."""
     script, fake_bin = _local_checkout(tmp_path)
-    dotenv = script.parent / ".env.local"
-    dotenv.write_text(_RETAINED_LOCAL_ENV)
-    dotenv.chmod(0o600)
-    before = _env_values(dotenv)
-
-    result = _local_config(script, fake_bin)
-
-    assert result.returncode == 0, result.stderr
-    after = _env_values(dotenv)
-    assert {name: after[name] for name in before} == before
-    session, settings = after["AGENT_LOCAL_SESSION_SECRET"], after["AGENT_SETTINGS_ENCRYPTION_KEY"]
-    assert re.fullmatch(r"[0-9a-f]{64}", session) and re.fullmatch(r"[0-9a-f]{64}", settings)
-    assert session != settings
-    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o600
-    # Run again: what was generated is kept, never rotated.
     assert _local_config(script, fake_bin).returncode == 0
-    assert _env_values(dotenv) == after
-
-
-def test_an_upgraded_local_env_on_the_legacy_settings_root_gets_no_settings_key(
-    tmp_path: Path,
-) -> None:
-    """Its settings were saved under AGENT_SESSION_SECRET; a new key would orphan them."""
-    script, fake_bin = _local_checkout(tmp_path)
     dotenv = script.parent / ".env.local"
-    dotenv.write_text(_RETAINED_LOCAL_ENV + "AGENT_SESSION_SECRET=legacy-local-settings-root\n")
-    dotenv.chmod(0o600)
+    generated = dotenv.read_text()
 
     result = _local_config(script, fake_bin)
 
     assert result.returncode == 0, result.stderr
-    after = _env_values(dotenv)
-    assert "AGENT_SETTINGS_ENCRYPTION_KEY" not in after
-    assert after["AGENT_SESSION_SECRET"] == "legacy-local-settings-root"
-    assert re.fullmatch(r"[0-9a-f]{64}", after["AGENT_LOCAL_SESSION_SECRET"])
+    assert dotenv.read_text() == generated
+    assert stat.S_IMODE(dotenv.stat().st_mode) == 0o600

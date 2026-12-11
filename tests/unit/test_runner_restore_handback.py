@@ -15,6 +15,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 _RESTORE = {
     "checkpoint_id": "c" * 32,
@@ -38,7 +39,7 @@ def _restoring_turn(
     manager = Mock()
     manager.backend = backend
     monkeypatch.setattr(group_reservation, "ChatSandboxManager", lambda _backend: manager)
-    control = Mock(spec=control_plane_client.ControlPlane)
+    control = Mock(spec=control_plane_client.ControlPlane, redactor=SecretRedactor({}))
     control.reserve_chat_sandbox.side_effect = lambda seed: {
         **seed,
         "thread_id": _JOB.thread_id,

@@ -56,6 +56,10 @@ which is built from :func:`hot_residency_sql` too). The split is deliberate:
 works" are different refusals, and the second statement is the one the
 relay re-reads after an asynchronous wait.
 
+Establishing a residency reads :data:`LIVE_ATTEMPT` too
+(``ESTABLISH_RESIDENCY_MEMBERS_SQL``): a residency is what the relays then
+serve, so a turn they refuse cannot open one and be handed its key.
+
 Every fragment binds the aliases its docstring names; the caller supplies
 them. Placeholders are passed in as trusted SQL expressions, never values.
 """

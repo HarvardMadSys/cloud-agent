@@ -5,12 +5,26 @@ import toast from 'react-hot-toast';
 import { forkAgentJob, getAgentJob, getAgentJobThread, type AgentJobApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { APIError } from '@/lib/utils/errors';
+import { APIError, ownWords } from '@/lib/utils/errors';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { useT } from '@/components/providers/LocaleProvider';
 import { hasLostContext, isBusyJob, latestJob } from '../conversationJob';
 import { sideChatKeys } from './sideChatStorage';
 import { sideChatAnchor, type SideChatTab } from '../workspace/useWorkspaceTabs';
 import type { AgentJob } from '../types';
+
+/**
+ * What a failed side chat step says: its error's own words, or else `fallback`,
+ * which the side chat's alert translates. An error with no words of its own
+ * (`ownWords`) says `fallback` too, as `failure()` does: an empty message would
+ * show no alert.
+ */
+export function sideChatFailure(
+  cause: unknown,
+  fallback: Extract<TranslationKey, `sideChat.${string}`>,
+): string {
+  return ownWords(cause) ?? fallback;
+}
 
 /** What a side chat reads from the conversation it was opened beside. */
 export type SideChatSource = Pick<
@@ -18,7 +32,7 @@ export type SideChatSource = Pick<
   'id' | 'threadId' | 'sandboxId' | 'workspaceShared' | 'archivedAt'
 >;
 
-export interface SideChatSession {
+interface SideChatSession {
   anchorJobId: string;
   sandboxId: string;
   operation: { id: string; state: 'new' | 'unknown' | 'busy' | 'failed' };
@@ -59,14 +73,13 @@ function read(key: string): SideChatSession | null {
 function save(key: string, session: SideChatSession) {
   localStorage.setItem(key, JSON.stringify(session));
 }
-export function childSession(
+function childSession(
   source: Pick<AgentJob, 'threadId' | 'sandboxId'>,
   session: SideChatSession,
   child: AgentJobApi,
 ): SideChatSession | null {
   if (
     !child.id ||
-    !child.thread_id ||
     child.thread_id === source.threadId ||
     (session.threadId && session.threadId !== child.thread_id) ||
     child.sandbox_id !== session.sandboxId ||
@@ -81,16 +94,12 @@ export function useSideChatSession(
   source: SideChatSource,
   userId: string | undefined,
   active: boolean,
-  sourceJobs: AgentJobApi[] = [],
-  tab?: SideChatTab,
+  sourceJobs: AgentJobApi[],
+  tab: SideChatTab,
 ) {
   const t = useT();
-  const keys = userId ? sideChatKeys(userId, source.threadId ?? source.id, tab?.id) : null;
+  const keys = userId ? sideChatKeys(userId, source.threadId, tab.id) : null;
   const key = keys?.session ?? '';
-  const legacyKey =
-    userId && (!tab || tab.id === 'side-chat')
-      ? `agent-side-chat:${userId}:${source.threadId ?? source.id}`
-      : '';
   const [session, setSession] = useState<SideChatSession | null>(null);
   const [status, setStatus] = useState<Status>('preparing');
   const [error, setError] = useState<string | null>(null);
@@ -98,6 +107,12 @@ export function useSideChatSession(
   const [revision, setRevision] = useState(0);
   const sourceRef = useRef({ source, sourceJobs, tab });
   sourceRef.current = { source, sourceJobs, tab };
+  // The effect below needs `t` only to word the toast. Depending on it ran the
+  // whole opening again on a change of language: a second read, the side chat
+  // shown as preparing, an error on screen cleared and a wait for a busy turn
+  // started over. Read through a ref, the toast is in the language on screen.
+  const tRef = useRef(t);
+  tRef.current = t;
   const retry = useCallback(() => setRevision((n) => n + 1), []);
 
   useEffect(() => {
@@ -121,7 +136,7 @@ export function useSideChatSession(
         const result = await navigator.locks.request(key, async () => {
           if (!canStart()) return null;
           async function startReview(child: SideChatSession) {
-            if (!snapshot.tab?.reviewPrompt || child.reviewSent || !canStart()) return child;
+            if (!snapshot.tab.reviewPrompt || child.reviewSent || !canStart()) return child;
             if (!child.threadId) throw new Error('sideChat.invalidChild');
             // The fork's durable operation owns this send too. A lost response
             // or receipt write must replay the same message, even after reload.
@@ -139,28 +154,6 @@ export function useSideChatSession(
             return next;
           }
           let saved = read(key);
-          if (!saved && legacyKey && sessionStorage.getItem(legacyKey)) {
-            // Preserve receipts and unknown operation IDs from the first UI
-            // version; a namespace change must never create another child.
-            try {
-              const legacy = JSON.parse(sessionStorage.getItem(legacyKey)!);
-              const pending = sessionStorage.getItem(
-                `agent-native-fork-request-${legacyKey}:${legacy.anchorJobId}`,
-              );
-              if (legacy.requestSent && !legacy.jobId && !pending) throw new Error();
-              save(key, {
-                ...legacy,
-                operation: {
-                  id: pending ?? crypto.randomUUID(),
-                  state: pending ? 'unknown' : 'new',
-                },
-              });
-              saved = read(key);
-              sessionStorage.removeItem(legacyKey);
-            } catch {
-              throw new Error('sideChat.invalidRecord');
-            }
-          }
           if (!saved) {
             const { source, sourceJobs } = snapshot;
             if (
@@ -170,7 +163,7 @@ export function useSideChatSession(
               source.archivedAt
             )
               throw new Error('sideChat.unavailable');
-            const anchor = snapshot.tab?.anchor ?? sideChatAnchor(source, sourceJobs);
+            const anchor = snapshot.tab.anchor ?? sideChatAnchor(source, sourceJobs);
             saved = {
               anchorJobId: anchor.jobId,
               sandboxId: anchor.sandboxId,
@@ -224,13 +217,12 @@ export function useSideChatSession(
             const child = await forkAgentJob(saved.anchorJobId, { requestId: saved.operation.id });
             // Persist the receipt before validating it. Neither a validation
             // error nor a reload can turn this committed operation into a fork.
-            if (child.id && child.thread_id)
-              saved = { ...saved, jobId: child.id, threadId: child.thread_id };
+            if (child.id) saved = { ...saved, jobId: child.id, threadId: child.thread_id };
             save(key, saved);
             const validated = childSession(snapshot.source, saved, child);
             if (!validated) throw new Error('sideChat.invalidChild');
             announceAgentSessionsChanged({ threadIds: [child.thread_id!] });
-            if (canStart()) toast.success(t('sideChat.created'));
+            if (canStart()) toast.success(tRef.current('sideChat.created'));
             return startReview(validated);
           } catch (cause) {
             if (
@@ -257,7 +249,7 @@ export function useSideChatSession(
         }
       } catch (cause) {
         if (disposed) return;
-        const message = cause instanceof Error ? cause.message : 'sideChat.openFailed';
+        const message = sideChatFailure(cause, 'sideChat.openFailed');
         setStatus('error');
         setError(message);
         setRecoverable(
@@ -305,7 +297,7 @@ export function useSideChatSession(
       window.removeEventListener('storage', storage);
       unsubscribe();
     };
-  }, [active, key, legacyKey, revision, t]);
+  }, [active, key, revision]);
 
   const advance = useCallback(
     (job: AgentJobApi): boolean => {
@@ -322,10 +314,9 @@ export function useSideChatSession(
     if (!key || !navigator.locks) return;
     await navigator.locks.request(key, () => {
       localStorage.removeItem(key);
-      sessionStorage.removeItem(legacyKey);
     });
     setSession(null);
     retry();
-  }, [key, legacyKey, retry]);
+  }, [key, retry]);
   return { session, status, error, recoverable, retry, restart, advance };
 }

@@ -216,8 +216,8 @@ def _check_sandbox(spec: LaunchSpec, argv: tuple[str, ...]) -> InstallStep:
 
     It runs next to repository code, behind the sandbox's MCP gateway, which
     starts only a package runner with one exactly pinned package. So: ``npx``
-    or ``uvx`` by name, an exact version, and no mounts or working directory (it
-    already has the workspace). It may use credentials, as the agent's own
+    or ``uvx`` by name, an exact version, and no working directory (it already
+    has the workspace). It may use credentials, as the agent's own
     commands use the owner's environment: ``secret://NAME`` values sealed with
     the connection, and ``${NAME}`` filled from the chat's environment.
     """
@@ -225,8 +225,8 @@ def _check_sandbox(spec: LaunchSpec, argv: tuple[str, ...]) -> InstallStep:
         raise LaunchPlanError(
             f"a sandbox server starts with npx or uvx and one pinned package, not {spec.command!r}"
         )
-    if spec.mounts or spec.cwd:
-        raise LaunchPlanError("a sandbox server runs in the workspace; it takes no mounts or cwd")
+    if spec.cwd:
+        raise LaunchPlanError("a sandbox server runs in the workspace; it takes no cwd")
     install = _install_for(spec, argv)
     if install is None:  # pragma: no cover - npx and uvx are package runners
         raise LaunchPlanError("a sandbox server needs a package to run")

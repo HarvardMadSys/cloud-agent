@@ -24,8 +24,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
-from tests.unit.test_agent_sandbox_manager import _app, _SharedSupervisor
 
 from cloud_agent_host.drivers import (
     TURN_COMPLETED,
@@ -97,6 +97,10 @@ class _ResidentProcess:
 
     def stderr_text(self) -> str:
         return ""
+
+    def request_prefixes(self) -> list[dict]:
+        """No request meter runs beside this stand-in."""
+        return []
 
 
 @pytest.fixture
@@ -416,6 +420,35 @@ def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(residen
     assert _settled(_turn(resident, "next")).final_output == "next answer"
 
 
+@pytest.mark.parametrize(
+    ("status", "reason"), [("failed", "unfinished_at_resume"), ("stopped", "worker_restart")]
+)
+def test_a_task_a_resumed_process_closed_opens_no_turn(resident, status, reason):
+    """Claude Code starts no turn for a task its resumed process closed.
+
+    The pinned 2.1.337 marks such a notification with a ``reason``; one found
+    unfinished in the transcript may be ``failed``, which the turn would
+    otherwise wait on.
+    """
+    process = resident.process
+    closed = {**_finished("agent-1", status), "reason": reason}
+    if reason == "unfinished_at_resume":
+        closed["task_type"] = "local_agent"
+    process.emit(
+        _INIT,
+        _running(("agent-1", "local_agent")),
+        _running(),
+        closed,
+        _say("picked up where it stopped"),
+        _RESULT,
+    )
+
+    result = _settled(_turn(resident, "go on"))
+
+    assert result.status == "completed"
+    assert result.final_output == "picked up where it stopped"
+
+
 def test_cancelling_a_turn_waiting_for_a_notification_turn_still_cancels(resident):
     process = resident.process
     process.emit(
@@ -571,17 +604,17 @@ def test_each_line_is_parsed_and_matched_once(resident, monkeypatch):
     """Settling on a line and turning it into events read it once between them."""
     parsed: list[str] = []
     matched: list[str] = []
-    real_loads, real_notified = claude_background.json.loads, claude_background.notified_tasks
+    real_parse, real_notified = claude_background.parsed_cli_line, claude_background.notified_tasks
 
-    def loads(line):
+    def parse(line):
         parsed.append(line)
-        return real_loads(line)
+        return real_parse(line)
 
     def notified(record, text, known):
         matched.append(text)
         return real_notified(record, text, known)
 
-    monkeypatch.setattr(claude_background, "json", SimpleNamespace(loads=loads))
+    monkeypatch.setattr(claude_background, "parsed_cli_line", parse)
     monkeypatch.setattr(claude_background, "notified_tasks", notified)
     feed = [
         _INIT,
@@ -649,7 +682,7 @@ def test_a_notice_naming_no_task_still_lets_the_turn_end(resident, read_first):
     assert _settled(_turn(resident, "run the tests")).final_output == "the tests passed"
 
 
-class _ResidentSupervisor(_SharedSupervisor):
+class _ResidentSupervisor(SharedSupervisor):
     """The sandbox manager's supervisor, reduced to one member's resident session."""
 
     def __init__(self, session: ClaudeCodeLiveSession) -> None:
@@ -702,7 +735,7 @@ def test_a_completed_resident_turn_finishes_the_platform_attempt(resident, monke
     client = SandboxManagerClient("http://sandbox-manager", "sandbox-manager-secret")
     client._client.close()
     client._client = TestClient(
-        _app(owner),
+        manager_app(owner),
         base_url="http://sandbox-manager",
         headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
     )

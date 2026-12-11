@@ -14,11 +14,29 @@ import {
   type MailEntry,
   type MailRecipient,
 } from '@/lib/api/accountAdmin';
-import type { Translator } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
+import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
+
+/** What each status of a message is called. */
+const MAIL_STATUSES = [
+  { value: 'scheduled', label: 'adminAccounts.mail.status.scheduled' },
+  { value: 'sending', label: 'adminAccounts.mail.status.sending' },
+  { value: 'sent', label: 'adminAccounts.mail.status.sent' },
+  { value: 'failed', label: 'adminAccounts.mail.status.failed' },
+  { value: 'cancelled', label: 'adminAccounts.mail.status.cancelled' },
+] as const satisfies readonly { value: MailEntry['status']; label: TranslationKey }[];
+
+/** What each status of one recipient of a message is called. */
+const RECIPIENT_STATUSES = [
+  { value: 'pending', label: 'adminAccounts.mail.recipient.pending' },
+  { value: 'sent', label: 'adminAccounts.mail.recipient.sent' },
+  { value: 'failed', label: 'adminAccounts.mail.recipient.failed' },
+  { value: 'skipped', label: 'adminAccounts.mail.recipient.skipped' },
+] as const satisfies readonly { value: MailRecipient['status']; label: TranslationKey }[];
 
 function Pager({
   offset,
@@ -86,7 +104,7 @@ function Recipients({ id }: { id: string }) {
       <ul className="space-y-1 text-xs">
         {rows.map((row) => (
           <li key={row.account_id} className="break-all">
-            {row.email} · {row.status}
+            {row.email} · {stateLabel(RECIPIENT_STATUSES, row.status, t)}
             {row.error ? ` (${row.error})` : ''}
           </li>
         ))}
@@ -96,7 +114,19 @@ function Recipients({ id }: { id: string }) {
   );
 }
 
-function entryTime(entry: MailEntry, t: Translator): string {
+/**
+ * A message as the list shows it: its status in words. The status's code, which
+ * decides what can still be done with the message, is kept as `statusCode`.
+ */
+function listed(entry: MailEntry, t: Translator) {
+  return {
+    ...entry,
+    statusCode: entry.status,
+    status: stateLabel(MAIL_STATUSES, entry.status, t),
+  };
+}
+
+function entryTime(entry: Pick<MailEntry, 'created_at' | 'scheduled_at'>, t: Translator): string {
   if (!entry.scheduled_at) return new Date(entry.created_at).toLocaleString();
   return t('adminAccounts.mail.for', { when: new Date(entry.scheduled_at).toLocaleString() });
 }
@@ -122,6 +152,7 @@ function MailList({ reload }: { reload: number }) {
   useEffect(() => {
     void load();
   }, [load, reload, tick]);
+  const shown = entries?.map((entry) => listed(entry, t));
   return (
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <div className="flex items-center justify-between">
@@ -135,16 +166,21 @@ function MailList({ reload }: { reload: number }) {
         <p className="text-sm text-muted">{t('adminAccounts.mail.none')}</p>
       )}
       <ul className="space-y-2">
-        {entries?.map((entry) => (
+        {shown?.map((entry) => (
           <li key={entry.id} className="rounded-lg border border-border p-3 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="break-all font-medium">{entry.subject}</span>
               <span className="text-xs text-muted">
-                {t('adminAccounts.mail.entry', {
-                  status: entry.status,
-                  count: entry.recipient_count,
-                  when: entryTime(entry, t),
-                })}
+                {t(
+                  entry.recipient_count === 1
+                    ? 'adminAccounts.mail.entryOne'
+                    : 'adminAccounts.mail.entry',
+                  {
+                    status: entry.status,
+                    count: entry.recipient_count,
+                    when: entryTime(entry, t),
+                  },
+                )}
               </span>
             </div>
             <div className="mt-2 flex gap-2">
@@ -156,7 +192,7 @@ function MailList({ reload }: { reload: number }) {
                   ? t('adminAccounts.mail.hideRecipients')
                   : t('adminAccounts.mail.showRecipients')}
               </button>
-              {entry.status === 'scheduled' && cancelling !== entry.id && (
+              {entry.statusCode === 'scheduled' && cancelling !== entry.id && (
                 <button
                   className="ui-button ui-button-ghost"
                   onClick={() => setCancelling(entry.id)}
@@ -168,7 +204,12 @@ function MailList({ reload }: { reload: number }) {
             {cancelling === entry.id && (
               <div className="mt-2 flex flex-wrap items-center gap-2" role="alertdialog">
                 <span className="text-sm">
-                  {t('adminAccounts.mail.cancelConfirm', { count: entry.recipient_count })}
+                  {t(
+                    entry.recipient_count === 1
+                      ? 'adminAccounts.mail.cancelConfirmOne'
+                      : 'adminAccounts.mail.cancelConfirm',
+                    { count: entry.recipient_count },
+                  )}
                 </span>
                 <button
                   className="ui-button ui-button-danger"

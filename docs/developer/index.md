@@ -2,18 +2,19 @@
 
 Cloud Agent runs coding agents against a user's repository inside retained
 sandbox containers. Users work from a web interface, while enrolled hosts run
-Claude Code, Codex, pi, OpenCode, or Kilo. The control plane coordinates jobs
-and sessions, and relays the agents' own pushes and pull requests to GitHub.
-Accounts are its own: people sign up, apply through a waiting list and are
-approved by an administrator. Every task runs on a model connection its owner
-adds with their own provider key, such as a FreeInference key.
+Claude Code, Codex, pi, OpenCode, Kilo, Grok Build, Muse Code, or Antigravity.
+The control plane coordinates jobs and sessions, and relays the agents' own
+pushes and pull requests to GitHub. Accounts are its own: people sign up,
+apply through a waiting list and are approved by an administrator. A task runs
+on a model connection, one its owner adds with their own provider key or one
+the deployment provides through its control-plane model relay, or, where the
+deployment allows it, on its owner's own subscription with the agent's vendor.
 
-This is the documentation for the software itself: running it locally,
-operating a deployment, understanding how it works, and contributing to it. The
-source is at
-[github.com/HarvardMadSys/hybridInference-cloud-agent](https://github.com/HarvardMadSys/hybridInference-cloud-agent),
+This site documents the software: running it locally, operating a
+deployment, how it works, and contributing. The source is at
+[github.com/HarvardMadSys/cloud-agent](https://github.com/HarvardMadSys/cloud-agent),
 under the MIT license; bugs and questions go to its
-[issue tracker](https://github.com/HarvardMadSys/hybridInference-cloud-agent/issues).
+[issue tracker](https://github.com/HarvardMadSys/cloud-agent/issues).
 
 ## Where to start
 
@@ -22,23 +23,31 @@ under the MIT license; bugs and questions go to its
 | Run the browser, API, hosts, and sandboxes on one machine | [Local Docker stack](local-stack.md) |
 | Set up a checkout, find the code that owns a change, and run checks | [Developer guide](development.md) |
 | Find the module that owns a responsibility and follow its dependencies | [Code structure](code-structure.md) |
-| Change the owner web app, and see the rules and APIs behind each feature | [The owner web app](web-app.md) |
+| Find the table that holds a piece of state, and see what the database enforces by itself | [Database schema](database-schema.md) |
+| See the API this service serves, as its committed contract | [Changing an API](development.md#changing-an-api) |
 | Send a change | [Contributing](contributing.md) |
 | Translate a page, or update a translation after an English edit | [Translating the docs](translations.md) |
+| Change the owner web app, and see the rules and APIs behind each feature | [The owner web app](web-app.md) |
+| Set up sign-up and the waiting list, and see how a request is admitted | [Accounts and the waiting list](local-accounts.md) |
+| See how sandbox groups and Fork work, what each context status means, and why an answer can seem to forget earlier turns | [Native conversation recall](context-recall.md) |
+| Report a vulnerability, or see what a deployment must not assume | [Security](security.md) |
 | Configure credentials, enroll hosts, qualify Kata, deploy, and migrate | [Operations runbook](operations.md) |
-| Upgrade an existing deployment and see what each migration changes | [Upgrade notes](upgrade-notes.md) |
+| Add SSH or CloudLab servers, manage their leases, and choose where new sandboxes run | [Compute resources](operations-compute.md) |
 | Look up a configuration name, default, or owning component | [Configuration reference](configuration.md) |
 | Build release artifacts and deploy them in the required order | [Releases](releases.md) |
-| Understand the sandbox trust model before deploying | [Security](security.md) |
-| See the API this service serves, as its committed contract | [API contract](api-contracts.md) |
+| Upgrade an existing deployment | [Upgrade notes](upgrade-notes.md) |
+| Roll out without interrupting work, and catch a failed deployment or a stuck queue | [Deployment reliability](deployment-reliability.md) |
+| Check a staging deployment end to end, from sign-up to a pull request | [Staging smoke test](smoke.md) |
+| Diagnose a runner lease failure, and decide whether the chat can continue | [Runner lease failures](runner-lease-troubleshooting.md) |
+| Back up a deployment, restore it, or recover a previous release | [Backup and recovery](disaster-recovery.md) |
 
 ## Scope of this site
 
 These pages document the software, not any one installation of it. How end
 users work with a particular deployment, which agents and models it offers,
-and how to get an account there are the operator's to publish. Dated designs,
-plans, and acceptance records stay in the repository as engineering history and
-are linked from here where they explain a decision.
+and how to get an account there are the operator's to publish. Design records
+in the repository are linked from these pages where they explain the current
+design.
 
 ```{toctree}
 :caption: Getting started
@@ -47,6 +56,7 @@ are linked from here where they explain a decision.
 local-stack
 development
 code-structure
+database-schema
 contributing
 translations
 ```
@@ -55,12 +65,10 @@ translations
 :caption: Concepts
 :maxdepth: 2
 
-context-recall
-agent-access-policy
-local-accounts
-api-contracts
-security
 web-app
+local-accounts
+context-recall
+security
 ```
 
 ```{toctree}
@@ -68,14 +76,18 @@ web-app
 :maxdepth: 2
 
 operations
-upgrade-notes
-configuration
 operations-compute
+configuration
 releases
+upgrade-notes
 deployment-reliability
-disaster-recovery
-runtime-settings
-host-execution-limits
-runner-lease-troubleshooting
 smoke
+```
+
+```{toctree}
+:caption: Troubleshooting and recovery
+:maxdepth: 2
+
+runner-lease-troubleshooting
+disaster-recovery
 ```

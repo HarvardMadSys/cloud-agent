@@ -81,14 +81,18 @@ REASON_NOT_DECLARED = "not_declared"
 REASON_AGENT_CANNOT_EXPRESS = "agent_cannot_express"
 REASON_CONFLICTING = "conflicting_declarations"
 
+#: Not a listing: on an owner's own subscription, the agent's vendor documents
+#: the levels a model takes on its sign-in (``domain.subscriptions``).
+SOURCE_SUBSCRIPTION_VENDOR = "subscription_vendor"
+
 #: The levels the Anthropic Models API describes, in its own words.
 ANTHROPIC_LEVELS = ("low", "medium", "high", "xhigh", "max")
 #: What ``supported_efforts: null`` stands for: every value the OpenAI-shaped
 #: parameter takes, as OpenRouter documents it.
 OPENAI_LISTING_ALL_LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 #: Which listing describes which API.
-_ANTHROPIC_PROTOCOLS = (ANTHROPIC_MESSAGES,)
-_OPENAI_PROTOCOLS = (CHAT_COMPLETIONS, RESPONSES)
+ANTHROPIC_LISTING_PROTOCOLS = (ANTHROPIC_MESSAGES,)
+OPENAI_LISTING_PROTOCOLS = (CHAT_COMPLETIONS, RESPONSES)
 #: The one API an ``effort.supported_levels`` declaration describes.
 _EFFORT_LEVELS_PROTOCOLS = (CHAT_COMPLETIONS,)
 #: A level is a short lower-case word; anything else in a listing is ignored.
@@ -218,6 +222,10 @@ class ListingRead:
 
     body: object = None
     failure: str = ""
+    #: The HTTP status of the answer it failed on, ``None`` when it was read or got
+    #: no answer. A 200 it could not use (too large, or not a model list) fails
+    #: with 200.
+    status: int | None = None
 
 
 def _from_listing(
@@ -244,9 +252,9 @@ def effort_facts(
         messages = _from_listing(anthropic, model, SOURCE_ANTHROPIC, anthropic_effort)
         listed = _from_listing(openai, model, SOURCE_OPENAI_LISTING, listing_effort)
         chat = _from_listing(openai, model, SOURCE_OPENAI_LISTING, _chat_effort)
-        for protocol in _ANTHROPIC_PROTOCOLS:
+        for protocol in ANTHROPIC_LISTING_PROTOCOLS:
             per_protocol[protocol] = messages
-        for protocol in _OPENAI_PROTOCOLS:
+        for protocol in OPENAI_LISTING_PROTOCOLS:
             per_protocol[protocol] = dict(chat if protocol in _EFFORT_LEVELS_PROTOCOLS else listed)
         facts[model] = per_protocol
     return facts
@@ -322,11 +330,13 @@ def facts_view(entry: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
 
 __all__ = [
     "ANTHROPIC_LEVELS",
+    "ANTHROPIC_LISTING_PROTOCOLS",
     "EFFORT_STATUSES",
     "EFFORT_SUPPORTED",
     "EFFORT_UNKNOWN",
     "EFFORT_UNSUPPORTED",
     "OPENAI_LISTING_ALL_LEVELS",
+    "OPENAI_LISTING_PROTOCOLS",
     "REASON_AGENT_CANNOT_EXPRESS",
     "REASON_CONFLICTING",
     "REASON_LISTING_UNAVAILABLE",

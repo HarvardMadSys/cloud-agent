@@ -5,7 +5,8 @@ import type { ITheme, Terminal } from '@xterm/xterm';
 
 import { loadTerminalRuntime } from './terminalRuntime';
 
-import { useTheme } from '@/components/providers';
+import { useT, useTheme } from '@/components/providers';
+import { failure, say, type Translator } from '@/lib/i18n/translate';
 import type { ResolvedTheme } from '@/lib/theme';
 import {
   resizeAgentTerminal,
@@ -114,8 +115,13 @@ function focusIsFree(pane: HTMLElement | null): boolean {
   );
 }
 
-function terminalLabel(terminal: AgentTerminalApi, sessions: AgentTerminalApi[]): string {
-  return `Terminal ${sessions.findIndex((candidate) => candidate.id === terminal.id) + 1}`;
+function terminalLabel(
+  terminal: AgentTerminalApi,
+  sessions: AgentTerminalApi[],
+  t: Translator,
+): string {
+  const number = sessions.findIndex((candidate) => candidate.id === terminal.id) + 1;
+  return t('terminal.label', { number });
 }
 
 function NewIcon() {
@@ -190,6 +196,7 @@ export function TerminalPane({
   onKill,
   onExit,
 }: TerminalPaneProps) {
+  const t = useT();
   const paneRef = useRef<HTMLElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -208,12 +215,11 @@ export function TerminalPane({
   autoFocusRef.current = autoFocus;
   const inputLimitRef = useRef(maxInputBytes);
   inputLimitRef.current = maxInputBytes;
+  // What the terminal writes itself, in the reader's language as it is then.
+  const tRef = useRef(t);
+  tRef.current = t;
   // Set once the shell has exited or its stream is gone for good.
   const endedRef = useRef(terminal.state !== 'running');
-  // How much output the listing reported: where the history ends, for a
-  // sandbox manager too old to say so when the stream attaches.
-  const listedSeqRef = useRef(terminal.last_seq);
-  listedSeqRef.current = terminal.last_seq;
   const resizeRef = useRef<(() => void) | null>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -280,13 +286,13 @@ export function TerminalPane({
     // sent as one request.
     let pendingInput: Array<{ binary: boolean; data: string }> = [];
     let flushingInput = false;
-    // Output up to `replayThrough` predates this screen: the first attach
-    // names it, and without one the listing's count stands. While xterm is
-    // still parsing it, a reply xterm sends answers a query in that history —
-    // for a program long past waiting, or gone. A reconnect's backlog is not
-    // history: it arrived late, but for this screen, so its queries are
-    // answered as over any slow link.
-    let replayThrough = listedSeqRef.current;
+    // Output up to `replayThrough` predates this screen: the first attach,
+    // which opens every stream, names it. While xterm is still parsing it, a
+    // reply xterm sends answers a query in that history — for a program long
+    // past waiting, or gone. A reconnect's backlog is not history: it arrived
+    // late, but for this screen, so its queries are answered as over any slow
+    // link.
+    let replayThrough = 0;
     let attached = false;
     let replayWrites = 0;
     let lastSize: string | null = null;
@@ -374,8 +380,7 @@ export function TerminalPane({
           } catch (cause: unknown) {
             pendingInput = [];
             if (!disposed) {
-              const message =
-                cause instanceof Error ? cause.message : 'Could not send terminal input';
+              const message = say(tRef.current, failure(cause, 'terminal.inputFailed'));
               xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
             }
           } finally {
@@ -434,15 +439,13 @@ export function TerminalPane({
           },
           onReset: (event) => {
             if (disposed) return;
-            write('\x1bc\x1b[90m[Earlier output truncated]\x1b[0m\r\n', event.seq);
+            write(`\x1bc\x1b[90m${tRef.current('terminal.truncated')}\x1b[0m\r\n`, event.seq);
           },
           onExit: (event) => {
             if (disposed) return;
             end();
-            write(
-              `\r\n\x1b[90m[process exited with code ${event.exit_code}]\x1b[0m\r\n`,
-              event.seq,
-            );
+            const exited = tRef.current('terminal.processExited', { code: event.exit_code });
+            write(`\r\n\x1b[90m${exited}\x1b[0m\r\n`, event.seq);
             onExitRef.current?.(terminalId, event.exit_code);
           },
         }).catch((cause: unknown) => {
@@ -450,14 +453,14 @@ export function TerminalPane({
           // The stream will not come back (the terminal is gone), so neither
           // will any reply to input.
           end();
-          const message = cause instanceof Error ? cause.message : 'Terminal stream disconnected';
+          const message = say(tRef.current, failure(cause, 'terminal.streamLost'));
           xterm.writeln(`\r\n\x1b[31m${message}\x1b[0m`);
         });
       })
-      .catch((cause: unknown) => {
-        if (!disposed) {
-          mount.textContent = cause instanceof Error ? cause.message : 'Could not load terminal';
-        }
+      .catch(() => {
+        // The terminal's own code did not load or start. The browser's words
+        // for that name a script file, nothing the reader can act on.
+        if (!disposed) mount.textContent = tRef.current('terminal.runtimeFailed');
       });
 
     return () => {
@@ -474,12 +477,12 @@ export function TerminalPane({
     };
   }, [terminal.id]);
 
-  const selectedLabel = terminalLabel(terminal, sessions);
+  const selectedLabel = terminalLabel(terminal, sessions, t);
 
   return (
     <section
       ref={paneRef}
-      aria-label={`${selectedLabel} pane`}
+      aria-label={t('terminal.pane', { name: selectedLabel })}
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-sm"
     >
       <header className="flex min-h-11 shrink-0 items-center gap-1 border-b border-gray-200 dark:border-white/10 px-2.5">
@@ -506,13 +509,13 @@ export function TerminalPane({
         <div
           ref={tabListRef}
           role="tablist"
-          aria-label={`Terminals in pane ${paneIndex + 1}`}
+          aria-label={t('terminal.tabs', { number: paneIndex + 1 })}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {sessions.map((candidate, index) => {
             const exited = exitedIds?.has(candidate.id) || candidate.state === 'exited';
-            const label = `${terminalLabel(candidate, sessions)} · ${
-              exited ? 'exited' : candidate.shell
+            const label = `${terminalLabel(candidate, sessions, t)} · ${
+              exited ? t('terminal.exited') : candidate.shell
             }`;
             const selected = candidate.id === terminal.id;
             return (
@@ -561,8 +564,8 @@ export function TerminalPane({
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <button
             type="button"
-            aria-label="New terminal"
-            title={canCreate ? 'New terminal' : 'Maximum of four terminal sessions'}
+            aria-label={t('terminal.new')}
+            title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
             disabled={!canCreate || busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
@@ -571,8 +574,8 @@ export function TerminalPane({
           </button>
           <button
             type="button"
-            aria-label="Split terminal"
-            title={canSplit ? 'Split terminal' : 'Two terminal panes are already visible'}
+            aria-label={t('terminal.split')}
+            title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
             disabled={!canSplit || busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
@@ -581,8 +584,8 @@ export function TerminalPane({
           </button>
           <button
             type="button"
-            aria-label={`Kill ${selectedLabel}`}
-            title={`Kill ${selectedLabel}`}
+            aria-label={t('terminal.kill', { name: selectedLabel })}
+            title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
             disabled={busy}
             className="rounded-md p-1.5 text-gray-500 dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
@@ -603,7 +606,7 @@ export function TerminalPane({
           {candidate.id === terminal.id ? (
             <div
               role="application"
-              aria-label={`${selectedLabel} terminal`}
+              aria-label={t('terminal.application', { name: selectedLabel })}
               className="agent-xterm flex min-h-0 flex-1 flex-col bg-white dark:bg-gray-900 p-3"
             >
               <div ref={mountRef} className="relative min-h-0 min-w-0 flex-1" />

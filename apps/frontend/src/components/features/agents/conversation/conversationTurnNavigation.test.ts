@@ -19,13 +19,17 @@ import {
   toNavigationEntry,
 } from './conversationTurnNavigation';
 import type { AgentEvent, AgentHistoryTurn, AgentJob, AgentThreadMessage } from '../types';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Current task',
     state: 'running',
+    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
     repo: 'owner/repository',
     baseSha: 'abcdef1',
     branch: 'agent/ajob_1',
@@ -55,9 +59,9 @@ function historyTurn(
   messages: AgentThreadMessage[],
   events: AgentEvent[],
   forkable = false,
-  state?: AgentHistoryTurn['state'],
+  state: AgentHistoryTurn['state'] = 'done',
 ): AgentHistoryTurn {
-  return { jobId, turnNo, ...(state === undefined ? {} : { state }), forkable, messages, events };
+  return { jobId, turnNo, state, forkable, messages, events };
 }
 
 describe('previewText', () => {
@@ -224,13 +228,6 @@ describe('describeConversationTurns', () => {
     expect(entries[0].responsePreview).toBe('');
   });
 
-  it('says nothing about a stored turn whose outcome was never reported', () => {
-    const entries = describeConversationTurns(makeJob({ historyTurns: [earlier] })).map((turn) =>
-      toNavigationEntry(turn),
-    );
-    expect(entries[0].state).toBeUndefined();
-  });
-
   it('keeps a forked turn in the durable copy the transcript renders', () => {
     // A fork copies messages without an event log, so the prompt lives in the
     // message list and the separate prompt card stands down.
@@ -373,13 +370,6 @@ describe('describeConversationTurns', () => {
     expect(entries[1]).toMatchObject({ promptPreview: 'Current task', state: 'queued' });
     expect(entries[1].responsePreview).toBe('');
   });
-
-  it('numbers a turn that never got a server turn number by its position', () => {
-    const job = makeJob({ historyTurns: [earlier] });
-    const entries = describeConversationTurns(job).map((turn) => toNavigationEntry(turn));
-    expect(entries[1].turnNo).toBeUndefined();
-    expect(entries[1].displayNo).toBe(2);
-  });
 });
 
 describe('DOM identity', () => {
@@ -389,8 +379,8 @@ describe('DOM identity', () => {
     const withoutId: AgentEvent = { kind: 'message', text: 'a' };
     expect(eventBlockKey('ajob_1', withId, 3)).toBe('ajob_1:e42');
     expect(eventBlockKey('ajob_1', withId, 4)).toBe('ajob_1:e42');
-    // Rows that predate the stored id fall back to the position, which is the
-    // only identity they have.
+    // A row without a stored id falls back to its position, which is the only
+    // identity it has.
     expect(eventBlockKey('ajob_1', withoutId, 3)).toBe('ajob_1:ei3');
   });
 

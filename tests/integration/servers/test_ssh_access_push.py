@@ -29,7 +29,7 @@ from tests.support.ssh_keys import host_key, private_key
 from cloud_agent.api import ssh_servers
 from cloud_agent.application.ssh_servers import ssh_key_cipher
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
-from cloud_agent_shared.ssh_access import SSH_ACCESS_CAPABILITY, SshAccess
+from cloud_agent_shared.ssh_access import SshAccess
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -80,9 +80,7 @@ async def test_a_change_made_while_the_group_starts_reaches_the_starting_turn(ap
     monkeypatch.setattr(SandboxManagerClient, "sync_ssh_access", sync_ssh_access)
     server_id = await _ready_server(api)
     job = await api.create(ssh_server_ids=[server_id])
-    body = _claim_body("w")
-    body["attestation"]["runner_capabilities"].append(SSH_ACCESS_CAPABILITY)
-    response = await api.client.post("/v1/agent/worker/claim", json=body)
+    response = await api.client.post("/v1/agent/worker/claim", json=_claim_body("w"))
     assert response.status_code == 200, response.text
     claim = response.json()
     assert claim["job_id"] == job["id"]

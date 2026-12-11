@@ -3,8 +3,8 @@
 Declared here, beside the code that calls it, so the heartbeat and the claim
 depend on the operations they need rather than on the whole sandbox
 repository. Incidents are rows of the sandbox's append-only event table
-(``agent_sandbox_events``, ``incident.<kind>``); see
-``docs/agents/specs/2026-11-04-sandbox-incidents.md``.
+(``agent_sandbox_events``, ``incident.<kind>``); see "Sandbox incidents" in
+``docs/developer/operations.md``.
 """
 
 from __future__ import annotations

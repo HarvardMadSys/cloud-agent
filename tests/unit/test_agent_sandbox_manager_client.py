@@ -291,7 +291,6 @@ async def test_shared_registration_projects_db_manifest_before_sandbox_manager_r
     snapshot = _shared_snapshot()
     sandbox = {
         **snapshot,
-        "shared_live": True,
         "group_members": [
             {
                 **snapshot["members"][0],
@@ -321,24 +320,18 @@ async def test_terminal_coordination_identifies_the_turn_owning_each_suspension(
 
     monkeypatch.setattr(sandbox_manager, "_request", request)
 
-    await sandbox_manager.suspend_terminals(
-        "athr_shared",
-        lease_generation=2,
-        job_id="ajob_parent",
-    )
-    await sandbox_manager.resume_terminals(
-        "athr_shared",
-        lease_generation=2,
-        job_id="ajob_parent",
-    )
+    await sandbox_manager.suspend_terminals("athr_shared", job_id="ajob_parent")
+    await sandbox_manager.resume_terminals("athr_shared", job_id="ajob_parent")
     await sandbox_manager.resume_settled_terminals(
         "athr_shared",
         job_id="ajob_parent",
     )
 
+    # The turn alone: every sandbox manager ignored a lease generation, so
+    # none is sent.
     assert [call[4] for call in calls] == [
-        {"lease_generation": 2, "job_id": "ajob_parent"},
-        {"lease_generation": 2, "job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
+        {"job_id": "ajob_parent"},
         {"job_id": "ajob_parent"},
     ]
 
@@ -423,33 +416,32 @@ async def test_an_oversized_error_reply_keeps_its_status_and_drops_its_detail(mo
 
 
 @pytest.mark.asyncio
-async def test_an_oversized_capability_answer_is_refused_before_it_is_buffered(monkeypatch):
-    """The capability probe reads the host's /health answer under the same ceiling."""
+async def test_an_oversized_health_answer_is_refused_before_it_is_buffered(monkeypatch):
+    """The reachability probe reads the host's /health answer under the same ceiling."""
     monkeypatch.setattr(sandbox_manager_client, "MAX_SANDBOX_MANAGER_CONTROL_BYTES", 1024 * 1024)
     body, pulled = _counting_body(64)
     broker = _broker(lambda request: httpx.Response(200, content=body()))
 
     with pytest.raises(SandboxManagerError) as refused:
-        await broker.require_environment_capability()
+        await broker.require_reachable()
     assert refused.value.status_code == 503
     assert pulled[0] == 17
 
 
 @pytest.mark.asyncio
-async def test_a_capability_answer_is_still_read_and_checked():
+async def test_only_a_health_object_proves_the_sandbox_manager_reachable():
     def respond(request):
         assert request.url.path == "/health"
         assert request.headers["X-Agent-Workspace-Token"] == "secret"
-        return httpx.Response(200, json={"capabilities": ["environment-v1", "ssh-access-v1"]})
+        return httpx.Response(200, json={"ok": True})
 
-    assert await _broker(respond).require_environment_capability() == [
-        "environment-v1",
-        "ssh-access-v1",
-    ]
-    with pytest.raises(SandboxManagerError, match="must be upgraded"):
-        await _broker(
-            lambda request: httpx.Response(200, json={"capabilities": ["ssh-access-v1"]})
-        ).require_environment_capability()
+    assert await _broker(respond).require_reachable() is None
+    with pytest.raises(SandboxManagerError) as refused:
+        await _broker(lambda request: httpx.Response(200, json=["ok"])).require_reachable()
+    assert (refused.value.status_code, refused.value.message) == (
+        503,
+        "Sandbox manager is unavailable",
+    )
 
 
 @pytest.mark.asyncio

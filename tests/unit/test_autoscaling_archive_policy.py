@@ -18,10 +18,7 @@ import pytest
 
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import seal_archive_storage
 from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_CAPABILITY,
-    SandboxArchivePolicy,
-)
+from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 # AWS's documented example key pair, which no account accepts.
 _KEY_ID = "AKIAIOSFODNN7EXAMPLE"
@@ -65,9 +62,7 @@ class _Connection:
             "capabilities": json.dumps(
                 [
                     "shared-sandbox-v1",
-                    "native-fork-at-anchor-v1",
                     "shared-sandbox-deployment:test-deployment",
-                    SANDBOX_ARCHIVE_CAPABILITY,
                 ]
             ),
             "sandbox_runtime": None,
@@ -98,7 +93,7 @@ class _Connection:
 
     async def fetch(self, query: str, *_args: Any) -> list[dict[str, Any]]:
         if "SELECT t.execution_profile" in query:
-            return [{"execution_profile": "trusted-v1", "requires": "[]", "claimable": True}]
+            return [{"execution_profile": "trusted-v1", "claimable": True}]
         if "FROM agent_runner_hosts h" in query:
             return [self.host_row]
         # No environment run is queued, holds a slot, or blocks the Host.

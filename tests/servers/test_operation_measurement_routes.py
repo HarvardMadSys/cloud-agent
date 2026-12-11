@@ -31,6 +31,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measured_interactions,
+    forget_profiling,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -43,8 +49,6 @@ from pydantic import BaseModel, Field
 from cloud_agent.measurement import operation_measurement
 from cloud_agent.measurement.operation_measurement import (
     INTERACTION_HEADER,
-    LEGACY_MEASUREMENT_HEADER,
-    reset as reset_selections,
     root_scope,
 )
 from cloud_agent.sandbox_manager import sandbox_manager_routing
@@ -55,6 +59,7 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import (
 )
 from cloud_agent_host import operation_call
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 
 class _UnusedClient:
@@ -87,7 +92,7 @@ def _deployment_secrets(monkeypatch):
     """
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "api-test-secret")
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "api-test-sandbox-manager-secret")
-    monkeypatch.setenv("AGENT_SESSION_SECRET", "session-test-secret-32-bytes-minimum!")
+    monkeypatch.setenv("AGENT_SETTINGS_ENCRYPTION_KEY", "session-test-secret-32-bytes-minimum!")
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name,o/n,private/repo")
 
 
@@ -121,15 +126,15 @@ async def _drain(writer: Any, count: int) -> None:
 @pytest.fixture(autouse=True)
 def _clean_measurement_state(monkeypatch, tmp_path):
     """Every test starts from a process that has never read the switch."""
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
-    operation_profiling.reset_cache()
-    reset_selections()
+    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(tmp_path / "records.jsonl"))
+    forget_profiling()
+    forget_measured_interactions()
     yield
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
 
 
 @pytest.fixture
@@ -146,7 +151,7 @@ def records(tmp_path):
     def read() -> list[dict[str, Any]]:
         # The sink is the authoritative copy: one exporter publishes to both
         # destinations, so reading the log as well would double-count.
-        operation_profiling.flush_sink()
+        flush_profiling_sink()
         if not sink.exists():
             return []
         return [json.loads(line) for line in sink.read_text().splitlines() if line]
@@ -163,10 +168,10 @@ def _enable(monkeypatch, **overrides: Any) -> dict[str, Any]:
         "max_operations": 10,
     }
     run.update(overrides)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
-    operation_profiling.reset_cache()
-    reset_selections()
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
+    forget_profiling()
+    forget_measured_interactions()
     return run
 
 
@@ -184,8 +189,8 @@ def _enable_admin(monkeypatch, **overrides: Any) -> tuple[dict[str, Any], Any]:
     }
     run.update(overrides)
     monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ADMIN)
-    operation_profiling.reset_cache()
-    reset_selections()
+    forget_profiling()
+    forget_measured_interactions()
     published = operation_profiling.policy_store().publish(
         operation_profiling.ControlState(
             mode=operation_profiling.MODE_ADMIN,
@@ -230,7 +235,7 @@ def test_candidate_operations_survive_the_real_header_parser(monkeypatch):
         operations=("files.list", "files.open"),
     )
 
-    assert call.recording is True
+    assert call.recorder is not None
     assert call.call_id == "c1"
 
 
@@ -358,7 +363,9 @@ class _RecordingClient:
         call.set_operation("terminal.open")
         with call.stage("list"):
             pass
-        return call.answer({"terminals": [dict(self._descriptor)]})
+        return call.answer(
+            {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
+        )
 
     async def stream_terminal(
         self,
@@ -530,12 +537,10 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     assert record["boundary_version"] == 1
     assert record["end_to_end_complete"] is False
     assert record["producer"] == "control-plane"
-    assert record["producers"] == ["control-plane", "broker"]
+    assert record["producers"] == ["control-plane", "sandbox_manager"]
     assert record["outcome"] == "completed"
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
     assert record["measurement_id"] == block["measurement_id"]
-    # v1's name is a claim about a startup, so a file read never makes it.
-    assert "startup_outcome" not in record
     assert record["facts"]["kind"] == "file"
     assert record["facts"]["job_id"]
     assert record["facts"]["sandbox_id"] == SANDBOX_ID
@@ -545,8 +550,8 @@ async def test_a_selected_file_read_is_measured_with_its_sandbox_manager_fragmen
     children = {child["stage"]: child["source"] for child in read["children"]}
     assert children == {
         "sandbox_manager_call": "control-plane",
-        "admission": "broker",
-        "exec": "broker",
+        "admission": "sandbox_manager",
+        "exec": "sandbox_manager",
     }
 
 
@@ -658,7 +663,7 @@ async def test_one_interaction_correlates_its_requests_under_one_id(
         # the same call -- at minimum its own admission of the operation.
         assert "sandbox_manager_call" in {child["stage"] for child in children}
         assert "admission" in {child["stage"] for child in children}
-        assert {child["source"] for child in children} == {"control-plane", "broker"}
+        assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
     assert emitted[0]["facts"]["terminal_count"] == 1
 
 
@@ -692,7 +697,7 @@ async def test_a_continuation_still_reports_its_own_time(
         listing = next(item for item in record["stages"] if item["stage"] == "terminal.list")
         children = listing["children"]
         assert {"sandbox_manager_call", "admission"} <= {child["stage"] for child in children}
-        assert {child["source"] for child in children} == {"control-plane", "broker"}
+        assert {child["source"] for child in children} == {"control-plane", "sandbox_manager"}
 
 
 async def test_a_continuation_from_another_chat_is_refused(
@@ -743,9 +748,9 @@ async def test_a_sandbox_manager_that_never_answered_is_named_as_a_missing_fragm
     assert response.status_code == 503
     record = records()[0]
     assert record["outcome"] == "failed"
-    assert record["measurement_complete"] is False
-    assert record["missing_producers"] == ["broker"]
-    assert record["missing_fragments"] == ["broker:c1:read"]
+    assert record["collection_complete"] is False
+    assert record["missing_producers"] == ["sandbox_manager"]
+    assert record["missing_fragments"] == ["sandbox_manager:c1:read"]
 
 
 async def test_an_expired_run_collects_nothing_further(
@@ -758,8 +763,8 @@ async def test_an_expired_run_collects_nothing_further(
     job_id = await _ready_job(client, store)
 
     run["expires_at"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_RUN, json.dumps(run))
-    operation_profiling.reset_cache()
+    monkeypatch.setenv(ENV_PROFILING_RUN, json.dumps(run))
+    forget_profiling()
 
     response = await client.get(f"/v1/agent/jobs/{job_id}/files")
 
@@ -806,8 +811,8 @@ def test_a_sandbox_manager_refuses_a_selection_for_another_operation(monkeypatch
     _enable(monkeypatch)
     context = _context(operations=["terminal.open"])
 
-    assert operation_call.open_call(context, operations=("files.open",)).recording is False
-    assert operation_call.open_call(context, operations=("terminal.open",)).recording is True
+    assert operation_call.open_call(context, operations=("files.open",)).recorder is None
+    assert operation_call.open_call(context, operations=("terminal.open",)).recorder is not None
 
 
 def test_a_sandbox_manager_refuses_an_operation_its_own_run_does_not_select(monkeypatch):
@@ -817,8 +822,8 @@ def test_a_sandbox_manager_refuses_an_operation_its_own_run_does_not_select(monk
     assert (
         operation_call.open_call(
             _context(operations=["files.open"]), operations=("files.open",)
-        ).recording
-        is False
+        ).recorder
+        is None
     )
 
 
@@ -836,17 +841,17 @@ def test_a_sandbox_manager_drops_a_context_it_cannot_validate(monkeypatch):
     ]
     for context in undecodable:
         assert operation_profiling.parse_context(context) is None
-        assert operation_call.open_call(context, operations=("files.open",)).recording is False
+        assert operation_call.open_call(context, operations=("files.open",)).recorder is None
 
     # Decodable, and refused because the experiment it names has already lapsed.
     expired = json.dumps(_context(expires_at=1))
     assert operation_profiling.parse_context(expired) is not None
-    assert operation_call.open_call(expired, operations=("files.open",)).recording is False
+    assert operation_call.open_call(expired, operations=("files.open",)).recorder is None
 
     # Decodable, but scoped to an experiment this process is not running.
     foreign = json.dumps(_context(run_id="another-run"))
     assert operation_profiling.parse_context(foreign) is not None
-    assert operation_call.open_call(foreign, operations=("files.open",)).recording is False
+    assert operation_call.open_call(foreign, operations=("files.open",)).recorder is None
 
 
 def test_a_streaming_answer_round_trips_through_headers(monkeypatch):
@@ -885,7 +890,7 @@ def test_an_unselected_sandbox_manager_call_records_and_answers_nothing(monkeypa
     """Off means off on the sandbox manager too, down to the response headers."""
     call = operation_call.open_call(None, operations=("files.open",))
 
-    assert call.recording is False
+    assert call.recorder is None
     assert call.headers() == {}
     with call.stage("admission"):
         pass
@@ -929,13 +934,6 @@ def _http_for(http: Any):
         yield http
 
     return _open
-
-
-def test_the_outcome_vocabulary_covers_both_kinds_of_root_operation():
-    """One schema, and neither producer borrows the other's words."""
-    # A startup's fate and a platform operation's endpoint both report here.
-    assert {"dispatched", "failed", "incomplete"} <= operation_profiling.OUTCOMES
-    assert {"completed", "superseded"} <= operation_profiling.OUTCOMES
 
 
 def test_a_scoped_run_reports_the_facts_the_route_proved(monkeypatch, records):
@@ -1067,7 +1065,9 @@ async def test_overlapping_requests_each_get_their_own_measurement(
         assert not record.get("missing_fragments")
     # Each request's answer was recorded against the call that request made,
     # so every record names a fragment it actually received.
-    assert {tuple(record["producers"]) for record in emitted} == {("control-plane", "broker")}
+    assert {tuple(record["producers"]) for record in emitted} == {
+        ("control-plane", "sandbox_manager")
+    }
     # Each record accounts for exactly the one call its own request made.
     # Call ids are per measurement, so the ids coincide; what must not happen
     # is one request's answer landing in another request's record.
@@ -1079,7 +1079,7 @@ async def test_overlapping_requests_each_get_their_own_measurement(
             if child.get("call_id")
         }
         assert calls == {"c1"}
-        assert record["timing_sources"] == ["control-plane", "broker"]
+        assert record["timing_sources"] == ["control-plane", "sandbox_manager"]
 
 
 async def test_an_answer_is_recorded_against_the_call_that_made_it(
@@ -1125,30 +1125,7 @@ async def test_an_answer_is_recorded_against_the_call_that_made_it(
     assert block["fragment_recorded"] is True
     assert block["collection_complete"] is False
     record = records()[0]
-    assert sorted(record["missing_fragments"]) == [f"broker:{first_call}:first"]
-
-
-async def test_a_legacy_measurement_id_header_still_correlates(
-    client: AsyncClient, store: FakeStorage, monkeypatch, records
-):
-    """A client that echoes the old header keeps working through the migration."""
-    _enable(monkeypatch)
-    sandbox_manager = _RecordingClient()
-    _use_sandbox_manager(monkeypatch, sandbox_manager)
-    job_id = await _ready_job(client, store)
-
-    first = await client.get(f"/v1/agent/jobs/{job_id}/terminals")
-    block = first.json()["profiling"]
-    second = await client.get(
-        f"/v1/agent/jobs/{job_id}/terminals",
-        headers={LEGACY_MEASUREMENT_HEADER: block["measurement_id"]},
-    )
-
-    assert second.status_code == 200
-    # Resolved through the server-side table, and reported as the interaction
-    # it always was -- never reused as the new request's own record id.
-    assert second.json()["profiling"]["interaction_id"] == block["interaction_id"]
-    assert second.json()["profiling"]["measurement_id"] != block["measurement_id"]
+    assert sorted(record["missing_fragments"]) == [f"sandbox_manager:{first_call}:first"]
 
 
 # ---------------------------------------------------------------------------
@@ -1266,7 +1243,7 @@ async def test_a_truncated_fragment_is_reported_to_the_client(
     # The response and the record say the same thing about the same call.
     assert record["truncated"] is True
     assert record["collection_complete"] is False
-    assert record["truncated_fragments"] == ["broker:c1"]
+    assert record["truncated_fragments"] == ["sandbox_manager:c1"]
 
 
 async def test_an_empty_truncated_answer_is_not_a_complete_one(
@@ -1416,7 +1393,7 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
     assert block["collection_complete"] is True
     assert records()[0]["collection_complete"] is True
     # And a request arriving after the Disable is not selected at all.
-    operation_profiling.reset_cache()
+    forget_profiling()
     sandbox_manager.files = original
     after = await client.get(f"/v1/agent/jobs/{job_id}/files")
     assert "profiling" not in after.json()
@@ -1575,7 +1552,7 @@ async def test_an_evicted_reference_is_not_replaced_by_a_fresh_interaction(
     interaction_id = first.json()["profiling"]["interaction_id"]
     # The selection table is bounded and TTL'd; an eviction is what a browser
     # sees when it keeps a tab open past either bound.
-    reset_selections()
+    forget_measured_interactions()
 
     second = await client.get(
         f"/v1/agent/jobs/{job_id}/files",

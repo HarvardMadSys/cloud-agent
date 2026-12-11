@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/attachmentLimits';
 import { useT } from '@/components/providers';
 import type { AttachmentEntry } from './useAttachments';
@@ -154,11 +154,7 @@ function FileChip({
           : 'border-gray-200 bg-gray-50 dark:border-white/10 dark:bg-white/5'
       }`}
     >
-      <span
-        className={
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'
-        }
-      >
+      <span className={rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'}>
         {group.folder ? <FolderIcon /> : <FileIcon />}
       </span>
       <span
@@ -171,7 +167,7 @@ function FileChip({
       </span>
       <span
         className={`shrink-0 text-[11px] ${
-          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-gray-400 dark:text-gray-500'
+          rejected ? 'text-amber-700 dark:text-amber-400' : 'text-muted'
         }`}
       >
         {rejected
@@ -188,7 +184,7 @@ function FileChip({
         aria-label={t('attach.remove', { name: group.label })}
         data-attachment-remove=""
         onClick={(event) => onRemove(group, event.currentTarget)}
-        className="shrink-0 rounded text-gray-400 hover:text-gray-700 disabled:opacity-50 dark:text-gray-500 dark:hover:text-gray-200"
+        className="shrink-0 rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
       >
         <RemoveIcon />
       </button>
@@ -277,10 +273,17 @@ export function AttachmentStrip({
   // Pictures first, as one row of their own, then everything else as chips:
   // mixing a short chip into a row of tall pictures leaves both ragged.
   const groups = groupAttachments(entries);
-  const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length);
   const shown = (group: Group) => previewable(group) && !broken.has(group.key);
   const pictures = groups.filter(shown);
   const files = groups.filter((group) => !shown(group));
+  // What the rows are drawn from can change their height without a change in
+  // count: a picture that cannot be decoded becomes a chip, an upload that
+  // lands or is refused changes what its chip says. A new value on each such
+  // change lets the space ease to the new height in the same commit, instead
+  // of a frame after it is drawn. A composer's entries change only when a file
+  // is added, lands, is refused or removed, or all are cleared.
+  const drawnFrom = useMemo(() => ({ entries, broken }), [entries, broken]);
+  const { frameRef, contentRef, mounted } = useCollapseHeight(groups.length, drawnFrom);
 
   useEffect(() => {
     const next = pending.current;

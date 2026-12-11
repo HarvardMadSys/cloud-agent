@@ -33,6 +33,8 @@ export interface TimelineSpan extends DomainRange {
   turnNo: number;
   lane: TrajectoryLane;
   label: string;
+  /** Set when `label` is a name the projection gave the step, as on the step. */
+  labelKey?: TrajectoryStep['labelKey'];
   kind: StepKind;
   status: StepStatus;
   isError: boolean;
@@ -64,10 +66,10 @@ export interface TimelineModel extends DomainRange {
  * Operations a reader may zoom to in `steps`, mirroring the desktop harness:
  * four operations across the card is as far in as the picture stays useful.
  */
-export const MINIMUM_ZOOM_OPERATIONS = 4;
+const MINIMUM_ZOOM_OPERATIONS = 4;
 
 /** Recorded milliseconds a reader may zoom to in `time`, mirroring the harness. */
-export const MINIMUM_ZOOM_MS = 20;
+const MINIMUM_ZOOM_MS = 20;
 
 function isError(step: TrajectoryStep): boolean {
   return step.isError || step.status === 'failed';
@@ -86,6 +88,7 @@ function spanOf(
     turnNo: step.turnNo,
     lane: step.lane,
     label: step.label,
+    labelKey: step.labelKey,
     kind: step.kind,
     status: step.status,
     isError: isError(step),

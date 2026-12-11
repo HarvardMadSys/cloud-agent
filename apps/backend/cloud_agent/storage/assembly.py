@@ -28,6 +28,7 @@ from cloud_agent.storage.repositories import (
     PostgresAttemptCommands,
     PostgresAuditLogRepository,
     PostgresAuditRepository,
+    PostgresChangeWakes,
     PostgresCommandExecutionQueries,
     PostgresComputeResourceRepository,
     PostgresContextQueries,
@@ -62,6 +63,7 @@ from cloud_agent.storage.repositories import (
     PostgresSkillRepository,
     PostgresSourceControlRepository,
     PostgresSshServerRepository,
+    PostgresSubscriptionLoginRepository,
     PostgresTeamAdminQueries,
     PostgresTeamRepository,
     PostgresUserProfileRepository,
@@ -120,6 +122,7 @@ if TYPE_CHECKING:
         SkillRepository,
         SourceControlRepository,
         SshServerRepository,
+        SubscriptionLoginRepository,
         TeamAdminQueries,
         TeamRepository,
         UserProfileRepository,
@@ -132,6 +135,7 @@ if TYPE_CHECKING:
         AdminSandboxQueries,
         AdminUsageQueries,
     )
+    from cloud_agent.ports.change_wakes import ChangeWakes
     from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentRepository
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
@@ -140,14 +144,21 @@ if TYPE_CHECKING:
 class Storage:
     """Every persistence capability this service has, assembled over one pool."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Build one implementation per capability against the caller's pool."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes | None = None) -> None:
+        """Build one implementation per capability against the caller's pool.
+
+        ``wakes`` is told what a transaction that stored job events, or queued
+        an environment run, changed, once it has committed: the lifespan passes
+        its process's notifier. Without one, each such commit notifies every
+        listener at once, as the trigger it replaced did.
+        """
+        wakes = wakes if wakes is not None else PostgresChangeWakes(pool)
         self._admin_read_models(pool)
-        self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool)
+        self.environments: EnvironmentRepository = PostgresEnvironmentRepository(pool, wakes)
         self.environment_snapshots: EnvironmentSnapshotRepository = (
-            PostgresEnvironmentSnapshotRepository(pool)
+            PostgresEnvironmentSnapshotRepository(pool, wakes)
         )
-        self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool)
+        self.attempt_commands: AttemptCommands = PostgresAttemptCommands(pool, wakes)
         self.audit: AuditRepository = PostgresAuditRepository(pool)
         self.audit_log: AuditLogQueries = PostgresAuditLogRepository(pool)
         self.compute_resources: ComputeResourceRepository = PostgresComputeResourceRepository(pool)
@@ -180,7 +191,9 @@ class Storage:
         self.profiling_control: ProfilingControl = PostgresProfilingControlRepository(pool)
         self.residency: ResidencyRepository = PostgresResidencyRepository(pool)
         self.sandbox: SandboxRepository = PostgresSandboxRepository(pool)
-        self.sandbox_incidents: SandboxIncidentRepository = PostgresSandboxIncidentRepository(pool)
+        self.sandbox_incidents: SandboxIncidentRepository = PostgresSandboxIncidentRepository(
+            pool, wakes
+        )
         self.session_fork: SessionForkRepository = PostgresSessionForkRepository(pool)
         self.settings: SettingsRepository = PostgresSettingsRepository(pool)
         self.skills: SkillRepository = PostgresSkillRepository(pool)
@@ -188,6 +201,9 @@ class Storage:
         self.source_control: SourceControlRepository = PostgresSourceControlRepository(pool)
         self.ssh_servers: SshServerRepository = PostgresSshServerRepository(pool)
         self.model_connections: ModelConnectionRepository = PostgresModelConnectionRepository(pool)
+        self.subscription_logins: SubscriptionLoginRepository = PostgresSubscriptionLoginRepository(
+            pool
+        )
         self.operator_models: OperatorModelRepository = PostgresOperatorModelRepository(pool)
         self.work_insights: PostgresWorkInsightsRepository = PostgresWorkInsightsRepository(pool)
         self.agent_memory: AgentMemoryRepository = PostgresAgentMemoryRepository(pool)
