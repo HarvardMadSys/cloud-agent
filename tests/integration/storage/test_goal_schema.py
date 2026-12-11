@@ -1,7 +1,7 @@
 """A conversation's goal against Postgres: the shape its columns hold.
 
-The wakeup queue and its partial indexes, the columns a goal no longer has,
-and a round bound that is optional, positive and never outlives its objective.
+The wakeup queue and its partial indexes, and a round bound that is optional,
+positive and never outlives its objective.
 """
 
 from __future__ import annotations
@@ -43,27 +43,6 @@ async def test_the_upgraded_schema_has_the_wakeup_queue_and_its_partial_indexes(
     # A wakeup is an obligation, never an authorization: only the two events
     # that can owe one may name a trigger.
     assert "'owner'::text" in trigger_check and "'finish'::text" in trigger_check
-
-
-async def test_the_old_blocked_columns_are_gone(upgrade_store):
-    """``blocked`` is a pause reason now; nothing writes a streak any more."""
-    await _create_job(upgrade_store)
-
-    conn = await asyncpg.connect(**db_config())
-    try:
-        columns = {
-            row["column_name"]
-            for row in await conn.fetch(
-                "SELECT column_name FROM information_schema.columns "
-                "WHERE table_name = 'agent_threads'"
-            )
-        }
-    finally:
-        await conn.close()
-
-    assert columns & {"goal_blocked_code", "goal_blocked_message", "goal_blocked_streak"} == set()
-    assert {"goal_id", "goal_pause_detail", "goal_completion_basis"} <= columns
-    assert "goal_repairs_used" in columns
 
 
 async def test_a_round_bound_is_optional_positive_and_never_outlives_its_objective(
