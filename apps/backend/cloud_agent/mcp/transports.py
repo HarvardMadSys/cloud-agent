@@ -1100,7 +1100,9 @@ class HttpMetadataFetcher(MetadataFetcher):
         try:
             document = json.loads(payload or b"{}")
         except (json.JSONDecodeError, ValueError) as exc:
-            raise TransportError(f"that metadata document is not JSON: {exc}") from exc
+            # The parser's own text -- "Expecting value: line 1 column 1 (char
+            # 0)" -- says nothing the owner can act on; the traceback keeps it.
+            raise TransportError("that metadata document is not JSON") from exc
         if not isinstance(document, Mapping):
             raise TransportError("that metadata document is not a JSON object")
         return document, response_headers

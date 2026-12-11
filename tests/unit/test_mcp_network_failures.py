@@ -203,6 +203,24 @@ async def test_a_metadata_document_on_a_port_that_refuses() -> None:
     assert _plain(str(raised.value)) == f"{origin} could not be reached: {_REFUSED}"
 
 
+@pytest.mark.parametrize("body", [b"<!doctype html><title>Sign in</title>", b"\x80 not text"])
+async def test_a_metadata_document_that_is_not_json(body: bytes) -> None:
+    """Said in plain words, not in the parser's: ``Expecting value: line 1 column 1 (char 0)``."""
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _request: httpx.Response(200, content=body))
+    ) as client:
+        with pytest.raises(oauth.OAuthError) as raised:
+            await oauth.discover_authorization_server(
+                HttpMetadataFetcher(client=client),
+                resource_url="https://127.0.0.1:9/mcp",
+                policy=EgressPolicy(allow_private=True),
+            )
+    assert str(raised.value) == (
+        "could not find this server's authorization server metadata: "
+        "that metadata document is not JSON"
+    )
+
+
 async def test_a_token_endpoint_that_refuses_the_connection() -> None:
     request = oauth.TokenRequest(
         url=f"http://127.0.0.1:{_closed_port()}/token",
