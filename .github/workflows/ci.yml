@@ -67,6 +67,7 @@ jobs:
       web: ${{ steps.classify.outputs.web }}
       docker: ${{ steps.classify.outputs.docker }}
       docs: ${{ steps.classify.outputs.docs }}
+      kata: ${{ steps.classify.outputs.kata }}
       image_scope: ${{ steps.classify.outputs.image_scope }}
       artifacts: ${{ steps.images.outputs.artifacts }}
     steps:
@@ -100,10 +101,15 @@ jobs:
           # silently did not check; one that over-runs costs a minute.
           files=""
           resolved=false
+          # Both sides of a rename, and paths as they are spelled: by default a
+          # rename lists only where the file went, so one moved out of an
+          # image's inputs would leave no trace, and a non-ASCII name comes out
+          # quoted, which no pattern below matches.
+          changed() { git -c core.quotePath=false diff --no-renames --name-only "$@"; }
           case "${GITHUB_EVENT_NAME}" in
             pull_request)
               if [ -n "${PR_BASE_SHA:-}" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
-                files="$(git diff --name-only "${PR_BASE_SHA}" "${GITHUB_SHA}")"
+                files="$(changed "${PR_BASE_SHA}" "${GITHUB_SHA}")"
                 resolved=true
               fi
               ;;
@@ -118,7 +124,7 @@ jobs:
               # it with its own release and finds nothing to check.
               if release="$(git describe --tags --first-parent --match 'agent-*' --abbrev=0 "${GITHUB_SHA}^" 2>/dev/null)"; then
                 echo "classifying every change since the newest release, ${release}"
-                files="$(git diff --name-only "${release}" "${GITHUB_SHA}")"
+                files="$(changed "${release}" "${GITHUB_SHA}")"
                 resolved=true
               fi
               ;;
@@ -131,6 +137,7 @@ jobs:
               echo "web=true"
               echo "docker=true"
               echo "docs=true"
+              echo "kata=true"
               echo "image_scope=all"
             } >> "${GITHUB_OUTPUT}"
             exit 0
@@ -175,6 +182,27 @@ jobs:
             docker=false
           fi
 
+          # Kata: the repository inputs of the two images the real-Kata
+          # candidate check starts, the runner and the sandbox it boots under
+          # Kata. The directories their Dockerfiles live in count whole, and
+          # .gitattributes changes the bytes of every file a build copies. The
+          # planner below keeps both images for any backend change, because
+          # the sandbox cell's MCP tests run control-plane code, but the
+          # candidate check runs none: after a control-plane, migration, web or
+          # test change it rebuilt and requalified images a release had already
+          # qualified. Of the 122 dev runs that passed or failed between
+          # 2026-12-01 and 12-11, 45 ran it with none of this changed, and 10 of
+          # those went red on that job alone, from a full disk or a missing
+          # Kata shim on the machine it landed on, so their commits were not
+          # released.
+          if matches '^(deploy/host/|deploy/sandbox/)' \
+             || matches '^(apps/backend/cloud_agent_shared/|apps/backend/cloud_agent_host/)' \
+             || matches '^(pyproject\.toml|uv\.lock|README\.md|\.dockerignore|\.gitattributes)$'; then
+            kata=true
+          else
+            kata=false
+          fi
+
           # Docs: the site's sources and translations, any Markdown file a
           # page includes or links to, and the locked Sphinx toolchain, the
           # target that runs it and the translation checker.
@@ -189,7 +217,7 @@ jobs:
           # A change to CI itself runs all of it: the thing being changed is the
           # checking, and a filtered CI edit is checked by nothing.
           if matches '^(\.github/workflows/|scripts/ci_image_matrix\.py$)'; then
-            backend=true; web=true; docker=true; docs=true
+            backend=true; web=true; docker=true; docs=true; kata=true
           fi
 
           # Narrow only source-only image changes. Deployment assets, external
@@ -212,6 +240,7 @@ jobs:
             echo "web=${web}"
             echo "docker=${docker}"
             echo "docs=${docs}"
+            echo "kata=${kata}"
           } | tee -a "${GITHUB_OUTPUT}"
 
       - name: Plan image checks
@@ -2009,10 +2038,16 @@ jobs:
     # This is the real sandbox machine, and this condition runs the job only for
     # reviewed dev commits. A pull request can edit the condition: the runners'
     # job-started hook (deploy/ci-runner/job-started.sh) refuses one from a
-    # fork, and a branch of this repository is trusted by design (#464).
+    # fork, and a branch of this repository is trusted by design (#464). Of
+    # those commits it runs for the ones that change what it qualifies, the
+    # runner and sandbox images (the kata output of changes); any other builds
+    # both images from the same repository files as a release that passed it.
+    # The packages those builds download are not pinned: a deployment's
+    # prepare runs the same check on the published images, on its own host,
+    # before it drains anything.
     if: >-
       github.event_name != 'pull_request' && github.ref == 'refs/heads/dev' &&
-      (needs.changes.outputs.backend == 'true' || needs.changes.outputs.docker == 'true')
+      needs.changes.outputs.kata == 'true'
     runs-on: [self-hosted, Linux, X64, chameleon]
     timeout-minutes: 30
     concurrency:
