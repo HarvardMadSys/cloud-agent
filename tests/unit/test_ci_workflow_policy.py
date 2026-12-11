@@ -306,6 +306,51 @@ def test_the_gate_waits_for_every_ci_job() -> None:
         assert f"${{{{ needs.{need}.result }}}}" in report["env"]["RESULTS"], need
 
 
+@pytest.mark.parametrize(
+    ("event", "cancels"), [("pull_request", True), ("push", False), ("workflow_dispatch", False)]
+)
+def test_only_a_pull_request_cancels_its_run_in_progress(event: str, cancels: bool) -> None:
+    """A dev push waits for the run in progress instead of cancelling it.
+
+    A pull request's new head supersedes the old one. A dev run is what releases
+    its commits, and cancelling it on every push released nothing while merges
+    kept arriving. GitHub keeps one run pending per group and replaces it with
+    each newer push, so a burst still comes down to two runs.
+    """
+    concurrency = _document()["concurrency"]
+    assert concurrency["group"] == "ci-${{ github.event_name }}-${{ github.ref }}"
+    decides = concurrency["cancel-in-progress"]
+    assert isinstance(decides, str), "a fixed value cannot treat the events differently"
+    assert _expression(decides, event, {}) is cancels
+
+
+def test_every_ci_job_stops_within_an_hour() -> None:
+    """A queued push waits for the run in progress, however long a job in it takes.
+
+    Without a limit, a job stuck on a broken runner would hold every later push
+    for GitHub's 360-minute default. Cancelling on the next push used to be
+    what freed one.
+    """
+    for name, job in _document()["jobs"].items():
+        limit = job.get("timeout-minutes")
+        assert isinstance(limit, int) and 0 < limit <= 60, (name, limit)
+
+
+def test_the_release_waits_for_a_queued_ci_run_and_the_one_ahead_of_it() -> None:
+    """A push's CI run can wait for the whole run ahead of it, then take its own.
+
+    So the publish job's wait covers two runs at CI's largest job limit. A commit
+    that outlasts it is published by `workflow_run` instead, which attests no
+    sandbox once dev has moved past the commit, and Hosts refuse that release.
+    """
+    longest = max(job["timeout-minutes"] for job in _document()["jobs"].values())
+    wait = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]["ci"]
+    (verdict,) = [step for step in wait["steps"] if step.get("id") == "verdict"]
+    (deadline,) = re.findall(r"Date\.now\(\) \+ (\d+) \* 60 \* 1000", verdict["with"]["script"])
+    assert int(deadline) >= 2 * longest
+    assert wait["timeout-minutes"] > int(deadline)
+
+
 def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
     """The cache service keys an entry by its path; a different path never hits."""
     jobs = _document()["jobs"]

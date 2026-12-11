@@ -256,6 +256,16 @@ publishing. Real-Kata qualification runs only for trusted `dev` events, after
 review; for a push, only when the runner or sandbox image or CI changed since
 the newest release. [Releases](releases.md) cover publication.
 
+A new commit on a pull request cancels that pull request's run in progress. A
+push to `dev` waits for the run in progress instead, and only the newest
+waiting push is kept, so a run that starts finishes, and a burst of merges
+makes at most two runs. Every job has a time limit, but no limit covers a job
+still waiting for a runner. While no `chameleon` runner is online, the Kata job
+and the image jobs that use that pool wait, and GitHub fails them only after 24
+hours. Later pushes need the same jobs, so nothing is released meanwhile
+either way, but a push that fixes CI itself waits too: cancel the waiting run
+with `gh run cancel <run-id>`, and the newest push's run starts.
+
 Every run splits the default tier, the PostgreSQL tier and the frontend unit
 tests over two hosted VMs each (`Tests (1/2)` and so on).
 `scripts/ci_shard.py` deals whole test files to the pytest shards; vitest uses
