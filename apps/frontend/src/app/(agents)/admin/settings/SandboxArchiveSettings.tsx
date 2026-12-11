@@ -8,14 +8,9 @@ import type {
   SandboxArchiveSettings,
   SandboxArchiveSettingsUpdate,
 } from '@/lib/api/adminArchiveSettings';
-import {
-  DEFAULT_SANDBOX_ARCHIVE_URI,
-  SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-  SANDBOX_ARCHIVE_PREFIX,
-  SANDBOX_ARCHIVE_SETTINGS_CAPABILITY,
-} from '@/lib/api/adminArchiveSettings';
+import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
 
-import { SettingsSection } from '../SettingsSection';
+import { AdvancedSettings, SettingsSection } from '../SettingsSection';
 import { isS3BucketName } from './settingValues';
 
 const MIB = 1024 * 1024;
@@ -74,7 +69,7 @@ function initialDraft(settings: SandboxArchiveSettings): Draft {
     bucket: bucketOf(settings.s3_uri),
     // On by default: enabling archives also enables checkpoints unless an
     // administrator saved an opt-out.
-    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled !== false : true,
+    checkpointsEnabled: settings.enabled ? settings.checkpoints_enabled : true,
     region: settings.region,
     kmsKeyArn: settings.kms_key_arn,
     expectedBucketOwner: settings.expected_bucket_owner,
@@ -102,7 +97,7 @@ function wholeNumber(
     : { error };
 }
 
-export function validateSandboxArchiveSettings(
+function validateSandboxArchiveSettings(
   draft: Draft,
   revision: number,
   saved: { accessKeyId: string; secretConfigured: boolean } = {
@@ -312,37 +307,24 @@ export default function SandboxArchiveSettingsCard({
       description: 'Size of each uploaded part, from 5 MiB through 64 MiB.',
     },
   ];
-  // An enabled policy with another bucket reaches only a server that can
-  // archive there. An older one is sent no policy: until it is redeployed it
-  // takes no work at all, and its sandbox manager goes on archiving the groups
-  // it holds into the previous bucket. A disabled policy reaches every server.
-  const required =
-    settings.enabled && settings.s3_uri !== DEFAULT_SANDBOX_ARCHIVE_URI
-      ? [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY]
-      : [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY];
-  const capable = (host: AgentRunnerHost) =>
-    required.every((capability) => host.capabilities.includes(capability));
-  const supportedHosts = hosts.filter(capable);
-  const appliedHosts = supportedHosts.filter(
+  // The upload limits are collapsed under Advanced, except while one of them
+  // holds an unsaved change or an error, which must stay in view.
+  const limitsPending =
+    numericFields.some(({ key }) => draft[key] !== editor.saved[key] || errors[key]) ||
+    errors.form !== undefined;
+  const appliedHosts = hosts.filter(
     (host) => host.sandbox_archive_settings_applied_revision === settings.revision,
   );
-  const pendingHosts = supportedHosts.filter(
+  const pendingHosts = hosts.filter(
     (host) => host.sandbox_archive_settings_applied_revision !== settings.revision,
   );
-  const unsupportedHosts = hosts.filter((host) => !capable(host));
-  const compatibleNoun = supportedHosts.length === 1 ? 'server' : 'servers';
-  const unsupportedVerb = unsupportedHosts.length === 1 ? 'needs' : 'need';
   const rolloutText =
     hosts.length === 0
       ? 'No active server is available to apply this revision.'
-      : `Applied on ${appliedHosts.length} of ${supportedHosts.length} compatible ${compatibleNoun}.`;
+      : `Applied on ${appliedHosts.length} of ${hosts.length} ${hosts.length === 1 ? 'server' : 'servers'}.`;
   const pendingText =
     pendingHosts.length > 0
       ? ` Waiting for ${pendingHosts.map((host) => host.host).join(', ')}.`
-      : '';
-  const unsupportedText =
-    unsupportedHosts.length > 0
-      ? ` ${unsupportedHosts.map((host) => host.host).join(', ')} ${unsupportedVerb} a redeploy.`
       : '';
 
   return (
@@ -358,13 +340,13 @@ export default function SandboxArchiveSettingsCard({
       </h2>
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
         Save the initial workspace and each sandbox-manager-managed clean-stop state. Archive to S3
-        and delete also uploads here. An AWS access key is stored encrypted for the sandbox manager.
-        Leave it blank to use each sandbox manager&apos;s workload identity.
+        and delete also uploads here. Hosts hold no S3 credential: the control plane signs each
+        archive request they make. An AWS access key is stored encrypted for the control plane.
+        Leave it blank to use the control plane&apos;s workload identity.
       </p>
       <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
         {rolloutText}
         {pendingText}
-        {unsupportedText}
       </p>
       <form
         noValidate
@@ -419,11 +401,11 @@ export default function SandboxArchiveSettingsCard({
                   id="archive-enabled-description"
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
-                  With an access key, uploads use that key. Without one, sandbox managers use their
-                  workload identity and need the bucket owner and KMS key. Bucket versioning is
-                  required either way. Archive to S3 and delete works only while archives are
-                  enabled. While they are off, sandboxes of deleted chats are removed without an
-                  archive.
+                  With an access key, the control plane signs archive requests with that key.
+                  Without one, it uses its own workload identity and needs the bucket owner and KMS
+                  key. Bucket versioning is required either way. Archive to S3 and delete works only
+                  while archives are enabled. While they are off, sandboxes of deleted chats are
+                  removed without an archive.
                 </span>
               </span>
             </label>
@@ -445,9 +427,8 @@ export default function SandboxArchiveSettingsCard({
                   className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400"
                 >
                   On by default with archives. At each clean stop, also store the container&apos;s
-                  changes over its image, so a later release can restore the chat on another server.
-                  Adds a commit and export to each stop. Servers that predate checkpoints ignore
-                  this setting.
+                  changes over its image, so another server can restore the chat once this one is
+                  removed. Adds a commit and export to each stop.
                 </span>
               </span>
             </label>
@@ -600,11 +581,14 @@ export default function SandboxArchiveSettingsCard({
           </div>
         </SettingsSection>
 
-        <SettingsSection
-          title="Upload limits"
-          description="Tune archive size limits and multipart uploads."
+        <AdvancedSettings
+          count={numericFields.length}
+          description="Archive size limits and multipart uploads, which most deployments keep at their defaults."
+          pending={limitsPending}
+          className="mt-0"
         >
           <div className="space-y-4">
+            <h3 className="text-base font-semibold text-foreground">Upload limits</h3>
             <div className="grid gap-4 sm:grid-cols-2">
               {numericFields.map(({ key, targetId, label, description }) => (
                 <label key={key} className="text-sm font-medium text-gray-800 dark:text-gray-200">
@@ -642,7 +626,7 @@ export default function SandboxArchiveSettingsCard({
               </p>
             )}
           </div>
-        </SettingsSection>
+        </AdvancedSettings>
 
         <div className="flex items-center gap-3">
           <button
@@ -654,7 +638,7 @@ export default function SandboxArchiveSettingsCard({
           </button>
           {settings.updated_at && (
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              Last saved {new Date(settings.updated_at).toLocaleString()}
+              Last saved {new Date(settings.updated_at).toLocaleString('en-US')}
             </span>
           )}
         </div>

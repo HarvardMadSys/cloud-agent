@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { renewalPolicy } from '@/test/compute';
+
 import * as client from './client';
 import {
   extendComputeAllocation,
@@ -14,22 +16,10 @@ import {
   saveComputeConnection,
   setComputePolicy,
   updateCloudLabAutoscaling,
-  type RenewalPolicy,
   type ServerRequest,
 } from './compute';
 
-const policy: RenewalPolicy = {
-  enabled: true,
-  renew_before_seconds: 3600,
-  extend_to_horizon_seconds: 14400,
-  stop_new_groups_before_seconds: 1800,
-  stop_claims_before_seconds: 300,
-  rotation_enabled: false,
-  max_node_age_seconds: 604800,
-  node_types: [],
-  node_type_binding: 'phystype',
-  reason: 'Finish evaluation',
-};
+const policy = renewalPolicy({ enabled: true, reason: 'Finish evaluation' });
 
 function stub(status = 200, body: unknown = {}) {
   return vi.spyOn(client, 'fetchWithAuth').mockResolvedValue(
@@ -144,6 +134,16 @@ describe('compute API contracts', () => {
     await expect(removeComputeServer('resource/one', 4)).resolves.toEqual({ removed: true });
 
     expect(fetch.mock.calls[0][1]).toBe('/admin/agent/servers/resource%2Fone');
+    expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
+    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
+  });
+
+  it('forces a removal only when asked, at the same reviewed revision', async () => {
+    const fetch = stub(200, { removed: true });
+
+    await removeComputeServer('resource/one', 4, { force: true });
+
+    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/servers/resource%2Fone?force=true');
     expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
     expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
   });

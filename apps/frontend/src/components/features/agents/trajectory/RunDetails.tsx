@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSignedInAccount, useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
+import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 
 import {
   createAgentJob,
@@ -36,21 +37,19 @@ import {
   recordedAt,
   recordedCount,
 } from './StepDetailParts';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { formatDuration } from '../conversation/TurnFooter';
 import { usageSourceKey } from '../composer/providedModels';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
-import { isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
+import { failureCauseOf, isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
 import { hasLostContext, ownerRunNote } from '../conversationJob';
 
 import type { RunTab } from './trajectoryInspectorTabs';
 
-export { RUN_TABS, type RunTab } from './trajectoryInspectorTabs';
-
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
   running: 'turnNavigation.state.running',
-  publishing: 'runDetails.publishing',
   succeeded: 'turnNavigation.state.needsReview',
   failed: 'turnNavigation.state.failed',
   cancelled: 'turnNavigation.state.cancelled',
@@ -90,11 +89,14 @@ function useJobUsage(jobId: string): {
   loaded: boolean;
   error: string | null;
 } {
+  const t = useT();
   const reads = useAgentReads();
   const cached = reads.getUsage(jobId);
   const [usage, setUsage] = useState<AgentJobUsageApi | null>(cached ?? null);
   const [loaded, setLoaded] = useState(cached !== undefined);
-  const [error, setError] = useState<string | null>(null);
+  // Translated as it is returned, so the read below needs no `t`: a change of
+  // language re-renders the panel and neither aborts nor repeats a read.
+  const [error, setError] = useState<Message | null>(null);
   const [read, setRead] = useState(0);
   const requested = useRef(false);
   const currentJob = useRef(jobId);
@@ -129,7 +131,7 @@ function useJobUsage(jobId: string): {
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted && pushes.current === pushesBefore) {
-          setError(cause instanceof Error ? cause.message : 'Could not load usage');
+          setError(failure(cause, 'runDetails.loadUsageFailed'));
         }
       })
       .finally(() => {
@@ -158,15 +160,100 @@ function useJobUsage(jobId: string): {
     [jobId, reads],
   );
 
-  return { usage, loaded, error };
+  return { usage, loaded, error: error ? say(t, error) : null };
 }
 
-function elapsedLabel(started: string | null, finished: string | null): string {
-  if (!started || !finished) return 'Not recorded';
-  const from = Date.parse(started);
-  const to = Date.parse(finished);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return 'Not recorded';
-  return formatDuration(to - from) ?? 'Not recorded';
+function elapsedLabel(started: string | null, finished: string | null, t: Translator): string {
+  const from = started ? Date.parse(started) : NaN;
+  const to = finished ? Date.parse(finished) : NaN;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) {
+    return t('stepDetails.notRecorded');
+  }
+  return formatDuration(to - from) ?? t('stepDetails.notRecorded');
+}
+
+/**
+ * The number each of a turn's attempts has within the turn, by its id, as far
+ * as the page knows it. Events name their attempt by its id, which counts
+ * every attempt the service has run.
+ *
+ * The turn's record numbers the attempts it lists, as Overview shows them,
+ * but only the turn's own read carries them: a row from the thread's read
+ * lists none. The turn the page has loaded numbers the attempts its events
+ * show, as the conversation does, and fills in what the record leaves out:
+ * all of it while the turn's row is not in hand, or an attempt that started
+ * after the row was read. A number the record gives one attempt is never
+ * given to another.
+ */
+export function turnAttemptNumbers(
+  record: AgentJobApi | null | undefined,
+  loaded: AgentJob | null | undefined,
+): Map<number, number> {
+  const numbers = new Map(
+    (record?.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt.attempt_no]),
+  );
+  const recorded = new Set(numbers.values());
+  for (const attempt of loaded?.attempts ?? []) {
+    if (attempt.id === undefined || numbers.has(attempt.id) || recorded.has(attempt.no)) continue;
+    numbers.set(attempt.id, attempt.no);
+  }
+  return numbers;
+}
+
+/**
+ * The heading of one attempt's events in the Raw tab: numbered within its
+ * turn, or, when the page has no number for it, called by its id. One event
+ * is "1 event".
+ */
+function attemptEventsTitle(
+  t: Translator,
+  attemptId: number,
+  count: number,
+  attemptNo: number | undefined,
+): string {
+  const one = count === 1;
+  if (attemptNo === undefined) {
+    return t(one ? 'runDetails.attemptIdEvents.one' : 'runDetails.attemptIdEvents.other', {
+      id: attemptId,
+      count,
+    });
+  }
+  return t(one ? 'runDetails.attemptEvents.one' : 'runDetails.attemptEvents.other', {
+    attempt: attemptNo,
+    count,
+  });
+}
+
+/** A provided-model turn says it ran on this deployment's key; an owner's turn shows nothing. */
+function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0] }) {
+  const t = useT();
+  const sourceKey = usageSourceKey(usage);
+  if (!sourceKey) return null;
+  return (
+    <DetailRows>
+      <DetailRow label={t('runDetails.cost')}>{t(sourceKey)}</DetailRow>
+    </DetailRows>
+  );
+}
+
+/** What to do about a turn that failed, by why it failed. */
+function failedGuidance(
+  detail: string | null | undefined,
+  cause: AgentJob['failureCause'],
+):
+  | 'runDetails.repositoryLimit'
+  | 'runDetails.siteMisconfigured'
+  | 'runDetails.signInRequired'
+  | 'runDetails.followUp' {
+  if (isRepositoryTooLarge(detail) || cause === 'repository_too_large') {
+    return 'runDetails.repositoryLimit';
+  }
+  if (/^Site misconfigured:/i.test(detail ?? '') || cause === 'site_misconfigured') {
+    return 'runDetails.siteMisconfigured';
+  }
+  return (failureCauseOf(detail) ?? cause) === 'subscription_sign_in_required'
+    ? 'runDetails.signInRequired'
+    : 'runDetails.followUp';
 }
 
 export function RunDetails({
@@ -182,6 +269,7 @@ export function RunDetails({
   turnNo: number;
   tab: RunTab;
   job?: AgentJobApi | null;
+  /** The turn the page has loaded, which may be another one. */
   fallback?: AgentJob | null;
   events: StoredEvent[];
   onOpenGitDiff: () => void;
@@ -192,7 +280,9 @@ export function RunDetails({
   const idPrefix = `run-${jobId}`;
   const { usage, loaded, error } = useJobUsage(jobId);
   const [restarting, setRestarting] = useState(false);
-  const [restartError, setRestartError] = useState<string | null>(null);
+  // A Message, like the usage error: said in the language on screen, not the
+  // one it was set in.
+  const [restartError, setRestartError] = useState<Message | null>(null);
 
   const runEvents = useMemo(
     () => (events as AgentThreadEventApi[]).filter((event) => event.job_id === jobId),
@@ -210,12 +300,18 @@ export function RunDetails({
 
   // The loaded conversation can describe a different turn while a historical
   // row is unavailable. It must never supply that turn's status or metadata.
-  const turnFallback = !job && fallback?.id === jobId ? fallback : null;
+  // When it is this turn, it stands in for a missing row, and numbers the
+  // attempts the row does not list.
+  const loadedTurn = fallback?.id === jobId ? fallback : null;
+  const turnFallback = job ? null : loadedTurn;
   const state = job?.state ?? (turnFallback ? FALLBACK_STATE[turnFallback.state] : null);
   const startedAt = job ? (job.started_at ?? null) : (turnFallback?.startedAt ?? null);
   const finishedAt = job ? (job.finished_at ?? null) : (turnFallback?.finishedAt ?? null);
   const attemptRows = job?.attempt_telemetry ?? [];
-  const openUrl = job ? job.published_pr_url : (turnFallback?.prUrl ?? null);
+  const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
+  // The row is the API's own, not the adapter's projection: it is a link only
+  // if it is a web address.
+  const openUrl = recordedResultUrl(job ? job.published_pr_url : turnFallback?.prUrl);
   const contextLost = job
     ? job.native_state === 'lost' || job.context_status === 'lost'
     : Boolean(turnFallback && hasLostContext(turnFallback));
@@ -232,12 +328,7 @@ export function RunDetails({
   const guidance = contextLost
     ? t('runDetails.contextLost')
     : state === 'failed'
-      ? isRepositoryTooLarge(job?.detail) || turnFallback?.failureCause === 'repository_too_large'
-        ? t('runDetails.repositoryLimit')
-        : /^Site misconfigured:/i.test(job?.detail ?? '') ||
-            turnFallback?.failureCause === 'site_misconfigured'
-          ? t('runDetails.siteMisconfigured')
-          : t('runDetails.followUp')
+      ? t(failedGuidance(job?.detail, turnFallback?.failureCause))
       : state === 'cancelled'
         ? t('runDetails.stoppedFollowUp')
         : null;
@@ -250,10 +341,13 @@ export function RunDetails({
   const repo = job ? projectKey(job.repo) : turnFallback?.repo;
   const prompt = (job?.task_prompt ?? turnFallback?.prompt ?? '').trim();
   const model = job?.model ?? turnFallback?.model;
-  const restartable = state === 'failed' && Boolean(repo && prompt && model) && !restarting;
+  // The button stays while a restart is on its way, says so and refuses a
+  // second one, so focus stays on it then and after a failure. It is marked
+  // aria-disabled rather than disabled, which a browser may take focus from.
+  const restartable = state === 'failed' && Boolean(repo && prompt && model);
 
   async function restartInNewSession() {
-    if (!repo || !prompt || !model) return;
+    if (restarting || !repo || !prompt || !model) return;
     setRestarting(true);
     setRestartError(null);
     try {
@@ -271,9 +365,7 @@ export function RunDetails({
       router.push(`/${restart.id}`);
     } catch (cause: unknown) {
       setRestarting(false);
-      setRestartError(
-        cause instanceof Error ? cause.message : 'Could not restart in a new session',
-      );
+      setRestartError(failure(cause, 'runDetails.restartFailed'));
     }
   }
 
@@ -281,40 +373,37 @@ export function RunDetails({
     if (!loaded) {
       return (
         <TabPanel idPrefix={idPrefix} tab="usage">
-          <EmptyNote>Loading usage…</EmptyNote>
+          <EmptyNote>{t('runDetails.loadingUsage')}</EmptyNote>
         </TabPanel>
       );
     }
     if (!usage) {
       return (
         <TabPanel idPrefix={idPrefix} tab="usage">
-          <EmptyNote>{error ?? 'Usage was not recorded.'}</EmptyNote>
+          <EmptyNote>{error ?? t('runDetails.noUsage')}</EmptyNote>
         </TabPanel>
       );
     }
     return (
       <TabPanel idPrefix={idPrefix} tab="usage">
         <h4 className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-          Turn {turnNo} usage
+          {t('runDetails.usageTitle', { number: turnNo })}
         </h4>
         {error ? <p className="text-[11px] text-red-600 dark:text-red-400">{error}</p> : null}
-        <DetailRows>
-          <DetailRow label="Cost">{t(usageSourceKey(usage))}</DetailRow>
-        </DetailRows>
-        <DetailSection title="Reported by the runtime">
+        <UsageSourceRow usage={usage} />
+        <DetailSection title={t('runDetails.reported')}>
           <DetailRows>
-            <DetailRow label="Input tokens">{recordedCount(usage.runtime.input_tokens)}</DetailRow>
-            <DetailRow label="Output tokens">
-              {recordedCount(usage.runtime.output_tokens)}
+            <DetailRow label={t('runDetails.inputTokens')}>
+              {recordedCount(usage.runtime.input_tokens, t)}
             </DetailRow>
-            <DetailRow label="Cache read">
-              {recordedCount(usage.runtime.cache_read_tokens)}
+            <DetailRow label={t('stepDetails.outputTokens')}>
+              {recordedCount(usage.runtime.output_tokens, t)}
+            </DetailRow>
+            <DetailRow label={t('runDetails.cacheRead')}>
+              {recordedCount(usage.runtime.cache_read_tokens, t)}
             </DetailRow>
           </DetailRows>
-          <p className="text-[11px] text-gray-400 dark:text-gray-500">
-            The runtime counters are the harness&rsquo; own report and can differ from your
-            provider&rsquo;s bill.
-          </p>
+          <p className="text-[11px] text-muted">{t('runDetails.usageNote')}</p>
         </DetailSection>
       </TabPanel>
     );
@@ -326,16 +415,21 @@ export function RunDetails({
       <TabPanel idPrefix={idPrefix} tab="raw">
         <div className="flex items-center justify-between gap-2">
           <p className="text-gray-500 dark:text-gray-400">
-            {runEvents.length} stored event{runEvents.length === 1 ? '' : 's'} for Turn {turnNo},
-            grouped by attempt.
+            {t(runEvents.length === 1 ? 'runDetails.events.one' : 'runDetails.events.other', {
+              count: runEvents.length,
+              number: turnNo,
+            })}
           </p>
           <DownloadButton text={log} filename={`run-turn-${turnNo}-events.ndjson`} />
         </div>
         {attempts.length === 0 ? (
-          <EmptyNote>This turn stored no events.</EmptyNote>
+          <EmptyNote>{t('runDetails.noEvents')}</EmptyNote>
         ) : (
           attempts.map(([attemptId, list]) => (
-            <DetailSection key={attemptId} title={`Attempt ${attemptId} · ${list.length} events`}>
+            <DetailSection
+              key={attemptId}
+              title={attemptEventsTitle(t, attemptId, list.length, attemptNumbers.get(attemptId))}
+            >
               <div className="space-y-1.5">
                 {list.map((event) => (
                   <StoredRecord
@@ -348,10 +442,7 @@ export function RunDetails({
             </DetailSection>
           ))
         )}
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          This export covers Turn {turnNo} only. The Session log button on the trajectory list
-          exports the whole conversation.
-        </p>
+        <p className="text-[11px] text-muted">{t('runDetails.exportNote', { number: turnNo })}</p>
       </TabPanel>
     );
   }
@@ -380,7 +471,7 @@ export function RunDetails({
           <div className="text-right">
             <p className="text-xs text-gray-500 dark:text-gray-400">{t('runDetails.elapsed')}</p>
             <p className="mt-1 text-sm font-medium tabular-nums text-gray-800 dark:text-gray-200">
-              {elapsedLabel(startedAt, finishedAt)}
+              {elapsedLabel(startedAt, finishedAt, t)}
             </p>
           </div>
         </div>
@@ -397,13 +488,13 @@ export function RunDetails({
         {restartable ? (
           <div className="mt-4">
             {restartError ? (
-              <p className="text-[11px] text-red-600 dark:text-red-400">{restartError}</p>
+              <p className="text-[11px] text-red-600 dark:text-red-400">{say(t, restartError)}</p>
             ) : null}
             <button
               type="button"
               onClick={restartInNewSession}
-              disabled={restarting}
-              className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 disabled:opacity-60 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10"
+              aria-disabled={restarting || undefined}
+              className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-medium text-red-700 transition-colors hover:border-red-300 hover:bg-red-50 aria-disabled:opacity-60 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10"
             >
               {restarting ? t('runDetails.restarting') : t('runDetails.restart')}
             </button>
@@ -411,19 +502,21 @@ export function RunDetails({
         ) : null}
       </section>
       <DetailRows>
-        <DetailRow label="Started">{recordedAt(startedAt)}</DetailRow>
-        <DetailRow label="Finished">{recordedAt(finishedAt)}</DetailRow>
-        <DetailRow label="Runtime">
-          {job?.runtime ?? turnFallback?.runtime ?? 'Not recorded'}
+        <DetailRow label={t('stepDetails.started')}>{recordedAt(startedAt, t)}</DetailRow>
+        <DetailRow label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</DetailRow>
+        <DetailRow label={t('runDetails.runtime')}>
+          {job?.runtime ?? turnFallback?.runtime ?? t('stepDetails.notRecorded')}
         </DetailRow>
-        <DetailRow label="Model">{job?.model ?? turnFallback?.model ?? 'Not recorded'}</DetailRow>
-        <DetailRow label="Reasoning effort">
-          {job?.reasoning_effort ?? turnFallback?.reasoningEffort ?? 'Auto'}
+        <DetailRow label={t('stepDetails.model')}>
+          {job?.model ?? turnFallback?.model ?? t('stepDetails.notRecorded')}
+        </DetailRow>
+        <DetailRow label={t('runDetails.reasoning')}>
+          {job?.reasoning_effort ?? turnFallback?.reasoningEffort ?? t('effort.auto')}
         </DetailRow>
       </DetailRows>
 
       {attemptRows.length ? (
-        <DetailSection title="Attempts">
+        <DetailSection title={t('runDetails.attempts')}>
           <ul className="space-y-1">
             {attemptRows.map((attempt) => (
               <li
@@ -431,16 +524,16 @@ export function RunDetails({
                 className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 rounded border border-gray-200 px-2.5 py-1.5 text-[12px] dark:border-white/10"
               >
                 <span className="font-medium text-gray-800 dark:text-gray-200">
-                  Attempt {attempt.attempt_no}
+                  {t('turnNavigation.attempt', { attempt: attempt.attempt_no })}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
-                  {attempt.continuity_mode ?? 'continuity not recorded'}
+                  {attempt.continuity_mode ?? t('runDetails.noContinuity')}
                 </span>
                 <span className="text-gray-500 dark:text-gray-400">
-                  {attempt.context_status ?? 'context not recorded'}
+                  {attempt.context_status ?? t('runDetails.noContext')}
                 </span>
                 <span className="ml-auto tabular-nums text-gray-500 dark:text-gray-400">
-                  {formatDuration(attempt.duration_ms) ?? 'duration not recorded'}
+                  {formatDuration(attempt.duration_ms) ?? t('runDetails.noDuration')}
                 </span>
               </li>
             ))}
@@ -448,17 +541,15 @@ export function RunDetails({
         </DetailSection>
       ) : null}
 
-      <DetailSection title="Workspace">
+      <DetailSection title={t('runDetails.workspace')}>
         <button
           type="button"
           onClick={onOpenGitDiff}
           className="ui-focus-ring inline-flex min-h-9 items-center rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/10 dark:text-gray-300 dark:hover:border-white/20 dark:hover:text-gray-50"
         >
-          Open current Git diff
+          {t('runDetails.openDiff')}
         </button>
-        <p className="text-[11px] text-gray-400 dark:text-gray-500">
-          The workspace diff is the current shared workspace, not this turn&rsquo;s changes.
-        </p>
+        <p className="text-[11px] text-muted">{t('runDetails.diffNote')}</p>
         {openUrl ? (
           <a
             href={openUrl}
@@ -466,7 +557,7 @@ export function RunDetails({
             rel="noopener noreferrer"
             className="text-[11px] font-medium text-crimson hover:underline dark:text-crimson-light"
           >
-            Open draft pull request
+            {t('runDetails.openDraftPr')}
           </a>
         ) : null}
       </DetailSection>

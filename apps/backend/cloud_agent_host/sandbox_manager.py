@@ -23,6 +23,10 @@ import uvicorn
 from fastapi import FastAPI
 
 from cloud_agent_host import sandbox_manager_profiling_policy
+from cloud_agent_host.archive.sandbox_archive_presigned import (
+    PresignedS3ArchiveClient,
+    RelayArchiveSigner,
+)
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archives import safe_archive_error_type
 from cloud_agent_host.archive.sandbox_checkpoints import (
@@ -78,7 +82,6 @@ from cloud_agent_shared.host_settings import (
     HostSetting,
     default_values,
 )
-from cloud_agent_shared.sandbox_manager_compat import manager_env
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
@@ -110,7 +113,7 @@ def _chat_idle_timeout_from_env() -> float:
 
 
 def _accepted_local_value(definition: HostSetting, raw: str | None) -> int | None:
-    """A legacy environment value ``definition`` accepts, or None to keep the default."""
+    """This host's environment value when ``definition`` accepts it, else None for the default."""
     if raw is None:
         return None
     try:
@@ -124,8 +127,15 @@ def _archive_parts(
     retained_manager: ChatSandboxManager | None,
     archive_service: SandboxArchiveService | None,
     archive_controller: SandboxArchiveController | None,
+    *,
+    token: str,
 ) -> tuple[SandboxArchiveController | None, SandboxCheckpointStore | None]:
-    """The archive controller this app uses, and the checkpoint store it built for it."""
+    """The archive controller this app uses, and the checkpoint store it built for it.
+
+    Its S3 requests are signed by the control plane, asked through this
+    host's archive relay with the sandbox manager's own ``token``: the
+    sandbox manager holds no S3 credential and no host credential.
+    """
     if archive_service is not None and archive_controller is not None:
         raise ValueError("sandbox archive service and controller are mutually exclusive")
     if archive_service is not None or archive_controller is not None or retained_manager is None:
@@ -148,6 +158,7 @@ def _archive_parts(
     controller = SandboxArchiveController(
         retained_manager,
         namespace=retained_manager.backend.sandbox_namespace,
+        s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
         initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
     )
@@ -278,6 +289,7 @@ async def _shut_down(
     # admitted mutation before closing supervisors or archive clients.
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
+    cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
     app.state.sandbox_resource_collector = None
     if resource_collector is not None:
         cleanup("resource_collector", resource_collector.close)
@@ -298,6 +310,11 @@ async def _shut_down(
                 ),
             )
         cleanup("shared_supervisor", supervisor.close)
+    if context.retained_manager is not None:
+        # Releasing a container's last observer cursor closes its census
+        # channel, which the supervisor's close has done for every cursor it
+        # held. Whatever channel is left would outlive the manager.
+        cleanup("census_channels", context.retained_manager.close_census_channels)
     if archive_boundary_started:
         assert context.archive_boundary is not None
         cleanup("sandbox_archive_service", context.archive_boundary.close)
@@ -322,7 +339,9 @@ def create_app(
     """Create the internal sandbox manager app with injectable dependencies for tests."""
     sandbox = backend or build_backend_from_env(keep_network_helper=True)
     environment_preparation = EnvironmentPreparation()
-    expected_token = token if token is not None else manager_env("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    expected_token = (
+        token if token is not None else os.environ.get("AGENT_SANDBOX_MANAGER_TOKEN", "")
+    )
     idle_ttl_s = (
         terminal_idle_ttl_s
         if terminal_idle_ttl_s is not None
@@ -353,7 +372,7 @@ def create_app(
         ChatSandboxManager(sandbox) if isinstance(sandbox, ContainerBackend) else None
     )
     archive_controller, checkpoint_store = _archive_parts(
-        retained_manager, sandbox_archive_service, sandbox_archive_controller
+        retained_manager, sandbox_archive_service, sandbox_archive_controller, token=expected_token
     )
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,
@@ -367,8 +386,8 @@ def create_app(
         hard_ttl_s=hard_ttl_s,
         max_sessions=max_sessions,
     )
-    # Legacy environment values are bootstrap observations only. The first
-    # authenticated settings push replaces all of them with admin defaults.
+    # The environment's values are bootstrap values only. The first
+    # authenticated settings push replaces every one of them.
     local_settings: dict[str, float] = {
         **_DEFAULT_SETTINGS,
         "terminal_idle_ttl_s": idle_ttl_s,
@@ -395,6 +414,9 @@ def create_app(
         command_slots=_CommandSlots(
             total=MAX_WORKSPACE_COMMANDS, per_workspace=MAX_WORKSPACE_COMMANDS_PER_WORKSPACE
         ),
+        # Sized as the loop's default executor is, so archive and restore
+        # calls may wait together as many at once as they could there.
+        archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
         environment_preparation=environment_preparation,
         settings=ManagerSettings(local_settings),
         authenticate=authenticator(expected_token),

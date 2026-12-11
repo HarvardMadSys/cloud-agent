@@ -12,11 +12,9 @@ from urllib.parse import quote
 import httpx
 
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
@@ -69,6 +67,18 @@ async def _read_capped(response: httpx.Response, limit: int) -> bytes | None:
     return bytes(body)
 
 
+def _stream_client() -> httpx.AsyncClient:
+    """A client of one stream's own: no read deadline, and the stream closes it.
+
+    It verifies with the process's shared TLS context (:mod:`cloud_agent.mcp.tls`)
+    rather than loading the CA bundle again for every terminal or download.
+    """
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0),
+        verify=shared_tls_context(),
+    )
+
+
 def _json_object(body: bytes) -> dict[str, Any] | None:
     """Decode a JSON object, or return ``None`` for anything else."""
     try:
@@ -97,7 +107,7 @@ def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) 
         "resident_slot_capacity": row["resident_slot_capacity"],
         "memory_limit": row["memory_limit"],
         "cpu_limit": row["cpu_limit"],
-        "disk_limit_mib": row.get("disk_limit_mib", 0),
+        "disk_limit_mib": row["disk_limit_mib"],
         "stop_timeout_s": row["stop_timeout_seconds"],
         "members": members,
         "start_seq": row.get("start_seq"),
@@ -204,7 +214,7 @@ class SandboxManagerClient:
         if self._client is not None:
             yield self._client
             return
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, verify=shared_tls_context()) as client:
             yield client
 
     @staticmethod
@@ -347,12 +357,12 @@ class SandboxManagerClient:
             invalid="The shared chat supervisor returned invalid data.",
         )
 
-    async def _sandbox_manager_capabilities(
-        self,
-        *,
-        unavailable: str = "Sandbox manager capability is unavailable",
-    ) -> list[str]:
-        """Read bounded capabilities from the actual authenticated broker replica."""
+    async def require_reachable(self) -> None:
+        """Require the actual authenticated broker replica to answer its health check.
+
+        Within five seconds, so a step that would hand it Secrets or wait on it
+        for far longer fails fast on one that is gone or stuck.
+        """
         try:
             async with self._http(5) as client:
                 status_code, body = await self._exchange(
@@ -363,44 +373,23 @@ class SandboxManagerClient:
                     headers=self._headers,
                     timeout=5,
                 )
-            answer = _json_object(body) if status_code < 400 and body is not None else None
-            if answer is None:
-                raise ValueError("the sandbox manager gave no capability answer")
-            return [str(c) for c in answer.get("capabilities", [])]
-        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
-            raise SandboxManagerError(503, unavailable) from None
-
-    async def require_environment_capability(self, environment: Any = None) -> list[str]:
-        """Require environment support and return every declared capability.
-
-        Owner inference credentials need a broker that keeps them from the CLI.
-        The complete answer also lets callers send only optional fields and
-        wire formats that the authenticated broker replica supports.
-        """
-        required = {ENVIRONMENT_CAPABILITY}
-        if environment is not None and uses_inference_names(environment):
-            required.add(ENVIRONMENT_INFERENCE_CAPABILITY)
-        capabilities = await self._sandbox_manager_capabilities(
-            unavailable="Sandbox manager environment capability is unavailable"
-        )
-        if not required <= set(capabilities):
-            raise SandboxManagerError(
-                503, "Sandbox manager must be upgraded for environment configuration"
-            )
-        return capabilities
+            if status_code >= 400 or body is None or _json_object(body) is None:
+                raise ValueError("the sandbox manager gave no answer")
+        except (httpx.HTTPError, ValueError):
+            raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
 
     async def prepare_environment(self, workspace_id: str, environment: Any) -> dict[str, Any]:
-        """Require actual broker support before sending value-bearing configuration.
+        """Require a reachable broker before sending value-bearing configuration.
 
         The steps' output is stored, so what Postgres cannot store is replaced.
         """
-        capabilities = await self.require_environment_capability(environment)
+        await self.require_reachable()
         return storable_json(
             await self._request(
                 "POST",
                 workspace_id,
                 "environment/prepare",
-                json={"environment": environment_payload(environment, capabilities)},
+                json={"environment": environment_payload(environment)},
                 timeout=1050,
             )
         )
@@ -548,10 +537,15 @@ class SandboxManagerClient:
         environment: Any = None,
         action_id: str | None = None,
         run_id: str | None = None,
+        sign_in: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Open one interactive terminal in a durable workspace."""
+        """Open one interactive terminal in a durable workspace.
+
+        ``sign_in`` names a member whose own agent CLI runs its login there
+        instead of a shell: its runtime and version, slot and thread.
+        """
         if environment is not None and environment.required:
-            await self.require_environment_capability(environment)
+            await self.require_reachable()
         else:
             environment = None
         return await self._request(
@@ -561,14 +555,13 @@ class SandboxManagerClient:
             json={
                 "rows": rows,
                 "cols": cols,
-                # A terminal needs no snapshot fields, which an older
-                # broker would refuse.
                 **(
-                    {"environment": environment_payload(environment, ())}
+                    {"environment": environment_payload(environment)}
                     if environment is not None
                     else {}
                 ),
                 **({"action_id": action_id, "run_id": run_id} if action_id else {}),
+                **({"sign_in": dict(sign_in)} if sign_in is not None else {}),
             },
             headers=self._profiling_headers(profiling),
         )
@@ -581,31 +574,16 @@ class SandboxManagerClient:
             "GET", workspace_id, "terminals", headers=self._profiling_headers(profiling)
         )
 
-    async def suspend_terminals(
-        self, workspace_id: str, *, lease_generation: int, job_id: str
-    ) -> dict[str, Any]:
+    async def suspend_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
         """Freeze every interactive terminal process tree in a workspace."""
         return await self._request(
-            "POST",
-            workspace_id,
-            "terminals/suspend",
-            # COMPAT(remove-after=2026-11-30): every sandbox manager ignores
-            # lease_generation, as those since #974 do. Then stop sending it.
-            json={"lease_generation": lease_generation, "job_id": job_id},
-            timeout=60,
+            "POST", workspace_id, "terminals/suspend", json={"job_id": job_id}, timeout=60
         )
 
-    async def resume_terminals(
-        self, workspace_id: str, *, lease_generation: int, job_id: str
-    ) -> dict[str, Any]:
+    async def resume_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
         """Resume retained interactive terminals after a protected phase."""
         return await self._request(
-            "POST",
-            workspace_id,
-            "terminals/resume",
-            # COMPAT(remove-after=2026-11-30): as in suspend_terminals.
-            json={"lease_generation": lease_generation, "job_id": job_id},
-            timeout=60,
+            "POST", workspace_id, "terminals/resume", json={"job_id": job_id}, timeout=60
         )
 
     async def resume_settled_terminals(self, workspace_id: str, *, job_id: str) -> dict[str, Any]:
@@ -623,9 +601,7 @@ class SandboxManagerClient:
         profiling: Mapping[str, Any] | None = None,
     ) -> SandboxManagerStream:
         """Open and validate a terminal SSE stream before public headers are sent."""
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
-        )
+        client = _stream_client()
         suffix = f"terminals/{quote(terminal_id, safe='')}/stream"
         response: httpx.Response | None = None
         ownership_transferred = False
@@ -671,9 +647,7 @@ class SandboxManagerClient:
         read deadline is set here: its own export deadline bounds the wait, and
         a workspace over its download limit is refused before any byte moves.
         """
-        client = httpx.AsyncClient(
-            timeout=httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
-        )
+        client = _stream_client()
         response: httpx.Response | None = None
         ownership_transferred = False
         try:

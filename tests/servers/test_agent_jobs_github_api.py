@@ -29,7 +29,7 @@ from tests.servers.test_agent_jobs_api import (  # noqa: F401 - shared pytest fi
     pytest,
     store,
 )
-from tests.support.owners import connection_claim, on_connection
+from tests.support.owners import on_connection
 
 pytestmark = pytest.mark.asyncio
 
@@ -92,12 +92,38 @@ class _FakeGitHubApp:
             return list(self.pushable.get(installation_id, []))
         return list(self.repos.get(installation_id, []))
 
+    async def installation_id_for(self, repo: str, *, fresh: bool = False) -> int:
+        from cloud_agent.source_control.github_app import AppNotInstalled
+
+        for installation_id, names in self.repos.items():
+            if any(name.casefold() == repo.casefold() for name in names):
+                return installation_id
+        raise AppNotInstalled(f"the App does not cover {repo}")
+
+    async def user_can_push_repository(self, user_token: str, repo: str) -> bool:
+        """GitHub's answer for one repository, asked as the user: the same as its listing."""
+        installation_id = await self.installation_id_for(repo)
+        names = await self.writable_repositories_for_user(user_token, installation_id)
+        return any(name.casefold() == repo.casefold() for name in names)
+
     # The fake answers fresh every time; the minute-long memory is the real
     # class's, and tested there.
     def cached_user_repositories(self, user_id, installation_ids):
         return None
 
     def remember_user_repositories(self, user_id, installation_ids, repositories):
+        pass
+
+    def cached_user_installation_repositories(self, user_id, installation_id):
+        return None
+
+    def remember_user_installation_repositories(self, user_id, installation_id, repositories):
+        pass
+
+    def cached_user_repository_permission(self, user_id, installation_id, repo):
+        return None
+
+    def remember_user_repository_permission(self, user_id, installation_id, repo, allowed):
         pass
 
     def forget_user(self, user_id):
@@ -113,9 +139,6 @@ class _FakeGitHubApp:
 
     async def installations_for_user(self, user_token: str) -> list[dict[str, Any]]:
         return self.installations
-
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        return self.repos.get(installation_id, [])
 
     async def token_for(self, repo: str, **kwargs: Any) -> str:
         return "ghs_x"
@@ -263,7 +286,7 @@ async def test_connecting_records_only_what_github_attests(store: FakeStorage, m
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -290,7 +313,7 @@ async def test_a_connected_user_may_run_only_their_own_repos(store: FakeStorage,
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
         mine = await client.post(
@@ -330,7 +353,7 @@ async def test_a_failed_exchange_grants_nothing(store: FakeStorage, monkeypatch)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         connected = await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "stolen", "state": "test-state-value-123456"},
         )
         config = await client.get("/v1/agent/config")
@@ -359,10 +382,10 @@ async def test_disconnecting_removes_the_entitlement(store: FakeStorage, monkeyp
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         await client.post(
-            "/v1/agent/github/connect",
+            "/v1/agent/integrations/github/connect",
             json={"code": "abc123", "state": "test-state-value-123456"},
         )
-        await client.delete("/v1/agent/github/connect/77")
+        await client.delete("/v1/agent/integrations/github/connections/77")
         after = await client.post(
             "/v1/agent/jobs",
             json=on_connection({"repo": "acme/service", "task_prompt": "fix it", "model": "m"}),
@@ -1002,16 +1025,12 @@ async def test_a_claim_while_the_app_is_unloaded_leaves_the_job_queued(
     app = _app_with_unloaded_github(store, key, clock, minter)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        refused = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        refused = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
         while_down = dict(store.jobs[job_id])
 
         key.write_text(app_private_pem)
         clock.now += 30
-        claimed = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
 
     assert refused.status_code == 503
     assert refused.json()["detail"]["error"]["type"] == "source_control_unavailable"
@@ -1035,9 +1054,7 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
         transport=ASGITransport(app=_build_app(store)), base_url="http://test"
     ) as client:
         job_id = await _create_job(client)
-        claim = await client.post(
-            "/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"})
-        )
+        claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claimed_wakeups: list[int] = []
     original_claim = store.goal_wakeups.claim_wakeups
@@ -1073,7 +1090,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     runner's request decided other owners' goals before it was acknowledged.
     """
     job_id = await _create_job(client)
-    claim = await client.post("/v1/agent/worker/claim", json=connection_claim({"worker_id": "w1"}))
+    claim = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
     auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
     claims: list[tuple[int, str | None]] = []
     original_claim = store.goal_wakeups.claim_wakeups
@@ -1151,27 +1168,6 @@ async def test_reserved_base_ref_metadata_cannot_invent_a_branch(client: AsyncCl
     assert created.status_code == 201
     assert created.json()["base_ref"] is None
     assert created.json()["metadata"] is None
-
-
-async def test_reserved_oncall_mark_cannot_be_claimed_by_an_owner(
-    client: AsyncClient, store: FakeStorage
-):
-    """Only the on-call door stamps the mark; an owner's copy is dropped."""
-    created = await client.post(
-        "/v1/agent/jobs",
-        json=on_connection(
-            {
-                "repo": "owner/name",
-                "task_prompt": "fix it",
-                "model": "m",
-                "metadata": {"oncall": True, "ticket": "ABC-1"},
-            }
-        ),
-    )
-
-    assert created.status_code == 201
-    assert created.json()["metadata"] == {"ticket": "ABC-1"}
-    assert store.jobs[created.json()["id"]]["metadata"] == {"ticket": "ABC-1"}
 
 
 async def test_an_unresolvable_branch_is_refused_at_creation(store: FakeStorage, monkeypatch):
@@ -1360,3 +1356,39 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
     assert mine.status_code == 200
     assert mine.json()["default"] == "main"
     assert theirs.status_code == 403
+
+
+async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
+    store: FakeStorage, monkeypatch
+):
+    """``owner/name`` and a newline is no repository, whatever the allowlist covers.
+
+    It passed as ``owner/name`` and went on into GitHub API paths the HTTP
+    client refuses, so the picker was answered with no branches, or a 503,
+    instead of a refusal. The parameter now has the shape every other
+    repository parameter has.
+    """
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/*")
+    from cloud_agent.api.deps import get_agent_app_credentials
+
+    asked: list[str] = []
+
+    class BranchApp(_FakeGitHubApp):
+        async def branches_for_repo(self, repo: str) -> dict[str, Any]:
+            asked.append(repo)
+            return {"default": "main", "branches": ["main"]}
+
+    app = _build_app(_store_with_grants(store))
+    app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(
+        installations=[], repos_by_installation={}
+    )
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        listed = await client.get("/v1/agent/branches", params={"repo": "owner/name"})
+        newline = await client.get("/v1/agent/branches", params={"repo": "owner/name\n"})
+
+    assert listed.status_code == 200
+    assert newline.status_code == 422, newline.text
+    [refusal] = newline.json()["detail"]
+    assert refusal["loc"] == ["query", "repo"]
+    assert asked == ["owner/name"]

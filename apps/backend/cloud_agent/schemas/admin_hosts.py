@@ -27,24 +27,21 @@ from cloud_agent_shared.shared_protocol import (
 class AgentRunnerHost(BaseModel):
     """One machine in the agent runner pool.
 
-    Most fields below ``seconds_since_seen`` arrived with the dynamic pool
-    (phase G) and retain defaults for hosts that joined by polling. The drain
-    fence epoch is different: its migration backfills every host and the API
+    Most fields below ``seconds_since_seen`` have defaults, so a row missing a
+    display field still renders. The drain fence epoch is different: the API
     requires it so an automation client never mistakes a partial fence
     contract for a safe compare-and-swap base.
     """
 
     host: str
     active: bool
-    last_worker_id: str | None
     first_seen_at: datetime
     last_seen_at: datetime
     seconds_since_seen: float = Field(
         ...,
         description=(
-            "Age of the last claim poll, by the server's clock. A runner polls "
-            "only between jobs, so a busy machine can look quiet for as long as "
-            "its longest job."
+            "Age of the host's last heartbeat, by the server's clock, or of its "
+            "row while it has not sent one."
         ),
     )
     status: str = Field(
@@ -58,8 +55,9 @@ class AgentRunnerHost(BaseModel):
         False,
         description=(
             "Whether this host holds a credential issued by enrollment. False "
-            "means it joined by polling and is not expected to heartbeat, so "
-            "the offline reaper leaves it alone."
+            "for a compute node's row waiting for its machine to enroll and for "
+            "a revoked host; neither heartbeats, so the offline reaper leaves "
+            "them alone."
         ),
     )
     labels: dict[str, Any] = Field(default_factory=dict)
@@ -211,9 +209,7 @@ class AgentRunnerHost(BaseModel):
         None,
         description=(
             "The runtime settings this host reported applying on its last "
-            "heartbeat. Null means it has never reported — a runner that "
-            "predates admin settings, or one that has not beaten since it "
-            "enrolled."
+            "heartbeat. Null means it has not reported them since it enrolled."
         ),
     )
     settings_local: dict[str, int | float] | None = Field(
@@ -229,7 +225,7 @@ class AgentRunnerHost(BaseModel):
         ge=0,
         description=(
             "Archive-policy revision this host's sandbox manager confirmed applying. Null means "
-            "the host predates database-backed archive settings or has not synchronized yet."
+            "the host has not synchronized yet."
         ),
     )
     untrusted_without_disk_quota: bool = Field(
@@ -284,7 +280,8 @@ class HostSettingDefinition(BaseModel):
 
     key: str
     env: str = Field(
-        ..., description="The legacy host environment variable imported at enrollment."
+        ...,
+        description="The host environment variable a host's first complete heartbeat imports.",
     )
     label: str
     description: str
@@ -368,7 +365,7 @@ class SetActiveAgentRunnerHostRequest(BaseModel):
     host: str | None = Field(
         None,
         max_length=253,
-        description="A host that has polled at least once, or null to unpin.",
+        description="A host in the pool, or null to unpin.",
     )
 
 

@@ -36,7 +36,6 @@ from cloud_agent.mcp.models import ALIAS_PATTERN, ToolPolicy
 from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.schemas import (
     BASE_REF_METADATA_KEY,
-    ONCALL_METADATA_KEY,
     RESET_REASONING_EFFORT,
 )
 from cloud_agent.skills.models import SkillError
@@ -503,9 +502,6 @@ async def create_job_as(
     # Reserved display fact: caller metadata must not be able to claim the
     # job was pinned from a different branch than the one the API resolved.
     metadata.pop(BASE_REF_METADATA_KEY, None)
-    # The retired on-call door's provenance mark, which archived jobs carry. An
-    # owner's copy would let their job pass for one the platform dispatched.
-    metadata.pop(ONCALL_METADATA_KEY, None)
     # Execution policy and its evidence are server-owned facts. Opaque
     # metadata must not be able to manufacture a contradictory audit trail.
     for key in RESERVED_EXECUTION_METADATA_KEYS:
@@ -539,7 +535,6 @@ async def create_job_as(
             execution_profile=execution_profile,
             reasoning_effort=reasoning_effort,
             base_sha=base_sha,
-            setup_script=body.setup_script,
             environment_selection={
                 "environment_id": body.environment_id,
                 "environment_id_provided": "environment_id" in body.model_fields_set,

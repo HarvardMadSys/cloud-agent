@@ -20,25 +20,34 @@ from cloud_agent.application.cloudlab_inventory import (
 )
 from cloud_agent.application.server_queries import ServerQueries
 from cloud_agent.domain.compute import (
+    CONNECTION_REJECTED,
+    RECLAIMED_QUIET_SECONDS,
     ComputeRefusal,
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
     autoscaling_operation_is_terminal,
     autoscaling_retirement_needs_settlement,
+    bootstrap_reasons,
     fingerprint,
     normalize_host_keys,
     public_connection,
     public_operation,
 )
 from cloud_agent.domain.host_pool import hash_secret
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.ports.external.compute_provider import ProviderError, ResourceRef
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import current_observation_seconds
+from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import CloudLabAutoscalingPolicy, CloudLabDefaults, RenewalPolicy
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
+    from cloud_agent.ports.external.host_bootstrap import HostBootstrap
     from cloud_agent.providers.compute.compute_config import ComputeConfiguration
     from cloud_agent.providers.compute.compute_registry import (
         ComputeProviderRegistration,
@@ -50,6 +59,7 @@ if TYPE_CHECKING:
         AddDeploymentProfile,
         AddServerRequest,
         AutomaticDeploymentSetup,
+        CheckServerRequest,
         ExtendComputeRequest,
         ImportComputeRequest,
         RetireComputeRequest,
@@ -58,6 +68,79 @@ if TYPE_CHECKING:
         UpdateComputeConnection,
         UpdateComputePolicy,
     )
+
+logger = get_logger(__name__)
+
+# What a failed server check says when the machine could not be checked at
+# all. Other provider errors carry their own safe message.
+_CHECK_FAILURES = {
+    "ssh_connection_failed": (
+        "Cloud Agent could not sign in over SSH. Check the address, port and user, that the "
+        "key's public key is in that user's ~/.ssh/authorized_keys, and that the verified "
+        "host keys are this server's."
+    ),
+    "temporarily_unavailable": "The server did not answer over SSH in time.",
+    "result_unknown": "The server did not answer over SSH in time.",
+    "remote_step_failed": (
+        "The check could not run on the server. It needs Python 3 and a standard Ubuntu "
+        "installation."
+    ),
+    # Both usually mean the SSH user's shell startup files print text into
+    # every command's output, so what the check reads is not what it ran.
+    "machine_identity_unavailable": (
+        "Cloud Agent could not read the server's machine ID from /etc/machine-id. Check "
+        "that the file exists and that the SSH user's shell startup files print nothing "
+        "when a command runs over SSH."
+    ),
+    "invalid_response": (
+        "Cloud Agent could not read the server's answer to the check. Check that the SSH "
+        "user's shell startup files print nothing when a command runs over SSH."
+    ),
+}
+
+
+def control_plane_leftovers(row: dict[str, Any]) -> dict[str, list[str]] | None:
+    """The tunnel accounts automatic setup made for this setup; ``None`` for a manual one."""
+    if row["configuration"].get("automatic_setup") is None:
+        return None
+    return tunnel_leftovers(row["id"])
+
+
+#: The deploys that read a server's stored setup even once its machine was
+#: observed gone, as ``ProfilesMixin.remove_deployment_profile`` counts them.
+_DEPLOYING = ({"acquire", "upgrade", "rotate"}, {"pending", "running", "waiting", "unknown"})
+
+
+def setup_view(
+    row: dict[str, Any],
+    *,
+    servers: list[dict[str, Any]],
+    autoscaling: bool,
+    pending_request: str | None,
+) -> dict[str, Any]:
+    """One saved setup, and whether a server, autoscaling or its own setup run keeps it."""
+    automatic = row["configuration"].get("automatic_setup")
+    ready = (automatic or {}).get("ready", True)
+    # The saved request's run is still preparing it; that run activates it.
+    pending = bool(
+        automatic
+        and not ready
+        and pending_request is not None
+        and automatic.get("request_id") == pending_request
+    )
+    return {
+        "id": row["id"],
+        "label": row["label"],
+        "revision": row["revision"],
+        "automatic": automatic is not None,
+        "ready": ready,
+        "pending": pending,
+        "created_at": row.get("created_at"),
+        "servers": servers,
+        "autoscaling": autoscaling,
+        "removable": not servers and not autoscaling and not pending,
+        "control_plane": control_plane_leftovers(row),
+    }
 
 
 class ComputeCommands:
@@ -72,6 +155,7 @@ class ComputeCommands:
         configuration: ComputeConfiguration,
         automatic_setup: AutomaticComputeSetup | None = None,
         cloudlab_inventory: CloudLabNodeInventory | None = None,
+        bootstrap: HostBootstrap | None = None,
     ) -> None:
         self.repository = repository
         self.registry = registry
@@ -79,6 +163,7 @@ class ComputeCommands:
         self.configuration = configuration
         self.automatic_setup = automatic_setup
         self.cloudlab_inventory = cloudlab_inventory
+        self.bootstrap = bootstrap
         self.queries = ServerQueries(
             repository,
             registry,
@@ -100,12 +185,9 @@ class ComputeCommands:
         }
 
     async def deployment_profiles(self) -> dict[str, DeploymentProfile]:
-        """Merge legacy operator files with profiles registered through Admin."""
-        profiles = dict(self.configuration.profiles)
-        listing = getattr(self.repository, "list_deployment_profiles", None)
-        if listing is None:
-            return profiles
-        for row in await listing():
+        """The profiles registered through Admin whose setup is ready."""
+        profiles: dict[str, DeploymentProfile] = {}
+        for row in await self.repository.list_deployment_profiles():
             if not row["configuration"].get("automatic_setup", {}).get("ready", True):
                 continue
             profile = self._stored_profile(row)
@@ -231,6 +313,55 @@ class ComputeCommands:
             timeout_seconds=config.get("timeout_seconds", 3600),
             data_mount=config.get("data_mount"),
         )
+
+    async def setups(self) -> dict[str, Any]:
+        """Every saved setup, ready or not, with whatever still keeps it.
+
+        Metadata only: never a bundle, an input or a key.
+        """
+        rows = await self.repository.list_deployment_profiles()
+        autoscaling = set(await self.repository.list_reserved_deployment_profiles())
+        policy = (await self.repository.get_cloudlab_autoscaling())["policy"]
+        autoscaling.update(policy.get("deployment_profiles") or [])
+        request = (await self.repository.provider_defaults("automatic_setup")).get("request")
+        kinds, states = _DEPLOYING
+        deploying = {
+            operation["allocation_id"]
+            for operation in await self.repository.list_operations()
+            if operation["kind"] in kinds and operation["state"] in states
+        }
+        servers: dict[str, list[dict[str, Any]]] = {}
+        for allocation in await self.repository.list_allocations():
+            profile_id = (allocation.get("deployment_profile") or {}).get("id")
+            ended = allocation.get("observed_state") in {"terminated", "absent"}
+            if profile_id and (not ended or allocation["id"] in deploying):
+                servers.setdefault(profile_id, []).append(
+                    {"id": allocation["id"], "name": allocation["name"]}
+                )
+        return {
+            "setups": [
+                setup_view(
+                    row,
+                    servers=servers.get(row["id"], []),
+                    autoscaling=row["id"] in autoscaling,
+                    pending_request=(
+                        request.get("request_id") if isinstance(request, dict) else None
+                    ),
+                )
+                for row in rows
+            ]
+        }
+
+    async def remove_setup(self, profile_id: str, *, expected_revision: int) -> dict[str, Any]:
+        """Forget an unused setup; name what it left on the control-plane machine.
+
+        Nothing here reaches that machine: removing the accounts is the
+        administrator's, with the names this returns.
+        """
+        row = await self.repository.remove_deployment_profile(
+            profile_id=profile_id, expected_revision=expected_revision
+        )
+        return {"removed": True, "control_plane": control_plane_leftovers(row)}
 
     async def cloudlab_defaults(self) -> dict[str, Any]:
         """Return validated effective defaults for the configured CloudLab adapter."""
@@ -420,7 +551,13 @@ class ComputeCommands:
             configuration=configuration,
             secret_ciphertext=self.secrets.encrypt(connection_id, entry.id, secret),
             masked_summary=f"{entry.secret_label} configured",
-            status="unverified",
+            # The same credential keeps the provider's refusal; renaming the
+            # account must not make it usable again.
+            status=(
+                CONNECTION_REJECTED
+                if request.secret is None and old.get("status") == CONNECTION_REJECTED
+                else "unverified"
+            ),
             expected_revision=request.expected_revision,
         )
         # A saved credential does not inherit the health of the previous one.
@@ -452,7 +589,12 @@ class ComputeCommands:
         entry.validate_secret(row["configuration"], secret)
         # The validator is declared by the registration, not inferred from
         # adapter names or overloaded acquisition requests.
-        await entry.validate_connection(connection_id, row["configuration"])
+        try:
+            await entry.validate_connection(connection_id, row["configuration"])
+        except ProviderError as exc:
+            if exc.code == "credential_invalid":
+                await self._keep_refusal(connection_id, row["revision"])
+            raise
         saved = await self.repository.save_connection(
             connection_id=connection_id,
             name=row["name"],
@@ -465,16 +607,30 @@ class ComputeCommands:
         )
         return public_connection(saved)
 
-    async def add_server(
-        self, request: AddServerRequest, *, actor: str, preflight: bool = False
-    ) -> dict[str, Any]:
+    async def _keep_refusal(self, connection_id: str, revision: int) -> None:
+        """Keep a refusal on the account, not only in Check's answer.
+
+        Best effort: a storage failure here must not replace the provider's
+        answer, which tells the administrator what to do.
+        """
+        try:
+            await self.repository.reject_connection(connection_id=connection_id, revision=revision)
+        except Exception as exc:
+            logger.warning(
+                "compute_account_refusal_not_recorded",
+                extra={"connection_id": connection_id, "error_type": type(exc).__name__},
+            )
+
+    async def remove_connection(self, connection_id: str, *, expected_revision: int) -> None:
+        """Forget an unused account or SSH key together with its encrypted credential."""
+        await self.repository.remove_connection(
+            connection_id=connection_id, expected_revision=expected_revision
+        )
+
+    async def add_server(self, request: AddServerRequest, *, actor: str) -> dict[str, Any]:
         """Record one attachment or acquisition before any external side effect."""
-        kind = "preflight" if preflight else "acquire"
+        kind = "acquire"
         parameters = request.model_dump(mode="json")
-        if request.sandbox_storage_path is None:
-            # Preserve fingerprints of requests recorded before this optional
-            # creation field existed.
-            parameters.pop("sandbox_storage_path")
         existing = await self._existing(request.request_id, kind, parameters)
         if existing is not None:
             return existing
@@ -506,43 +662,97 @@ class ComputeCommands:
                 "renewal_not_managed",
                 "Enable renewal after explicitly adopting the allocation's management scope.",
             )
-        if preflight:
-            # No inventory is adopted and no cloud acquire is called by this operation.
-            operation = await self.repository.create_operation(
-                request_id=request.request_id,
-                fingerprint=fingerprint(kind, parameters),
-                kind=kind,
-                allocation_id=None,
-                parameters={
-                    **parameters,
-                    "validated_configuration": config,
-                    "profile": profile.model_dump(mode="json"),
-                },
-                requested_by=actor,
-            )
-        else:
-            operation = await self.repository.create_allocation_operation(
-                request_id=request.request_id,
-                fingerprint=fingerprint(kind, parameters),
-                kind=kind,
-                allocation={
-                    "name": request.name,
-                    "provider_id": entry.id,
-                    "mode": request.mode,
-                    "connection_id": request.connection_id,
-                    "ssh_connection_id": request.ssh_connection_id,
-                    "management_mode": "manage" if request.mode == "provision" else "observe",
-                    "lease_managed": entry.provider.capabilities().can_extend,
-                    "release_supported": entry.provider.capabilities().can_release,
-                    "configuration": config,
-                    "external_id": config.get("external_id"),
-                    "deployment_profile": profile.model_dump(mode="json"),
-                    "policy": request.policy.model_dump(mode="json"),
-                },
-                parameters=parameters,
-                requested_by=actor,
-            )
+        operation = await self.repository.create_allocation_operation(
+            request_id=request.request_id,
+            fingerprint=fingerprint(kind, parameters),
+            kind=kind,
+            allocation={
+                "name": request.name,
+                "provider_id": entry.id,
+                "mode": request.mode,
+                "connection_id": request.connection_id,
+                "ssh_connection_id": request.ssh_connection_id,
+                "management_mode": "manage" if request.mode == "provision" else "observe",
+                "lease_managed": entry.provider.capabilities().can_extend,
+                "release_supported": entry.provider.capabilities().can_release,
+                "configuration": config,
+                "external_id": config.get("external_id"),
+                "deployment_profile": profile.model_dump(mode="json"),
+                "policy": request.policy.model_dump(mode="json"),
+            },
+            parameters=parameters,
+            requested_by=actor,
+        )
         return await self.operation_view(operation)
+
+    async def check_server(self, request: CheckServerRequest, *, actor: str) -> dict[str, Any]:
+        """Run server setup's read-only preflight on a machine before it is added.
+
+        It records nothing and changes nothing on the machine. The server it
+        would add is checked again before anything is installed there. A log
+        line, not an audit row, says who checked which address.
+        """
+        if self.bootstrap is None:
+            raise ComputeRefusal(
+                "check_unavailable", "Server checks are not available here.", status=503
+            )
+        entry, config = await self._configuration(
+            request.provider_id,
+            "attach",
+            request.connection_id,
+            None,
+            request.configuration,
+            deploy=True,
+        )
+        profile = await self._deployment_profile(request.deployment_profile)
+        if request.sandbox_storage_path is not None:
+            profile = profile.model_copy(
+                update={"sandbox_storage_path": request.sandbox_storage_path}
+            )
+        try:
+            observation = await entry.provider.inspect(
+                ResourceRef(external_id="server-check", config=config)
+            )
+            (node,) = observation.nodes
+            result = await self.bootstrap.preflight(node, profile)
+        except ProviderError as exc:
+            message = _CHECK_FAILURES.get(exc.code, str(exc))
+            check: dict[str, Any] = {
+                "ready": False,
+                "reachable": False,
+                "operating_system": None,
+                "architecture": None,
+                "blocked_reasons": [{"code": exc.code, "message": message}],
+            }
+        else:
+            blocked = bootstrap_reasons(result.blocked_reasons)
+            if not result.ready and not blocked:
+                blocked = [
+                    {
+                        "code": "bootstrap_not_ready",
+                        "message": "The server did not pass the checks.",
+                    }
+                ]
+            check = {
+                "ready": result.ready,
+                "reachable": True,
+                "operating_system": result.operating_system or None,
+                "architecture": result.architecture or None,
+                "blocked_reasons": blocked,
+            }
+        logger.info(
+            "compute_server_checked",
+            extra={
+                "actor": actor,
+                "connection_id": request.connection_id,
+                "address": config.get("address"),
+                "port": config.get("port"),
+                "ready": check["ready"],
+                "reachable": check["reachable"],
+                "blocked": [reason["code"] for reason in check["blocked_reasons"]],
+            },
+        )
+        return check
 
     async def import_resource(self, request: ImportComputeRequest, *, actor: str) -> dict[str, Any]:
         """Import observation only, with no SSH deployment or management authority."""
@@ -620,6 +830,7 @@ class ComputeCommands:
             return existing
         row = await self._allocation(allocation_id)
         self._require_managed(row, "extend")
+        self._require_accepted_account(row)
         if request.target_expires_at <= datetime.now(UTC):
             raise ComputeRefusal(
                 "invalid_expiration", "The requested expiration must be in the future.", status=422
@@ -649,6 +860,7 @@ class ComputeCommands:
         if existing is not None:
             return existing
         self._require_managed(row, "release")
+        self._require_accepted_account(row)
         self._require_movable(row, self.registry.get(row["provider_id"]))
         if len(row.get("hosts") or []) != 1 or len(row.get("nodes") or []) != 1:
             raise ComputeRefusal(
@@ -762,6 +974,48 @@ class ComputeCommands:
         await self.repository.remove_allocation(
             allocation_id=allocation_id, expected_revision=expected_revision
         )
+
+    async def force_remove_server(
+        self,
+        allocation_id: str,
+        *,
+        expected_revision: int,
+        on_ended: Callable[[], Awaitable[None]],
+    ) -> ConflictCode | None:
+        """Remove a server whose machine an administrator states is gone.
+
+        For a machine its provider cannot confirm gone, so that its release
+        never completes. The statement ends the server without asking the
+        provider (``record_allocation_gone``), and ``on_ended`` runs as soon as
+        it is saved. The groups that went with the machine are then marked lost
+        as for a machine its provider reclaimed, and the records are removed
+        with every guard of an ordinary removal.
+
+        A refusal before the statement changes nothing and raises, as does one
+        of a server that had already ended. A removal refused after the
+        statement keeps the ended server's records: its refusal is returned,
+        and ``None`` once the records are gone.
+        """
+        revision = await self.repository.record_allocation_gone(
+            allocation_id=allocation_id,
+            expected_revision=expected_revision,
+            quiet_seconds=RECLAIMED_QUIET_SECONDS,
+        )
+        if revision is not None:
+            await on_ended()
+        await self.repository.lose_reclaimed_groups(
+            allocation_id=allocation_id, quiet_seconds=RECLAIMED_QUIET_SECONDS
+        )
+        try:
+            await self.repository.remove_allocation(
+                allocation_id=allocation_id,
+                expected_revision=expected_revision if revision is None else revision,
+            )
+        except StorageConflict as exc:
+            if revision is None:
+                raise
+            return exc.code
+        return None
 
     def allocation_view(self, row: dict[str, Any]) -> dict[str, Any]:
         """Use the same public projection for command responses and queries."""
@@ -896,8 +1150,7 @@ class ComputeCommands:
     async def _deployment_profile(self, requested: str | None) -> DeploymentProfile:
         """Choose configured setup capacity without sharing a live sandbox manager endpoint."""
         profiles = await self.deployment_profiles()
-        reserved_reader = getattr(self.repository, "list_reserved_deployment_profiles", None)
-        reserved = set(await reserved_reader()) if reserved_reader is not None else set()
+        reserved = set(await self.repository.list_reserved_deployment_profiles())
         if requested is not None:
             profile = profiles.get(requested)
             if profile is not None:
@@ -944,7 +1197,14 @@ class ComputeCommands:
         deploy: bool,
     ) -> tuple[ComputeProviderRegistration, dict[str, Any]]:
         entry = self.registry.get(provider_id)
-        await self._connection(connection_id, provider_id)
+        account = await self._connection(connection_id, provider_id)
+        if account.get("status") == CONNECTION_REJECTED:
+            raise ComputeRefusal(
+                "connection_rejected",
+                f"The provider rejected the credential of {account['name']}. Save a working "
+                "one with Edit account and press Check, then try again.",
+                status=422,
+            )
         if not self.secrets.configured:
             raise ComputeRefusal(
                 "secret_store_unavailable", "Compute secret storage is not configured.", status=503
@@ -967,8 +1227,19 @@ class ComputeCommands:
                 value = defaults.get(key)
                 if key not in effective and value is not None and value != "":
                     effective[key] = value
-        config = entry.configuration(effective, connection_id, ssh_connection_id)
+        config = entry.configuration(effective, connection_id, ssh_connection_id, mode=mode)
         return entry, entry.provider.validate_config(mode, config)
+
+    @staticmethod
+    def _require_accepted_account(row: dict[str, Any]) -> None:
+        """Refuse a provider call that the server's account is known to be refused."""
+        if row.get("connection_status") == CONNECTION_REJECTED:
+            raise ComputeRefusal(
+                "connection_rejected",
+                "The provider rejected the credential of this server's account. Save a "
+                "working one with Edit account and press Check, then try again.",
+                status=422,
+            )
 
     def _require_managed(self, row: dict[str, Any], capability: str) -> None:
         caps = self.registry.get(row["provider_id"]).provider.capabilities()

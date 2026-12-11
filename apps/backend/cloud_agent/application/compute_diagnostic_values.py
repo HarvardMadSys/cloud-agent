@@ -64,6 +64,7 @@ _SAFE_PROVIDER_OPERATIONS = {
     "provider.request",
 }
 _SAFE_PROVIDER_REASONS = {
+    "account_not_found",
     "authorization_denied",
     "capacity_unavailable",
     "connect_failed",
@@ -83,6 +84,7 @@ _SAFE_PROVIDER_REASONS = {
     "incomplete_resource_scope",
     "missing_or_invalid_experiment_id",
     "permission_denied",
+    "preferred_types_refused",
     "profile_not_found",
     "profile_rejected",
     "project_access_denied",
@@ -128,9 +130,9 @@ def _safe_provider_fields(source: dict[str, Any]) -> dict[str, str | int | bool]
         value = source.get(key)
         if isinstance(value, str) and _safe_diagnostic_label(value):
             details[key] = value
-    observed_at = _safe_observed_at(source.get("provider_observed_at"))
-    if observed_at is not None:
-        details["provider_observed_at"] = observed_at
+    moment = _safe_observed_at(source.get("provider_observed_at"))
+    if moment is not None:
+        details["provider_observed_at"] = moment
     return details
 
 

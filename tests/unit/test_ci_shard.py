@@ -61,7 +61,12 @@ def test_an_out_of_range_shard_is_refused(shard: str) -> None:
 
 
 def test_real_collection_is_read_by_file() -> None:
-    """The parser must agree with pytest's own `--collect-only -q` output."""
-    counts = ci_shard.collect(["-m", "dbtest"])
+    """The parser must agree with pytest's own `--collect-only -q` output.
+
+    One directory is enough to read that output: collecting the whole suite
+    imports every test module and took fifteen seconds. CI's shard steps
+    collect the whole suite on every run.
+    """
+    counts = ci_shard.collect(["tests/integration/storage", "-m", "dbtest"])
     assert counts and all(path.startswith("tests/") and path.endswith(".py") for path in counts)
     assert sum(counts.values()) >= 100

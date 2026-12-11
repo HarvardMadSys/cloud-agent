@@ -5,7 +5,6 @@
 // page; this is the line that has to make sense without them.
 
 import type { AdminAuditLogEntry, HostSettingDefinition } from '@/lib/api/admin';
-import { formatUsd } from '@/lib/money';
 
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
@@ -64,14 +63,20 @@ function settingChanges(
  * changes and the lease policy are applied before they are recorded.
  */
 const FIXED: Record<string, string> = {
+  'agent.database.backup.download': 'Downloaded a database backup',
   'agent.database.pgadmin.open': 'Opened pgAdmin',
   'agent.database.pgadmin.setup': 'Set up pgAdmin',
   'agent.settings.update': 'Changed application settings',
+  'agent.source_control.github_app_created': 'Created the GitHub App',
   'agent.compute.connection.create': 'Added a server connection',
   'agent.compute.connection.update': 'Updated a server connection',
+  'agent.compute.connection.remove': 'Removed a server connection',
   'agent.compute.profile.create': 'Added a server setup',
+  'agent.compute.profile.remove': 'Removed a server setup',
   'agent.compute.cloudlab_autoscaling.set': 'Changed CloudLab autoscaling',
   'agent.compute.server.remove': 'Removed a server from the inventory',
+  'agent.compute.server.force_remove':
+    "Forced a server's removal, stating its machine is gone without the provider's confirmation",
   'agent.compute.allocation.rotate': 'Requested replacing a server',
   'agent.compute.operation.confirm_absent':
     'Confirmed a server operation left nothing behind at the provider',
@@ -208,13 +213,14 @@ const ACCOUNT: Record<string, (who: string) => string> = {
   transfer_team: (who) => `Handed ${who}'s team to another member`,
   setup_admin: (who) => `Created the first administrator, ${who}`,
   import: (who) => `Imported ${who} from another service, approved`,
-  provision_invite: (who) => `Invited ${who} to set up its inference account`,
-  provision_revoke: (who) => `Revoked ${who}'s inference account key`,
   signup: (who) => `${who} signed up`,
   password_set: (who) => `${who} set a password`,
   password_change: (who) => `${who} changed its password`,
   request_bind_email: (who) => `${who} asked to add an email address`,
   bind_phone: (who) => `${who} added a phone number`,
+  remove_phone: (who) => `${who} removed its phone number`,
+  link_provider: (who) => `${who} linked a sign-in provider`,
+  unlink_provider: (who) => `${who} unlinked a sign-in provider`,
   reclaim: (who) => `${who} was reclaimed with a password reset`,
   self_delete: (who) => `${who} deleted its own account`,
 };
@@ -242,86 +248,16 @@ function providedConnection(details: Details): string {
   return name ? `provided model connection ${name}` : 'a provided model connection';
 }
 
-/**
- * A daily request allowance: a number, none at all, or no limit. What a
- * provided model was limited by before budgets; rows from then still say so.
- */
-function allowance(value: unknown): string {
-  const requests = count(value);
-  if (requests === null) return 'unlimited requests a day';
-  if (requests === 0) return 'no requests';
-  return `${requests.toLocaleString('en-US')} request${requests === 1 ? '' : 's'} a day`;
-}
-
-/** Which model of which provided connection a row is about. */
-function providedModel(details: Details): string {
-  const model = text(details.model) ?? 'a model';
-  return `${model} on ${providedConnection(details)}`;
-}
-
-/**
- * An amount recorded in millionths of a US dollar, to its last decimal: a
- * budget, or a price per million tokens. `null` when none was recorded.
- */
-function money(value: unknown): string | null {
-  const amount = count(value);
-  return amount === null ? null : formatUsd(amount, { precise: true });
-}
-
-/** A model's prices, who it is for and its cap on requests in flight, as they were set. */
-function termsSet(details: Details): string {
-  const what = `Set the prices for ${providedModel(details)}`;
-  const input = money(details.input_price);
-  const output = money(details.output_price);
-  if (input === null || output === null) return what;
-  const terms = [`input ${input} and output ${output} per million tokens`];
-  const cacheRead = money(details.cache_read_price);
-  if (cacheRead !== null) terms.push(`cached input ${cacheRead}`);
-  const cacheWrite = money(details.cache_write_price);
-  if (cacheWrite !== null) terms.push(`cache writes ${cacheWrite}`);
-  if (details.named_only === true) terms.push('for named accounts only');
-  const cap = count(details.global_concurrency);
-  if (cap !== null) terms.push(`at most ${cap} in flight across accounts`);
-  return `${what}: ${terms.join(', ')}`;
-}
-
-/** One account's own daily budget on a provided connection; zero withholds it. */
-function budgetGiven(details: Details, entry: AdminAuditLogEntry): string {
-  const who = subject(entry);
-  const where = providedConnection(details);
-  const amount = money(details.daily_budget_microusd);
-  if (amount === null) return `Gave ${who} a daily budget of its own on ${where}`;
-  const withheld = details.daily_budget_microusd === 0 ? ', which withholds it' : '';
-  return `Gave ${who} a daily budget of ${amount} on ${where}${withheld}`;
-}
-
-/** One account's own answer on a model: offered it, or refused it. */
-function accessSet(details: Details, entry: AdminAuditLogEntry): string {
-  const offered = flag(details.offered);
-  const model = providedModel(details);
-  if (offered === null) return `Changed ${subject(entry)}'s access to ${model}`;
-  return offered
-    ? `Offered ${model} to ${subject(entry)}`
-    : `Withheld ${model} from ${subject(entry)}`;
-}
-
 /** The fields an edit changed, in the words the settings form uses. */
 const PROVIDED_FIELD_NAMES: Record<string, string> = {
   name: 'name',
   base_url: 'Base URL',
   models: 'models',
-  default_model: 'default model',
-  is_default: 'default for new users',
-  end_user_header: 'end-user header',
-  user_concurrency: 'requests in flight per account',
-  user_daily_budget_microusd: 'daily budget per account',
 };
 
 /**
- * Models the deployment provides: each one's prices, and each account's
- * budget and models. The key itself is never recorded: a rotation says only
- * that it happened. `set_limit` and `user_limit.*` are what was recorded
- * while an allowance was a number of requests; those rows read as they did.
+ * Connections to models the deployment provides. The key itself is never
+ * recorded: a rotation says only that it happened.
  */
 const PROVIDED_SENTENCES: Record<string, Sentence> = {
   'agent.operator_model_connection.create': (details) => {
@@ -341,29 +277,6 @@ const PROVIDED_SENTENCES: Record<string, Sentence> = {
   'agent.operator_model_connection.enable': (details) => `Enabled ${providedConnection(details)}`,
   'agent.operator_model_connection.disable': (details) => `Disabled ${providedConnection(details)}`,
   'agent.operator_model_connection.delete': (details) => `Deleted ${providedConnection(details)}`,
-  'agent.operator_model_connection.set_terms': termsSet,
-  'agent.operator_model_user_budget.set': (details, _host, _definitions, entry) =>
-    budgetGiven(details, entry),
-  'agent.operator_model_user_budget.clear': (details, _host, _definitions, entry) =>
-    `Put ${subject(entry)} back on the default daily budget for ${providedConnection(details)}`,
-  'agent.operator_model_user_access.set': (details, _host, _definitions, entry) =>
-    accessSet(details, entry),
-  'agent.operator_model_user_access.clear': (details, _host, _definitions, entry) =>
-    `Put ${subject(entry)} back on the default for ${providedModel(details)}`,
-  'agent.operator_model_connection.set_limit': (details) => {
-    const daily = count(details.user_daily_requests);
-    const cap = count(details.global_concurrency);
-    const who =
-      daily === 0
-        ? 'only accounts given their own allowance'
-        : `${allowance(details.user_daily_requests)} per account`;
-    const flight = cap === null ? '' : `, at most ${cap} in flight across accounts`;
-    return `Set the default allowance for ${providedModel(details)}: ${who}${flight}`;
-  },
-  'agent.operator_model_user_limit.set': (details, _host, _definitions, entry) =>
-    `Gave ${subject(entry)} ${allowance(details.daily_requests)} of ${providedModel(details)}`,
-  'agent.operator_model_user_limit.clear': (details, _host, _definitions, entry) =>
-    `Put ${subject(entry)} back on the default allowance for ${providedModel(details)}`,
 };
 
 /** The actions whose sentence depends on what was recorded with them. */
@@ -404,8 +317,8 @@ const SENTENCES: Record<string, Sentence> = {
     return table ? `Queried database table ${table}` : 'Queried the database';
   },
   'agent.sandbox_archive_settings.set': (details) => {
-    const previous = flag(record(details.old_settings).enabled) ?? flag(details.old_enabled);
-    const next = flag(record(details.new_settings).enabled) ?? flag(details.new_enabled);
+    const previous = flag(record(details.old_settings).enabled);
+    const next = flag(record(details.new_settings).enabled);
     if (previous !== null && next !== null && previous !== next) {
       return next ? 'Enabled sandbox archives' : 'Disabled sandbox archives';
     }
@@ -457,10 +370,6 @@ const SENTENCES: Record<string, Sentence> = {
     `Requested stopping ${sandbox(entry, details)} on ${host}`,
   'agent.profiling.start': (details) => measurementChange('on', details),
   'agent.profiling.stop': (details) => measurementChange('off', details),
-  'agent.run.event_content.read': (details) => {
-    const turn = text(details.job_id);
-    return turn ? `Viewed a step's content in turn ${turn}` : "Viewed a step's content";
-  },
 };
 
 /** What happened, as one sentence. */
@@ -489,9 +398,11 @@ const SYSTEM: Record<string, string> = {
   'user-deletion-sweeper': 'Deleted-chat cleanup',
   'signup-policy': 'Sign-up policy',
   'admin-emails': 'Administrator email list',
+  // Approves the accounts it creates when "Approve new accounts" is on.
+  'sign-in-provider': 'Sign-in provider',
 };
 
-export interface AuditActor {
+interface AuditActor {
   label: string;
   title?: string;
   /** ``alert``: access that belongs to no account; ``quiet``: automation. */

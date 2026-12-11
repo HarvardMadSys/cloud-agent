@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
+import type { AgentJobEventApi } from '@/lib/api/agents';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import { agentLiveStatus } from './agentLiveStatus';
+import { jobRow } from '@/test/agentJobs';
 
-const job = { id: 'job', state: 'running', current_attempt_id: 2 } as AgentJobApi;
+const job = jobRow({ id: 'job', state: 'running', current_attempt_id: 2 });
 const liveNote = (...args: Parameters<typeof agentLiveStatus>) => agentLiveStatus(...args)?.note;
 function event(
   id: number,
@@ -69,14 +70,6 @@ describe('live agent status', () => {
       event(2, 'tool_result', { tool_use_id: 'other' }),
     ];
     expect(liveNote(job, events)).toBe('Running tool call');
-  });
-
-  it('settles an id-less result only when one call is pending', () => {
-    const events = [event(1, 'tool_use'), event(2, 'tool_result')];
-    expect(liveNote(job, events)).toBe('Waiting for LLM response');
-    expect(
-      liveNote(job, [event(1, 'tool_use'), event(2, 'tool_use'), event(3, 'tool_result')]),
-    ).toBe('Running tool call');
   });
 
   it('recognizes a tool whose completion was recorded inline', () => {
@@ -211,7 +204,7 @@ describe('live agent status', () => {
     ).toBe('Waiting for LLM response');
   });
 
-  it.each(['queued', 'succeeded', 'publishing', 'failed', 'cancelled'] as const)(
+  it.each(['queued', 'succeeded', 'failed', 'cancelled'] as const)(
     'clears status for a %s job',
     (state) => {
       expect(liveNote({ ...job, state }, [event(1, 'tool_use', { id: 'a' })])).toBeUndefined();

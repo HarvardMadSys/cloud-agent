@@ -3,8 +3,9 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createAgentJob,
   getAgentJobUsage,
@@ -12,6 +13,10 @@ import {
   type AgentJobUsageApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { RUNNING_JOB } from '@/test/agentJobs';
+import { LanguageMenu } from '@/test/locale';
 
 import { RunDetails } from './RunDetails';
 import { AgentReadProvider } from '../AgentReadProvider';
@@ -50,18 +55,32 @@ function event(over: Partial<AgentThreadEventApi> & { id: number }): AgentThread
     job_id: 'ajob_0',
     turn_no: 2,
     ...over,
-  } as AgentThreadEventApi;
+  };
 }
 
-const HISTORY_JOB = {
+const HISTORY_JOB: AgentJobApi = {
   id: 'ajob_0',
+  thread_id: 'athr_1',
+  parent_job_id: 'previous-job',
   turn_no: 2,
   state: 'succeeded',
+  conversation_state: 'idle',
   repo: 'acme/widgets',
   task_prompt: '  Add checkout to the catalog page  ',
   runtime: 'codex',
   model: 'gpt-observed',
   reasoning_effort: 'high',
+  base_sha: 'abcdef1',
+  output_branch: 'agent/checkout',
+  cancel_requested: false,
+  current_attempt_id: 4,
+  published_pr_url: null,
+  detail: null,
+  revision: 1,
+  thread_revision: 1,
+  metadata: null,
+  created_at: null,
+  updated_at: null,
   started_at: '2026-08-19T09:00:00.000Z',
   finished_at: '2026-08-19T09:02:00.000Z',
   attempt_telemetry: [
@@ -73,14 +92,27 @@ const HISTORY_JOB = {
       duration_ms: 120000,
     },
   ],
-} as unknown as AgentJobApi;
+};
 
-const CURRENT_JOB = {
+/** The turn the page has loaded: a later, finished turn of the same task. */
+const CURRENT_JOB: AgentJob = {
   id: 'ajob_1',
+  threadId: 'athr_1',
+  title: 'Add checkout',
+  state: 'done',
+  conversationState: 'idle',
+  repo: 'acme/widgets',
+  baseSha: 'abcdef1',
+  branch: 'agent/checkout',
   runtime: 'claude-code',
   model: 'qwen-test',
+  sandbox: 'container',
+  attempts: [{ no: 1, status: 'finished' }],
   turnNo: 7,
-} as AgentJob;
+  events: [],
+  diffFiles: [],
+  gates: [],
+};
 
 function usage(): AgentJobUsageApi {
   return {
@@ -150,7 +182,6 @@ describe('RunDetails', () => {
         tab="overview"
         fallback={{
           ...CURRENT_JOB,
-          state: 'done',
           startedAt: '2026-08-19T09:00:00.000Z',
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
@@ -190,6 +221,56 @@ describe('RunDetails', () => {
     expect(screen.queryByText('2m')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
     expect(screen.queryByText(/follow-up/)).not.toBeInTheDocument();
+  });
+
+  it('links the turn’s draft pull request on GitHub', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    const url = 'https://github.com/acme/widgets/pull/7';
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, published_pr_url: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Open draft pull request' })).toHaveAttribute(
+      'href',
+      url,
+    );
+  });
+
+  // The thread's row is read as the API sent it, and the loaded turn is
+  // checked the same way: only a web address becomes a link.
+  it.each(['javascript:alert(1)', 'vscode://x'])('links no pull request at %j', (url) => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    const { unmount } = renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, published_pr_url: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
+    unmount();
+
+    renderPanel(
+      <RunDetails
+        jobId="ajob_1"
+        turnNo={7}
+        tab="overview"
+        fallback={{ ...CURRENT_JOB, prUrl: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
   });
 
   it('shows the selected turn’s owner-facing failure reason and retry guidance', () => {
@@ -237,12 +318,17 @@ describe('RunDetails', () => {
 
   it.each([
     {
-      detail: 'source checkout exceeds the retained import size limit',
+      detail: "source archive exceeds this host's 1.00 GiB retained import size limit",
       guidance: /Ask an admin to raise the repository import limit/,
     },
     {
       detail: 'Site misconfigured: no MCP relay is configured. Ask an administrator.',
       guidance: /An admin needs to finish setting up the site/,
+    },
+    {
+      detail:
+        'Codex is not signed in to ChatGPT in this chat. Open this chat’s Terminal tab, choose Sign in to ChatGPT, finish signing in there, and send your message again. (subscription_sign_in_required)',
+      guidance: /Sign in from the failed message or from the chat’s Terminal tab/,
     },
   ])('gives an actionable prerequisite instead of a retry for $detail', ({ detail, guidance }) => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
@@ -280,7 +366,7 @@ describe('RunDetails', () => {
 
   it('offers to restart a failed run in a new session, then navigates to it', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
-    vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_new' } as AgentJobApi);
+    vi.mocked(createAgentJob).mockResolvedValue({ ...RUNNING_JOB, id: 'ajob_new' });
     renderPanel(
       <RunDetails
         jobId="ajob_0"
@@ -308,6 +394,44 @@ describe('RunDetails', () => {
       ),
     );
     expect(navigation.push).toHaveBeenCalledWith('/ajob_new');
+  });
+
+  it('keeps the restart button, and focus on it, while a restart is on its way and after it fails', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    let refuse!: (cause: Error) => void;
+    vi.mocked(createAgentJob).mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    const restart = screen.getByRole('button', { name: 'Restart in a new session' });
+    restart.focus();
+    fireEvent.click(restart);
+    expect(restart).toBeInTheDocument();
+    expect(restart).toHaveTextContent('Restarting…');
+    expect(restart).toHaveAttribute('aria-disabled', 'true');
+    expect(restart).toHaveFocus();
+    // It says it is busy, and a second press starts nothing.
+    fireEvent.click(restart);
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
+
+    await act(async () => refuse(new Error('Repository not found')));
+    expect(screen.getByText('Repository not found')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restart in a new session' })).toBe(restart);
+    expect(restart).not.toHaveAttribute('aria-disabled');
+    expect(restart).toHaveFocus();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it('does not offer to restart in a new session for a run that is not failed', () => {
@@ -347,7 +471,7 @@ describe('RunDetails', () => {
     expect(onOpenGitDiff).toHaveBeenCalled();
   });
 
-  it('shows what the agent reported and says the provider bills the cost', async () => {
+  it('shows what the agent reported, with no billing line for an owner’s turn', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
     renderPanel(
       <RunDetails
@@ -362,7 +486,7 @@ describe('RunDetails', () => {
 
     await waitFor(() => expect(screen.getByText('1,000')).toBeInTheDocument());
     expect(screen.getByText('200')).toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).toBeNull();
     // An unreported counter is not recorded, never zero; no cost is shown.
     expect(screen.getAllByText('Not recorded').length).toBeGreaterThan(0);
     expect(screen.queryByText(/\$/)).toBeNull();
@@ -387,11 +511,11 @@ describe('RunDetails', () => {
     );
     expect(await screen.findByText(/a model this deployment provides/)).toBeInTheDocument();
     expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
-    expect(screen.queryByText(/your provider bills it/)).toBeNull();
+    expect(screen.getByText('Cost')).toBeInTheDocument();
     expect(screen.queryByText(/\$/)).toBeNull();
   });
 
-  it('says a turn on an owner connection is billed by that provider, and stops polling', async () => {
+  it('shows no billing line for a turn on an owner connection, and stops polling', async () => {
     vi.useFakeTimers();
     vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(), external_provider: true });
     renderPanel(
@@ -405,7 +529,8 @@ describe('RunDetails', () => {
       />,
     );
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(screen.queryByText('Cost')).toBeNull();
     expect(screen.queryByText('Ledger')).toBeNull();
     expect(screen.queryByText(/\$/)).toBeNull();
     // A pending Gateway ledger would be read again; this one never fills in.
@@ -496,8 +621,94 @@ describe('RunDetails', () => {
     );
 
     expect(screen.getByText('2 stored events for Turn 2, grouped by attempt.')).toBeInTheDocument();
-    expect(screen.getByText('Attempt 4 · 2 events')).toBeInTheDocument();
+    // Numbered in the turn, as Overview numbers it, not by the attempt's id (4).
+    expect(screen.getByText('Attempt 1 · 2 events')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+  });
+
+  it('says one event, not 1 events', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={HISTORY_JOB}
+        // Attempt 4 is the turn's first; attempt 9 has no number in its record.
+        events={[event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 9 })]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
+  /** The Raw tab of turn 2, `ajob_0`, with the page's own turn loaded beside it. */
+  function renderRaw(job: AgentJobApi | undefined, loaded: AgentJob, attemptIds: number[]) {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="raw"
+        job={job}
+        fallback={loaded}
+        events={attemptIds.map((attemptId, index) =>
+          event({ id: index + 1, attempt_id: attemptId }),
+        )}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+  }
+
+  it('numbers the attempts of the turn the page has loaded while its row is not in hand', () => {
+    renderRaw(
+      undefined,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 48213, no: 1, status: 'finished' }] },
+      [48213],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers an attempt that started after the turn’s row was read', () => {
+    // The row lists attempt 4; the page has since seen attempt 9 start.
+    const loaded: AgentJob = {
+      ...CURRENT_JOB,
+      id: 'ajob_0',
+      attempts: [
+        { id: 4, no: 1, status: 'superseded' },
+        { id: 9, no: 2, status: 'live' },
+      ],
+    };
+    renderRaw(HISTORY_JOB, loaded, [4, 9]);
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt 2 · 1 event')).toBeInTheDocument();
+  });
+
+  it('never gives two attempts one number', () => {
+    // The page saw no event of attempt 4, which the row numbers 1, so it numbers 9 as 1 too.
+    renderRaw(
+      HISTORY_JOB,
+      { ...CURRENT_JOB, id: 'ajob_0', attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [4, 9],
+    );
+
+    expect(screen.getByText('Attempt 1 · 1 event')).toBeInTheDocument();
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
+  });
+
+  it('numbers no attempt from a loaded turn that is another one', () => {
+    // A row from the thread's read, which lists no attempts.
+    renderRaw(
+      { ...HISTORY_JOB, attempt_telemetry: [] },
+      { ...CURRENT_JOB, attempts: [{ id: 9, no: 1, status: 'live' }] },
+      [9],
+    );
+
+    expect(screen.getByText('Attempt ID 9 · 1 event')).toBeInTheDocument();
   });
 
   it('reuses a settled snapshot when the same account reopens the panel', async () => {
@@ -630,5 +841,145 @@ describe('RunDetails', () => {
     aliceRead(usageWithTokens(1111));
     await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
     expect(screen.queryByText('1,111')).toBeNull();
+  });
+});
+
+describe('RunDetails across a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => localStorage.clear());
+
+  /** The usage tab in English, with a language menu to change it while open. */
+  function renderUsage() {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="usage"
+            job={HISTORY_JOB}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  // Nothing is kept of a read that failed or is still on its way, so running
+  // the read again for a change of language read the usage a second time.
+  it('says a failed usage read again in the new language, without reading again', async () => {
+    // Not an Error, so the panel words it.
+    vi.mocked(getAgentJobUsage).mockRejectedValue('offline');
+    renderUsage();
+    expect(await screen.findByText('Could not load usage')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法加载用量')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a usage read on its way land through a change of language', async () => {
+    let answer!: (value: AgentJobUsageApi) => void;
+    vi.mocked(getAgentJobUsage).mockReturnValue(
+      new Promise<AgentJobUsageApi>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderUsage();
+    expect(screen.getByText('Loading usage…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    expect(screen.getByText('正在加载用量…')).toBeInTheDocument();
+    await act(async () => answer(usage()));
+
+    expect(screen.getByRole('heading', { name: '第 2 轮用量' })).toBeInTheDocument();
+    expect(screen.getByText('1,000')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a failed restart again in the new language', async () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    // Not an Error, so the panel words it.
+    vi.mocked(createAgentJob).mockRejectedValue('offline');
+    render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <LanguageMenu />
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab="overview"
+            job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
+            events={[]}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Restart in a new session' }));
+    expect(await screen.findByText('Could not restart in a new session')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByText('无法在新会话中重新开始')).toBeInTheDocument();
+    expect(screen.queryByText('Could not restart in a new session')).not.toBeInTheDocument();
+    expect(createAgentJob).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RunDetails in Chinese', () => {
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  beforeEach(() => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usage());
+  });
+
+  afterEach(() => localStorage.clear());
+
+  function renderTab(tab: 'overview' | 'raw', job: AgentJobApi, events: AgentThreadEventApi[]) {
+    return render(
+      <LocaleProvider>
+        <AgentReadProvider>
+          <RunDetails
+            jobId="ajob_0"
+            turnNo={2}
+            tab={tab}
+            job={job}
+            events={events}
+            onOpenGitDiff={vi.fn()}
+          />
+        </AgentReadProvider>
+      </LocaleProvider>,
+    );
+  }
+
+  it('numbers an attempt in its Raw events as Overview numbers it', () => {
+    // HISTORY_JOB's one attempt is the turn's first; 4 is its id.
+    const events = [event({ id: 1, attempt_id: 4 }), event({ id: 2, attempt_id: 4 })];
+    renderTab('overview', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行')).toBeInTheDocument();
+    cleanup();
+
+    renderTab('raw', HISTORY_JOB, events);
+    expect(screen.getByText('第 1 次运行 · 2 个事件')).toBeInTheDocument();
+  });
+
+  it('calls an attempt the turn has no number for by its id, not an ordinal', () => {
+    renderTab('raw', { ...HISTORY_JOB, attempt_telemetry: [] }, [
+      event({ id: 1, attempt_id: 48213 }),
+    ]);
+
+    expect(screen.getByText('运行 ID 48213 · 1 个事件')).toBeInTheDocument();
+    expect(screen.queryByText(/第 48213 次/)).not.toBeInTheDocument();
   });
 });

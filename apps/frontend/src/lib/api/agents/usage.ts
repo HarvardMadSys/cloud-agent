@@ -44,8 +44,7 @@ export interface AgentJobUsageApi {
   /**
    * Whose connection that was: the owner's own (`personal`), which their
    * provider bills, or one the deployment provides (`provided`). Null for a
-   * turn that named no connection, and absent on a control plane that
-   * predates provided models; both read as `personal`.
+   * turn that named no connection, which reads as `personal`.
    */
   source?: 'personal' | 'provided' | null;
   /**

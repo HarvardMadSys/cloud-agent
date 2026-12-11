@@ -134,10 +134,7 @@ def test_a_request_shows_its_attempts_prefix_with_its_tools_by_size():
     jobs = [_job("j1", 1)]
     attempts = [{"attempt_id": 1, "job_id": "j1", "profile": profile}]
     view = assemble_thread_context(thread_id="th", generated_at=T0, jobs=jobs, attempts=attempts)
-    located = locate_request(
-        view_points=view.requests, jobs=jobs, attempts=attempts, event_id=view.requests[0].event_id
-    )
-    assert located is not None
+    located = locate_request(point=view.requests[0], jobs=jobs, attempts=attempts)
     composition = assemble_request(
         thread_id="th",
         located=located,

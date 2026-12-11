@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpConnectionsSection } from './McpConnectionsSection';
 import type { McpConnectionApi, McpConnectionsApi } from '@/lib/api/mcp';
+import { APIError } from '@/lib/utils/errors';
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => {
   // The dialog imports the same module for its create call; only the network
@@ -67,6 +68,7 @@ const connection: McpConnectionApi = {
   support: {},
   created_at: null,
   updated_at: null,
+  enabled: true,
 };
 
 const api: McpConnectionsApi = { connections: [connection], templates: [] };
@@ -299,6 +301,17 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Team wiki disconnected.');
   });
 
+  it('says what failed when its error came with no words of its own', async () => {
+    // An error body without a message: shown as its text, it showed nothing.
+    mockedDisconnect.mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+
+    render(<McpConnectionsSection />);
+    fireEvent.click(await screen.findByText('Server details'));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not disconnect the server.');
+  });
+
   it('leaves the connection alone when the confirmation is refused', async () => {
     vi.stubGlobal(
       'confirm',
@@ -454,4 +467,66 @@ it('pauses and resumes account-wide access without disconnecting or losing sign-
   await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
   expect(mockedAuthorize).not.toHaveBeenCalled();
   expect(screen.getByText('Connected')).toBeInTheDocument();
+});
+
+describe('a server at work keeps focus on the control pressed, and ignores a second press', () => {
+  const active = {
+    ...connection,
+    status: 'active' as const,
+    error_kind: 'none' as const,
+    error_detail: null,
+    has_credential: true,
+    enabled: true,
+  };
+
+  it('on its switch', async () => {
+    mockedList.mockResolvedValue({ connections: [active], templates: [] });
+    let saved!: () => void;
+    vi.mocked(setMcpConnectionEnabled).mockImplementation(async (_id, enabled) => {
+      await new Promise<void>((resolve) => {
+        saved = resolve;
+      });
+      const next = { ...active, enabled };
+      mockedList.mockResolvedValue({ connections: [next], templates: [] });
+      return next;
+    });
+    render(<McpConnectionsSection />);
+    const toggle = await screen.findByRole('switch', { name: 'Enable Team wiki' });
+    toggle.focus();
+    fireEvent.click(toggle);
+    // Disabled, the switch would lose focus to the page while the change is saved.
+    expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    expect(toggle).toBeEnabled();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+    expect(setMcpConnectionEnabled).toHaveBeenCalledTimes(1);
+    await act(async () => saved());
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(toggle).toHaveAttribute('aria-disabled', 'false');
+    expect(toggle).toHaveFocus();
+  });
+
+  it('on Refresh tools', async () => {
+    mockedList.mockResolvedValue({ connections: [active], templates: [] });
+    let checked!: (result: unknown) => void;
+    mockedTest.mockReturnValue(
+      new Promise((resolve) => {
+        checked = resolve;
+      }),
+    );
+    render(<McpConnectionsSection />);
+    const refresh = await screen.findByRole('button', { name: 'Refresh tools' });
+    refresh.focus();
+    fireEvent.click(refresh);
+    expect(refresh).toHaveTextContent('Connecting…');
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(mockedTest).toHaveBeenCalledTimes(1);
+    await act(async () => checked({ ok: true, tool_count: 4, resource_count: 0, prompt_count: 0 }));
+    await waitFor(() => expect(refresh).toHaveTextContent('Refresh tools'));
+    expect(refresh).toHaveAttribute('aria-disabled', 'false');
+    expect(refresh).toHaveFocus();
+  });
 });

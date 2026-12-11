@@ -20,12 +20,12 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import ClaimedJob, claim_secret_values
 from cloud_agent_host.container.exact_container import ProvenContainers
 from cloud_agent_host.member_setup.compat_helper import (
     HELPER_PATH,
-    LAUNCHER,
     compat_token_env,
     helper_archive,
     install_compat_helper,
@@ -45,6 +45,7 @@ from cloud_agent_host.runtimes import (
     RuntimeConnectionUnsupportedError,
     connection_base_url,
 )
+from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER as LAUNCHER
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
@@ -85,6 +86,8 @@ def test_translated_codex_runs_behind_the_helper_with_only_a_token():
     assert _KEY not in joined and TOKEN_PLACEHOLDER not in joined
     assert f'base_url="{ORIGIN_PLACEHOLDER}/v1"' in joined
     assert 'web_search="disabled"' in joined
+    # A failed connection fails the turn after the bounded retries.
+    assert "-c features.unbounded_connection_retries=false" in joined
     # Sub-agent tools stay on: the helper carries namespaced functions.
     assert "multi_agent" not in joined
     assert env["CODEX_API_KEY"] == env["OPENAI_API_KEY"] == TOKEN_PLACEHOLDER
@@ -129,6 +132,9 @@ def test_translated_claude_code_keeps_its_model_slot_behind_the_launcher():
     assert env["AGENT_COMPAT_CLIENT"] == "anthropic_messages"
     assert env["AGENT_COMPAT_UPSTREAM_KEY"] == _KEY
     assert env["AGENT_COMPAT_MODEL"] == ""
+    # The helper refuses a tool search's references: every tool goes up front.
+    assert env["ENABLE_TOOL_SEARCH"] == "false"
+    assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
 
 
 def test_direct_claude_code_on_messages_is_unchanged():
@@ -176,6 +182,7 @@ def test_the_claim_masks_this_members_token_with_the_key():
     access = _access()
     job = ClaimedJob.from_response(
         {
+            **CLAIM_DEFAULTS,
             "job_id": "ajob_1",
             "thread_id": "athr_member",
             "attempt_id": 1,

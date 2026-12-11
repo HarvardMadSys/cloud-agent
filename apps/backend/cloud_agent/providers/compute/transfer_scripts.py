@@ -22,8 +22,9 @@ _TRANSFER_KEY = (
 # /var/lib as root still trusts the source with the target's container state,
 # which is what the copy is for, but no longer with an interactive root shell.
 # Server arguments are what rsync 3.2.7 (Ubuntu 22.04 and 24.04) sends for the
-# _PUSH options: one short-option cluster ending in its capability string, a
-# few long options, then "." and the destination.
+# _PUSH options, and rsync 3.4.1 (Ubuntu 26.04) sends the same: one short-option
+# cluster ending in its capability string, a few long options, then "." and the
+# destination.
 _TRANSFER_RECEIVE = r"""
 import os, re, shlex, sys
 destinations = {

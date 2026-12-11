@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listAgentConversations, type AgentConversationApi } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { failureText } from '@/lib/utils/errors';
 import { onAgentRecordsChanged } from '../agentPush';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { ConversationRow } from './conversations';
@@ -12,7 +13,7 @@ export interface SidebarConversation extends ConversationRow {
 }
 export function conversationRow(row: AgentConversationApi): SidebarConversation {
   return {
-    key: row.job.thread_id ?? row.job.id,
+    key: row.job.thread_id,
     job: { ...toDisplayJob(row.job), title: row.title },
     jobIds: [row.job.id],
     archived: row.archived,
@@ -241,7 +242,7 @@ export function useConversationList({
       } catch (cause) {
         if (current()) {
           failedRead.current = true;
-          setError(cause instanceof Error ? cause.message : 'Could not load conversations');
+          setError(failureText(cause, 'Could not load conversations'));
         }
       } finally {
         if (activeRequest.current === controller) activeRequest.current = null;

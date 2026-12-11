@@ -194,7 +194,7 @@ def test_port_import_scanner_refuses_feature_modules(source: str) -> None:
         "from cloud_agent.domain.goals import GoalAction",
         "if TYPE_CHECKING:\n    from ..schemas.goals import GoalInput",
         "from .errors import PortError",
-        "from cloud_agent_shared.shared_protocol import GOAL_REPORT_CAPABILITY",
+        "from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY",
         "from pydantic import BaseModel",
         "from collections.abc import AsyncIterator",
         "import cloud_agent_shared_extra",

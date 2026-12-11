@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 import asyncpg
 
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded, ModelConnectionConflict
+from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent.storage._sql.accounts import local_access_ended
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox_transitions import (
@@ -20,6 +21,7 @@ from cloud_agent.storage.repositories.operator_models import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
 
 _COLUMNS = (
     "id, user_id, name, base_url, models, api_key_ciphertext, "
@@ -55,15 +57,12 @@ async def _lock_admitted_local_owner(conn: asyncpg.Connection, user_id: str) -> 
     a locking JOIN can return their old statement snapshot after waiting on
     a revocation. The separate statement sees the committed change; this
     SHARE lock then keeps approval stable until the connection write commits.
-    Gateway owners have no local account and keep their existing behaviour.
     """
     local = await conn.fetchval(
         "SELECT 1 FROM agent_local_accounts WHERE id = $1 FOR SHARE", user_id
     )
     if not local:
-        if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM agent_local_identity_namespace)"):
-            raise ModelConnectionAccessEnded
-        return
+        raise ModelConnectionAccessEnded
     admitted = await conn.fetchval(
         "SELECT coalesce((SELECT has_use FROM agent_local_account_access WHERE account_id = $1), "
         "FALSE)",
@@ -262,6 +261,51 @@ class PostgresModelConnectionRepository:
             )
         return True
 
+    async def claim_model_account(
+        self, *, user_id: str, handle: str, seconds: int
+    ) -> ModelAccountClaim | None:
+        """Take the owner's account setup for ``seconds``, or ``None`` while it is taken.
+
+        One statement: the first claim inserts the owner's row with ``handle``,
+        and a later one takes the stored row only when no claim on it is still
+        running, so two setups at once cannot both hold it. The claim carries
+        the stored handle and its own end, which a later claim, taken only
+        after it, cannot share.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO agent_model_account_handles AS held (user_id, handle, claimed_until)
+                VALUES ($1, $2, NOW() + make_interval(secs => $3))
+                ON CONFLICT (user_id) DO UPDATE
+                    SET claimed_until = EXCLUDED.claimed_until
+                    WHERE held.claimed_until IS NULL OR held.claimed_until <= NOW()
+                RETURNING held.handle, held.claimed_until
+                """,
+                user_id,
+                handle,
+                seconds,
+            )
+        if row is None:
+            return None
+        return ModelAccountClaim(handle=row["handle"], until=row["claimed_until"])
+
+    async def release_model_account(self, *, user_id: str, until: datetime) -> None:
+        """Give back the owner's claim that ends at ``until``; the handle stays.
+
+        A claim with another end was taken after this one expired, by a setup
+        still running, and stays.
+        """
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agent_model_account_handles SET claimed_until = NULL
+                WHERE user_id = $1 AND claimed_until = $2
+                """,
+                user_id,
+                until,
+            )
+
     async def commit_verified_update(
         self,
         *,
@@ -331,24 +375,6 @@ class PostgresModelConnectionRepository:
                 raise ModelConnectionConflict(str(changes.get("name"))) from exc
         return None if row is None else _connection(row)
 
-    async def scan_key_ciphertexts(self, *, sandbox_id: str, limit: int) -> list[str]:
-        """Scan copies of the key revisions handed to one sandbox group, at most ``limit``.
-
-        Only that group's, whichever of its members was bound to them: a
-        same-owner Fork shares the group, so its keys are scanned for too, and
-        a key the owner never used in this group is never read here.
-        """
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT key_ciphertext FROM agent_model_connection_scan_keys
-                WHERE sandbox_id = $1 ORDER BY id LIMIT $2
-                """,
-                sandbox_id,
-                limit,
-            )
-        return [str(row["key_ciphertext"]) for row in rows]
-
     async def bind_residency(
         self,
         *,
@@ -357,13 +383,14 @@ class PostgresModelConnectionRepository:
         revision: int,
         thread_id: str,
         generation: int,
-        scan_key_ciphertext: str,
+        scan_key_ciphertext: str | None,
     ) -> bool:
         """Stamp the residency with its connection revision, under the connection's row lock.
 
         In the same transaction, remember the key revision as handed to this
         sandbox group, as its scan-only copy, so a scan of the group's content
-        can look for it later.
+        can look for it later. ``None`` keeps no copy: the residency is
+        relayed, and its group is handed a placeholder instead of the key.
 
         A local owner whose access has ended gets no binding, and so no key:
         the statement is the fence, as for establishing the residency itself,
@@ -413,6 +440,8 @@ class PostgresModelConnectionRepository:
                 connection_id,
                 revision,
             )
+            if scan_key_ciphertext is None:
+                return True
             await conn.execute(
                 """
                 INSERT INTO agent_model_connection_scan_keys

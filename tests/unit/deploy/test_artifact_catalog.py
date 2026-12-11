@@ -31,8 +31,53 @@ def test_catalog_pins_the_existing_five_release_cells() -> None:
         "sandbox": "linux/amd64",
         "tunnel": "linux/amd64",
     }
+    assert {entry.name: entry.publish_runner_labels for entry in entries} == {
+        "control": ("ubuntu-24.04-arm",),
+        "web-root": ("ubuntu-24.04-arm",),
+        "runner": ("ubuntu-24.04",),
+        "sandbox": ("ubuntu-24.04",),
+        "tunnel": ("ubuntu-24.04",),
+    }
     for entry in entries:
         assert (REPO_ROOT / entry.dockerfile).is_file(), entry.name
+
+
+@pytest.mark.parametrize(
+    ("name", "labels"),
+    [
+        ("sandbox", ["self-hosted", "Linux", "X64", "chameleon"]),
+        # A pool's own label routes to its runners without `self-hosted`.
+        ("sandbox", ["chameleon"]),
+        ("sandbox", ["ubuntu-24.04", "chameleon"]),
+        ("control", ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]),
+        # A hosted VM of the other architecture would build a foreign image.
+        ("sandbox", ["ubuntu-24.04-arm"]),
+        ("control", ["ubuntu-24.04"]),
+        ("sandbox", []),
+        ("sandbox", "ubuntu-24.04"),
+        ("sandbox", None),
+    ],
+)
+def test_a_cell_is_published_only_from_a_hosted_vm_of_its_architecture(
+    tmp_path: Path, name: str, labels: list[str] | str | None
+) -> None:
+    """The generator copies these labels into publish.yml's matrix.
+
+    A publishing cell holds the registry token and the OIDC token that signs
+    the sandbox's provenance. Routed to a self-hosted pool, it would run on a
+    machine other repositories' jobs share and that outlives every job.
+    """
+    document = catalog.read_document()
+    (cell,) = [item for item in document["artifacts"] if item["name"] == name]
+    if labels is None:
+        del cell["publish_runner_labels"]
+    else:
+        cell["publish_runner_labels"] = labels
+    changed = tmp_path / "artifact_catalog.json"
+    changed.write_text(json.dumps(document))
+
+    with pytest.raises(catalog.CatalogError, match="GitHub-hosted Ubuntu runner"):
+        catalog.load_catalog(changed)
 
 
 def test_manifest_visible_shape_requires_an_explicit_contract_decision(tmp_path: Path) -> None:
@@ -59,22 +104,18 @@ def test_schema_version_is_not_rewritten_as_a_catalog_side_effect() -> None:
 def test_generated_schema_requires_every_catalog_cell_once() -> None:
     schema = generate.normalized_schema(json.loads(generate.SCHEMA_PATH.read_text()))
     artifacts = schema["properties"]["artifacts"]
-    retired = catalog.retired_web_variants()
-    assert artifacts["minItems"] == len(catalog.artifacts())
-    assert artifacts["maxItems"] == len(catalog.artifacts()) + len(retired)
+    assert artifacts["minItems"] == artifacts["maxItems"] == len(catalog.artifacts())
+    assert all(rule["minContains"] == rule["maxContains"] == 1 for rule in artifacts["allOf"])
     required = {
         (
             rule["contains"]["properties"]["role"]["const"],
             rule["contains"]["properties"].get("variant", {}).get("const"),
         )
         for rule in artifacts["allOf"]
-        if rule["minContains"] == 1
     }
     assert required == {(entry.role, entry.variant) for entry in catalog.artifacts()}
-    # A retired variant is accepted at most once, never required.
-    optional = {
-        rule["contains"]["properties"]["variant"]["const"]
-        for rule in artifacts["allOf"]
-        if rule["minContains"] == 0
-    }
-    assert optional == {item["variant"] for item in retired} == {"agents"}
+    # Only the web variants the catalog builds: no published manifest carries another.
+    web = [entry for entry in catalog.artifacts() if entry.role == "web"]
+    properties = schema["$defs"]["artifact"]["properties"]
+    assert properties["variant"]["enum"] == [entry.variant for entry in web]
+    assert properties["base_path"]["enum"] == [entry.base_path for entry in web]

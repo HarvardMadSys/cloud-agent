@@ -213,8 +213,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         "smtp",
         env="AGENT_LOCAL_EMAIL_PROVIDER",
-        description="smtp, tencent_ses, or the name of a registered provider. No fallback "
-        "between them.",
+        description="smtp or tencent_ses. No fallback between them.",
     ),
     Setting("accounts.smtp_host", "SMTP host", CATEGORY, "", env="AGENT_SMTP_HOST"),
     _numeric(
@@ -235,6 +234,11 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         "",
         env="AGENT_SMTP_PASSWORD",
         secret=True,
+        sent_to=("accounts.smtp_host", "accounts.smtp_port", "accounts.smtp_security"),
+        description=(
+            "Sent only to the SMTP host and port it was saved for, with the same security: "
+            "changing any of them needs the password entered again, or cleared first."
+        ),
     ),
     Setting("accounts.smtp_from", "Sender address", CATEGORY, "", env="AGENT_SMTP_FROM"),
     Setting(
@@ -277,6 +281,21 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         2**31 - 1,
         env="AGENT_TENCENT_SES_TEMPLATE_VERIFICATION",
         description=_SES_TEMPLATE,
+    ),
+    _numeric(
+        "accounts.tencent_ses_template_verification_code",
+        "Tencent SES verification template with code ID",
+        CATEGORY,
+        0,
+        0,
+        2**31 - 1,
+        env="AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE",
+        description=(
+            "0 means none: verification mail goes through the verification template and "
+            "carries its link alone. A template approved with {{code}} beside {{link}} and "
+            "{{site_name}} sends it with the six-digit code that proves the mailbox as the "
+            "link does."
+        ),
     ),
     _numeric(
         "accounts.tencent_ses_template_password_reset",

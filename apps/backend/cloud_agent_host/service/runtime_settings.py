@@ -2,9 +2,9 @@
 
 The control plane answers every heartbeat with the values an admin set for this
 host (see :mod:`cloud_agent_shared.host_settings`). This module holds them
-beside the host's legacy bootstrap values. Once the first answer arrives, every
-setting uses an admin value or its built-in default; clearing a value never
-reactivates the host's old environment variable.
+beside the host's bootstrap values, which come from its environment. Once the
+first answer arrives, every setting uses an admin value or its built-in default;
+clearing a value never brings the host's environment value back.
 
 Two processes apply them. The runner hands its share to each turn as it starts
 it, so a turn keeps the values it began with. The sandbox manager is a separate
@@ -186,7 +186,9 @@ class SandboxArchiveRuntimeSettings:
         before = self.invalidate()
         if self._sandbox_manager is None:
             raise RuntimeError("sandbox manager is unavailable for sandbox archive policy")
-        answer = self._sandbox_manager(policy.as_sandbox_manager_dict())
+        # Without an access key, whatever a control plane sends: the sandbox
+        # manager's S3 requests are signed by the control plane.
+        answer = self._sandbox_manager(policy.as_dict())
         applied = answer.get("applied_revision")
         if isinstance(applied, bool) or not isinstance(applied, int):
             raise RuntimeError("sandbox manager returned no sandbox archive policy revision")
@@ -200,7 +202,7 @@ class SandboxArchiveRuntimeSettings:
         return before != applied
 
     def invalidate(self) -> int | None:
-        """Forget confirmation when a beat omits policy or a re-offer begins."""
+        """Forget confirmation when a re-offer begins."""
         with self._lock:
             before = self._applied_revision
             # Re-offering is also the sandbox manager liveness check. A confirmation

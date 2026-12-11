@@ -81,7 +81,11 @@ async def test_a_valid_bounded_resource_report_still_requires_a_worker_credentia
         "report_seq": 1,
         "state": "collecting",
         "window": {"duration_ms": 1, "observed_through_ms": 1},
-        "cpu": {"status": "unavailable", "method": "live_and_exit_task_counters"},
+        "cpu": {
+            "status": "unavailable",
+            "method": "live_and_exit_task_counters",
+            "capacity_cores": None,
+        },
         "memory": {
             "status": "unavailable",
             "method": "sampled_member_pss",
@@ -118,7 +122,6 @@ def _host_app():
         "/v1/agent/worker/environment-runs/run-body-limit",
         "/v1/agent/worker/environment-snapshots/retired",
         "/v1/agent/worker/environment-snapshots/snapshot-body-limit/deleted",
-        "/v1/agent/worker/jobs/job-body-limit/events",
         "/v1/agent/worker/jobs/job-body-limit/events:batch",
         "/v1/agent/worker/jobs/job-body-limit/finish",
         "/v1/agent/worker/claim",
@@ -174,8 +177,12 @@ async def test_an_ordinary_host_body_still_reaches_authentication():
     ) as client:
         heartbeat = await client.post("/v1/agent/host/heartbeat", json={"slots_total": 2})
         events = await client.post(
-            "/v1/agent/worker/jobs/job-body-limit/events",
-            json={"event_type": "message", "payload": {"text": "x" * 200_000}},
+            "/v1/agent/worker/jobs/job-body-limit/events:batch",
+            json={
+                "events": [
+                    {"event_type": "message", "payload": {"text": "x" * 200_000}, "event_seq": 1}
+                ]
+            },
         )
     assert heartbeat.status_code == 401
     assert events.status_code == 401

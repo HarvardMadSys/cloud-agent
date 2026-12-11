@@ -16,12 +16,8 @@ from typing import Any
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    pool as pool,
-    store as store,
-)
-from tests.integration.storage.test_schema_upgrade import _db_config
+from tests.support.agent_jobs import claim_job as _claim
+from tests.support.db import db_config
 
 from cloud_agent.storage.assembly import Storage
 
@@ -94,16 +90,16 @@ def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
     return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
 
 
-async def test_a_claim_reads_no_sandbox_of_the_turns_it_passes(store, pool):
+async def test_a_claim_reads_no_sandbox_of_the_turns_it_passes(job_store, job_pool):
     """Turns held for another host leave this host's claim without reading their groups."""
-    await _queue_follow_ups_elsewhere(pool, _HELD)
+    await _queue_follow_ups_elsewhere(job_pool, _HELD)
     captured: list[Any] = []
 
     async def capture_queries(conn: asyncpg.Connection) -> None:
         conn.add_query_logger(captured.append)
 
     claim_pool = await asyncpg.create_pool(
-        **_db_config(), min_size=1, max_size=1, init=capture_queries
+        **db_config(), min_size=1, max_size=1, init=capture_queries
     )
     try:
         claimed = await _claim(Storage(claim_pool), worker_id="w1", lease_ttl_seconds=60)
@@ -113,7 +109,7 @@ async def test_a_claim_reads_no_sandbox_of_the_turns_it_passes(store, pool):
     assert claimed is None
 
     (statement,) = [item for item in captured if "FOR UPDATE OF j SKIP LOCKED" in item.query]
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         # Run again exactly as sent; it locks nothing it would keep.
         transaction = conn.transaction()
         await transaction.start()

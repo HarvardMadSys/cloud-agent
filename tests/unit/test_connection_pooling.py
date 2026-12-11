@@ -41,10 +41,6 @@ async def test_the_lifespan_owns_the_shared_pool(monkeypatch) -> None:
     # This test's pool is a socket-ownership sentinel, not a settings database.
     # Initialization/import semantics have separate repository-backed tests.
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
-    monkeypatch.setattr(
-        "cloud_agent.deployment.identity_namespace.ensure_local_namespace",
-        AsyncMock(return_value=None),
-    )
     app = FastAPI()
 
     async with lifespan(app, background=False):
@@ -57,7 +53,7 @@ async def test_the_lifespan_owns_the_shared_pool(monkeypatch) -> None:
 async def test_the_shared_pool_keeps_no_cookies(monkeypatch) -> None:
     """One owner's answer must not set a cookie that rides on the next owner's request.
 
-    The pool carries repositories' tokens to GitHub. Each per-call client it
+    The pool carries the deployment's credentials. Each per-call client it
     replaced had a jar of its own.
     """
     use_session_secret(monkeypatch)
@@ -65,10 +61,6 @@ async def test_the_shared_pool_keeps_no_cookies(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_DATABASE_URL", "postgresql://test-only")
     monkeypatch.setattr(asyncpg, "create_pool", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
-    monkeypatch.setattr(
-        "cloud_agent.deployment.identity_namespace.ensure_local_namespace",
-        AsyncMock(return_value=None),
-    )
     app = FastAPI()
     url = "https://api.github.example/repos"
 
@@ -103,10 +95,6 @@ async def test_the_lifespan_opens_its_database_pool_without_jit(monkeypatch) -> 
     create_pool = AsyncMock(return_value=AsyncMock())
     monkeypatch.setattr(asyncpg, "create_pool", create_pool)
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
-    monkeypatch.setattr(
-        "cloud_agent.deployment.identity_namespace.ensure_local_namespace",
-        AsyncMock(return_value=None),
-    )
 
     async with lifespan(FastAPI(), background=False):
         pass

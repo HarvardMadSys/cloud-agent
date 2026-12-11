@@ -8,8 +8,7 @@ the decision.
 
 from __future__ import annotations
 
-import math
-
+from cloud_agent.domain.backoff import doubling_backoff
 from cloud_agent.settings import integer_setting, number_setting
 
 
@@ -20,11 +19,11 @@ def wakeup_backoff(attempts: int) -> float:
     a database that is refusing writes, not to schedule anything precisely:
     every wakeup that matters is also re-armed by the finish that unblocks it.
     """
-    backoff = number_setting("goals.wakeup_backoff_seconds")
-    max_backoff = number_setting("goals.wakeup_backoff_max_seconds")
-    if attempts <= 1:
-        return min(backoff, max_backoff)
-    return min(backoff * math.pow(2, min(attempts - 1, 100)), max_backoff)
+    return doubling_backoff(
+        number_setting("goals.wakeup_backoff_seconds"),
+        number_setting("goals.wakeup_backoff_max_seconds"),
+        attempts,
+    )
 
 
 def capped_backoff(seconds: float) -> float:

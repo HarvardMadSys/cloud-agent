@@ -144,21 +144,15 @@ describe('agents api', () => {
     );
   });
 
-  it('pins legacy telemetry identity when fetching a snapshot', async () => {
-    fetchWithAuth.mockResolvedValue(jsonResponse({ current_attempt_id: 10 }));
+  it('fetches a snapshot without its resources, telemetry attempt as the server names it', async () => {
+    fetchWithAuth.mockResolvedValue(
+      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: 10 }),
+    );
     expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBe(10);
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/jobs/ajob_1?include_resources=false',
     );
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: 10 }),
-    );
-    expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBe(10);
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ current_attempt_id: 11, telemetry_attempt_id: null }),
-    );
-    expect((await getAgentJob('ajob_1')).telemetry_attempt_id).toBeNull();
   });
 
   it('fetches one selected attempt with an abortable owner-scoped request', async () => {
@@ -514,14 +508,6 @@ describe('agents api', () => {
     );
   });
 
-  it('can include the sandbox manager session limit without changing the legacy list result', async () => {
-    fetchWithAuth.mockResolvedValueOnce(jsonResponse({ terminals: [], max_sessions: 2 }));
-    await expect(listAgentTerminals('job/one', { includeLimits: true })).resolves.toEqual({
-      terminals: [],
-      max_sessions: 2,
-    });
-  });
-
   it('manages PTY sessions and loads live Git state', async () => {
     const terminal = {
       id: 'term/1',
@@ -532,8 +518,9 @@ describe('agents api', () => {
       cols: 80,
       last_seq: 0,
     };
+    const listing = { terminals: [terminal], max_sessions: 2, max_input_bytes: 65_536 };
     fetchWithAuth
-      .mockResolvedValueOnce(jsonResponse({ terminals: [terminal] }))
+      .mockResolvedValueOnce(jsonResponse(listing))
       .mockResolvedValueOnce(jsonResponse(terminal))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -551,7 +538,7 @@ describe('agents api', () => {
         jsonResponse({ available: true, branch: 'agent/x', changes: [], patch: '', commits: [] }),
       );
 
-    await expect(listAgentTerminals('job/one')).resolves.toEqual([terminal]);
+    await expect(listAgentTerminals('job/one')).resolves.toEqual(listing);
     await createAgentTerminal('job/one');
     await writeAgentTerminalInput('job/one', 'term/1', 'λ\r');
     await resizeAgentTerminal('job/one', 'term/1', 30, 100);
@@ -648,6 +635,7 @@ describe('agents api', () => {
     const onExit = vi.fn();
 
     await streamAgentTerminal('job/one', 'term/1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput,
       onReset,
@@ -657,7 +645,8 @@ describe('agents api', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith(
       expect.any(String),
       '/v1/agent/jobs/job%2Fone/terminals/term%2F1/stream?after=7',
-      { headers: { Accept: 'text/event-stream' }, signal: undefined },
+      // The connection's own signal (`streamWatchdog.test.ts`).
+      { headers: { Accept: 'text/event-stream' }, signal: expect.any(AbortSignal) },
     );
     expect(onReset).toHaveBeenCalledWith({ seq: 8, reason: 'output_truncated' });
     expect(onOutput).toHaveBeenCalledWith({ seq: 9, data: 'aGk=' });
@@ -682,6 +671,7 @@ describe('agents api', () => {
     const onOutput = vi.fn();
 
     await streamAgentTerminal('job-1', 'term-1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput,
       onReset: vi.fn(),
@@ -715,6 +705,7 @@ describe('agents api', () => {
         const onOutput = vi.fn();
         const onExit = vi.fn();
         const stream = streamAgentTerminal('job-1', 'term-1', {
+          onAttached: vi.fn(),
           after: 7,
           onOutput,
           onReset: vi.fn(),
@@ -751,6 +742,7 @@ describe('agents api', () => {
 
         await expect(
           streamAgentTerminal('job-1', 'term-1', {
+            onAttached: vi.fn(),
             onOutput: vi.fn(),
             onReset: vi.fn(),
             onExit: vi.fn(),
@@ -771,6 +763,7 @@ describe('agents api', () => {
       fetchWithAuth.mockResolvedValue(jsonResponse({ detail: 'temporarily unavailable' }, status));
       const controller = new AbortController();
       const stream = streamAgentTerminal('job-1', 'term-1', {
+        onAttached: vi.fn(),
         signal: controller.signal,
         onOutput: vi.fn(),
         onReset: vi.fn(),
@@ -867,6 +860,7 @@ describe('agents api', () => {
     const onReset = vi.fn();
 
     await streamAgentTerminal('job-1', 'term-1', {
+      onAttached: vi.fn(),
       after: 7,
       onOutput: vi.fn(),
       onReset,
@@ -888,6 +882,7 @@ describe('agents api', () => {
       fetchWithAuth.mockRejectedValue(new Error('offline'));
       const controller = new AbortController();
       const stream = streamAgentTerminal('job-1', 'term-1', {
+        onAttached: vi.fn(),
         signal: controller.signal,
         onOutput: vi.fn(),
         onReset: vi.fn(),
@@ -1002,115 +997,6 @@ describe('agents api', () => {
     seen.length = 0;
     await streamAgentJob('ajob_1', { ...record, onError: () => seen.push('error') });
     expect(seen).toEqual(['error']);
-  });
-
-  it.each(['EOF', 'read error'])(
-    'backs off repeatedly short job streams ending in %s',
-    async (end) => {
-      vi.useFakeTimers();
-      try {
-        const error = new Error('connection dropped');
-        const responses: Response[] = [];
-        fetchWithAuth.mockImplementation(async () => {
-          let response: Response;
-          if (end === 'EOF') {
-            response = sseResponse([]);
-          } else {
-            response = new Response(
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  controller.error(error);
-                },
-              }),
-            );
-          }
-          responses.push(response);
-          return response;
-        });
-        const controller = new AbortController();
-        const onError = vi.fn();
-        const stream = streamAgentJob('ajob_1', {
-          lastEventId: 42,
-          signal: controller.signal,
-          onEvent: vi.fn(),
-          onError,
-        });
-
-        await vi.advanceTimersByTimeAsync(0);
-        expect(fetchWithAuth).toHaveBeenCalledOnce();
-        const delays = [100, 200, 400, 800, 1_600, 3_200, 5_000, 5_000];
-        for (const [index, delay] of delays.entries()) {
-          await vi.advanceTimersByTimeAsync(delay - 1);
-          expect(fetchWithAuth).toHaveBeenCalledTimes(index + 1);
-          await vi.advanceTimersByTimeAsync(1);
-          expect(fetchWithAuth).toHaveBeenCalledTimes(index + 2);
-        }
-
-        expect(vi.getTimerCount()).toBe(1);
-        controller.abort();
-        await expect(stream).resolves.toBeUndefined();
-        expect(vi.getTimerCount()).toBe(0);
-        await vi.advanceTimersByTimeAsync(5_000);
-        expect(fetchWithAuth).toHaveBeenCalledTimes(delays.length + 1);
-        for (const request of fetchWithAuth.mock.calls) {
-          expect(request[1]).toBe('/v1/agent/jobs/ajob_1/stream?after=42');
-        }
-        expect(responses.every((response) => !response.body?.locked)).toBe(true);
-        if (end === 'read error') {
-          expect(onError).toHaveBeenCalledTimes(delays.length + 1);
-          expect(onError).toHaveBeenCalledWith(error);
-        } else {
-          expect(onError).not.toHaveBeenCalled();
-        }
-      } finally {
-        vi.useRealTimers();
-      }
-    },
-  );
-
-  it('resets job-stream backoff on event progress and keeps the resume cursor', async () => {
-    vi.useFakeTimers();
-    try {
-      fetchWithAuth
-        .mockResolvedValueOnce(sseResponse([]))
-        .mockResolvedValueOnce(
-          sseResponse([': keepalive\n\n', 'id: 11\nevent: message\ndata: {broken\n\n']),
-        )
-        .mockResolvedValueOnce(sseResponse([frame(11, 'message', {})]))
-        .mockResolvedValueOnce(sseResponse([]))
-        .mockResolvedValueOnce(sseResponse([FINISHED]));
-      const onEvent = vi.fn();
-      const onFinished = vi.fn();
-      const stream = streamAgentJob('ajob_1', { lastEventId: 10, onEvent, onFinished });
-
-      await vi.advanceTimersByTimeAsync(100);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(199);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(3);
-      expect(onEvent.mock.calls.map(([event]) => event.id)).toEqual([11]);
-      await vi.advanceTimersByTimeAsync(99);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(3);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
-      await vi.advanceTimersByTimeAsync(199);
-      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
-      await vi.advanceTimersByTimeAsync(1);
-      await expect(stream).resolves.toBeUndefined();
-
-      expect(fetchWithAuth.mock.calls.map((request: unknown[]) => request[1])).toEqual([
-        '/v1/agent/jobs/ajob_1/stream?after=10',
-        '/v1/agent/jobs/ajob_1/stream?after=10',
-        '/v1/agent/jobs/ajob_1/stream?after=10',
-        '/v1/agent/jobs/ajob_1/stream?after=11',
-        '/v1/agent/jobs/ajob_1/stream?after=11',
-      ]);
-      expect(onFinished).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('starts from an explicit resume point', async () => {

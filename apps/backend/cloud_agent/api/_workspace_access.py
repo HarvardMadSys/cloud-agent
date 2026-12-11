@@ -14,6 +14,7 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.api.workspace_errors import (
     _sandbox_manager_http_error,
 )
+from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     hydrate_shared_sandbox_manager,
@@ -149,3 +150,35 @@ def _workspace_not_ready() -> HTTPException:
         "workspace_not_ready",
         "The workspace is temporarily locked while the agent prepares or saves it.",
     )
+
+
+def _require_workspace_started(job: dict[str, Any]) -> None:
+    """Refuse plainly a chat that never had a sandbox and no longer waits for one.
+
+    A chat's sandbox is made when a host first takes one of its turns. A chat
+    whose turns all ended before that (stopped while queued, or refused before
+    a host took them) has no workspace for a terminal or a file to be in, and
+    nothing is preparing one: it is not locked, and no sandbox manager is
+    missing. A chat whose turn is still queued is waiting for its sandbox, and
+    is answered as before.
+    """
+    if job.get("thread_sandbox") is None and job.get("state") in TERMINAL_STATES:
+        raise typed_error(
+            409,
+            "workspace_not_started",
+            "This chat never started a workspace: none of its turns ran. "
+            "Send a message to start one.",
+        )
+
+
+def _require_workspace_sandbox(job: dict[str, Any]) -> None:
+    """Refuse a workspace request of a chat that has no sandbox yet.
+
+    One that never started a workspace is told so
+    (:func:`_require_workspace_started`). One whose turn is still waiting for
+    its sandbox is answered as its Terminal is, not ready yet, rather than
+    that it has no sandbox manager: no host has taken the turn so far.
+    """
+    _require_workspace_started(job)
+    if job.get("thread_sandbox") is None:
+        raise _workspace_not_ready()

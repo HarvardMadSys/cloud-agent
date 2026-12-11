@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
@@ -11,11 +11,20 @@ import { NEUTRAL_SITE_CONFIG, type SiteBranding } from '@/config/site';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
 import { DARK_CLASS, THEME_STORAGE_KEY } from '@/lib/theme';
 import { AccountMenu } from './AccountMenu';
 
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
+
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 const logout = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => ({
+  user: { id: 'ada' } as { id: string; identity?: { label: string } },
+}));
 let pathname = '/';
 
 vi.mock('next/navigation', () => ({
@@ -30,7 +39,7 @@ vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   return {
-    useAuth: () => ({ state: { user: { id: 'ada' } }, logout }),
+    useAuth: () => ({ state: { user: auth.user }, logout }),
     useT: () => (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
       translate('en', key, vars),
   };
@@ -50,6 +59,7 @@ beforeEach(() => {
   document.documentElement.classList.remove(DARK_CLASS);
   document.documentElement.lang = 'en';
   pathname = '/';
+  auth.user = { id: 'ada' };
   router.replace.mockReset();
   logout.mockReset();
   vi.mocked(toast.error).mockReset();
@@ -131,6 +141,23 @@ describe('account menu', () => {
     renderMenu();
     const trigger = await screen.findByRole('button', { name: 'Account menu: ada@example.com' });
     expect(trigger.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,AAAA');
+  });
+
+  it('names an account without an email or a name by the name it signs in with', async () => {
+    // A login-name or phone account: its profile has neither.
+    auth.user = { id: 'ada', identity: { label: 'ada-lab' } };
+    vi.mocked(getUserProfile).mockResolvedValue({
+      ...PROFILE,
+      email: '',
+      first_name: '',
+      last_name: '',
+    });
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: ada-lab' });
+    expect(trigger).toHaveTextContent('ada-lab');
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Account menu' });
+    expect(within(menu).getByText('ada-lab')).toBeInTheDocument();
   });
 
   it('shows a name saved elsewhere in the tab without reloading', async () => {

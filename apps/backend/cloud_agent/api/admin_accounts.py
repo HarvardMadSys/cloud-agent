@@ -1,4 +1,4 @@
-"""Local account administration: ``/v1/admin/accounts`` (local mode).
+"""Local account administration: ``/v1/admin/accounts``.
 
 Who may sign in and who may use Agent, nothing else: no API keys, billing,
 model roles or Gateway operations. An administrator is an account holding
@@ -35,8 +35,8 @@ from cloud_agent.api._local_auth import (
     require_json,
 )
 from cloud_agent.api.deps import (
+    app_storage,
     get_client_ip,
-    get_storage,
     require_store,
     verify_admin_access,
 )
@@ -244,7 +244,7 @@ async def change_account(
         # enforcement pass repeats whatever it leaves undone.
         background.add_task(
             _terminate,
-            require_store(get_storage(request)),
+            require_store(app_storage(request)),
             account_id,
             result.account.version,
         )

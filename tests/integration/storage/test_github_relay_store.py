@@ -13,11 +13,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
-from tests.integration.storage.test_credential_queries_store import (  # noqa: F401 — fixtures
-    db,
-    store,
-)
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
 
@@ -28,17 +24,19 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
 @pytest_asyncio.fixture
-async def relay(db):  # noqa: F811 — the imported fixture
+async def relay(credential_db):
     """The capability under test."""
-    return PostgresGitHubRelayRepository(db)
+    return PostgresGitHubRelayRepository(credential_db)
 
 
 async def test_a_residency_resolves_to_its_running_turn_with_owner_and_repository(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     relay: PostgresGitHubRelayRepository,
 ) -> None:
-    job, claim, sandbox = await _reserve_shared_chat(store, repo="example-org/example-repo")
+    job, claim, sandbox = await _reserve_shared_chat(
+        credential_store, repo="example-org/example-repo"
+    )
     lookup = {
         "thread_id": job["thread_id"],
         "residency_generation": sandbox["residency_generation"],
@@ -59,17 +57,17 @@ async def test_a_residency_resolves_to_its_running_turn_with_owner_and_repositor
     )
 
     # Stop takes effect on the next request, with nothing to revoke.
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
     assert await relay.resolve_github_caller(**lookup) is None
 
 
 async def test_an_expired_lease_or_a_removed_host_resolves_nothing(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     relay: PostgresGitHubRelayRepository,
 ) -> None:
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    job, claim, sandbox = await _reserve_shared_chat(credential_store)
     lookup = {
         "thread_id": job["thread_id"],
         "residency_generation": sandbox["residency_generation"],
@@ -77,14 +75,14 @@ async def test_an_expired_lease_or_a_removed_host_resolves_nothing(
     assert await relay.resolve_github_caller(**lookup) is not None
 
     expire = "UPDATE agent_attempts SET lease_expires_at = clock_timestamp() + $2 WHERE id = $1"
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(expire, claim["attempt_id"], timedelta(seconds=-1))
     assert await relay.resolve_github_caller(**lookup) is None
 
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(expire, claim["attempt_id"], timedelta(minutes=5))
     assert await relay.resolve_github_caller(**lookup) is not None
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_runner_hosts SET status = 'disabled' WHERE host = "
             "(SELECT host_id FROM agent_attempts WHERE id = $1)",
@@ -93,12 +91,12 @@ async def test_an_expired_lease_or_a_removed_host_resolves_nothing(
     assert await relay.resolve_github_caller(**lookup) is None
 
 
-async def test_a_pull_request_is_recorded_once_and_listed_newest_first(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+async def test_a_pull_request_is_recorded_once(
+    credential_db,
+    credential_store: Storage,
     relay: PostgresGitHubRelayRepository,
 ) -> None:
-    job, _claim, _sandbox = await _reserve_shared_chat(store)
+    job, _claim, _sandbox = await _reserve_shared_chat(credential_store)
     row = {
         "thread_id": job["thread_id"],
         "job_id": job["id"],
@@ -115,9 +113,16 @@ async def test_a_pull_request_is_recorded_once_and_listed_newest_first(
         **{**row, "url": "https://github.com/example-org/example-repo/pull/9"}, number=9
     )
 
-    listed = await relay.list_pull_requests(thread_id=job["thread_id"])
-    assert [(item["number"], item["head_ref"]) for item in listed] == [
-        (9, "fix/one"),
-        (7, "fix/one"),
-    ]
-    assert await relay.list_pull_requests(thread_id="athr_other") == []
+    assert await _recorded(credential_db, job["thread_id"]) == [(7, "fix/one"), (9, "fix/one")]
+    assert await _recorded(credential_db, "athr_other") == []
+
+
+async def _recorded(db, thread_id: str) -> list[tuple[int, str]]:
+    """The conversation's recorded pull requests, by number."""
+    async with db.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT number, head_ref FROM agent_thread_pull_requests "
+            "WHERE thread_id = $1 ORDER BY number",
+            thread_id,
+        )
+    return [(int(row["number"]), str(row["head_ref"])) for row in rows]

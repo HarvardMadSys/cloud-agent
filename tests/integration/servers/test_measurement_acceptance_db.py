@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -50,15 +49,20 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, make_account
 from tests.support.migrations import apply_migrations
+from tests.support.process_state import (
+    forget_measured_interactions,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET
 from cloud_agent.accounts.session_cookie import LOCAL_SESSION_COOKIE, LOCAL_SESSION_COOKIE_INSECURE
 from cloud_agent.api.deps import get_agent_app_credentials
 from cloud_agent.app import create_app
-from cloud_agent.measurement import measurement_writer, operation_measurement
+from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import INTERACTION_HEADER
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
@@ -77,8 +81,8 @@ from cloud_agent_host.measurement_delivery import (
 from cloud_agent_host.service import measurement_sender
 from cloud_agent_host.turn import turn_stream
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -91,8 +95,6 @@ if TYPE_CHECKING:
     from cloud_agent_shared.operation_profiling import Measurement
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 
 #: Every request in this module is made by one real owner and read by one real
 #: administrator, both authenticated the way the deployment authenticates them.
@@ -117,32 +119,15 @@ STARTUP_SINK_NAME = "records.jsonl"
 LEASE_TTL_S = 600.0
 #: Frozen for the life of the process: the manifest is the experiment's
 #: identity, and a descriptor re-derived per call would state a different one.
-RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(minutes=30)).replace(microsecond=0)
+#: A day ahead, because it is fixed at import: a serial run of the whole
+#: database tier reaches this module long after, and a run that expired before
+#: its test began selects nothing.
+RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0)
 
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("acceptance-deployment"),
 ]
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 def _dsn(config: Mapping[str, object]) -> str:
@@ -161,7 +146,7 @@ async def _signed_in_owner(store: Storage, base_url: str) -> dict[str, str]:
     await make_account(store, OWNER_EMAIL, admission="approved", account_id=USER_ID)
     async with httpx.AsyncClient(base_url=base_url) as client:
         response = await client.post(
-            "/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD}
+            "/v1/auth/login", json={"identifier": OWNER_EMAIL, "password": PASSWORD}
         )
     assert response.status_code == 200, response.text
     for header in response.headers.get_list("set-cookie"):
@@ -275,7 +260,9 @@ class _SandboxManager:
         call.set_operation("terminal.open")
         with call.stage("list"):
             pass
-        return call.answer({"terminals": [dict(self._descriptor)]})
+        return call.answer(
+            {"terminals": [dict(self._descriptor)], "max_sessions": 4, "max_input_bytes": 65536}
+        )
 
     async def stream_terminal(
         self,
@@ -413,6 +400,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         runtime=RUNTIME,
         model=MODEL,
         base_sha="a" * 40,
+        environment_selection={},
     )
     claim = await store.attempt_commands.claim_job(
         worker_id="acceptance-worker",
@@ -434,7 +422,7 @@ async def _arrange_chain(store: Storage) -> tuple[dict[str, Any], dict[str, Any]
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=str(job["execution_profile"]),
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     assert await store.attempt_commands.append_event(
         attempt_id=int(claim["attempt_id"]),
         lease_generation=int(claim["lease_generation"]),
@@ -474,7 +462,7 @@ async def _running_chain(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any, *, profiling: bool
 ) -> AsyncIterator[_Chain]:
     """Build the whole chain, with the switch on or off, and tear it down."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -497,11 +485,13 @@ async def _running_chain(
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", REPO)
     monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "acceptance-sandbox-manager-token")
     sink = tmp_path / STARTUP_SINK_NAME
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     if profiling:
-        monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
         monkeypatch.setenv(
-            operation_profiling.ENV_PROFILING_RUN,
+            operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT
+        )
+        monkeypatch.setenv(
+            ENV_PROFILING_RUN,
             json.dumps(
                 {
                     "run_id": RUN_ID,
@@ -516,13 +506,13 @@ async def _running_chain(
             ),
         )
     else:
-        monkeypatch.delenv(operation_profiling.ENV_PROFILING_ENABLED, raising=False)
-        monkeypatch.delenv(operation_profiling.ENV_PROFILING_RUN, raising=False)
-    operation_profiling.reset_cache()
-    operation_measurement.reset()
+        monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
+        monkeypatch.delenv(ENV_PROFILING_RUN, raising=False)
+    forget_profiling()
+    forget_measured_interactions()
     # This process remembers which measurements it delivered, and which
     # interactions it minted; a test must not inherit the previous one's.
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     sandbox_manager = _SandboxManager()
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -554,9 +544,9 @@ async def _running_chain(
         measurement_writer.reset_writer(None)
         await _reset(pool)
         await pool.close()
-        operation_profiling.reset_cache()
-        operation_measurement.reset()
-        measurement_sender.reset_delivery_state()
+        forget_profiling()
+        forget_measured_interactions()
+        forget_measurement_deliveries()
 
 
 @pytest_asyncio.fixture

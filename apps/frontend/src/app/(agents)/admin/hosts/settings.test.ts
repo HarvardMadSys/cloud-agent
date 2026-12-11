@@ -14,6 +14,7 @@ import {
   shorteningEffect,
   unitFor,
 } from './settings';
+import { runnerHost } from '@/test/runnerHost';
 
 const TIMEOUT: HostSettingDefinition = {
   key: 'agent_timeout_s',
@@ -60,34 +61,11 @@ const CPU: HostSettingDefinition = {
 };
 
 function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
-    host: 'runner-a',
-    active: false,
-    last_worker_id: null,
-    first_seen_at: '2026-09-11T12:00:00Z',
-    last_seen_at: '2026-09-11T12:00:00Z',
-    seconds_since_seen: 1,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: ['host-settings-v1'],
-    slots_total: 3,
-    slots_used: 0,
-    runner_version: null,
-    sandbox_manager_url: null,
-    last_heartbeat_at: null,
-    sandbox_runtime: null,
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
-    capacity_epoch: null,
-    capacity: null,
-    settings_desired: {},
+  return runnerHost({
     settings_applied: { agent_timeout_s: 3600 },
     settings_local: { agent_timeout_s: 3600 },
     ...over,
-  };
+  });
 }
 
 describe('settingFact', () => {
@@ -105,8 +83,7 @@ describe('settingFact', () => {
     });
     expect(settingFact(TIMEOUT, {}, host())).toMatchObject({
       admin: null,
-      source: 'own',
-      own: 3600,
+      source: 'default',
       state: 'applied',
     });
   });
@@ -131,7 +108,7 @@ describe('settingFact', () => {
     expect(factNote(fact)).toBe('deployment default · applying 1 h');
   });
 
-  it('ignores a different legacy environment value when reporting a reset', () => {
+  it("ignores the server's different environment value when reporting a reset", () => {
     const applied = settingFact(
       TIMEOUT,
       {},
@@ -140,7 +117,7 @@ describe('settingFact', () => {
         settings_applied: { agent_timeout_s: 3600 },
       }),
     );
-    expect(applied).toMatchObject({ admin: null, own: 999, state: 'applied' });
+    expect(applied).toMatchObject({ admin: null, state: 'applied' });
     expect(factNote(applied)).toBe('deployment default');
     const waiting = settingFact(
       TIMEOUT,
@@ -154,13 +131,10 @@ describe('settingFact', () => {
     expect(factNote(waiting)).toBe('deployment default · applying 1 h');
   });
 
-  it('never claims a value for a server that has not reported, or cannot apply it', () => {
+  it('never claims a value for a server that has not reported', () => {
     expect(
       settingFact(TIMEOUT, { agent_timeout_s: 7200 }, host({ settings_applied: null })).state,
     ).toBe('unreported');
-    const old = settingFact(TIMEOUT, { agent_timeout_s: 7200 }, host({ capabilities: [] }));
-    expect(old.state).toBe('unsupported');
-    expect(factNote(old)).toBe('Redeploy this server to manage it here');
   });
 });
 
@@ -170,16 +144,14 @@ describe('globalRollout', () => {
       host({ host: 'a', settings_applied: { agent_timeout_s: 7200 } }),
       host({ host: 'b' }),
       host({ host: 'c', settings_desired: { agent_timeout_s: 900 } }),
-      host({ host: 'd', capabilities: [] }),
     ];
     expect(globalRollout(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toEqual({
       applied: 1,
       waiting: 1,
       overridden: 1,
-      unsupported: 1,
     });
     expect(rolloutText(TIMEOUT, { agent_timeout_s: 7200 }, hosts)).toBe(
-      'Applied on 1 of 2 servers · c sets its own (15 min) · d needs a redeploy',
+      'Applied on 1 of 2 servers · c sets its own (15 min)',
     );
   });
 
@@ -191,10 +163,6 @@ describe('globalRollout', () => {
     );
     expect(rolloutText(TIMEOUT, {}, [own('a'), own('b'), own('c')])).toBe(
       'Deployment default: 1 h · 3 servers set their own',
-    );
-    const old = (name: string) => host({ host: name, capabilities: [] });
-    expect(rolloutText(TIMEOUT, {}, [old('a'), old('b'), old('c')])).toBe(
-      'Deployment default: 1 h · 3 servers need a redeploy',
     );
   });
 

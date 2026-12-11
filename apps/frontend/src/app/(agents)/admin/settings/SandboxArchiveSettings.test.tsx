@@ -6,31 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRunnerHost } from '@/lib/api/admin';
 import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
-import {
-  SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-  SANDBOX_ARCHIVE_SETTINGS_CAPABILITY,
-} from '@/lib/api/adminArchiveSettings';
 
 import SandboxArchiveSettingsCard from './SandboxArchiveSettings';
+import { sandboxArchiveSettings } from './settingsTestFixtures';
 
 const KMS_ARN = 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000';
 
 function settings(over: Partial<SandboxArchiveSettings> = {}): SandboxArchiveSettings {
-  return {
-    enabled: false,
-    s3_uri: 's3://freeinference/cloud-agent/sandbox',
-    region: 'us-east-1',
-    kms_key_arn: KMS_ARN,
-    expected_bucket_owner: '123456789012',
-    aws_access_key_id: '',
-    aws_secret_access_key_configured: false,
-    max_archive_bytes: 2_147_483_648,
-    multipart_threshold_bytes: 8_388_608,
-    multipart_part_bytes: 8_388_608,
-    revision: 7,
-    updated_at: null,
-    ...over,
-  };
+  return sandboxArchiveSettings({ revision: 7, ...over });
 }
 
 afterEach(cleanup);
@@ -39,11 +22,11 @@ describe('sandbox archive settings card', () => {
   it('shows the bucket under its fixed prefix and an access key instead of requiring a KMS key', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={vi.fn()} />);
 
-    expect(screen.getByLabelText('S3 bucket')).toHaveValue('freeinference');
+    expect(screen.getByLabelText('S3 bucket')).toHaveValue('archive-bucket');
     expect(screen.getByLabelText('S3 bucket')).not.toHaveAttribute('readonly');
     expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('placeholder', 'my-archive-bucket');
     expect(screen.getByLabelText('S3 bucket')).toHaveAccessibleDescription(
-      'Archives go to s3://freeinference/cloud-agent/sandbox. Choose the bucket once: it ' +
+      'Archives go to s3://archive-bucket/cloud-agent/sandbox. Choose the bucket once: it ' +
         'cannot be changed after the first checkpoint or environment snapshot is stored ' +
         'there, and moving a deployment to another bucket is not supported.',
     );
@@ -58,27 +41,29 @@ describe('sandbox archive settings card', () => {
     expect(screen.getByLabelText('AWS region').closest('details')).toBeNull();
     expect(screen.getByLabelText('Expected bucket owner').closest('details')).toBeNull();
     expect(screen.getByLabelText('Customer-managed KMS key ARN').closest('details')).toBeNull();
-    expect(screen.queryByText('Advanced')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Archive storage' })).toBeVisible();
+    // Upload size tuning is collapsed under Advanced until opened.
+    expect(screen.getByText('Advanced').closest('summary')).toHaveTextContent('Advanced3 settings');
+    for (const label of [
+      'Maximum archive bytes',
+      'Multipart threshold bytes',
+      'Multipart part bytes',
+    ]) {
+      expect(screen.getByLabelText(label)).not.toBeVisible();
+    }
+    fireEvent.click(screen.getByText('Advanced'));
     expect(screen.getByRole('heading', { name: 'Upload limits' })).toBeVisible();
     expect(screen.getByLabelText('Maximum archive bytes')).toBeVisible();
     expect(screen.getByLabelText('Multipart threshold bytes')).toBeVisible();
     expect(screen.getByLabelText('Multipart part bytes')).toBeVisible();
   });
 
-  it('separates saved policy from sandbox manager rollout by revision and capability', () => {
+  it('separates saved policy from sandbox manager rollout by revision', () => {
     const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 6,
-      },
-      { host: 'runner-c', capabilities: [] },
+      { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
+      { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
+      // Never confirmed a revision: it waits like any other.
+      { host: 'runner-c', sandbox_archive_settings_applied_revision: null },
     ] as AgentRunnerHost[];
     render(
       <SandboxArchiveSettingsCard
@@ -89,23 +74,15 @@ describe('sandbox archive settings card', () => {
       />,
     );
 
-    expect(screen.getByText(/Applied on 1 of 2 compatible servers/)).toHaveTextContent(
-      'Applied on 1 of 2 compatible servers. Waiting for runner-b. runner-c needs a redeploy.',
+    expect(screen.getByText(/^Applied on/)).toHaveTextContent(
+      'Applied on 1 of 3 servers. Waiting for runner-b, runner-c.',
     );
   });
 
-  it('counts a server as compatible with another bucket only if it can archive there', () => {
+  it('counts every server toward another bucket', () => {
     const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 6,
-      },
+      { host: 'runner-a', sandbox_archive_settings_applied_revision: 7 },
+      { host: 'runner-b', sandbox_archive_settings_applied_revision: 6 },
     ] as AgentRunnerHost[];
     render(
       <SandboxArchiveSettingsCard
@@ -117,36 +94,8 @@ describe('sandbox archive settings card', () => {
     );
 
     expect(screen.getByLabelText('S3 bucket')).toHaveValue('example-archives');
-    expect(screen.getByText(/Applied on 1 of 1 compatible server/)).toHaveTextContent(
-      'Applied on 1 of 1 compatible server. runner-b needs a redeploy.',
-    );
-  });
-
-  it('needs no redeploy for another bucket while archives are off', () => {
-    // A disabled policy reaches an older server too, in the default bucket.
-    const hosts = [
-      {
-        host: 'runner-a',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY, SANDBOX_ARCHIVE_DESTINATION_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-      {
-        host: 'runner-b',
-        capabilities: [SANDBOX_ARCHIVE_SETTINGS_CAPABILITY],
-        sandbox_archive_settings_applied_revision: 7,
-      },
-    ] as AgentRunnerHost[];
-    render(
-      <SandboxArchiveSettingsCard
-        settings={settings({ s3_uri: 's3://example-archives/cloud-agent/sandbox' })}
-        hosts={hosts}
-        busy={false}
-        onSave={vi.fn()}
-      />,
-    );
-
     expect(screen.getByText(/^Applied on/)).toHaveTextContent(
-      /^Applied on 2 of 2 compatible servers\.$/,
+      'Applied on 1 of 2 servers. Waiting for runner-b.',
     );
   });
 
@@ -255,7 +204,7 @@ describe('sandbox archive settings card', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: KMS_ARN,
@@ -291,7 +240,7 @@ describe('sandbox archive settings card', () => {
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: '',
@@ -310,17 +259,21 @@ describe('sandbox archive settings card', () => {
     render(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={onSave} />);
 
     const maximum = screen.getByLabelText('Maximum archive bytes');
+    fireEvent.click(screen.getByText('Advanced'));
     expect(maximum).toBeVisible();
     fireEvent.change(maximum, { target: { value: '1073741824' } });
+    // An unsaved limit keeps its section open.
+    fireEvent.click(screen.getByText('Advanced'));
 
     expect(screen.getByLabelText('Maximum archive bytes')).toBe(maximum);
+    expect(maximum).toBeVisible();
     expect(maximum).toHaveValue(1_073_741_824);
     fireEvent.click(screen.getByLabelText('Enable sandbox archives'));
     fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
 
     expect(onSave).toHaveBeenCalledWith({
       enabled: true,
-      s3_uri: 's3://freeinference/cloud-agent/sandbox',
+      s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
       checkpoints_enabled: true,
       region: 'us-east-1',
       kms_key_arn: KMS_ARN,

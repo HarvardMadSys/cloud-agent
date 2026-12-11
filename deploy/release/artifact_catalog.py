@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -19,6 +20,17 @@ if TYPE_CHECKING:  # pragma: no cover - annotations only
     from collections.abc import Mapping
 
 CATALOG_PATH = Path(__file__).with_name("artifact_catalog.json")
+
+# The only runners a cell may be published from: one GitHub-hosted Ubuntu VM of
+# the cell's architecture. Publication holds the registry token and the OIDC
+# token that signs the sandbox's provenance, and the self-hosted machines run
+# other repositories' jobs and outlive their own ("Runners and forks" in
+# docs/developer/development.md). Any label of those pools would send a cell to
+# one of them, `chameleon` without `self-hosted` beside it included.
+HOSTED_PUBLISH_RUNNERS = {
+    "amd64": re.compile(r"ubuntu-\d{2}\.\d{2}"),
+    "arm64": re.compile(r"ubuntu-\d{2}\.\d{2}-arm"),
+}
 
 
 class CatalogError(Exception):
@@ -37,7 +49,12 @@ class Artifact:
     platform: str
     architecture: str
     dockerfile: str
+    # The runner CI's matrix names. ci.yml decides per event where a cell runs:
+    # a pull request always on a hosted VM.
     runner_labels: tuple[str, ...]
+    # The runner publication builds the cell on: a GitHub-hosted VM, never a
+    # self-hosted pool.
+    publish_runner_labels: tuple[str, ...]
     smoke_key: str
     ci_scopes: tuple[str, ...]
 
@@ -55,14 +72,20 @@ class Artifact:
             ("NEXT_PUBLIC_AGENT_API_URL", self.api_url or ""),
         )
 
-    def matrix_cell(self) -> dict[str, str]:
+    def matrix_cell(self, *, publish: bool = False) -> dict[str, str]:
+        """The cell in CI's image matrix, or in publication's with ``publish``.
+
+        The two are the same cell, built and started the same way; only the
+        runner it is built on differs.
+        """
         build_args = "".join(f"{key}={value}\n" for key, value in self.build_arguments)
+        labels = self.publish_runner_labels if publish else self.runner_labels
         return {
             "name": self.name,
             "arch": self.architecture,
             "smoke_args": self.smoke_args,
             "dockerfile": self.dockerfile,
-            "runner": json.dumps(self.runner_labels, separators=(",", ":")),
+            "runner": json.dumps(labels, separators=(",", ":")),
             "build_args": build_args,
         }
 
@@ -100,7 +123,6 @@ def artifact_shape_fingerprint(document: Mapping[str, Any]) -> str:
         # Scheduling order and workflow-only cell names are not published
         # manifest shape, so neither should force a compatibility decision.
         "artifacts": sorted(entries, key=lambda item: json.dumps(item, sort_keys=True)),
-        "retired_web_variants": _retired_web_variants(document),
     }
     payload = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(payload).hexdigest()
@@ -118,6 +140,23 @@ def _optional_string(item: Mapping[str, Any], key: str, name: str) -> str | None
     if value is not None and not isinstance(value, str):
         raise CatalogError(f"artifact {name!r} has a non-string {key}")
     return value
+
+
+def _publish_runner_labels(item: Mapping[str, Any], name: str, architecture: str) -> tuple[str]:
+    labels = item.get("publish_runner_labels")
+    hosted = HOSTED_PUBLISH_RUNNERS.get(architecture)
+    if (
+        hosted is None
+        or not isinstance(labels, list)
+        or len(labels) != 1
+        or not isinstance(labels[0], str)
+        or not hosted.fullmatch(labels[0])
+    ):
+        raise CatalogError(
+            f"artifact {name!r} must be published from one GitHub-hosted Ubuntu runner "
+            f"of its architecture ({architecture}), not {labels!r}"
+        )
+    return (labels[0],)
 
 
 def load_catalog(path: Path = CATALOG_PATH) -> tuple[Artifact, ...]:
@@ -161,6 +200,7 @@ def load_catalog(path: Path = CATALOG_PATH) -> tuple[Artifact, ...]:
             raise CatalogError(
                 f"artifact {name!r} platform {platform!r} disagrees with {architecture!r}"
             )
+        publish_runner_labels = _publish_runner_labels(item, name, architecture)
         if role == "web":
             if not variant or base_path is None or not api_url:
                 raise CatalogError(f"web artifact {name!r} needs variant, base_path, and api_url")
@@ -177,6 +217,7 @@ def load_catalog(path: Path = CATALOG_PATH) -> tuple[Artifact, ...]:
                 architecture=architecture,
                 dockerfile=dockerfile,
                 runner_labels=tuple(runner_labels),
+                publish_runner_labels=publish_runner_labels,
                 smoke_key=smoke_key,
                 ci_scopes=tuple(scopes),
             )
@@ -201,28 +242,6 @@ def load_catalog(path: Path = CATALOG_PATH) -> tuple[Artifact, ...]:
 @lru_cache
 def artifacts() -> tuple[Artifact, ...]:
     return load_catalog()
-
-
-def _retired_web_variants(document: Mapping[str, Any]) -> list[dict[str, str]]:
-    contract = document.get("manifest_contract")
-    raw = contract.get("retired_web_variants", []) if isinstance(contract, dict) else []
-    if not isinstance(raw, list) or not all(
-        isinstance(item, dict)
-        and isinstance(item.get("variant"), str)
-        and isinstance(item.get("base_path"), str)
-        for item in raw
-    ):
-        raise CatalogError("manifest_contract.retired_web_variants must list variant and base_path")
-    return [{"variant": item["variant"], "base_path": item["base_path"]} for item in raw]
-
-
-def retired_web_variants() -> list[dict[str, str]]:
-    """Web variants no longer built that a published v1 manifest may still carry.
-
-    The schema keeps accepting them so a rollback to an older release still
-    validates; nothing here builds, smokes or deploys them.
-    """
-    return _retired_web_variants(read_document())
 
 
 def manifest_schema_version() -> int:

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.domain.thread_stats import summarize_thread_rollups
 from cloud_agent.storage._sql.attempt_rollups import (
+    STALE_STATE_SQL,
     THREAD_STATS_EVENT_PAGE_SIZE,
     partition_attempt_rollups,
     refresh_attempt_rollups,
@@ -58,10 +59,25 @@ class PostgresExecutionQueries:
         The page's ids are picked first (issue #810): the events of a thread
         are interleaved with every other thread's in `agent_job_events`, so
         ordering the full remaining scan fetched nearly every heap row to
-        keep the first page's worth. The materialized inner query stops at
-        the page boundary on the `(job_id, id)` index and only those rows'
-        payloads are fetched, making each page cost its own size rather than
-        the thread's remaining length.
+        keep the first page's worth. Only the picked rows' payloads are
+        fetched.
+
+        The ids are picked per job, on the `(job_id, id)` index, so that a
+        page costs about its own size: ordering all of the thread's
+        remaining ids made every page cost the rest of the thread, and
+        reading a long history quadratic.
+
+        - `bound` caps the page. Any `limit` of the thread's ids after the
+          cursor put the page at or below the largest of them; it takes
+          them turn by turn from the cursor's turn (from the first turn when
+          the cursor is 0), where the next ids normally are. It is NULL,
+          and nothing is capped, when those turns hold fewer, or when the
+          cursor is not one of the thread's events.
+        - `page` takes each job's first `limit` ids after the cursor, under
+          the cap, then the first `limit` of all of those. Each id of the
+          page is among its own job's first `limit`, so this is the page an
+          ordered read of every remaining id gives. Every job is probed,
+          because an earlier turn can write an event after a later turn's.
 
         :returns: ``None`` when the job does not exist or is not the caller's,
             matching :meth:`get_thread_for_job`.
@@ -78,11 +94,44 @@ class PostgresExecutionQueries:
                 return None
             rows = await conn.fetch(
                 """
-                WITH page AS MATERIALIZED (
+                WITH bound AS MATERIALIZED (
+                    SELECT CASE WHEN count(*) = $3 THEN max(taken.id) END AS id
+                    FROM (
+                        SELECT own.id
+                        FROM agent_jobs j
+                        CROSS JOIN LATERAL (
+                            SELECT own.id
+                            FROM agent_job_events own
+                            WHERE own.job_id = j.id AND own.id > $2
+                            ORDER BY own.id
+                            LIMIT $3
+                        ) own
+                        WHERE j.thread_id = $1
+                          AND j.turn_no >= COALESCE(
+                              (
+                                  SELECT c.turn_no
+                                  FROM agent_job_events ce
+                                  JOIN agent_jobs c ON c.id = ce.job_id
+                                  WHERE ce.id = $2 AND c.thread_id = $1
+                              ),
+                              CASE WHEN $2 = 0 THEN 1 END
+                          )
+                        ORDER BY j.turn_no
+                        LIMIT $3
+                    ) taken
+                ),
+                page AS MATERIALIZED (
                     SELECT e.id
-                    FROM agent_job_events e
-                    JOIN agent_jobs j ON j.id = e.job_id
-                    WHERE j.thread_id = $1 AND e.id > $2
+                    FROM agent_jobs j
+                    CROSS JOIN LATERAL (
+                        SELECT own.id
+                        FROM agent_job_events own
+                        WHERE own.job_id = j.id AND own.id > $2
+                          AND own.id <= COALESCE((SELECT id FROM bound), 9223372036854775807)
+                        ORDER BY own.id
+                        LIMIT $3
+                    ) e
+                    WHERE j.thread_id = $1
                     ORDER BY e.id
                     LIMIT $3
                 )
@@ -110,13 +159,15 @@ class PostgresExecutionQueries:
 
         The existing ``(attempt_id, seq)`` index gives each attempt's newest
         sequence without transferring an event row. A matching versioned
-        rollup is reusable; only a missing or stale attempt loads its compact
-        event projection. Late snapshot events invalidate the same way as
-        streamed events, without adding work to either insert path.
+        rollup is reusable; a stale attempt resumes from its stored state and
+        loads the compact projection of only the events after it, and a
+        missing one loads all of its events. Late snapshot events invalidate
+        the same way as streamed events, without adding work to either insert
+        path.
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                """
+                f"""
                 /* thread_stats_rollups */
                 WITH owned AS MATERIALIZED (
                     SELECT j.thread_id
@@ -131,7 +182,8 @@ class PostgresExecutionQueries:
                        latest.event_seq,
                        rollup.event_seq AS rollup_event_seq,
                        rollup.reducer_version,
-                       rollup.rollup
+                       rollup.rollup,
+                       {STALE_STATE_SQL}
                 FROM owned
                 JOIN agent_jobs j ON j.thread_id = owned.thread_id
                 LEFT JOIN agent_attempts a ON a.job_id = j.id
@@ -419,7 +471,7 @@ class PostgresExecutionQueries:
                 after_id,
                 limit,
             )
-        return [_stream_event(row) for row in rows]
+        return [{**dict(row), "payload": load_json(row["payload"])} for row in rows]
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
@@ -430,6 +482,10 @@ class PostgresExecutionQueries:
         the state apart cost two pool checkouts and two statements a wake-up.
         One statement also gives both from the same snapshot. ``None`` when the
         job is not this owner's.
+
+        Each payload comes back undecoded, as the text asyncpg hands over for
+        ``jsonb``: the stream writes it into its frame as it is
+        (:func:`_stream_event`).
         """
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
@@ -459,13 +515,27 @@ class PostgresExecutionQueries:
 
 
 def _stream_event(row: Any) -> dict[str, Any]:
-    """One stored event as the job's event stream sends it."""
+    """One stored event as the job's event stream sends it.
+
+    ``payload_json`` is the stored payload as asyncpg hands ``jsonb`` over
+    (``None`` for SQL ``NULL``), which the stream splices into the frame's
+    data. That is the text PostgreSQL prints for the value: its send function
+    writes a version byte, then what its output function writes, and asyncpg
+    drops the byte. That text is one line: a string escapes its line feeds,
+    carriage returns and every other control character, and only ``", "``
+    and ``": "`` separate tokens.
+
+    The statement selects the column as stored, not ``payload::text``. A cast
+    in the page's subquery runs for every row its scan reads, before the sort
+    and the limit, and a plan that reads all of a job's remaining events
+    would then print every one of their payloads to send one page.
+    """
     return {
         "id": row["id"],
         "job_id": row["job_id"],
         "attempt_id": row["attempt_id"],
         "seq": row["seq"],
         "event_type": row["event_type"],
-        "payload": load_json(row["payload"]),
+        "payload_json": row["payload"],
         "created_at": row["created_at"],
     }

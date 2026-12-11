@@ -22,14 +22,14 @@ from cloud_agent_shared.sandbox_restore import MAX_RESTORE_ATTEMPTS, RESTORE_RET
 from cloud_agent_shared.shared_protocol import (
     FORK_HELPER,
     MID_TURN_INPUT_CAPABILITY_PREFIX,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
+    SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-NATIVE_FORK_CAPABILITY_JSON = json.dumps([NATIVE_FORK_AT_ANCHOR_CAPABILITY], separators=(",", ":"))
+SHARED_SANDBOX_CAPABILITY_JSON = json.dumps([SHARED_SANDBOX_CAPABILITY], separators=(",", ":"))
 
 # Host ``h`` ships the exact Agent CLI version group ``g``'s container runs:
 # the version its drivers were built and tested against. A release that only
@@ -39,18 +39,19 @@ NATIVE_FORK_CAPABILITY_JSON = json.dumps([NATIVE_FORK_AT_ANCHOR_CAPABILITY], sep
 HOST_SHIPS_GROUP_CLI = "(h.runtime_versions_available -> g.runtime_id) ? g.runtime_version"
 
 # Whether the host holding group ``g`` can fork one of its members at a
-# historical anchor. The host must advertise it, and the fork must run the way
-# it was tested: the container's own fork helper understands the anchor (the
-# original helper ignored it and silently forked the latest message), and the
-# host drives the CLI version the container runs. A host running the very image
-# the group was created from satisfies both, and is the only proof for a group
-# whose helper version is unrecorded or outside the reviewed pin. A helper pin
-# change therefore requires an explicit review of retained-group compatibility.
+# historical anchor. The host must prove the shared-live contract, which
+# includes forking at an anchor, and the fork must run the way it was tested:
+# the container's fork helper understands the anchor, and the host drives the
+# CLI version the container runs. A host running the very image the group was
+# created from satisfies both, whatever helper the group recorded, and is the
+# only proof for a group whose helper is not the reviewed pin, such as one
+# created before the pin last changed. A helper pin change therefore requires
+# an explicit review of retained-group compatibility.
 NATIVE_FORK_CAPABLE = f"""EXISTS (
     SELECT 1 FROM agent_runner_hosts h
     WHERE h.host = g.host
       AND h.status = 'online'
-      AND h.capabilities @> '{NATIVE_FORK_CAPABILITY_JSON}'::jsonb
+      AND h.capabilities @> '{SHARED_SANDBOX_CAPABILITY_JSON}'::jsonb
       AND (
           h.sandbox_image_digest = g.sandbox_image_digest
           OR (
@@ -75,7 +76,7 @@ THREAD_SANDBOX_SOURCE = f"""
         m.last_settled_job_id, m.native_session_id, g.idle_deadline,
         COALESCE(m.last_error, g.last_error) AS last_error,
         m.created_at, m.updated_at, m.fork_operation_id,
-        TRUE AS shared_live, g.origin_thread_id, m.resident_state,
+        g.origin_thread_id, m.resident_state,
         m.residency_generation, m.resident_slot_id,
         g.resident_slot_capacity, m.native_state,
         m.forked_from_thread_id, m.fork_anchor_job_id,
@@ -166,8 +167,7 @@ THREAD_SANDBOX_CLAIM_SOURCE = """
 (
     SELECT
         m.thread_id, g.id AS sandbox_id, g.host, g.container_id, g.state,
-        m.fork_operation_id, m.context_status, m.native_state,
-        TRUE AS shared_live, g.restore_attempts,
+        m.fork_operation_id, m.context_status, m.native_state, g.restore_attempts,
         g.last_activity_at AS group_last_activity_at
     FROM agent_thread_sandbox_memberships m
     JOIN agent_sandboxes g ON g.id = m.sandbox_id
@@ -234,8 +234,7 @@ WORKSPACE_READY_SQL = f"""(
     m.context_status <> 'lost'
     AND m.native_state <> 'lost'
     AND g.state NOT IN (
-        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql},
-        {GroupState.STOPPED_DIRTY.sql}, {GroupState.LOST.sql}
+        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql}, {GroupState.LOST.sql}
     )
     AND g.stop_requested_at IS NULL
     AND {UNDELETED_GROUP_SQL}
@@ -316,6 +315,23 @@ async def lock_memberships(conn: Any, thread_ids: Sequence[str]) -> None:
     )
 
 
+#: Whether chat ``t`` runs a team's environment whose owner is no longer the
+#: member who bound it, as ``_require_team_binding_access`` decides it: no
+#: active membership of that active team at the binding's access generation.
+TEAM_BINDING_REVOKED_SQL = """EXISTS (
+    SELECT 1 FROM agent_environment_bindings b
+    WHERE b.id = t.environment_binding_id AND b.team_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_teams team
+          JOIN agent_team_members member
+            ON member.team_id = team.id AND member.user_id = b.user_id
+           AND member.state = 'active'
+          WHERE team.id = b.team_id AND team.state = 'active'
+            AND member.access_generation = b.team_access_generation
+      )
+)"""
+
+
 async def read_terminal_control_route(
     conn: Any, *, job_id: str, user_id: str
 ) -> TerminalControlRoute | None:
@@ -325,9 +341,10 @@ async def read_terminal_control_route(
     the whole job with every sandbox subquery, then the thread's readiness,
     then the job's host, and fences the group's start between them. This reads
     the same answers from one row and writes nothing: ownership as ``owns_job``
-    decides it, readiness as :data:`WORKSPACE_READY_SQL` does, and the host
-    ``host_for_job`` routes to (:data:`JOB_HOST_SQL`). ``None`` when the job is
-    not this owner's or its conversation is deleted.
+    decides it, readiness as :data:`WORKSPACE_READY_SQL` does, the host
+    ``host_for_job`` routes to (:data:`JOB_HOST_SQL`), and whether the chat's
+    team environment is still its owner's (:data:`TEAM_BINDING_REVOKED_SQL`).
+    ``None`` when the job is not this owner's or its conversation is deleted.
     """
     owner = JOB_HOST_SQL.format(attempt="a", group="g")
     row = await conn.fetchrow(
@@ -336,7 +353,8 @@ async def read_terminal_control_route(
                m.thread_id IS NOT NULL
                    AND COALESCE({WORKSPACE_READY_SQL}, FALSE) AS workspace_ready,
                {REVOKED_HOST_SQL.format(host="g.host")} AS host_revoked,
-               {owner} AS host, h.broker_url AS sandbox_manager_url
+               {owner} AS host, h.broker_url AS sandbox_manager_url,
+               {TEAM_BINDING_REVOKED_SQL} AS team_access_revoked
         FROM agent_jobs j
         LEFT JOIN agent_threads t ON t.id = j.thread_id
         LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
@@ -361,6 +379,7 @@ async def read_terminal_control_route(
             if row["host"] is None
             else {"host": row["host"], "sandbox_manager_url": row["sandbox_manager_url"]}
         ),
+        team_access_revoked=bool(row["team_access_revoked"]),
     )
 
 

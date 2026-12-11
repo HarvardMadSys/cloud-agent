@@ -4,8 +4,18 @@ import Link from 'next/link';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 
-// Eastern time (America/New_York) so the shown time tracks daylight saving (EST/EDT).
 const LINK_CLASS = 'hover:underline focus-visible:underline';
+
+// Eastern time (America/New_York) so the shown time tracks daylight saving (EST/EDT).
+// The date is taken in the same zone: a UTC date beside an Eastern time names the
+// wrong day for every deployment between 7 PM (8 PM in summer) and midnight Eastern.
+// en-CA writes the date as YYYY-MM-DD.
+const easternDate = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 const easternTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York',
@@ -20,7 +30,7 @@ export function DeploymentFooter({ className = '' }: { className?: string }) {
   const version = deployment?.version ?? '';
   const shortVersion = /^[a-f\d]{40}$/i.test(version) ? version.slice(0, 7) : version;
   const deployedAt = deployment?.deployedAt;
-  const deployedDate = deployedAt ? new Date(deployedAt).toISOString().slice(0, 10) : null;
+  const deployedDate = deployedAt ? easternDate.format(new Date(deployedAt)) : null;
   const deployedTimeEastern = deployedAt ? easternTime.format(new Date(deployedAt)) : null;
 
   return (
@@ -70,7 +80,7 @@ export function DeploymentFooter({ className = '' }: { className?: string }) {
         {t('deployment.date')}:{' '}
         {deployedAt ? (
           <time dateTime={deployedAt} title={deployedAt}>
-            {deployedDate} UTC · {deployedTimeEastern}
+            {deployedDate} · {deployedTimeEastern}
           </time>
         ) : (
           t('deployment.unavailable')

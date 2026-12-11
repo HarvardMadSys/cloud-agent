@@ -23,10 +23,6 @@ def _reaper_store(attempt_reaped: asyncio.Event) -> SimpleNamespace:
         residency=object(),
         attachments=SimpleNamespace(purge_stale_staged=_noop),
         attempt_commands=SimpleNamespace(reap_expired=reap_expired),
-        snapshot=SimpleNamespace(
-            reap_stalled_sandbox_snapshot_captures=_empty,
-            reap_stalled_snapshot_publishes=_empty,
-        ),
         session_fork=SimpleNamespace(reap_stalled_session_forks=_empty),
     )
 

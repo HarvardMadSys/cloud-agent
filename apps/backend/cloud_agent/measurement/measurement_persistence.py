@@ -25,7 +25,6 @@ from cloud_agent.measurement.measurement_ingest import (
     validate_measurement,
     validate_run,
 )
-from cloud_agent_shared.operation_profiling import manifest_for_run as _manifest_for_run
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -57,16 +56,6 @@ class PreparedMeasurement:
     row: dict[str, Any]
     run: dict[str, Any] | None
     payload: dict[str, Any]
-
-
-def manifest_for_run(run: Any) -> dict[str, Any] | None:
-    """Return the experiment manifest for a live run descriptor, or ``None``.
-
-    Built from the descriptor this process already validated rather than from
-    the environment again: two readings could disagree, and the manifest is an
-    experiment's identity.
-    """
-    return _manifest_for_run(run)
 
 
 def prepare_measurement(
@@ -127,7 +116,6 @@ async def persist_measurement(
 __all__ = [
     "PersistenceResult",
     "PreparedMeasurement",
-    "manifest_for_run",
     "persist_measurement",
     "prepare_measurement",
     "store_prepared",

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from cloud_agent_shared.event_payloads import bound_event_payload
+from cloud_agent_shared.event_payloads import TRUNCATION_NOTICE, bound_event_payload
+
+if TYPE_CHECKING:
+    from cloud_agent_shared.secret_redaction import SecretRedactor
 
 # Normalized event kinds. Kept in lockstep with agent_job_events.event_type and
 # the frontend's types.ts; anything else must be reported as ``raw``.
@@ -19,6 +22,72 @@ USAGE = "usage"
 ERROR = "error"
 LIFECYCLE = "lifecycle"
 RAW = "raw"
+
+#: Under this key a driver's payload names each text field it left for the
+#: runner to cut, with how many characters of it the event keeps. The runner
+#: masks such a field before it cuts it and drops the key, so no stored event
+#: carries it (:func:`cut_by_runner`, :func:`cut_once_masked`).
+TEXT_LIMITS = "text_limits"
+#: How much of its line a ``raw`` event's ``text`` keeps.
+RAW_TEXT_CHARS = 4000
+#: How many times its limit a field may run to and still reach the runner whole:
+#: room for masking to shorten it. No limit is more than a few thousand
+#: characters, so a field stays far inside the payload bound even with every
+#: character escaped.
+_SENT_PER_KEPT = 4
+
+
+def cut_by_runner(payload: dict[str, Any], **limits: int) -> dict[str, Any]:
+    """``payload``, its text fields longer than their ``limits`` left for the runner to cut.
+
+    Cut here, before the runner masks it, a field kept a piece of any value
+    the cut fell in, which no masking finds. So such a field goes whole, or
+    cut far past its limit with the truncation notice, which makes masking
+    hide the start of a value that cut split, and the payload names its limit
+    under :data:`TEXT_LIMITS`. A field within its limit, or not text, is left
+    as it is, and the payload too when every field is.
+    """
+    long = {
+        name: limit
+        for name, limit in limits.items()
+        if isinstance(payload.get(name), str) and len(payload[name]) > limit
+    }
+    if not long:
+        return payload
+    sent = {name: _sent(payload[name], limit) for name, limit in long.items()}
+    return {**payload, **sent, TEXT_LIMITS: long}
+
+
+def cut_once_masked(payload: dict[str, Any], redactor: SecretRedactor) -> dict[str, Any]:
+    """``payload`` as the runner relays it: each field :data:`TEXT_LIMITS` names masked, then cut.
+
+    What a field keeps is the start of its masked text, so a cut can split
+    only a marker, which holds a name and none of a value.
+    """
+    if TEXT_LIMITS not in payload:
+        return payload
+    limits = payload[TEXT_LIMITS]
+    kept = {name: value for name, value in payload.items() if name != TEXT_LIMITS}
+    for name, limit in (limits if isinstance(limits, dict) else {}).items():
+        if isinstance(kept.get(name), str) and isinstance(limit, int):
+            kept[name] = redactor.head(kept[name], limit)
+    return kept
+
+
+def sent_whole_chars(limit: int) -> int:
+    """How long a field that keeps ``limit`` characters may be and reach the runner whole."""
+    return _SENT_PER_KEPT * limit
+
+
+def raw_payload(line: str, /, **fields: Any) -> dict[str, Any]:
+    """A ``raw`` event's payload: ``line`` as its ``text``, which keeps :data:`RAW_TEXT_CHARS`."""
+    return cut_by_runner({"text": line, **fields}, text=RAW_TEXT_CHARS)
+
+
+def _sent(text: str, limit: int) -> str:
+    """``text`` as it reaches the runner, which keeps ``limit`` characters of it."""
+    bound = sent_whole_chars(limit)
+    return text if len(text) <= bound else text[:bound] + TRUNCATION_NOTICE
 
 
 @dataclass(frozen=True)
@@ -120,22 +189,6 @@ def _reported_mcp_servers(value: Any) -> list[dict[str, Any]]:
         status = item.get("status")
         servers.append({"name": name, "status": status if isinstance(status, str) else None})
     return servers
-
-
-def _truncate(value: Any, limit: int = 4000) -> str:
-    """Render any payload fragment as bounded text."""
-    return _payload_text(value)[:limit]
-
-
-def _clipped(value: Any, limit: int = 4000) -> bool:
-    """Whether ``_truncate`` would drop any of ``value``.
-
-    A message that was clipped is not the model's whole answer, and the part
-    that was dropped may be the part that matters — the goal report is at the
-    *end* of a final message. The reader has to be able to tell that apart from
-    a message that simply stopped, so the fact travels with the text.
-    """
-    return len(_payload_text(value)) > limit
 
 
 def _payload_text(value: Any) -> str:

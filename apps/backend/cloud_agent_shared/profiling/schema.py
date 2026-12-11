@@ -7,19 +7,16 @@ import re
 import socket
 import uuid
 
-#: Legacy static-experiment switch. Absent or false leaves control to Admin.
-ENV_PROFILING_ENABLED = "AGENT_OPERATION_PROFILING_ENABLED"
-
-
-#: JSON descriptor for the current profiling run. See :class:`ProfilingRun`.
+#: JSON descriptor of the static run environment mode collects for. See
+#: :class:`ProfilingRun`.
 ENV_PROFILING_RUN = "AGENT_OPERATION_PROFILING_RUN"
 
 
 #: Which control source this deployment allows. One of :data:`PROFILING_MODES`.
 #: Absent or blank defaults to Admin control, with collection off until an
-#: administrator enables a run. An explicitly enabled legacy static experiment
-#: keeps its environment mode. This optional override is read once per process;
-#: it selects the control source, never the per-experiment switch itself.
+#: administrator enables a run. This optional override is read once per
+#: process; it selects the control source, never the per-experiment switch
+#: itself.
 ENV_PROFILING_MODE = "AGENT_OPERATION_PROFILING_MODE"
 
 
@@ -31,15 +28,14 @@ ENV_PROFILING_SINK = "AGENT_OPERATION_PROFILING_SINK"
 #:
 #: ``disabled``  -- nobody does. Admin shows the control as unavailable rather
 #:                  than offering a Start that would do nothing.
-#: ``environment`` -- only the static ``ENABLED``/``RUN`` pair does, re-read
-#:                  only when the process restarts. Admin says the deployment
-#:                  is managed by configuration and offers no fake Stop.
-#: ``admin``     -- only the persisted control state does. ``ENABLED=false``
-#:                  no longer vetoes an Admin Start, and no old ``RUN`` may be
-#:                  used as a fallback after an Admin Stop: a Stop has to mean
-#:                  stopped, and a leftover descriptor silently re-enabling a
-#:                  lapsed experiment is exactly the "off that is not off" the
-#:                  design forbids.
+#: ``environment`` -- only the static ``RUN`` descriptor does, re-read only
+#:                  when the process restarts. Admin says the deployment is
+#:                  managed by configuration and offers no fake Stop.
+#: ``admin``     -- only the persisted control state does. No old ``RUN`` may
+#:                  be used as a fallback after an Admin Stop: a Stop has to
+#:                  mean stopped, and a leftover descriptor silently
+#:                  re-enabling a lapsed experiment is exactly the "off that is
+#:                  not off" the design forbids.
 MODE_DISABLED = "disabled"
 
 
@@ -55,19 +51,16 @@ PROFILING_MODES = (MODE_DISABLED, MODE_ENVIRONMENT, MODE_ADMIN)
 
 
 #: Who rooted a run. A record carries this so a reader can tell a static
-#: env experiment from one an administrator started, which is what makes the
-#: "no control state" compatibility answer possible instead of a guess.
+#: env experiment, which has no Admin control state, from one an
+#: administrator started, instead of guessing.
 SOURCE_ENVIRONMENT = "environment"
 
 
 SOURCE_ADMIN = "admin"
 
 
-#: Major is bumped when a reader of an older record would misread a new one;
-#: minor when fields are only added. v2 is additive over v1: ``outcome`` joins
-#: ``startup_outcome``, and ``producer`` names whichever producer rooted the
-#: operation instead of always the runner. A v1 reader can still consume a v2
-#: record for ``attempt.startup`` by ignoring fields it does not know.
+#: Version of the record shape. Bumped when a reader of an older record would
+#: misread a new one; the ingest accepts only the versions it knows.
 SCHEMA_VERSION = 3
 
 
@@ -84,9 +77,6 @@ COVERAGE_HOST_STARTUP = "host_startup"
 
 
 COVERAGE_SERVER_REQUEST = "server_request"
-
-
-COVERAGE_BROWSER_INTERACTION = "browser_interaction"
 
 
 #: The coverage each root operation's boundaries actually reach. Filled in
@@ -111,14 +101,8 @@ BOUNDARIES_BY_OPERATION: dict[str, tuple[str, str]] = {
 }
 
 
-#: The runner's root operation. Only this operation keeps the v1
-#: ``startup_outcome`` alias, because that name is a claim about a startup.
+#: The runner's root operation.
 STARTUP_OPERATION = "attempt.startup"
-
-
-#: Alias carrying the same value as ``outcome``, written only for
-#: ``attempt.startup``. A file read is not a startup and must not say it is.
-STARTUP_OUTCOME_ALIAS = "startup_outcome"
 
 
 COVERAGE_BY_OPERATION[STARTUP_OPERATION] = COVERAGE_HOST_STARTUP
@@ -126,6 +110,10 @@ COVERAGE_BY_OPERATION[STARTUP_OPERATION] = COVERAGE_HOST_STARTUP
 
 #: Producer name for a record whose root is the runner process.
 DEFAULT_PRODUCER = "runner"
+
+#: Producer name for the fragments the Sandbox Manager contributes to a record
+#: that the runner or the control plane roots.
+SANDBOX_MANAGER_PRODUCER = "sandbox_manager"
 
 
 #: Header a selected root operation's context travels in. It is measurement
@@ -228,9 +216,6 @@ TARGET_KEYS = frozenset({"host", "job_id", "thread_id", "sandbox_id"})
 MAX_REMOTE_STAGES = 32
 
 
-_TRUTHY = {"1", "true", "yes", "on"}
-
-
 #: Every outcome a root operation may report. The runner's startup outcomes are
 #: about an attempt's fate; the others are about the endpoint a platform
 #: operation reached and are what a file or terminal request reports. One list,
@@ -263,9 +248,8 @@ V3_OPERATIONS = frozenset(BOUNDARIES_BY_OPERATION)
 V3_OUTCOMES = OUTCOMES
 
 
-#: Top-level fields the current v3 producer can emit. Consumer-only aliases
-#: from older producers deliberately stay at the ingest boundary rather than
-#: making this description claim that the current producer writes them.
+#: Top-level fields the v3 producer can emit, and the only ones the ingest
+#: accepts.
 V3_RECORD_FIELDS = frozenset(
     {
         "schema_version",
@@ -284,7 +268,6 @@ V3_RECORD_FIELDS = frozenset(
         "outcome",
         "collection_complete",
         "end_to_end_complete",
-        "measurement_complete",
         "boundary_frozen",
         "observed_at",
         "facts",
@@ -301,7 +284,6 @@ V3_RECORD_FIELDS = frozenset(
         "run_expires_at",
         "run_source",
         "control_revision",
-        "startup_outcome",
         "failure_stage",
     }
 )
@@ -342,10 +324,6 @@ V3_SPAN_FIELDS = frozenset(
 
 #: Fields in a v3 milestone, a named instant rather than an interval.
 V3_MILESTONE_FIELDS = frozenset({"name", "offset_us", "source"})
-
-
-#: Retained for callers written against the first slice.
-_OUTCOMES = OUTCOMES
 
 
 def _instance_id() -> str:

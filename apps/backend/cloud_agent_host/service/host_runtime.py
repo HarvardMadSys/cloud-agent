@@ -58,7 +58,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_shared.shared_protocol import (
-    HOST_CONCURRENCY_CAPABILITY,
     HOST_CONCURRENCY_MAX_SLOTS,
     HOST_CONCURRENCY_MIN_SLOTS,
 )
@@ -105,7 +104,6 @@ __all__ = [
     "HANDOVER_ACCEPTED",
     "HANDOVER_DECLINED",
     "HANDOVER_TIMEOUT_S",
-    "HOST_CONCURRENCY_CAPABILITY",
     "LAUNCH_NOT_STARTED",
     "LAUNCH_STARTED",
     "LAUNCH_UNCERTAIN",
@@ -241,10 +239,6 @@ class TurnHandle(Protocol):
 
     def poll(self) -> int | None:
         """Return the exit status, or ``None`` while the child runs."""
-        ...
-
-    def terminate(self) -> None:
-        """Ask the child to finish its turn and exit (SIGTERM)."""
         ...
 
     def kill(self) -> None:

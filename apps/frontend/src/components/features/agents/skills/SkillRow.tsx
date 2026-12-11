@@ -30,12 +30,13 @@ function addedLabel(iso: string): string | null {
 /** Keep library content flexible and its controls fixed, even with long imported descriptions. */
 export function SkillRow({
   skill,
-  disabled,
+  busy,
   onToggle,
   onAction,
 }: {
   skill: SkillSummaryApi;
-  disabled: boolean;
+  /** A skill's default is being saved; the switch ignores a press meanwhile. */
+  busy: boolean;
   onToggle: () => void;
   onAction: (action: SkillAction) => void;
 }) {
@@ -85,16 +86,13 @@ export function SkillRow({
             {SOURCE_LABELS[skill.source]} · {skill.description}
           </span>
           {added ? (
-            <time
-              dateTime={skill.created_at}
-              className="mt-1 block text-xs text-gray-400 sm:hidden dark:text-gray-500"
-            >
+            <time dateTime={skill.created_at} className="mt-1 block text-xs text-muted sm:hidden">
               {added}
             </time>
           ) : null}
         </span>
       </button>
-      <span className="hidden text-right text-xs text-gray-400 sm:block dark:text-gray-500">
+      <span className="hidden text-right text-xs text-muted sm:block">
         {added ? (
           <time dateTime={skill.created_at} title={new Date(skill.created_at).toLocaleString()}>
             {added}
@@ -106,7 +104,7 @@ export function SkillRow({
           label={`Auto-use ${skill.name} in new chats`}
           checked={skill.default_enabled}
           onChange={onToggle}
-          disabled={disabled}
+          busy={busy}
         />
       </span>
       <div className="relative">

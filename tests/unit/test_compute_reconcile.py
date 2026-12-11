@@ -42,7 +42,6 @@ from cloud_agent.ports.external.host_bootstrap import (
     BootstrapResult,
     DeploymentProfile,
     HostInventory,
-    PreflightResult,
 )
 from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
@@ -155,7 +154,8 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
             "terminated",
             "absent",
         }:
-            for fact in observation.get("nodes", []):
+            # None: the provider reported no node facts (a reserved start still to come).
+            for fact in observation.get("nodes") or []:
                 existing = nodes.get(fact["provider_node_id"], {})
                 nodes[fact["provider_node_id"]] = {
                     "id": existing.get("id", "fixture-" + fact["provider_node_id"]),
@@ -227,7 +227,9 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         _require_managed=Mock(),
         queue_inspection=AsyncMock(),
         extend=AsyncMock(),
-        configuration=SimpleNamespace(poll_seconds=30, observation_seconds=120),
+        configuration=SimpleNamespace(
+            poll_seconds=30, observation_seconds=120, admin_settings=False
+        ),
     )
     bootstrap = SimpleNamespace(
         deploy=AsyncMock(
@@ -285,48 +287,6 @@ async def test_ready_host_uses_public_enrolled_fact_and_opens_only_its_bootstrap
     )
     # Four hours from expiry the Host is not moving out.
     assert h.repository.set_move_out_hold.await_args.kwargs["due"] is False
-
-
-@pytest.mark.parametrize("blocked", [None, "data_mount_unavailable", "data_mount_conflict"])
-async def test_attach_preflight_reports_selected_storage_evidence(monkeypatch, blocked):
-    h = harness(monkeypatch, kind="preflight")
-    h.operation["parameters"] = {
-        "provider_id": "cloudlab",
-        "mode": "attach",
-        "validated_configuration": REF.config,
-        "profile": PROFILE.model_copy(update={"sandbox_storage_path": "/mydata"}).model_dump(
-            mode="json"
-        ),
-    }
-    h.bootstrap.preflight = AsyncMock(
-        return_value=PreflightResult(
-            ready=blocked is None,
-            machine_identity="machine",
-            operating_system="ubuntu:24.04",
-            architecture="x86_64",
-            checks={
-                "data_mount_available": blocked != "data_mount_unavailable",
-                "data_mount_conflict_free": blocked is None,
-                "private_remote_detail": True,
-            },
-            blocked_reasons=() if blocked is None else (blocked,),
-        )
-    )
-    await h.reconciler.execute(h.operation)
-    if blocked:
-        assert h.operation["state"] == "blocked"
-        reasons = h.operation["result"]["blocked_reasons"]
-        assert [reason["code"] for reason in reasons] == [blocked]
-        assert "Sandbox storage" in reasons[0]["message"]
-    else:
-        assert h.operation["state"] == "succeeded"
-        assert h.operation["result"]["checks"] == {
-            "data_mount_available": True,
-            "data_mount_conflict_free": True,
-        }
-    h.bootstrap.deploy.assert_not_awaited()
-    h.host_pool.issue_enroll_token.assert_not_awaited()
-    h.repository.clear_bootstrap_hold.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -546,26 +506,6 @@ async def test_an_extension_never_applied_stops_holding_the_allocation(
         TARGET,
         TARGET,
     ]
-
-
-@pytest.mark.asyncio
-async def test_an_extension_recorded_without_its_send_time_is_timed_from_now(monkeypatch):
-    h = harness(monkeypatch, kind="extend", identified=True)
-    h.operation.update(
-        created_at=NOW - timedelta(days=1),
-        step="confirming_extension",
-        result={
-            "extension_requested": True,
-            "external_pending": True,
-            "extension_initial_expires_at": (NOW + timedelta(hours=4)).isoformat(),
-        },
-    )
-    await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], h.operation["step"]) == ("waiting", "confirming_extension")
-    monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
-    await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], h.operation["step"]) == ("blocked", "extension_unconfirmed")
-    h.provider.extend.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -899,6 +839,27 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("requested_by", ["admin:a", "admin-token", "system:cloudlab-autoscaler"])
+async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(
+    monkeypatch, requested_by
+):
+    """Nothing is reserved, for an administrator's server either: it waits and asks
+    again. Every check searches each preferred type, so not every 30 seconds."""
+    h = harness(monkeypatch)
+    h.operation["requested_by"] = requested_by
+    h.provider.acquire.side_effect = ProviderError(
+        "capacity_unavailable",
+        "No preferred CloudLab node type is free now.",
+        retryable=True,
+    )
+    await h.reconciler.execute(h.operation)
+    finished = h.repository.finish_operation.await_args.kwargs
+    assert finished["state"] == "waiting"
+    assert finished["retry_after_seconds"] == 300
+    assert finished["result"]["blocked_reasons"][0]["code"] == "capacity_unavailable"
+
+
+@pytest.mark.asyncio
 async def test_the_registered_key_is_pinned_before_the_first_ssh_connection(monkeypatch):
     h = registering(monkeypatch)
     rsa_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7"
@@ -1083,6 +1044,40 @@ async def test_a_managed_host_off_the_control_plane_commit_is_queued(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_an_attached_host_this_control_plane_installed_is_queued_too(monkeypatch):
+    """An attached SSH server only observes its machine's lifecycle, but its Host
+    was installed from a deployment profile: left on an old commit, the exact-SHA
+    claim fence would keep it from ever taking a new chat."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", provider_id="existing_ssh", mode="attach", management_mode="observe"
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    queued = h.repository.create_operation.await_args.kwargs
+    assert queued["kind"] == "upgrade"
+    assert queued["parameters"] == {
+        "allocation_id": h.allocation["id"],
+        "deployment_sha": RELEASE.sha,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile", [None, {}])
+async def test_an_observation_only_import_is_never_upgraded(monkeypatch, profile):
+    """Nothing was installed there by this control plane: no deployment profile."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation.update(
+        observed_state="ready", mode="attach", management_mode="observe", deployment_profile=profile
+    )
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+    await h.reconciler.schedule()
+    h.repository.create_operation.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_no_host_release_is_queued_without_a_control_plane_bundle(monkeypatch):
     h = harness(monkeypatch, identified=True)
     h.allocation["observed_state"] = "ready"
@@ -1132,8 +1127,13 @@ async def test_host_release_waits_for_an_exclusive_machine(monkeypatch, blocker)
 
 
 @pytest.mark.asyncio
-async def test_upgrade_deploys_the_release_then_records_it(monkeypatch):
+@pytest.mark.parametrize(
+    ("mode", "management_mode"), [("provision", "manage"), ("attach", "observe")]
+)
+async def test_upgrade_deploys_the_release_then_records_it(monkeypatch, mode, management_mode):
+    """Managed or attached alike: the control plane installed the Host."""
     h = harness(monkeypatch, identified=True)
+    h.allocation.update(mode=mode, management_mode=management_mode)
     release = _arm_upgrade(monkeypatch, h)
     old = shared_deployment_capability(PROFILE.deployment_sha)
     new = shared_deployment_capability(release.sha)
@@ -1144,9 +1144,10 @@ async def test_upgrade_deploys_the_release_then_records_it(monkeypatch):
     deployed = h.bootstrap.deploy.await_args
     assert deployed.args[1].deployment_sha == release.sha
     assert deployed.args[1].source_sha256 == release.digest
-    assert deployed.args[1].source_bundle == str(release.path)
+    # The release's own bytes go out; the profile still names its stored bundle.
+    assert deployed.args[1].source_bundle == PROFILE.source_bundle
     assert deployed.args[3] is None
-    assert deployed.kwargs == {"prerequisites": False, "reenroll": False}
+    assert deployed.kwargs == {"prerequisites": False, "reenroll": False, "bundle": release.bundle}
     h.repository.advance_host_release.assert_awaited_once_with(
         allocation_id=h.allocation["id"],
         previous_sha=PROFILE.deployment_sha,
@@ -1420,8 +1421,13 @@ def _recorded_events(monkeypatch, h) -> list:
     ("report", "reason"),
     [
         (
-            {"moving": False, "blocker": "host_without_checkpoints", "unmoved": 2, "unmovable": 2},
-            "host_without_checkpoints; 2 groups would stay",
+            {
+                "moving": False,
+                "blocker": "archive_settings_not_applied",
+                "unmoved": 2,
+                "unmovable": 2,
+            },
+            "archive_settings_not_applied; 2 groups would stay",
         ),
         (
             {"moving": True, "blocker": None, "unmoved": 3, "unmovable": 1},

@@ -9,9 +9,9 @@ export const LOCALE_STORAGE_KEY = 'agents.locale';
 /** When this browser's language was chosen (ISO time), for an account to compare. */
 export const LOCALE_CHOSEN_AT_KEY = 'agents.locale.chosen_at';
 /** Whose choice it is: the account it was made in, or empty when made signed out. */
-export const LOCALE_OWNER_KEY = 'agents.locale.owner';
+const LOCALE_OWNER_KEY = 'agents.locale.owner';
 /** `true` once the choice is an account's stored one, applied here or saved from here. */
-export const LOCALE_STORED_KEY = 'agents.locale.stored';
+const LOCALE_STORED_KEY = 'agents.locale.stored';
 
 export const LOCALES = ['en', 'zh-CN'] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -85,7 +85,7 @@ export function writeStoredLocale(
 }
 
 /** When the stored language was chosen, or null when it never was here. */
-export function readLocaleChosenAt(storage?: Pick<Storage, 'getItem'>): string | null {
+function readLocaleChosenAt(storage?: Pick<Storage, 'getItem'>): string | null {
   try {
     const raw = (storage ?? window.localStorage).getItem(LOCALE_CHOSEN_AT_KEY);
     return raw && !Number.isNaN(Date.parse(raw)) ? raw : null;

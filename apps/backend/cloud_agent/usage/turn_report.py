@@ -8,12 +8,21 @@ counted once per model call. It records no cost and estimates none.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from cloud_agent.domain.thread_stats import normalized_runtime_input_tokens, reported_token_totals
+from cloud_agent.domain.thread_stats import (
+    reported_usage,
+    rollup_normalized_input_tokens,
+    rollup_token_totals,
+)
 from cloud_agent_shared.model_connections import is_operator_connection_id
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from cloud_agent.domain.thread_stats import AttemptStatsRollup
 
 
 class RuntimeUsage(BaseModel):
@@ -61,13 +70,37 @@ def summarize_job_usage(
 
     Callers authorize their own read and supply explicitly projected inputs.
     """
-    events = runtime_inputs["events"]
+    totals, normalized_input_tokens = reported_usage(
+        runtime=runtime, events=runtime_inputs["events"]
+    )
+    return JobUsageResponse(
+        runtime=RuntimeUsage.model_validate(
+            {**totals, "normalized_input_tokens": normalized_input_tokens}
+        ),
+        external_provider=external_provider,
+        source=source,
+    )
+
+
+def summarize_job_rollups(
+    *,
+    rollups: Sequence[AttemptStatsRollup],
+    runtime: str | None,
+    external_provider: bool = False,
+    source: Literal["personal", "provided"] | None = None,
+) -> JobUsageResponse:
+    """The owner's usage of a turn from its attempts' thread-stats rollups.
+
+    The same answer :func:`summarize_job_usage` gives from the attempts'
+    events, without reading them again: each rollup is reduced once and then
+    only from the events it has not seen.
+    """
     return JobUsageResponse(
         runtime=RuntimeUsage.model_validate(
             {
-                **reported_token_totals(events),
-                "normalized_input_tokens": normalized_runtime_input_tokens(
-                    runtime=runtime, events=events
+                **rollup_token_totals(rollups),
+                "normalized_input_tokens": rollup_normalized_input_tokens(
+                    runtime=runtime, rollups=rollups
                 ),
             }
         ),
@@ -83,4 +116,10 @@ def usage_source(connection_id: object) -> Literal["personal", "provided"] | Non
     return "provided" if is_operator_connection_id(connection_id) else "personal"
 
 
-__all__ = ["JobUsageResponse", "RuntimeUsage", "summarize_job_usage", "usage_source"]
+__all__ = [
+    "JobUsageResponse",
+    "RuntimeUsage",
+    "summarize_job_rollups",
+    "summarize_job_usage",
+    "usage_source",
+]

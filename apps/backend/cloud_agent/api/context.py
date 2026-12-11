@@ -8,6 +8,7 @@ any credential, or the content of an event: profiles hold sizes and counts.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -95,7 +96,12 @@ async def get_thread_context(
     )
     if result is None:
         raise typed_error(404, "not_found", f"No thread for {job_id}")
-    return assemble_thread_context(
+    # The walk over every request is CPU work that grows with the conversation:
+    # tens of milliseconds at 50 turns of 1,000 requests, read every 5 s while
+    # a turn runs. This process serves every request, host heartbeat and event
+    # stream from one event loop, so it runs on a thread.
+    return await asyncio.to_thread(
+        assemble_thread_context,
         thread_id=result["thread_id"],
         generated_at=datetime.now(UTC),
         jobs=result["jobs"],
@@ -367,11 +373,11 @@ async def read_context_insights(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     if after is not None:
         # A later page continues the first page's interval, not a new "now".
-        resolved = (await resolve_period(context_store, user["user_id"], period, None)).model_copy(
+        resolved = (await resolve_period(context_store, user["user_id"], period)).model_copy(
             update={"since": after.since, "until": after.until}
         )
     else:
-        resolved = await resolve_period(context_store, user["user_id"], period, None)
+        resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
         # Every preset starts at a UTC midnight, so each of its days is whole.
         raise _invalid("The day is outside the selected range.")

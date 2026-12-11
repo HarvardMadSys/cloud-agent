@@ -205,12 +205,6 @@ def test_a_proving_method_keeps_its_proof_or_withdraws_it_on_failure() -> None:
     assert _standing(manager, spec, _running(spec)) is None
 
 
-def test_a_stand_in_manager_without_proof_records_has_none_standing() -> None:
-    spec = _spec()
-
-    assert standing_network_proof(object(), spec, _running(spec), max_age_s=60.0) is None  # type: ignore[arg-type]
-
-
 class _ProvingManager(_Manager):
     """The supervisor tests' manager, keeping the real proof records a start makes."""
 

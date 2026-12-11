@@ -12,15 +12,43 @@ import {
   type SkillApi,
   type SkillImportPreviewApi,
 } from '@/lib/api/skills';
+import { MAX_SKILL_BYTES } from '@/lib/skillLimits';
 import { useSkillLimits } from './useSkillLimits';
 import {
   SkillDefault,
   SkillDialog,
   SkillErrorMessage,
+  SKILL_BUSY,
   SKILL_BUTTON,
   SKILL_FIELD,
   SKILL_PRIMARY,
 } from './SkillDialog';
+
+const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
+
+/**
+ * What a SKILL.md says, or why it is not text. `file.text()` would turn bytes
+ * that are not UTF-8 (a Windows-1252 file, say) into U+FFFD and send the skill
+ * garbled, so the bytes are decoded strictly. A byte order mark is dropped, as
+ * `text()` drops it.
+ */
+async function skillText(file: File): Promise<string> {
+  const bytes = await file.arrayBuffer();
+  let content: string;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (cause) {
+    // The decoder refuses bytes that are not UTF-8 with a TypeError. Anything
+    // else is some other failure, which is not this file's encoding.
+    if (cause instanceof TypeError) throw new Error(NOT_TEXT, { cause });
+    throw cause;
+  }
+  // NUL is valid UTF-8, and a binary file has NUL bytes. The API refuses any
+  // body string with one before the skill route runs, so its answer was a
+  // pattern, not this reason, which is the route's own.
+  if (content.includes('\u0000')) throw new Error(NOT_TEXT);
+  return content;
+}
 
 export function SkillImportDialog({
   onClose,
@@ -50,11 +78,12 @@ export function SkillImportDialog({
         input = { url: url.trim() };
       } else {
         if (!file) throw new Error('Choose a SKILL.md file.');
-        if (file.size > limits.max_skill_bytes)
-          throw new Error(
-            `SKILL.md must be no larger than ${formatBytes(limits.max_skill_bytes)}.`,
-          );
-        input = { content: await file.text() };
+        // Before reading it: while /config has not answered, or could not,
+        // the API's own cap still bounds what is read and sent.
+        const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
+        if (file.size > maxBytes)
+          throw new Error(`SKILL.md must be no larger than ${formatBytes(maxBytes)}.`);
+        input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);
       setPreview(result);
@@ -126,9 +155,10 @@ export function SkillImportDialog({
           </button>
           <button
             type="button"
-            disabled={busy || (!!preview && !name.trim())}
+            disabled={!busy && !!preview && !name.trim()}
+            aria-disabled={busy}
             onClick={() => void (preview ? confirm() : review())}
-            className={SKILL_PRIMARY}
+            className={`${SKILL_PRIMARY} ${SKILL_BUSY}`}
           >
             {busy
               ? preview
@@ -148,7 +178,7 @@ export function SkillImportDialog({
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
-              maxLength={limits.max_name_length}
+              maxLength={limits?.max_name_length}
               disabled={busy}
               className={SKILL_FIELD}
             />
@@ -230,8 +260,8 @@ export function SkillImportDialog({
                 className={SKILL_FIELD}
               />
               <span className="mt-2 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                Up to {formatBytes(limits.max_skill_bytes)}. Include YAML frontmatter with name and
-                description, followed by Markdown instructions.
+                {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                frontmatter with name and description, followed by Markdown instructions.
               </span>
             </label>
           )}

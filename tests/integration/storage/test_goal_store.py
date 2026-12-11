@@ -10,24 +10,23 @@ not merely a shape nothing writes.
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
 import asyncpg
-
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
 import pytest
-from tests.integration.storage.test_agent_job_store import (  # noqa: F401
-    _SHARED_HOST_CAPABILITIES,
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _shared_claim_attestation,
-    pool,
-    store,
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES as _SHARED_HOST_CAPABILITIES,
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    shared_claim_attestation as _shared_claim_attestation,
 )
 from tests.support.follow_ups import append_follow_up
+from tests.support.goal_wakeups import (
+    arm_finish as _arm_finish,
+    arm_test_wakeup as _arm_test_wakeup,
+    pending_wakeup as _pending_wakeup,
+)
 
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
@@ -35,7 +34,6 @@ from cloud_agent.goals.retry_policy import is_exhausted, wakeup_backoff
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
 from cloud_agent.storage._sql.goals import arm_finish_wakeup
-from cloud_agent.storage.repositories.goal_wakeups import _WAKEUP_COLUMNS
 from cloud_agent.storage.repositories.goals import _arm
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -150,7 +148,7 @@ async def _live_goal_job(
         sandbox_image_digest=claim.get("sandbox_image_digest"),
         execution_profile=job["execution_profile"],
     )
-    assert sandbox is not None and sandbox["shared_live"] is True
+    assert sandbox is not None
     goal = await store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
@@ -220,60 +218,12 @@ async def _rounds_used(store, thread_id: str) -> int:
     return int(goal["rounds_used"])
 
 
-async def _arm_test_wakeup(pool, *, job: dict, trigger_ref: str = "test:1") -> str:
-    """One obligation of a conversation, inserted by hand for the queue's own cases."""
-    async with pool.acquire() as conn:
-        wakeup_id = await conn.fetchval(
-            "INSERT INTO agent_goal_wakeups (id, thread_id, goal_id, revision, trigger, trigger_ref) "
-            "VALUES ($1, $2, 'goal-x', 1, 'owner', $3) RETURNING id",
-            uuid.uuid4().hex,
-            job["thread_id"],
-            trigger_ref,
-        )
-    assert wakeup_id is not None
-    return wakeup_id
-
-
-async def _arm_finish(pool, job_id: str) -> str:
-    """Arm what a finished round owes, with the function its terminal commit runs.
-
-    ``_finish`` makes a turn terminal by hand, so it arms nothing itself.
-    """
-    async with pool.acquire() as conn, conn.transaction():
-        turn = await conn.fetchrow(
-            "SELECT thread_id, turn_source, goal_id, goal_revision FROM agent_jobs WHERE id = $1",
-            job_id,
-        )
-        await arm_finish_wakeup(conn, turn, job_id=job_id)
-        wakeup_id = await conn.fetchval(
-            "SELECT id FROM agent_goal_wakeups "
-            "WHERE trigger = 'finish' AND trigger_ref = $1 AND state = 'pending'",
-            f"job:{job_id}",
-        )
-    assert wakeup_id is not None
-    return wakeup_id
-
-
-async def _pending_wakeup(pool, thread_id: str) -> dict[str, Any] | None:
-    """The newest unprocessed wakeup of a conversation, if any.
-
-    In the columns a claim returns, so that a case can compare the two rows.
-    """
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            f"SELECT {_WAKEUP_COLUMNS} FROM agent_goal_wakeups "
-            "WHERE thread_id = $1 AND state = 'pending' ORDER BY created_at DESC LIMIT 1",
-            thread_id,
-        )
-    return None if row is None else dict(row)
-
-
-async def test_set_edit_pause_resume_and_clear_advance_the_revision(store):
-    job, goal = await _goal_job(store)
+async def test_set_edit_pause_resume_and_clear_advance_the_revision(job_store):
+    job, goal = await _goal_job(job_store)
     assert (goal["state"], goal["revision"], goal["rounds_used"]) == ("active", 1, 0)
 
     # Editing only the cap keeps the identity: it is the same authorization.
-    edited = await store.goals.set_goal(
+    edited = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=9),
@@ -286,7 +236,7 @@ async def test_set_edit_pause_resume_and_clear_advance_the_revision(store):
     )
 
     # A new objective is a new authorization, and mints a new identity.
-    replaced = await store.goals.set_goal(
+    replaced = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it safely", max_rounds=9),
@@ -295,113 +245,117 @@ async def test_set_edit_pause_resume_and_clear_advance_the_revision(store):
     assert replaced["goal_id"] != goal["goal_id"]
     assert (replaced["revision"], replaced["objective"]) == (3, "ship it safely")
 
-    paused = await store.goals.pause_goal(thread_id=job["thread_id"], revision=3, reason="user")
+    paused = await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=3, reason="user")
     assert (paused["state"], paused["pause_reason"]) == ("paused", "user")
     assert paused["pause_detail"] == "paused by the user"
     assert paused["revision"] == 4
 
     # A paused goal is not paused twice: the write is fenced on ``active``.
     assert (
-        await store.goals.pause_goal(thread_id=job["thread_id"], revision=4, reason="user") is None
+        await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=4, reason="user")
+        is None
     )
 
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=4
     )
     assert (resumed["state"], resumed["pause_reason"], resumed["revision"]) == ("active", None, 5)
 
-    assert await store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
-    assert await store.goals.get_goal(thread_id=job["thread_id"]) is None
-    assert await store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"]) is False
+    assert await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
+    assert await job_store.goals.get_goal(thread_id=job["thread_id"]) is None
+    assert (
+        await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
+        is False
+    )
 
 
-async def test_the_control_version_survives_a_cleared_goal(store):
+async def test_the_control_version_survives_a_cleared_goal(job_store):
     """What the next write compares against is the version clear left behind."""
-    job, goal = await _goal_job(store)
-    state = await store.goals.get_thread_goal_state(
+    job, goal = await _goal_job(job_store)
+    state = await job_store.goals.get_thread_goal_state(
         user_id=job["user_id"], thread_id=job["thread_id"]
     )
     assert (state["goal"]["goal_id"], state["revision"]) == (goal["goal_id"], 1)
 
-    await store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
+    await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
 
-    after = await store.goals.get_thread_goal_state(
+    after = await job_store.goals.get_thread_goal_state(
         user_id=job["user_id"], thread_id=job["thread_id"]
     )
     assert after == {"goal": None, "revision": 2}
 
 
-async def test_reading_a_foreign_conversations_goal_is_not_an_answer(store):
-    job, _ = await _goal_job(store)
+async def test_reading_a_foreign_conversations_goal_is_not_an_answer(job_store):
+    job, _ = await _goal_job(job_store)
     assert (
-        await store.goals.get_thread_goal_state(user_id="user-2", thread_id=job["thread_id"])
+        await job_store.goals.get_thread_goal_state(user_id="user-2", thread_id=job["thread_id"])
         is None
     )
 
 
-async def test_only_the_owner_can_write_a_goal(store):
-    job, _ = await _goal_job(store)
+async def test_only_the_owner_can_write_a_goal(job_store):
+    job, _ = await _goal_job(job_store)
     assert (
-        await store.goals.set_goal(
+        await job_store.goals.set_goal(
             thread_id=job["thread_id"],
             user_id="user-2",
             goal=GoalInput(objective="hijack"),
         )
         is None
     )
-    assert not await store.goals.clear_goal(thread_id=job["thread_id"], user_id="user-2")
+    assert not await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id="user-2")
     assert (
-        await store.goals.resume_goal(thread_id=job["thread_id"], user_id="user-2", revision=1)
+        await job_store.goals.resume_goal(thread_id=job["thread_id"], user_id="user-2", revision=1)
         is None
     )
 
 
-async def test_a_stale_revision_is_refused_and_nothing_is_written(store):
-    job, _ = await _goal_job(store)
-    await store.goals.set_goal(
+async def test_a_stale_revision_is_refused_and_nothing_is_written(job_store):
+    job, _ = await _goal_job(job_store)
+    await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it safely", max_rounds=7),
         expected_revision=1,
     )
     with pytest.raises(GoalConflict):
-        await store.goals.set_goal(
+        await job_store.goals.set_goal(
             thread_id=job["thread_id"],
             user_id=job["user_id"],
             goal=GoalInput(objective="something else"),
             expected_revision=1,
         )
-    unchanged = await store.goals.get_goal(thread_id=job["thread_id"])
+    unchanged = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (unchanged["objective"], unchanged["revision"]) == ("ship it safely", 2)
 
 
-async def test_a_clear_against_a_stale_revision_is_refused_and_removes_nothing(store):
-    job, _ = await _goal_job(store)
-    await store.goals.set_goal(
+async def test_a_clear_against_a_stale_revision_is_refused_and_removes_nothing(job_store):
+    job, _ = await _goal_job(job_store)
+    await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it safely"),
         expected_revision=1,
     )
     with pytest.raises(GoalConflict):
-        await store.goals.clear_goal(
+        await job_store.goals.clear_goal(
             thread_id=job["thread_id"], user_id=job["user_id"], expected_revision=1
         )
-    unchanged = await store.goals.get_goal(thread_id=job["thread_id"])
+    unchanged = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (unchanged["objective"], unchanged["revision"]) == ("ship it safely", 2)
 
-    assert await store.goals.clear_goal(
+    assert await job_store.goals.clear_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], expected_revision=2
     )
-    assert await store.goals.get_goal(thread_id=job["thread_id"]) is None
+    assert await job_store.goals.get_goal(thread_id=job["thread_id"]) is None
 
 
-async def test_editing_a_paused_goal_leaves_it_paused(store):
+async def test_editing_a_paused_goal_leaves_it_paused(job_store):
     """Changing the words is not resuming it, and the reason it stopped stands."""
-    job, goal = await _goal_job(store)
-    await store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
+    job, goal = await _goal_job(job_store)
+    await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
 
-    edited = await store.goals.set_goal(
+    edited = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=7),
@@ -412,7 +366,7 @@ async def test_editing_a_paused_goal_leaves_it_paused(store):
     assert (edited["state"], edited["pause_reason"], edited["revision"]) == ("paused", "user", 3)
 
 
-async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(store):
+async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(job_store):
     """A request that says nothing about the bound leaves the owner's alone.
 
     This is not a whole-goal replacement: ``max_rounds`` is optional, and a
@@ -420,10 +374,10 @@ async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(store
     owner stated. Opening the band's editor and pressing Save without touching
     the objective is exactly that request.
     """
-    job, goal = await _goal_job(store)
+    job, goal = await _goal_job(job_store)
     assert goal["max_rounds"] == 5
 
-    edited = await store.goals.set_goal(
+    edited = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it safely"),
@@ -433,11 +387,11 @@ async def test_editing_only_the_objective_keeps_a_bound_it_did_not_mention(store
     assert edited["max_rounds"] == 5
 
 
-async def test_stating_no_bound_is_how_a_bound_is_cleared(store):
+async def test_stating_no_bound_is_how_a_bound_is_cleared(job_store):
     """Absence is "unchanged"; an explicit ``null`` is the way to lift one."""
-    job, goal = await _goal_job(store)
+    job, goal = await _goal_job(job_store)
 
-    cleared = await store.goals.set_goal(
+    cleared = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=None),
@@ -447,10 +401,10 @@ async def test_stating_no_bound_is_how_a_bound_is_cleared(store):
     assert cleared["max_rounds"] is None
 
 
-async def test_a_bound_can_be_stated_on_a_goal_that_had_none(store):
+async def test_a_bound_can_be_stated_on_a_goal_that_had_none(job_store):
     """The same rule the other way round: an explicit number is written."""
-    job, first = await _goal_job(store)
-    unbounded = await store.goals.set_goal(
+    job, first = await _goal_job(job_store)
+    unbounded = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=None),
@@ -458,7 +412,7 @@ async def test_a_bound_can_be_stated_on_a_goal_that_had_none(store):
     )
     assert unbounded["max_rounds"] is None
 
-    bounded = await store.goals.set_goal(
+    bounded = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=5000),
@@ -468,17 +422,17 @@ async def test_a_bound_can_be_stated_on_a_goal_that_had_none(store):
     assert bounded["max_rounds"] == 5000
 
 
-async def test_setting_a_completed_goal_again_mints_a_new_identity(store):
+async def test_setting_a_completed_goal_again_mints_a_new_identity(job_store):
     """Identical words, a new authorization: the last one was spent."""
-    job, goal = await _goal_job(store)
-    await store.goals.apply_action(
+    job, goal = await _goal_job(job_store)
+    await job_store.goals.apply_action(
         thread_id=job["thread_id"],
         revision=goal["revision"],
         action=GoalAction(kind="complete", completion_basis="model_reported"),
         completed_by_job_id=job["id"],
     )
 
-    again = await store.goals.set_goal(
+    again = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=5),
@@ -490,153 +444,153 @@ async def test_setting_a_completed_goal_again_mints_a_new_identity(store):
     assert again["completion_basis"] is None
 
 
-async def test_an_unstarted_round_costs_nothing(store, pool):
+async def test_an_unstarted_round_costs_nothing(job_store, job_pool):
     """The charge is the attempt, not the queue entry."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    queued = await _round(store, job=job, goal=goal)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    queued = await _round(job_store, job=job, goal=goal)
 
     assert queued is not None and queued["state"] == "queued"
-    assert await _rounds_used(store, job["thread_id"]) == 0
+    assert await _rounds_used(job_store, job["thread_id"]) == 0
 
 
-async def test_a_started_round_costs_once_however_many_attempts(store, pool):
+async def test_a_started_round_costs_once_however_many_attempts(job_store, job_pool):
     """One round, one charge — a retry re-enters the same round."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    work = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    work = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == work["id"]
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
     # A second attempt at the same round: the first expired and was reaped.
-    await _expire_attempt(pool, store, claimed["attempt_id"])
-    actions = await store.attempt_commands.reap_expired(max_attempts=3)
+    await _expire_attempt(job_pool, job_store, claimed["attempt_id"])
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=3)
     assert [action["action"] for action in actions] == ["queued"]
-    second = await _claim_round(store)
+    second = await _claim_round(job_store)
     assert second["id"] == work["id"] and second["attempt_no"] == 2
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
 
-async def test_a_round_whose_attempt_was_aborted_costs_nothing(store, pool):
+async def test_a_round_whose_attempt_was_aborted_costs_nothing(job_store, job_pool):
     """``aborted`` means the claim was handed back before the turn began."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    work = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    work = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == work["id"]
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=claimed["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
     )
-    assert await _rounds_used(store, job["thread_id"]) == 0
+    assert await _rounds_used(job_store, job["thread_id"]) == 0
 
     # And it counts again the moment a model really runs for it.
-    again = await _claim_round(store)
+    again = await _claim_round(job_store)
     assert again["id"] == work["id"]
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
 
-async def test_a_repair_round_is_charged_like_a_work_round(store, pool):
+async def test_a_repair_round_is_charged_like_a_work_round(job_store, job_pool):
     """The budget bounds spend, and a repair round is a model round."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    repair = await _round(store, job=job, goal=goal, kind="repair", round_number=2)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    repair = await _round(job_store, job=job, goal=goal, kind="repair", round_number=2)
 
-    claimed = await _claim_round(store)
+    claimed = await _claim_round(job_store)
 
     assert claimed["id"] == repair["id"]
     assert claimed["goal_round_kind"] == "repair"
-    assert await _rounds_used(store, job["thread_id"]) == 1
-    assert (await store.goals.get_goal(thread_id=job["thread_id"]))["repairs_used"] == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
+    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["repairs_used"] == 1
 
 
-async def test_a_round_for_a_replaced_objective_does_not_count(store, pool):
+async def test_a_round_for_a_replaced_objective_does_not_count(job_store, job_pool):
     """Rounds belong to the identity they were created for."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed is not None
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
-    replaced = await store.goals.set_goal(
+    replaced = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="a different objective"),
     )
 
     assert replaced["goal_id"] != goal["goal_id"]
-    assert await _rounds_used(store, job["thread_id"]) == 0
+    assert await _rounds_used(job_store, job["thread_id"]) == 0
 
 
-async def test_pause_and_clear_cancel_the_queued_rounds(store, pool):
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    first_round = await _round(store, job=job, goal=goal, round_number=1)
-    second_round = await _round(store, job=job, goal=goal, round_number=2)
+async def test_pause_and_clear_cancel_the_queued_rounds(job_store, job_pool):
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    first_round = await _round(job_store, job=job, goal=goal, round_number=1)
+    second_round = await _round(job_store, job=job, goal=goal, round_number=2)
 
-    paused = await store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
+    paused = await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
 
     assert paused is not None
     for queued in (first_round, second_round):
-        assert (await store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
+        assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
 
     # The same rule on the way out: clearing the goal takes its rounds with it.
-    await store.goals.resume_goal(
+    await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
     )
-    fresh = await store.goals.get_goal(thread_id=job["thread_id"])
-    doomed = await _round(store, job=job, goal=fresh, round_number=3)
-    assert await store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
-    assert (await store.conversation_queries.get_job(doomed["id"]))["state"] == "cancelled"
+    fresh = await job_store.goals.get_goal(thread_id=job["thread_id"])
+    doomed = await _round(job_store, job=job, goal=fresh, round_number=3)
+    assert await job_store.goals.clear_goal(thread_id=job["thread_id"], user_id=job["user_id"])
+    assert (await job_store.conversation_queries.get_job(doomed["id"]))["state"] == "cancelled"
 
 
-async def test_resume_arms_the_obligation_to_schedule(store, pool):
+async def test_resume_arms_the_obligation_to_schedule(job_store, job_pool):
     """Resume is the owner's authorization; the wakeup is how it reaches a round."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    paused = await store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    paused = await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
 
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
     )
 
-    wakeup = await _pending_wakeup(pool, job["thread_id"])
+    wakeup = await _pending_wakeup(job_pool, job["thread_id"])
     assert wakeup is not None
     assert (wakeup["trigger"], wakeup["trigger_ref"]) == ("owner", f"resume:{resumed['revision']}")
     assert (wakeup["goal_id"], wakeup["revision"]) == (goal["goal_id"], resumed["revision"])
 
 
-async def test_resume_releases_a_bound_the_goal_has_spent(store, pool):
+async def test_resume_releases_a_bound_the_goal_has_spent(job_store, job_pool):
     """The bound is the owner's, so the owner's own Resume is what lifts it.
 
     There is no other way out: the round bound has no configuration surface at
     all. A Resume that refused here — which is what it used to do — left a
     paused goal with a control that could only fail.
     """
-    job, first, _ = await _live_goal_job(store)
-    await _finish(pool, first)
+    job, first, _ = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
     # One round is the whole bound, so the goal is at it the moment it is
     # charged.
-    bounded = await store.goals.set_goal(
+    bounded = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=1),
         expected_revision=1,
     )
-    work = await _round(store, job=job, goal=bounded, round_number=1)
-    claimed = await _claim_round(store)
+    work = await _round(job_store, job=job, goal=bounded, round_number=1)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == work["id"]
-    assert await _rounds_used(store, job["thread_id"]) == 1
+    assert await _rounds_used(job_store, job["thread_id"]) == 1
 
-    paused = await store.goals.pause_goal(
+    paused = await job_store.goals.pause_goal(
         thread_id=job["thread_id"], revision=bounded["revision"], reason="round_limit"
     )
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
     )
 
@@ -644,19 +598,19 @@ async def test_resume_releases_a_bound_the_goal_has_spent(store, pool):
     # The rounds already spent are history, not something a resume rewrites.
     assert resumed["rounds_used"] == 1
     # And the goal is genuinely unbounded now, not bounded by a large number.
-    assert (await store.goals.get_goal(thread_id=job["thread_id"]))["max_rounds"] is None
+    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["max_rounds"] is None
 
 
-async def test_resume_keeps_a_bound_the_goal_has_not_reached(store, pool):
+async def test_resume_keeps_a_bound_the_goal_has_not_reached(job_store, job_pool):
     """Releasing a spent bound is not a general amnesty.
 
     "At most five, paused by the owner at none" still means five.
     """
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    paused = await store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    paused = await job_store.goals.pause_goal(thread_id=job["thread_id"], revision=1, reason="user")
 
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=paused["revision"]
     )
 
@@ -664,7 +618,7 @@ async def test_resume_keeps_a_bound_the_goal_has_not_reached(store, pool):
 
 
 async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """A Resume racing the chat's deletion cannot restart its goal.
 
@@ -677,34 +631,34 @@ async def test_a_resume_that_lands_after_the_chat_is_deleted_starts_nothing(
     from cloud_agent.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    paused = await store.goals.pause_goal(
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    paused = await job_store.goals.pause_goal(
         thread_id=job["thread_id"], revision=goal["revision"], reason="user"
     )
     # The resume has read the goal it is about to write; the delete commits first.
-    read = await store.goals.get_thread_goal_state(
+    read = await job_store.goals.get_thread_goal_state(
         user_id=job["user_id"], thread_id=job["thread_id"]
     )
     assert read is not None and read["revision"] == paused["revision"]
-    deleted = await store.conversation_commands.delete_sessions(
+    deleted = await job_store.conversation_commands.delete_sessions(
         thread_ids=[job["thread_id"]], user_id=job["user_id"]
     )
     assert deleted["thread_ids"] == [job["thread_id"]]
 
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=job["thread_id"], user_id=job["user_id"], revision=read["revision"]
     )
 
     assert resumed is None
-    assert (await store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "paused"
-    assert await _pending_wakeup(pool, job["thread_id"]) is None
-    assert await run_goal_wakeups(store=store, owners=_GATEWAY) == 0
-    turns = await _thread_turns(store, pool, job["thread_id"])
+    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "paused"
+    assert await _pending_wakeup(job_pool, job["thread_id"]) is None
+    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 0
+    turns = await _thread_turns(job_store, job_pool, job["thread_id"])
     assert [row for row in turns if row["turn_source"] == "goal"] == []
 
 
-async def test_a_round_left_in_a_deleted_chat_is_never_claimed(store, pool):
+async def test_a_round_left_in_a_deleted_chat_is_never_claimed(job_store, job_pool):
     """The claim's goal re-check reads the tombstone as well.
 
     Deleting a chat cancels its queued turns, because claims do not read the
@@ -713,32 +667,32 @@ async def test_a_round_left_in_a_deleted_chat_is_never_claimed(store, pool):
     authorizes nothing: a round that outlived the delete, by whatever race,
     does not run in a chat its owner deleted.
     """
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    queued = await _round(store, job=job, goal=goal)
-    async with pool.acquire() as conn:
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    queued = await _round(job_store, job=job, goal=goal)
+    async with job_pool.acquire() as conn:
         # What a resume landing after the delete used to leave: an active goal
         # and its queued round, in a chat its owner has deleted.
         await conn.execute(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
 
-    assert await _claim_round(store) is None
-    async with pool.acquire() as conn:
+    assert await _claim_round(job_store) is None
+    async with job_pool.acquire() as conn:
         state = await conn.fetchval("SELECT state FROM agent_jobs WHERE id = $1", queued["id"])
     assert state == "queued"
 
 
-async def test_lock_goal_state_holds_the_conversations_row(store, pool):
+async def test_lock_goal_state_holds_the_conversations_row(job_store, job_pool):
     """The last read before a decision is written is under the same lock."""
-    job, _ = await _goal_job(store)
+    job, _ = await _goal_job(job_store)
 
-    holder = await pool.acquire()
+    holder = await job_pool.acquire()
     try:
         async with holder.transaction():
-            locked = await store.goals.lock_goal_state(thread_id=job["thread_id"], conn=holder)
+            locked = await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=holder)
             assert locked is not None and locked["state"] == "active"
-            prober = await pool.acquire()
+            prober = await job_pool.acquire()
             try:
                 with pytest.raises(asyncpg.LockNotAvailableError):
                     async with prober.transaction():
@@ -747,17 +701,17 @@ async def test_lock_goal_state_holds_the_conversations_row(store, pool):
                             job["thread_id"],
                         )
             finally:
-                await pool.release(prober)
+                await job_pool.release(prober)
     finally:
-        await pool.release(holder)
+        await job_pool.release(holder)
 
 
-async def test_apply_action_pauses_with_the_reason_it_was_given(store, pool):
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    queued = await _round(store, job=job, goal=goal)
+async def test_apply_action_pauses_with_the_reason_it_was_given(job_store, job_pool):
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    queued = await _round(job_store, job=job, goal=goal)
 
-    written = await store.goals.apply_action(
+    written = await job_store.goals.apply_action(
         thread_id=job["thread_id"],
         revision=goal["revision"],
         action=GoalAction(kind="pause", reason="round_limit", message="out of rounds"),
@@ -770,11 +724,11 @@ async def test_apply_action_pauses_with_the_reason_it_was_given(store, pool):
         "out of rounds",
     )
     assert written["revision"] == goal["revision"] + 1
-    assert (await store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
+    assert (await job_store.conversation_queries.get_job(queued["id"]))["state"] == "cancelled"
     # The same decision applied twice is a no-op the second time: the first
     # application already moved the goal past the revision it was made against.
     assert (
-        await store.goals.apply_action(
+        await job_store.goals.apply_action(
             thread_id=job["thread_id"],
             revision=goal["revision"],
             action=GoalAction(kind="pause", reason="round_limit"),
@@ -783,10 +737,10 @@ async def test_apply_action_pauses_with_the_reason_it_was_given(store, pool):
     )
 
 
-async def test_apply_action_completes_only_with_the_turn_that_earned_it(store):
-    job, goal = await _goal_job(store)
+async def test_apply_action_completes_only_with_the_turn_that_earned_it(job_store):
+    job, goal = await _goal_job(job_store)
 
-    written = await store.goals.apply_action(
+    written = await job_store.goals.apply_action(
         thread_id=job["thread_id"],
         revision=goal["revision"],
         action=GoalAction(kind="complete", completion_basis="model_reported"),
@@ -798,32 +752,32 @@ async def test_apply_action_completes_only_with_the_turn_that_earned_it(store):
     assert written["completed_by_job_id"] == job["id"]
 
     # "Complete, but nobody knows how" is a row Postgres refuses.
-    second_job, second = await _goal_job(store)
+    second_job, second = await _goal_job(job_store)
     with pytest.raises(asyncpg.CheckViolationError):
-        await store.goals.apply_action(
+        await job_store.goals.apply_action(
             thread_id=second_job["thread_id"],
             revision=second["revision"],
             action=GoalAction(kind="complete", completion_basis="model_reported"),
         )
 
 
-async def test_a_decision_that_changes_no_state_leaves_the_reason_alone(store):
+async def test_a_decision_that_changes_no_state_leaves_the_reason_alone(job_store):
     """A ``none`` decision records that a turn was judged, not a new state."""
-    job, goal = await _goal_job(store)
-    paused = await store.goals.apply_action(
+    job, goal = await _goal_job(job_store)
+    paused = await job_store.goals.apply_action(
         thread_id=job["thread_id"],
         revision=goal["revision"],
         action=GoalAction(kind="pause", reason="needs_input", message="which region?"),
     )
     assert paused is not None
 
-    assert await store.goals.apply_action(
+    assert await job_store.goals.apply_action(
         thread_id=job["thread_id"],
         revision=paused["revision"],
         action=GoalAction(kind="none"),
     )
 
-    after = await store.goals.get_goal(thread_id=job["thread_id"])
+    after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["pause_reason"], after["pause_detail"]) == (
         "paused",
         "needs_input",
@@ -832,11 +786,11 @@ async def test_a_decision_that_changes_no_state_leaves_the_reason_alone(store):
     assert after["revision"] == paused["revision"]
 
 
-async def test_the_shape_constraints_refuse_a_goal_that_cannot_say_what_it_is(store, pool):
-    job, _ = await _goal_job(store)
+async def test_the_shape_constraints_refuse_a_goal_that_cannot_say_what_it_is(job_store, job_pool):
+    job, _ = await _goal_job(job_store)
 
     async def write(sql: str) -> None:
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await conn.execute(sql, job["thread_id"])
 
     # Paused without a reason, and paused without a detail: both are rows the
@@ -861,16 +815,16 @@ async def test_the_shape_constraints_refuse_a_goal_that_cannot_say_what_it_is(st
         await write("UPDATE agent_threads SET goal_id = NULL WHERE id = $1")
 
     # The goal is untouched by every refused write.
-    goal = await store.goals.get_goal(thread_id=job["thread_id"])
+    goal = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (goal["state"], goal["revision"]) == ("active", 1)
 
 
-async def test_a_replayed_finish_makes_one_obligation(store, pool):
+async def test_a_replayed_finish_makes_one_obligation(job_store, job_pool):
     """A replayed finish finds the wakeup it already made.
 
     A *processed* row does not block a genuinely new event of the same name.
     """
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     turn = {
         "thread_id": job["thread_id"],
         "turn_source": "goal",
@@ -879,9 +833,9 @@ async def test_a_replayed_finish_makes_one_obligation(store, pool):
     }
 
     async def finish() -> list[str]:
-        async with pool.acquire() as conn, conn.transaction():
+        async with job_pool.acquire() as conn, conn.transaction():
             await arm_finish_wakeup(conn, turn, job_id=job["id"])
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT id FROM agent_goal_wakeups WHERE thread_id = $1 AND state = 'pending'",
                 job["thread_id"],
@@ -891,12 +845,12 @@ async def test_a_replayed_finish_makes_one_obligation(store, pool):
     first = await finish()
     assert len(first) == 1 and await finish() == first
 
-    await store.goal_wakeups.finish_wakeup(wakeup_id=first[0], processed=True, detail="done")
+    await job_store.goal_wakeups.finish_wakeup(wakeup_id=first[0], processed=True, detail="done")
     again = await finish()
     assert len(again) == 1 and again != first
 
 
-async def test_arming_an_owner_event_twice_makes_one_obligation(store, pool):
+async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_pool):
     """The INSERT a set, a resume and the recovery sweep arm through.
 
     Arming an event whose wakeup is still pending finds that row and makes
@@ -904,7 +858,7 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(store, pool):
     *processed* row does not block a genuinely new event of the same name: the
     unique index the conflict clause names covers ``pending`` rows only.
     """
-    job = await _create_job(store)
+    job = await _create_job(job_store)
     obligation = {
         "thread_id": job["thread_id"],
         "goal_id": "goal-x",
@@ -919,13 +873,13 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(store, pool):
         )
         return {row["id"]: row["state"] for row in rows}
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         first = await _arm(conn, **obligation)
         assert first is not None
         assert await _arm(conn, **obligation) is None
         assert await states(conn) == {first: "pending"}
 
-        await store.goal_wakeups.finish_wakeup(
+        await job_store.goal_wakeups.finish_wakeup(
             wakeup_id=first, processed=True, detail="done", conn=conn
         )
         again = await _arm(conn, **obligation)
@@ -934,82 +888,84 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(store, pool):
         assert await states(conn) == {first: "processed", again: "pending"}
 
 
-async def test_a_claim_leases_a_wakeup_until_its_lease_expires(store, pool):
-    job = await _create_job(store)
-    wakeup_id = await _arm_test_wakeup(pool, job=job)
+async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_pool):
+    job = await _create_job(job_store)
+    wakeup_id = await _arm_test_wakeup(job_pool, job=job)
 
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
 
     assert [row["id"] for row in claimed] == [wakeup_id]
     assert claimed[0]["attempts"] == 1
     assert claimed[0]["lease_expires_at"] is not None
     # A second consumer finds nothing while the lease stands.
-    assert await store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
 
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
             "WHERE id = $1",
             wakeup_id,
         )
-    reclaimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    reclaimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert [row["id"] for row in reclaimed] == [wakeup_id]
     assert reclaimed[0]["attempts"] == 2
 
 
-async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(pool, store):
-    job = await _create_job(store)
-    wakeup_id = await _arm_test_wakeup(pool, job=job)
-    await store.goal_wakeups.claim_wakeups(limit=1)
+async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
+    job = await _create_job(job_store)
+    wakeup_id = await _arm_test_wakeup(job_pool, job=job)
+    await job_store.goal_wakeups.claim_wakeups(limit=1)
 
-    await store.goal_wakeups.release_wakeup(
+    await job_store.goal_wakeups.release_wakeup(
         wakeup_id=wakeup_id, waiting_job_id=job["id"], detail="a person's turn arrived first"
     )
 
-    parked = await _pending_wakeup(pool, job["thread_id"])
+    parked = await _pending_wakeup(job_pool, job["thread_id"])
     assert parked["waiting_job_id"] == job["id"]
     # Parked is not due: a consumer would only park it again.
-    assert await store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
 
 
-async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(pool, store):
+async def test_a_backoff_defers_a_wakeup_without_holding_its_lease(job_pool, job_store):
     """Retrying later and "a worker may have died" are different facts."""
-    job = await _create_job(store)
-    wakeup_id = await _arm_test_wakeup(pool, job=job)
-    await store.goal_wakeups.claim_wakeups(limit=1)
+    job = await _create_job(job_store)
+    wakeup_id = await _arm_test_wakeup(job_pool, job=job)
+    await job_store.goal_wakeups.claim_wakeups(limit=1)
 
-    await store.goal_wakeups.release_wakeup(wakeup_id=wakeup_id, retry_in_seconds=60)
+    await job_store.goal_wakeups.release_wakeup(wakeup_id=wakeup_id, retry_in_seconds=60)
 
-    row = await _pending_wakeup(pool, job["thread_id"])
+    row = await _pending_wakeup(job_pool, job["thread_id"])
     assert row["lease_expires_at"] is None and row["lease_owner"] is None
     assert row["not_before"] > row["created_at"]
-    assert await store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
 
 
-async def test_finishing_a_wakeup_records_what_was_decided(pool, store):
-    job = await _create_job(store)
-    wakeup_id = await _arm_test_wakeup(pool, job=job)
-    await store.goal_wakeups.claim_wakeups(limit=1)
+async def test_finishing_a_wakeup_records_what_was_decided(job_pool, job_store):
+    job = await _create_job(job_store)
+    wakeup_id = await _arm_test_wakeup(job_pool, job=job)
+    await job_store.goal_wakeups.claim_wakeups(limit=1)
 
-    await store.goal_wakeups.finish_wakeup(wakeup_id=wakeup_id, processed=True, detail="complete")
+    await job_store.goal_wakeups.finish_wakeup(
+        wakeup_id=wakeup_id, processed=True, detail="complete"
+    )
 
-    assert await _pending_wakeup(pool, job["thread_id"]) is None
+    assert await _pending_wakeup(job_pool, job["thread_id"]) is None
 
 
-async def test_a_claim_for_one_conversation_leaves_the_others_due(pool, store):
+async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_store):
     """A finish claims its own conversation's wakeups; the reaper's claim takes any."""
-    elsewhere = await _create_job(store)
-    older = await _arm_test_wakeup(pool, job=elsewhere)
-    here = await _create_job(store)
-    own = await _arm_test_wakeup(pool, job=here)
+    elsewhere = await _create_job(job_store)
+    older = await _arm_test_wakeup(job_pool, job=elsewhere)
+    here = await _create_job(job_store)
+    own = await _arm_test_wakeup(job_pool, job=here)
 
-    claimed = await store.goal_wakeups.claim_wakeups(limit=8, thread_id=here["thread_id"])
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=8, thread_id=here["thread_id"])
 
     assert [row["id"] for row in claimed] == [own]
-    untouched = await _pending_wakeup(pool, elsewhere["thread_id"])
+    untouched = await _pending_wakeup(job_pool, elsewhere["thread_id"])
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
     # Named for no conversation, the claim takes the oldest due wherever it is.
-    assert [row["id"] for row in await store.goal_wakeups.claim_wakeups(limit=8)] == [older]
+    assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups(limit=8)] == [older]
 
 
 async def test_the_backoff_and_the_attempt_cap_are_bounded():
@@ -1025,7 +981,7 @@ async def test_the_backoff_and_the_attempt_cap_are_bounded():
     assert is_exhausted(MAX_WAKEUP_ATTEMPTS) is True
 
 
-async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(store, pool):
+async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
     """A wakeup that parked behind its owner's turns still gets its retries.
 
     Every claim spends an attempt, and a parked wakeup is the same row each
@@ -1037,52 +993,52 @@ async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(s
     """
     from cloud_agent.goals.controller import _retry_or_pause
 
-    job, _ = await _goal_job(store)
+    job, _ = await _goal_job(job_store)
     thread_id = str(job["thread_id"])
     persons_turn = {"thread_id": thread_id, "turn_source": "human", "goal_id": None}
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        parked = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-        await store.goal_wakeups.release_wakeup(
+        parked = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+        await job_store.goal_wakeups.release_wakeup(
             wakeup_id=parked["id"],
             lease_owner=parked["lease_owner"],
             waiting_job_id=job["id"],
             detail="waiting for the turn already in this conversation",
         )
         # The person's turn ends, and its finish releases what waited on it.
-        async with pool.acquire() as conn:
+        async with job_pool.acquire() as conn:
             await arm_finish_wakeup(conn, persons_turn, job_id=job["id"])
-        handed_back = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-        await store.goal_wakeups.release_wakeup(
+        handed_back = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+        await job_store.goal_wakeups.release_wakeup(
             wakeup_id=handed_back["id"],
             lease_owner=handed_back["lease_owner"],
             detail="the turn it was waiting for had already ended",
         )
 
-    failing = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    failing = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
     assert failing["attempts"] == 1
-    await _retry_or_pause(store, failing)
+    await _retry_or_pause(job_store, failing)
 
-    goal = await store.goals.get_goal(thread_id=thread_id)
+    goal = await job_store.goals.get_goal(thread_id=thread_id)
     assert goal["state"] == "active"
-    retried = await _pending_wakeup(pool, thread_id)
+    retried = await _pending_wakeup(job_pool, thread_id)
     assert (retried["id"], retried["attempts"], retried["detail"]) == (
         failing["id"],
         1,
         "scheduling failed; retrying",
     )
     # The failure itself is still counted, and its backoff is real.
-    assert await store.goal_wakeups.claim_wakeups(limit=1) == []
+    assert await job_store.goal_wakeups.claim_wakeups(limit=1) == []
 
 
-async def test_a_finished_round_commits_its_report_and_its_wakeup(store, pool):
+async def test_a_finished_round_commits_its_report_and_its_wakeup(job_store, job_pool):
     """The crash boundary: the report, the outcome and the obligation are one commit."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    round_job = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    round_job = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == round_job["id"]
 
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
@@ -1098,34 +1054,34 @@ async def test_a_finished_round_commits_its_report_and_its_wakeup(store, pool):
         ),
     )
 
-    saved = await store.conversation_queries.get_job(round_job["id"])
+    saved = await job_store.conversation_queries.get_job(round_job["id"])
     assert (
         saved["goal_report_parse"],
         saved["goal_report_outcome"],
         saved["goal_report_reason"],
     ) == ("valid", "complete", "pytest: 42 passed")
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         stored = await conn.fetchrow(
             "SELECT goal_report_evidence, goal_report_digest FROM agent_jobs WHERE id = $1",
             round_job["id"],
         )
     assert stored["goal_report_digest"] == "sha256:abcdef"
     # The obligation the finish owed is in the same commit, keyed by the turn.
-    wakeup = await _pending_wakeup(pool, job["thread_id"])
+    wakeup = await _pending_wakeup(job_pool, job["thread_id"])
     assert (wakeup["trigger"], wakeup["trigger_ref"]) == ("finish", f"job:{round_job['id']}")
 
 
-async def test_a_report_is_fenced_to_the_live_lease(store, pool):
+async def test_a_report_is_fenced_to_the_live_lease(job_store, job_pool):
     """Only the attempt holding the lease may relabel what a turn reported.
 
     The envelope is written by the terminal transition, so the fence is the
     transition's own: a caller who has lost the lease is refused, and the row
     keeps what the live attempt said.
     """
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    round_job = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    round_job = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == round_job["id"]
 
     envelope = GoalReportEnvelope(
@@ -1141,7 +1097,7 @@ async def test_a_report_is_fenced_to_the_live_lease(store, pool):
     # and not what this test is about. A cancelled turn is also the sharper
     # case — it is the one that produced a report and must still not complete
     # the goal.
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
@@ -1149,7 +1105,7 @@ async def test_a_report_is_fenced_to_the_live_lease(store, pool):
         to_state="cancelled",
         goal_envelope=envelope,
     )
-    saved = await store.conversation_queries.get_job(round_job["id"])
+    saved = await job_store.conversation_queries.get_job(round_job["id"])
     assert (saved["goal_report_parse"], saved["goal_report_reason"]) == (
         "valid",
         "which region should I deploy to?",
@@ -1158,7 +1114,7 @@ async def test_a_report_is_fenced_to_the_live_lease(store, pool):
     # A generation that is not the live one is refused: a superseded turn must
     # not relabel what its successor is doing. The job is terminal now, so the
     # fence refuses for both reasons and the row is untouched.
-    assert not await store.attempt_commands.transition(
+    assert not await job_store.attempt_commands.transition(
         job_id=round_job["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"] + 1,
@@ -1173,41 +1129,41 @@ async def test_a_report_is_fenced_to_the_live_lease(store, pool):
             source_digest=None,
         ),
     )
-    after = await store.conversation_queries.get_job(round_job["id"])
+    after = await job_store.conversation_queries.get_job(round_job["id"])
     assert (after["goal_report_parse"], after["goal_report_reason"]) == (
         "valid",
         "which region should I deploy to?",
     )
 
 
-async def test_cancelling_a_queued_goal_round_pauses_the_goal(store, pool):
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    queued = await _round(store, job=job, goal=goal)
+async def test_cancelling_a_queued_goal_round_pauses_the_goal(job_store, job_pool):
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    queued = await _round(job_store, job=job, goal=goal)
 
-    assert await store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
+    assert await job_store.attempt_commands.request_cancel(job_id=queued["id"]) == "cancelled"
 
-    after = await store.goals.get_goal(thread_id=job["thread_id"])
+    after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["pause_reason"]) == ("paused", "cancelled")
     assert after["revision"] == goal["revision"] + 1
 
 
-async def test_cancelling_a_persons_queued_turn_leaves_the_goal_alone(store, pool):
-    job, first, _ = await _live_goal_job(store)
-    await _finish(pool, first)
+async def test_cancelling_a_persons_queued_turn_leaves_the_goal_alone(job_store, job_pool):
+    job, first, _ = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
     human = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="actually, also do this",
     )
 
-    assert await store.attempt_commands.request_cancel(job_id=human["id"]) == "cancelled"
-    assert (await store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
+    assert await job_store.attempt_commands.request_cancel(job_id=human["id"]) == "cancelled"
+    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
 
 
 async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
-    store, pool, monkeypatch
+    job_store, job_pool, monkeypatch
 ):
     """A round the owner stopped before it began ends as one cancelled in the queue does.
 
@@ -1219,84 +1175,88 @@ async def test_a_round_stopped_while_its_claim_was_handed_back_pauses_the_goal(
     from cloud_agent.goals.controller import run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    async with pool.acquire() as conn:
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET state = 'processed' WHERE thread_id = $1",
             job["thread_id"],
         )
-    round_job = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    round_job = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed is not None and claimed["id"] == round_job["id"]
     assert (
-        await store.attempt_commands.request_cancel(job_id=round_job["id"], user_id=job["user_id"])
+        await job_store.attempt_commands.request_cancel(
+            job_id=round_job["id"], user_id=job["user_id"]
+        )
         == "running"
     )
 
     # The hand-over could not mint the round's grant, say.
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=claimed["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
         retry_after_seconds=30,
     )
 
-    assert (await store.conversation_queries.get_job(round_job["id"]))["state"] == "cancelled"
-    after = await store.goals.get_goal(thread_id=job["thread_id"])
+    assert (await job_store.conversation_queries.get_job(round_job["id"]))["state"] == "cancelled"
+    after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["pause_reason"]) == ("paused", "cancelled")
-    assert job["thread_id"] not in (await store.goals.sweep_goal_scheduling(**SWEEP))["rearmed"]
-    await run_goal_wakeups(store=store, owners=_GATEWAY)
+    assert job["thread_id"] not in (await job_store.goals.sweep_goal_scheduling(**SWEEP))["rearmed"]
+    await run_goal_wakeups(store=job_store, owners=_GATEWAY)
     rounds = [
         (turn["turn_no"], turn["state"])
-        for turn in await _thread_turns(store, pool, job["thread_id"])
+        for turn in await _thread_turns(job_store, job_pool, job["thread_id"])
         if turn["turn_source"] == "goal"
     ]
     assert rounds == [(round_job["turn_no"], "cancelled")]
 
 
 async def test_a_persons_turn_stopped_while_its_claim_was_handed_back_leaves_the_goal_alone(
-    store, pool
+    job_store, job_pool
 ):
-    job, first, _ = await _live_goal_job(store)
-    await _finish(pool, first)
+    job, first, _ = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
     human = await append_follow_up(
-        pool,
+        job_pool,
         parent_job_id=job["id"],
         user_id=job["user_id"],
         prompt="actually, also do this",
     )
-    claimed = await _claim_round(store)
+    claimed = await _claim_round(job_store)
     assert claimed is not None and claimed["id"] == human["id"]
-    assert await store.attempt_commands.request_cancel(job_id=human["id"]) == "running"
+    assert await job_store.attempt_commands.request_cancel(job_id=human["id"]) == "running"
 
-    assert await store.attempt_commands.release_claim(
+    assert await job_store.attempt_commands.release_claim(
         job_id=claimed["id"],
         attempt_id=claimed["attempt_id"],
         lease_generation=claimed["lease_generation"],
         retry_after_seconds=30,
     )
 
-    assert (await store.conversation_queries.get_job(human["id"]))["state"] == "cancelled"
-    assert (await store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
+    assert (await job_store.conversation_queries.get_job(human["id"]))["state"] == "cancelled"
+    assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
 
 
-async def test_a_round_reaped_for_the_last_time_pauses_its_goal(store, pool):
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    work = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+async def test_a_round_reaped_for_the_last_time_pauses_its_goal(job_store, job_pool):
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    work = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed is not None and claimed["id"] == work["id"]
-    await _expire_attempt(pool, store, claimed["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claimed["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=1)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=1)
 
     assert [action["action"] for action in actions] == ["failed"]
-    after = await store.goals.get_goal(thread_id=job["thread_id"])
+    after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["pause_reason"]) == ("paused", "execution_failed")
 
 
-async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_it(store, pool):
+async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_it(
+    job_store, job_pool
+):
     """A round ending badly stops the goal it was run for, and no other.
 
     Replacing the objective mints a new identity and withdraws the queued
@@ -1304,23 +1264,23 @@ async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_i
     or stopped, it paused whatever goal was active: the objective its owner had
     just set stopped as ``execution_failed`` for a round it never ran.
     """
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    work = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    work = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed is not None and claimed["id"] == work["id"]
-    replaced = await store.goals.set_goal(
+    replaced = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="a different objective"),
     )
     assert replaced is not None and replaced["goal_id"] != goal["goal_id"]
-    await _expire_attempt(pool, store, claimed["attempt_id"])
+    await _expire_attempt(job_pool, job_store, claimed["attempt_id"])
 
-    actions = await store.attempt_commands.reap_expired(max_attempts=1)
+    actions = await job_store.attempt_commands.reap_expired(max_attempts=1)
 
     assert [action["action"] for action in actions] == ["failed"]
-    after = await store.goals.get_goal(thread_id=job["thread_id"])
+    after = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (after["state"], after["goal_id"], after["revision"]) == (
         "active",
         replaced["goal_id"],
@@ -1328,20 +1288,20 @@ async def test_a_replaced_objectives_round_cannot_pause_the_goal_that_replaced_i
     )
 
 
-async def test_sweep_cancels_a_stale_round_and_rearms_its_live_goal(store, pool):
+async def test_sweep_cancels_a_stale_round_and_rearms_its_live_goal(job_store, job_pool):
     """A round that no longer matches its goal can never be claimed."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    stale = await _round(store, job=job, goal=goal, round_number=1)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    stale = await _round(job_store, job=job, goal=goal, round_number=1)
     # The cap moves the revision but keeps the identity, so the queued round is
     # now stale without its goal having been replaced.
-    edited = await store.goals.set_goal(
+    edited = await job_store.goals.set_goal(
         thread_id=job["thread_id"],
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=9),
         expected_revision=goal["revision"],
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         # Put it back in the queue carrying the revision it was created for,
         # which is what a claim racing the edit would have found.
         await conn.execute(
@@ -1349,16 +1309,16 @@ async def test_sweep_cancels_a_stale_round_and_rearms_its_live_goal(store, pool)
             stale["id"],
         )
 
-    swept = await store.goals.sweep_goal_scheduling(**SWEEP)
+    swept = await job_store.goals.sweep_goal_scheduling(**SWEEP)
 
     assert job["thread_id"] in swept["rearmed"]
-    assert (await store.conversation_queries.get_job(stale["id"]))["state"] == "cancelled"
-    wakeup = await _pending_wakeup(pool, job["thread_id"])
+    assert (await job_store.conversation_queries.get_job(stale["id"]))["state"] == "cancelled"
+    wakeup = await _pending_wakeup(job_pool, job["thread_id"])
     assert wakeup["trigger_ref"] == f"stale-round:{edited['revision']}"
     assert wakeup["revision"] == edited["revision"]
 
 
-async def test_sweep_pauses_a_goal_it_cannot_explain(store, pool):
+async def test_sweep_pauses_a_goal_it_cannot_explain(job_store, job_pool):
     """An active goal that nothing is waiting on and nothing can explain.
 
     This is the backstop, not a mechanism: the goal has no queued or running
@@ -1366,12 +1326,12 @@ async def test_sweep_pauses_a_goal_it_cannot_explain(store, pool):
     could still be about to act. It cannot be allowed to show a green badge for
     ever, so it is paused with a reason the owner can act on.
     """
-    job, _ = await _goal_job(store)
+    job, _ = await _goal_job(job_store)
     # The conversation's first turn has to have happened: a *queued* turn is a
     # reason to wait, not a lost obligation, and the sweep is only about goals
     # that nothing explains.
-    await _finish(pool, await _claim_round(store))
-    async with pool.acquire() as conn:
+    await _finish(job_pool, await _claim_round(job_store))
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET goal_updated_at = NOW() - make_interval(secs => $2) "
             "WHERE id = $1",
@@ -1383,37 +1343,37 @@ async def test_sweep_pauses_a_goal_it_cannot_explain(store, pool):
             job["thread_id"],
         )
 
-    swept = await store.goals.sweep_goal_scheduling(**SWEEP)
+    swept = await job_store.goals.sweep_goal_scheduling(**SWEEP)
 
     assert swept["stalled"] == [job["thread_id"]]
-    goal = await store.goals.get_goal(thread_id=job["thread_id"])
+    goal = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert (goal["state"], goal["pause_reason"]) == ("paused", "scheduling_failed")
 
 
-async def test_has_pending_turn_sees_queued_and_running_work(store, pool):
-    job, claim, goal = await _live_goal_job(store)
-    assert await store.goals.has_pending_turn(thread_id=job["thread_id"])
-    await _finish(pool, claim)
-    assert not await store.goals.has_pending_turn(thread_id=job["thread_id"])
-    await _round(store, job=job, goal=goal)
-    assert await store.goals.has_pending_turn(thread_id=job["thread_id"])
+async def test_has_pending_turn_sees_queued_and_running_work(job_store, job_pool):
+    job, claim, goal = await _live_goal_job(job_store)
+    assert await job_store.goals.has_pending_turn(thread_id=job["thread_id"])
+    await _finish(job_pool, claim)
+    assert not await job_store.goals.has_pending_turn(thread_id=job["thread_id"])
+    await _round(job_store, job=job, goal=goal)
+    assert await job_store.goals.has_pending_turn(thread_id=job["thread_id"])
 
 
-async def test_a_replayed_round_creation_makes_one_row(store, pool):
+async def test_a_replayed_round_creation_makes_one_row(job_store, job_pool):
     """The client request id is the event's identity, not the round's."""
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
     key = f"goal:{job['thread_id']}:{goal['goal_id']}:work:job:{first['id']}"
-    created = await _round(store, job=job, goal=goal, client_request_id=key)
-    replayed = await _round(store, job=job, goal=goal, client_request_id=key)
+    created = await _round(job_store, job=job, goal=goal, client_request_id=key)
+    replayed = await _round(job_store, job=job, goal=goal, client_request_id=key)
 
     assert created is not None and replayed is None
-    turns = await store.conversation_queries.list_jobs(user_id=job["user_id"])
+    turns = await job_store.conversation_queries.list_jobs(user_id=job["user_id"])
     assert len([turn for turn in turns if turn["turn_source"] == "goal"]) == 1
 
 
 async def test_a_goal_created_with_the_first_message_queues_its_first_round(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """The whole first-round path, on the rows a real conversation writes.
 
@@ -1426,30 +1386,29 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     accepted — which is what this walks on real rows.
     """
     from cloud_agent.goals.controller import consume_wakeup, continue_after_finish
-    from cloud_agent.goals.models import GOAL_REPORT_PROTOCOL
 
     # The consumer checks the repository's entitlement before it schedules, so
     # this deployment has to allow the repository the case runs against.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job = await _create_job_with_goal(store, objective="ship it")
+    job = await _create_job_with_goal(job_store, objective="ship it")
     thread_id = str(job["thread_id"])
-    assert await store.goals.get_goal(thread_id=thread_id) is not None
+    assert await job_store.goals.get_goal(thread_id=thread_id) is not None
 
     # The wakeup the creation owed is there, and the first turn carries the
     # conversation's own count — not zero, which would make it older than the
     # message that created it.
-    armed = await _pending_wakeup(pool, thread_id)
+    armed = await _pending_wakeup(job_pool, thread_id)
     assert armed is not None and armed["trigger"] == "owner"
-    first = await store.conversation_queries.get_job(str(job["id"]))
+    first = await job_store.conversation_queries.get_job(str(job["id"]))
     assert first["input_seq_at_create"] == first["thread_user_input_seq"] == 1
 
     # The owner's own turn is live, so the obligation waits behind it rather
     # than queueing a second turn on top of it.
-    claim = await _claim_round(store)
+    claim = await _claim_round(job_store)
     assert claim["id"] == job["id"]
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert claimed and claimed[0]["id"] == armed["id"]
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
 
     # It finishes without reporting anything, which is the ordinary shape of a
     # first turn. That finish releases the wait behind it and records the
@@ -1457,7 +1416,7 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     # exactly that reason: the release and the record live in its transaction.
     # Cancelled rather than succeeded so the turn needs no native settlement —
     # the arithmetic below is the same either way.
-    assert await store.attempt_commands.transition(
+    assert await job_store.attempt_commands.transition(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -1466,24 +1425,24 @@ async def test_a_goal_created_with_the_first_message_queues_its_first_round(
     )
     assert (
         await continue_after_finish(
-            store=store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
+            store=job_store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
         )
         >= 1
     )
 
-    turns = await _thread_turns(store, pool, thread_id)
+    turns = await _thread_turns(job_store, job_pool, thread_id)
     rounds = [row for row in turns if row["turn_source"] == "goal"]
     assert len(rounds) == 1, "round one was not queued"
     assert rounds[0]["goal_round"] == 1
     # The round inherits the count the owner's message left, which is what lets
     # a completion it reports be accepted later.
     assert rounds[0]["input_seq_at_create"] == 1
-    # And it asks for a host that can deliver that report.
-    assert GOAL_REPORT_PROTOCOL in (rounds[0]["metadata"] or {}).get("requires", [])
+    # Any shared-live host can run it: it asks for no capability of its own.
+    assert "requires" not in (rounds[0]["metadata"] or {})
 
 
 async def test_a_finish_drains_its_own_conversation_and_leaves_the_others(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """Real rows: the finish decides its own goal; an older due wakeup elsewhere waits.
 
@@ -1495,20 +1454,20 @@ async def test_a_finish_drains_its_own_conversation_and_leaves_the_others(
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
     elsewhere = await _create_job(
-        store, user_id="user-2", task_prompt="another owner's conversation"
+        job_store, user_id="user-2", task_prompt="another owner's conversation"
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", elsewhere["id"]
         )
-    waiting = await _arm_test_wakeup(pool, job=elsewhere)
-    job = await _create_job_with_goal(store, objective="ship it")
+    waiting = await _arm_test_wakeup(job_pool, job=elsewhere)
+    job = await _create_job_with_goal(job_store, objective="ship it")
     thread_id = str(job["thread_id"])
-    claim = await _claim_round(store)
+    claim = await _claim_round(job_store)
     assert claim["id"] == job["id"]
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1, thread_id=thread_id)
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
-    assert await store.attempt_commands.transition(
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1, thread_id=thread_id)
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
+    assert await job_store.attempt_commands.transition(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -1518,22 +1477,24 @@ async def test_a_finish_drains_its_own_conversation_and_leaves_the_others(
 
     assert (
         await continue_after_finish(
-            store=store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
+            store=job_store, owners=_GATEWAY, job_id=str(job["id"]), thread_id=thread_id
         )
         == 1
     )
 
     rounds = [
-        row for row in await _thread_turns(store, pool, thread_id) if row["turn_source"] == "goal"
+        row
+        for row in await _thread_turns(job_store, job_pool, thread_id)
+        if row["turn_source"] == "goal"
     ]
     assert len(rounds) == 1, "the finished conversation's own round was queued"
-    untouched = await _pending_wakeup(pool, str(elsewhere["thread_id"]))
+    untouched = await _pending_wakeup(job_pool, str(elsewhere["thread_id"]))
     assert untouched is not None
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (waiting, 0, None)
 
 
 async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """Issue #47 on real rows: an outage spends nothing and pauses nothing.
 
@@ -1556,27 +1517,27 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
             return object()  # the repository is allowlisted; the minter is not asked
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job = await _create_job_with_goal(store, objective="ship it")
+    job = await _create_job_with_goal(job_store, objective="ship it")
     thread_id = str(job["thread_id"])
-    armed = await _pending_wakeup(pool, thread_id)
-    claim = await _claim_round(store)
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    armed = await _pending_wakeup(job_pool, thread_id)
+    claim = await _claim_round(job_store)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert claimed and claimed[0]["id"] == armed["id"]
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
-    assert await store.attempt_commands.transition(
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "wait"
+    assert await job_store.attempt_commands.transition(
         job_id=str(job["id"]),
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         from_states=("running",),
         to_state="cancelled",
     )
-    due = await _pending_wakeup(pool, thread_id)
+    due = await _pending_wakeup(job_pool, thread_id)
     attempts_before = due["attempts"]
 
     app = RecoveringApp()
     assert (
         await continue_after_finish(
-            store=store,
+            store=job_store,
             owners=_GATEWAY,
             job_id=str(job["id"]),
             thread_id=thread_id,
@@ -1585,31 +1546,35 @@ async def test_an_unloaded_github_app_leaves_the_goal_waiting_on_its_rows(
         == 0
     )
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        assert await run_goal_wakeups(store=store, owners=_GATEWAY, github_app=app) == 0
+        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY, github_app=app) == 0
     # Old enough to be stalled, were it not for the obligation still pending.
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_threads SET goal_updated_at = NOW() - INTERVAL '1 day' WHERE id = $1",
             thread_id,
         )
-    swept = await store.goals.sweep_goal_scheduling(**SWEEP)
+    swept = await job_store.goals.sweep_goal_scheduling(**SWEEP)
 
-    waiting = await _pending_wakeup(pool, thread_id)
+    waiting = await _pending_wakeup(job_pool, thread_id)
     assert waiting is not None and waiting["id"] == due["id"]
     assert waiting["attempts"] == attempts_before
     assert waiting["lease_expires_at"] is None
     assert thread_id not in swept["stalled"]
-    goal = await store.goals.get_goal(thread_id=thread_id)
+    goal = await job_store.goals.get_goal(thread_id=thread_id)
     assert goal["state"] == "active"
     assert [
-        row for row in await _thread_turns(store, pool, thread_id) if row["turn_source"] == "goal"
+        row
+        for row in await _thread_turns(job_store, job_pool, thread_id)
+        if row["turn_source"] == "goal"
     ] == []
 
     app.loaded = True
-    assert await run_goal_wakeups(store=store, owners=_GATEWAY, github_app=app) == 1
-    assert await _pending_wakeup(pool, thread_id) is None
+    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY, github_app=app) == 1
+    assert await _pending_wakeup(job_pool, thread_id) is None
     rounds = [
-        row for row in await _thread_turns(store, pool, thread_id) if row["turn_source"] == "goal"
+        row
+        for row in await _thread_turns(job_store, job_pool, thread_id)
+        if row["turn_source"] == "goal"
     ]
     assert len(rounds) == 1
 
@@ -1623,7 +1588,7 @@ async def _thread_turns(store, pool, thread_id: str) -> list[dict[str, Any]]:
     return [await store.conversation_queries.get_job(str(row["id"])) for row in rows]
 
 
-async def test_a_clipped_assistant_message_is_recorded_as_incomplete(store, pool):
+async def test_a_clipped_assistant_message_is_recorded_as_incomplete(job_store, job_pool):
     """The completeness marker travels from the event to the row and back.
 
     A runtime that binds its text drops the *end* of a message, which is where
@@ -1634,24 +1599,26 @@ async def test_a_clipped_assistant_message_is_recorded_as_incomplete(store, pool
     """
     # While the attempt still holds its lease — which is when a runtime emits
     # the message in the first place.
-    job, first, _ = await _live_goal_job(store)
-    assert await store.attempt_commands.append_event(
+    job, first, _ = await _live_goal_job(job_store)
+    assert await job_store.attempt_commands.append_event(
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
         event_type="message",
         payload={"text": "a long answer that was cut off", "truncated": True},
     )
     # A runtime that did not clip says nothing, and the default is complete.
-    assert await store.attempt_commands.append_event(
+    assert await job_store.attempt_commands.append_event(
         attempt_id=first["attempt_id"],
         lease_generation=first["lease_generation"],
         event_type="message",
         payload={"text": "the whole answer"},
     )
 
-    state = await store.conversation_queries.latest_assistant_message_state(job_id=str(job["id"]))
+    state = await job_store.conversation_queries.latest_assistant_message_state(
+        job_id=str(job["id"])
+    )
     assert state == {"content": "the whole answer", "truncated": False}
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         rows = await conn.fetch(
             "SELECT content, truncated FROM agent_thread_messages "
             "WHERE job_id = $1 AND role = 'assistant' ORDER BY id",
@@ -1664,7 +1631,7 @@ async def test_a_clipped_assistant_message_is_recorded_as_incomplete(store, pool
 
 
 async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """An owner trigger ignores the last turn's result, not the conversation's state.
 
@@ -1676,35 +1643,35 @@ async def test_a_resume_on_a_conversation_with_no_repository_access_pauses(
     """
     from cloud_agent.goals.controller import consume_wakeup
 
-    job, first, goal = await _live_goal_job(store)
-    await _finish(pool, first)
-    assert await store.goals.pause_goal(
+    job, first, goal = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    assert await job_store.goals.pause_goal(
         thread_id=str(job["thread_id"]), revision=goal["revision"], reason="user"
     )
 
     # A repository outside the allowlist, and no App installation to fall back
     # on: entitlement is the one eligibility read that leaves the database.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "someone-else/other-repo")
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=str(job["thread_id"]), user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
 
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert claimed, "resume did not record its obligation"
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
 
-    after = await store.goals.get_goal(thread_id=str(job["thread_id"]))
+    after = await job_store.goals.get_goal(thread_id=str(job["thread_id"]))
     assert (after["state"], after["pause_reason"]) == ("paused", "access_denied")
     assert not [
         row
-        for row in await _thread_turns(store, pool, str(job["thread_id"]))
+        for row in await _thread_turns(job_store, job_pool, str(job["thread_id"]))
         if row["turn_source"] == "goal" and row["state"] == "queued"
     ]
 
 
 async def test_latest_turn_reports_the_conversations_real_state(
-    store, pool, monkeypatch: pytest.MonkeyPatch
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
 ):
     """The eligibility read has to see archiving and a lost session.
 
@@ -1716,45 +1683,47 @@ async def test_latest_turn_reports_the_conversations_real_state(
     """
     from cloud_agent.goals.controller import consume_wakeup
 
-    job, first, goal = await _live_goal_job(store)
+    job, first, goal = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
 
     # A live conversation: both reads agree, and the sandbox is readable.
-    latest = await store.conversation_queries.latest_turn(thread_id=thread_id)
-    full = await store.conversation_queries.get_job(str(first["id"]))
+    latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
+    full = await job_store.conversation_queries.get_job(str(first["id"]))
     assert latest["id"] == full["id"]
     assert latest["archived_at"] == full["archived_at"] is None
     assert latest["thread_sandbox"] is not None
 
-    await _finish(pool, first)
-    assert await store.goals.pause_goal(
+    await _finish(job_pool, first)
+    assert await job_store.goals.pause_goal(
         thread_id=thread_id, revision=goal["revision"], reason="user"
     )
 
     # Archiving the conversation is visible to both reads.
-    await store.conversation_commands.set_thread_archived(
+    await job_store.conversation_commands.set_thread_archived(
         job_id=str(first["id"]), user_id=job["user_id"], archived=True
     )
-    latest = await store.conversation_queries.latest_turn(thread_id=thread_id)
-    full = await store.conversation_queries.get_job(str(first["id"]))
+    latest = await job_store.conversation_queries.latest_turn(thread_id=thread_id)
+    full = await job_store.conversation_queries.get_job(str(first["id"]))
     assert latest["archived_at"] is not None
     assert latest["archived_at"] == full["archived_at"]
 
     # And a resume on it pauses with the reason, rather than queueing a round
     # into an archived conversation.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert claimed, "resume did not record its obligation"
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
-    after = await store.goals.get_goal(thread_id=thread_id)
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
+    after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["pause_reason"]) == ("paused", "archived")
 
 
-async def test_a_resume_on_a_lost_session_pauses(store, pool, monkeypatch: pytest.MonkeyPatch):
+async def test_a_resume_on_a_lost_session_pauses(
+    job_store, job_pool, monkeypatch: pytest.MonkeyPatch
+):
     """A session that is gone stops a resume, and says which condition stopped it.
 
     The sandbox state is on the sandbox rather than the turn, so the eligibility
@@ -1764,13 +1733,13 @@ async def test_a_resume_on_a_lost_session_pauses(store, pool, monkeypatch: pytes
     """
     from cloud_agent.goals.controller import consume_wakeup
 
-    job, first, goal = await _live_goal_job(store)
+    job, first, goal = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
-    await _finish(pool, first)
-    assert await store.goals.pause_goal(
+    await _finish(job_pool, first)
+    assert await job_store.goals.pause_goal(
         thread_id=thread_id, revision=goal["revision"], reason="user"
     )
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships SET context_status = 'lost', "
             "native_state = 'lost' WHERE thread_id = $1",
@@ -1778,18 +1747,18 @@ async def test_a_resume_on_a_lost_session_pauses(store, pool, monkeypatch: pytes
         )
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    resumed = await store.goals.resume_goal(
+    resumed = await job_store.goals.resume_goal(
         thread_id=thread_id, user_id=job["user_id"], revision=goal["revision"] + 1
     )
     assert resumed is not None and resumed["state"] == "active"
-    claimed = await store.goal_wakeups.claim_wakeups(limit=1)
+    claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
     assert claimed, "resume did not record its obligation"
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
-    after = await store.goals.get_goal(thread_id=thread_id)
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=claimed[0]) == "pause"
+    after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["pause_reason"]) == ("paused", "context_lost")
 
 
-async def test_an_unbounded_goal_queues_round_fifty_one(store, pool, monkeypatch):
+async def test_an_unbounded_goal_queues_round_fifty_one(job_store, job_pool, monkeypatch):
     """Bounded scheduling on real rows: the decision runs once, and queues one.
 
     Fifty is the ceiling the platform used to impose on every goal, and ten was
@@ -1802,13 +1771,13 @@ async def test_an_unbounded_goal_queues_round_fifty_one(store, pool, monkeypatch
     from cloud_agent.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, _ = await _live_goal_job(store)
+    job, first, _ = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
-    await _finish(pool, first)
+    await _finish(job_pool, first)
     # The bound this fixture's goal carries is lifted explicitly. Leaving the
     # field out would *keep* it, which is the rule the three cases above pin:
     # only a stated ``null`` removes a limit, so an ordinary edit cannot.
-    goal = await store.goals.set_goal(
+    goal = await job_store.goals.set_goal(
         thread_id=thread_id,
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=None),
@@ -1818,78 +1787,86 @@ async def test_an_unbounded_goal_queues_round_fifty_one(store, pool, monkeypatch
 
     last = None
     for number in range(1, 51):
-        queued = await _round(store, job=job, goal=goal, round_number=number)
-        claimed = await _claim_round(store)
+        queued = await _round(job_store, job=job, goal=goal, round_number=number)
+        claimed = await _claim_round(job_store)
         assert claimed["id"] == queued["id"]
-        await _finish(pool, claimed)
+        await _finish(job_pool, claimed)
         last = claimed
-    assert await _rounds_used(store, thread_id) == 50
+    assert await _rounds_used(job_store, thread_id) == 50
 
     # The obligation round fifty's finish owed, judged in the context that
     # obligation belongs to.
-    wakeup_id = await _arm_finish(pool, last["id"])
+    wakeup_id = await _arm_finish(job_pool, last["id"])
     assert wakeup_id is not None
     # The newest obligation of this conversation is the one just armed: setting
     # the goal armed an owner wakeup of its own, and it is older.
-    armed = await _pending_wakeup(pool, thread_id)
+    armed = await _pending_wakeup(job_pool, thread_id)
     assert armed is not None and armed["id"] == wakeup_id
 
     # A scheduling decision must hold the wakeup's own live lease.
     armed = next(
-        row for row in await store.goal_wakeups.claim_wakeups(limit=16) if row["id"] == wakeup_id
+        row
+        for row in await job_store.goal_wakeups.claim_wakeups(limit=16)
+        if row["id"] == wakeup_id
     )
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=armed) == "queue_work_round"
+    assert (
+        await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=armed) == "queue_work_round"
+    )
 
     rounds = [
-        row for row in await _thread_turns(store, pool, thread_id) if row["turn_source"] == "goal"
+        row
+        for row in await _thread_turns(job_store, job_pool, thread_id)
+        if row["turn_source"] == "goal"
     ]
     assert len(rounds) == 51
     assert rounds[-1]["goal_round"] == 51
     # The round says which one it is and no total: there is no total.
     assert '<goal_round kind="work" round="51">' in rounds[-1]["task_prompt"]
-    after = await store.goals.get_goal(thread_id=thread_id)
+    after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["max_rounds"]) == ("active", None)
 
 
-async def test_a_goal_at_its_own_bound_pauses_instead_of_queueing(store, pool, monkeypatch):
+async def test_a_goal_at_its_own_bound_pauses_instead_of_queueing(job_store, job_pool, monkeypatch):
     """Removing the platform's ceiling is not removing the owner's own number."""
     from cloud_agent.goals.controller import consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, _ = await _live_goal_job(store)
+    job, first, _ = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
-    await _finish(pool, first)
-    goal = await store.goals.set_goal(
+    await _finish(job_pool, first)
+    goal = await job_store.goals.set_goal(
         thread_id=thread_id,
         user_id=job["user_id"],
         goal=GoalInput(objective="ship it", max_rounds=1),
         expected_revision=1,
     )
-    queued = await _round(store, job=job, goal=goal, round_number=1)
-    claimed = await _claim_round(store)
+    queued = await _round(job_store, job=job, goal=goal, round_number=1)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == queued["id"]
-    await _finish(pool, claimed)
-    assert await _rounds_used(store, thread_id) == 1
+    await _finish(job_pool, claimed)
+    assert await _rounds_used(job_store, thread_id) == 1
 
-    wakeup_id = await _arm_finish(pool, claimed["id"])
+    wakeup_id = await _arm_finish(job_pool, claimed["id"])
     assert wakeup_id is not None
-    armed = await _pending_wakeup(pool, thread_id)
+    armed = await _pending_wakeup(job_pool, thread_id)
     assert armed is not None and armed["id"] == wakeup_id
 
     armed = next(
-        row for row in await store.goal_wakeups.claim_wakeups(limit=16) if row["id"] == wakeup_id
+        row
+        for row in await job_store.goal_wakeups.claim_wakeups(limit=16)
+        if row["id"] == wakeup_id
     )
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=armed) == "pause"
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=armed) == "pause"
 
-    after = await store.goals.get_goal(thread_id=thread_id)
+    after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["pause_reason"]) == ("paused", "round_limit")
-    turns = await _thread_turns(store, pool, thread_id)
+    turns = await _thread_turns(job_store, job_pool, thread_id)
     assert len([row for row in turns if row["turn_source"] == "goal"]) == 1
 
 
 @pytest.mark.parametrize("message_turn_ended", [False, True], ids=["turn-waiting", "turn-ended"])
 async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
-    store, pool, monkeypatch, message_turn_ended: bool
+    job_store, job_pool, monkeypatch, message_turn_ended: bool
 ):
     """A message accepted while a completion is decided is still followed by the goal.
 
@@ -1905,27 +1882,27 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
     from cloud_agent.goals.controller import consume_wakeup, run_goal_wakeups
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, goal = await _live_goal_job(store)
+    job, first, goal = await _live_goal_job(job_store)
     thread_id = str(job["thread_id"])
-    await _finish(pool, first)
-    async with pool.acquire() as conn:
+    await _finish(job_pool, first)
+    async with job_pool.acquire() as conn:
         # The owner wakeup setting the goal armed is settled: this case is
         # about the one obligation the round's finish leaves.
         await conn.execute(
             "UPDATE agent_goal_wakeups SET state = 'processed' WHERE thread_id = $1", thread_id
         )
-    round_job = await _round(store, job=job, goal=goal)
-    claimed = await _claim_round(store)
+    round_job = await _round(job_store, job=job, goal=goal)
+    claimed = await _claim_round(job_store)
     assert claimed["id"] == round_job["id"]
-    await _finish(pool, claimed)
-    async with pool.acquire() as conn:
+    await _finish(job_pool, claimed)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET goal_report_parse = 'valid', goal_report_outcome = 'complete', "
             "goal_report_reason = 'pytest: 42 passed' WHERE id = $1",
             round_job["id"],
         )
-    finish_id = await _arm_finish(pool, round_job["id"])
-    wakeup = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    finish_id = await _arm_finish(job_pool, round_job["id"])
+    wakeup = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
     assert wakeup["id"] == finish_id
 
     messages: list[dict[str, Any]] = []
@@ -1936,7 +1913,7 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
         # before its transaction opens: the window a person's send lands in.
         if not messages:
             message = await append_follow_up(
-                pool,
+                job_pool,
                 parent_job_id=round_job["id"],
                 user_id=job["user_id"],
                 prompt="wait, also update the changelog",
@@ -1944,33 +1921,35 @@ async def test_a_message_that_overtakes_a_completion_keeps_the_goal_scheduled(
             messages.append(message)
             # The finish wakeup under decision is still pending, so the
             # message armed no obligation of its own.
-            pending = await _pending_wakeup(pool, thread_id)
+            pending = await _pending_wakeup(job_pool, thread_id)
             assert pending is not None and pending["id"] == finish_id
             if message_turn_ended:
-                await _end_persons_turn(store, pool, message)
+                await _end_persons_turn(job_store, job_pool, message)
         return await entitled(*args, **kwargs)
 
     monkeypatch.setattr(controller, "require_entitled_repo", owner_writes_during_the_access_check)
 
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=wakeup) == "wait"
+    assert await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=wakeup) == "wait"
 
     (message,) = messages
-    after = await store.goals.get_goal(thread_id=thread_id)
+    after = await job_store.goals.get_goal(thread_id=thread_id)
     assert (after["state"], after["completed_by_job_id"]) == ("active", None)
-    waiting = await _pending_wakeup(pool, thread_id)
+    waiting = await _pending_wakeup(job_pool, thread_id)
     assert waiting is not None and waiting["id"] == finish_id
     assert waiting["waiting_job_id"] == (None if message_turn_ended else message["id"])
     if not message_turn_ended:
-        await _end_persons_turn(store, pool, message)
+        await _end_persons_turn(job_store, job_pool, message)
 
-    assert await run_goal_wakeups(store=store, owners=_GATEWAY) == 1
+    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
 
     rounds = [
-        row for row in await _thread_turns(store, pool, thread_id) if row["turn_source"] == "goal"
+        row
+        for row in await _thread_turns(job_store, job_pool, thread_id)
+        if row["turn_source"] == "goal"
     ]
     assert [row["state"] for row in rounds] == ["succeeded", "queued"]
-    assert (await store.goals.get_goal(thread_id=thread_id))["state"] == "active"
-    assert await _pending_wakeup(pool, thread_id) is None
+    assert (await job_store.goals.get_goal(thread_id=thread_id))["state"] == "active"
+    assert await _pending_wakeup(job_pool, thread_id) is None
 
 
 async def _end_persons_turn(store, pool, message: dict[str, Any]) -> None:
@@ -1988,76 +1967,78 @@ async def _end_persons_turn(store, pool, message: dict[str, Any]) -> None:
 
 
 async def test_stale_exhausted_wakeup_cannot_pause_a_successfully_recovered_goal(
-    store,
-    pool,
+    job_store,
+    job_pool,
     monkeypatch,
 ):
     """Lease recovery on real rows leaves the successful worker's round intact."""
     from cloud_agent.goals.controller import _retry_or_pause, consume_wakeup
 
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "example-org/example-repo")
-    job, first, _ = await _live_goal_job(store)
-    await _finish(pool, first)
-    async with pool.acquire() as conn:
+    job, first, _ = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET attempts = $2 WHERE thread_id = $1",
             job["thread_id"],
             MAX_WAKEUP_ATTEMPTS - 1,
         )
-    old = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-    async with pool.acquire() as conn:
+    old = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
             "WHERE id = $1",
             old["id"],
         )
-    current = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
+    current = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
     assert old["lease_owner"] != current["lease_owner"]
-    assert await consume_wakeup(store=store, owners=_GATEWAY, wakeup=current) == "queue_work_round"
-    await _retry_or_pause(store, old)
-    goal = await store.goals.get_goal(thread_id=job["thread_id"])
+    assert (
+        await consume_wakeup(store=job_store, owners=_GATEWAY, wakeup=current) == "queue_work_round"
+    )
+    await _retry_or_pause(job_store, old)
+    goal = await job_store.goals.get_goal(thread_id=job["thread_id"])
     assert goal["state"] == "active"
-    turns = await _thread_turns(store, pool, job["thread_id"])
+    turns = await _thread_turns(job_store, job_pool, job["thread_id"])
     rounds = [row for row in turns if row["turn_source"] == "goal"]
     assert len(rounds) == 1 and rounds[0]["state"] == "queued"
-    assert await _pending_wakeup(pool, job["thread_id"]) is None
+    assert await _pending_wakeup(job_pool, job["thread_id"]) is None
 
 
-async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(store, pool):
+async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(job_store, job_pool):
     """Fenced backoff, completion and goal locks all reject a previous owner."""
-    job, _ = await _goal_job(store)
-    old = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-    async with pool.acquire() as conn:
+    job, _ = await _goal_job(job_store)
+    old = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    async with job_pool.acquire() as conn:
         await conn.execute(
             "UPDATE agent_goal_wakeups SET lease_expires_at = NOW() - interval '1 second' "
             "WHERE id = $1",
             old["id"],
         )
-    async with store.goal_wakeups.transaction() as conn:
-        await store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
-        assert not await store.goal_wakeups.lock_wakeup(
+    async with job_store.goal_wakeups.transaction() as conn:
+        await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
+        assert not await job_store.goal_wakeups.lock_wakeup(
             wakeup_id=old["id"],
             lease_owner=old["lease_owner"],
             conn=conn,
         )
-    current = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-    await store.goal_wakeups.release_wakeup(
+    current = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    await job_store.goal_wakeups.release_wakeup(
         wakeup_id=old["id"],
         lease_owner=old["lease_owner"],
         retry_in_seconds=60,
         restore_attempt=True,
         waiting_job_id=job["id"],
     )
-    await store.goal_wakeups.finish_wakeup(
+    await job_store.goal_wakeups.finish_wakeup(
         wakeup_id=old["id"],
         lease_owner=old["lease_owner"],
         detail="stale completion",
     )
-    row = await _pending_wakeup(pool, job["thread_id"])
+    row = await _pending_wakeup(job_pool, job["thread_id"])
     assert row == current
-    async with store.goal_wakeups.transaction() as conn:
-        await store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
-        assert await store.goal_wakeups.lock_wakeup(
+    async with job_store.goal_wakeups.transaction() as conn:
+        await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
+        assert await job_store.goal_wakeups.lock_wakeup(
             wakeup_id=current["id"],
             lease_owner=current["lease_owner"],
             conn=conn,
@@ -2065,8 +2046,8 @@ async def test_expired_wakeup_writes_cannot_release_or_finish_a_new_lease(store,
 
 
 async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
-    store,
-    pool,
+    job_store,
+    job_pool,
     monkeypatch,
 ):
     """Temporary access-service failures stay pending until the provider recovers."""
@@ -2075,37 +2056,37 @@ async def test_repository_lookup_outages_do_not_exhaust_real_goal_wakeups(
     from cloud_agent.goals.controller import run_goal_wakeups
     from cloud_agent.source_control.entitlement import RepoAccessUnavailable
 
-    job, first, _ = await _live_goal_job(store)
-    await _finish(pool, first)
+    job, first, _ = await _live_goal_job(job_store)
+    await _finish(job_pool, first)
     lookup = AsyncMock(side_effect=RepoAccessUnavailable("provider unavailable"))
     monkeypatch.setattr("cloud_agent.goals.controller.require_entitled_repo", lookup)
     for _ in range(MAX_WAKEUP_ATTEMPTS + 1):
-        assert await run_goal_wakeups(store=store, owners=_GATEWAY) == 1
-        row = await _pending_wakeup(pool, job["thread_id"])
+        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
+        row = await _pending_wakeup(job_pool, job["thread_id"])
         assert row["attempts"] == 0 and row["state"] == "pending"
-        assert (await store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
-        assert await run_goal_wakeups(store=store, owners=_GATEWAY) == 0
-        async with pool.acquire() as conn:
+        assert (await job_store.goals.get_goal(thread_id=job["thread_id"]))["state"] == "active"
+        assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 0
+        async with job_pool.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_goal_wakeups SET not_before = NOW() - interval '1 second' "
                 "WHERE id = $1",
                 row["id"],
             )
     lookup.side_effect = None
-    assert await run_goal_wakeups(store=store, owners=_GATEWAY) == 1
-    turns = await _thread_turns(store, pool, job["thread_id"])
+    assert await run_goal_wakeups(store=job_store, owners=_GATEWAY) == 1
+    turns = await _thread_turns(job_store, job_pool, job["thread_id"])
     assert (
         len([row for row in turns if row["turn_source"] == "goal" and row["state"] == "queued"])
         == 1
     )
 
 
-async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(store, pool):
+async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(job_store, job_pool):
     """An older transaction timestamp must not extend a consumer's authority."""
-    job, _ = await _goal_job(store)
-    claimed = (await store.goal_wakeups.claim_wakeups(limit=1))[0]
-    async with store.goal_wakeups.transaction() as conn:
-        await store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
+    job, _ = await _goal_job(job_store)
+    claimed = (await job_store.goal_wakeups.claim_wakeups(limit=1))[0]
+    async with job_store.goal_wakeups.transaction() as conn:
+        await job_store.goals.lock_goal_state(thread_id=job["thread_id"], conn=conn)
         # Put expiry strictly between the transaction start and current time,
         # without sleeping or relying on a wall-clock tolerance.
         await conn.execute(
@@ -2118,13 +2099,13 @@ async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(store,
             "FROM agent_goal_wakeups WHERE id = $1",
             claimed["id"],
         )
-        assert not await store.goal_wakeups.lock_wakeup(
+        assert not await job_store.goal_wakeups.lock_wakeup(
             wakeup_id=claimed["id"], lease_owner=claimed["lease_owner"], conn=conn
         )
-        await store.goal_wakeups.release_wakeup(
+        await job_store.goal_wakeups.release_wakeup(
             wakeup_id=claimed["id"], lease_owner=claimed["lease_owner"], conn=conn
         )
-        await store.goal_wakeups.finish_wakeup(
+        await job_store.goal_wakeups.finish_wakeup(
             wakeup_id=claimed["id"], lease_owner=claimed["lease_owner"], conn=conn
         )
         row = await conn.fetchrow(

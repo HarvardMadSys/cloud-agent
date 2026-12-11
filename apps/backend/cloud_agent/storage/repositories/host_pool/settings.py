@@ -15,7 +15,7 @@ from cloud_agent.sandbox_archive.sandbox_archive_credentials import (
 )
 from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.runner_policy import archive_settings
+from cloud_agent.storage._sql.runner_policy import archive_settings, lock_runner_policy
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase, _changed_settings
 from cloud_agent_shared.sandbox_archive_settings import (
     SANDBOX_ARCHIVE_BUCKET,
@@ -146,6 +146,7 @@ class SettingsMixin(HostPoolBase):
         record.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             stored = await conn.fetchval(
                 "SELECT host_settings FROM agent_runner_policy WHERE id FOR UPDATE"
             )
@@ -216,6 +217,7 @@ class SettingsMixin(HostPoolBase):
             Refused: The bucket change is refused.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             await conn.execute(
                 "INSERT INTO agent_runner_policy (id) VALUES (TRUE) ON CONFLICT (id) DO NOTHING"
             )

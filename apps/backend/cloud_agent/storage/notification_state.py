@@ -14,6 +14,7 @@ from cloud_agent.schemas.notification_state import (
     encode_cursor,
     notification_scope,
 )
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 
 if TYPE_CHECKING:
     import asyncpg
@@ -35,7 +36,12 @@ async def read_notification_state(
         # history nor move the baseline past a completion found by this read.
         bootstrap_at = await conn.fetchval("SELECT clock_timestamp()") if cursor is None else None
         async with conn.transaction(isolation="repeatable_read"):
-            await conn.execute("SET LOCAL statement_timeout = '5s'")
+            # Planned for this owner on every read (``CUSTOM_PLANS_SQL``). The
+            # generic plan hydrated a page by walking all of the owner's
+            # conversations and reading their turns for each: with 10,000
+            # conversations, 14 s for five jobs, so the read ran into this
+            # timeout instead of taking a millisecond.
+            await conn.execute(f"SET LOCAL statement_timeout = '5s'; {CUSTOM_PLANS_SQL}")
             if cursor is None:
                 snapshot = await conn.fetchval("SELECT pg_current_snapshot()::text")
                 cursor = NotificationStateCursor(
@@ -274,34 +280,6 @@ async def _bootstrap(
 
 _CHANGE_KEYSET_CLAUSE = "AND (c.change_xid,c.entity_id)>($5::text::xid8,$6::text)"
 
-_LEGACY_CHANGE_PAGE_SQL = """
-    WITH changed AS MATERIALIZED (
-        SELECT kind,entity_id FROM agent_notification_changes
-        WHERE user_id=$1
-          AND change_xid>=pg_snapshot_xmax($2::text::pg_snapshot)
-          AND change_xid<pg_snapshot_xmax($5::text::pg_snapshot)
-          AND NOT change_xid=ANY(
-              ARRAY(SELECT pg_snapshot_xip($5::text::pg_snapshot))
-          )
-        UNION ALL
-        SELECT kind,entity_id FROM agent_notification_changes
-        WHERE user_id=$1
-          AND change_xid=ANY(ARRAY(SELECT pg_snapshot_xip($2::text::pg_snapshot)))
-          AND change_xid<pg_snapshot_xmax($5::text::pg_snapshot)
-          AND NOT change_xid=ANY(
-              ARRAY(SELECT pg_snapshot_xip($5::text::pg_snapshot))
-          )
-    )
-    SELECT NULL::text AS change_xid,kind,entity_id FROM changed
-    WHERE (kind,entity_id)>($3,$4)
-    ORDER BY kind,entity_id LIMIT $6
-"""
-
-
-def _legacy_change_page(cursor: NotificationStateCursor) -> bool:
-    """Finish a v1 continuation in the ordering that created its boundary."""
-    return cursor.version == 1 and cursor.target_snapshot is not None
-
 
 def _change_after_clauses(cursor: NotificationStateCursor) -> tuple[str, str]:
     """Build kind-local keysets without nullable predicates in either index scan."""
@@ -396,16 +374,6 @@ async def _change_rows(
     target_snapshot: str,
     scan_limit: int,
 ) -> list[Any]:
-    if _legacy_change_page(cursor):
-        return await conn.fetch(
-            _LEGACY_CHANGE_PAGE_SQL,
-            user_id,
-            cursor.database_snapshot,
-            cursor.after_kind,
-            cursor.after_id,
-            target_snapshot,
-            scan_limit,
-        )
     arguments: list[Any] = [
         user_id,
         cursor.database_snapshot,
@@ -473,13 +441,11 @@ async def _changes(
     )
     present_jobs = {row["id"] for row in jobs}
     present_threads = {row["id"] for row in threads}
-    legacy_page = _legacy_change_page(cursor)
     continuation = cursor.model_copy(
         update={
-            "version": 1 if legacy_page else 2,
             "target_snapshot": target,
             "after_kind": selected[-1]["kind"] if selected else None,
-            "after_xid": (None if legacy_page or not selected else int(selected[-1]["change_xid"])),
+            "after_xid": int(selected[-1]["change_xid"]) if selected else None,
             "after_id": selected[-1]["entity_id"] if selected else None,
         }
     )

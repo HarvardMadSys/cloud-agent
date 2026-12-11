@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import {
+  checkComputeServer,
   createComputeServer,
   getComputeOperations,
   importComputeResource,
@@ -32,6 +33,7 @@ import {
   ProviderFieldError,
   ProviderFields,
 } from './compute-ui';
+import ServerCheckNotice, { type FailedServerCheck } from './ServerCheckNotice';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -108,6 +110,45 @@ function parseSandboxStoragePath(value: string): string {
   return normalized;
 }
 
+// An existing machine is checked before it is added: what to fix shows in the
+// form, and no server is recorded until the check passes. The server it adds
+// is checked again before anything is installed there.
+async function checkBeforeAdding(body: ServerRequest): Promise<FailedServerCheck | null> {
+  const { check } = await checkComputeServer({
+    provider_id: body.provider_id,
+    connection_id: body.connection_id,
+    configuration: body.configuration,
+    deployment_profile: body.deployment_profile,
+    sandbox_storage_path: body.sandbox_storage_path,
+  });
+  if (check.ready) return null;
+  return {
+    check,
+    address: String(body.configuration.address ?? ''),
+    user: String(body.configuration.username ?? ''),
+    path: body.sandbox_storage_path ?? '',
+  };
+}
+
+// What the submit button does, or, while the form is busy, what it is doing:
+// checking a machine over SSH can take most of a minute.
+function submitLabel({
+  busy,
+  checking,
+  observeOnly,
+  mode,
+}: {
+  busy: boolean;
+  checking: boolean;
+  observeOnly: boolean;
+  mode: 'attach' | 'provision';
+}): string {
+  if (checking) return 'Checking server…';
+  if (busy) return 'Submitting…';
+  if (observeOnly) return 'Import resource';
+  return mode === 'provision' ? 'Create server' : 'Add server';
+}
+
 export default function AddComputeServer({
   catalog,
   connections,
@@ -142,29 +183,23 @@ export default function AddComputeServer({
   const storageId = useId();
   const [account, setAccount] = useState(() => initialCredential(provider, connections));
   const sshProvider = catalog.providers.find((item) => item.id === 'existing_ssh');
-  const hostKeySourceField = provider?.fields.find((field) => field.key === 'host_key_source');
-  const supportsUncheckedCloudLabSsh =
-    provider?.id === 'cloudlab' &&
-    hostKeySourceField?.default === 'none' &&
-    hostKeySourceField.options?.some((option) => option.value === 'none') === true;
-  const deploymentSshProvider =
-    supportsUncheckedCloudLabSsh && sshProvider
-      ? { ...sshProvider, connection_fields: [] }
-      : sshProvider;
   const [ssh, setSsh] = useState(() => initialCredential(sshProvider, connections));
   const deploymentConfigured = catalog.deployment_profiles.length > 0;
   const [values, setValues] = useState(() => initialFields(provider?.fields ?? []));
-  const skipsCloudLabHostKeyCheck =
-    supportsUncheckedCloudLabSsh &&
-    (mode === 'attach' || values.host_key_source !== 'registration');
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [sshError, setSshError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [failedCheck, setFailedCheck] = useState<FailedServerCheck | null>(null);
   const [observeOnly, setObserveOnly] = useState(false);
   // Retained after an ambiguous network result; repeated submits use the same intent.
   const requestIds = useRef<Partial<Record<'deploy' | 'import', string>>>({});
+  // The request ID last sent to create a server. Sending it again recovers that
+  // server without checking the machine again: the first send may already hold
+  // the setup a new check would need.
+  const sentRequest = useRef<string | null>(null);
   const fields = (provider?.fields ?? []).filter(
     (field) =>
       (!field.modes || field.modes.includes(mode)) && !(observeOnly && field.deployment_only),
@@ -174,6 +209,14 @@ export default function AddComputeServer({
   const resourceFields = mainFields.filter((field) => !field.section);
   const templateFields = mainFields.filter((field) => field.section === 'template');
   const accessFields = mainFields.filter((field) => field.section === 'access');
+  // A node that registers its host key at first boot is checked against that
+  // key alone, so its SSH key needs no verified host keys. Every other node is
+  // checked against the keys saved on the SSH key.
+  const registersHostKey =
+    fields.some((field) => field.key === 'host_key_source') &&
+    values.host_key_source === 'registration';
+  const deploymentSshProvider =
+    registersHostKey && sshProvider ? { ...sshProvider, connection_fields: [] } : sshProvider;
   const cloud = provider?.id !== 'existing_ssh';
   const needsSshKey = provider?.requires_ssh_connection;
   const canObserve = mode === 'attach' && provider?.capabilities.import;
@@ -183,6 +226,7 @@ export default function AddComputeServer({
     setAccountError(null);
     setSshError(null);
     setFieldErrors({});
+    setFailedCheck(null);
   };
   useEffect(() => {
     if (Object.keys(fieldErrors).length) {
@@ -225,10 +269,11 @@ export default function AddComputeServer({
     setAccountError(null);
     setSshError(null);
     setFieldErrors({});
+    setFailedCheck(null);
     const action = observeOnly ? 'import' : 'deploy';
     const requestId = requestIds.current[action] ?? crypto.randomUUID();
     requestIds.current[action] = requestId;
-    let stage: 'fields' | 'account' | 'ssh' | 'server' = 'fields';
+    let stage: 'fields' | 'account' | 'ssh' | 'check' | 'server' = 'fields';
     let submitted = false;
     try {
       if (!observeOnly && !deploymentConfigured) {
@@ -256,8 +301,19 @@ export default function AddComputeServer({
         configuration,
         ...(storagePath ? { sandbox_storage_path: storagePath } : {}),
       };
+      if (!cloud && !observeOnly && sentRequest.current !== requestId) {
+        stage = 'check';
+        setChecking(true);
+        const failed = await checkBeforeAdding(body);
+        setChecking(false);
+        if (failed) {
+          setFailedCheck(failed);
+          return;
+        }
+      }
       stage = 'server';
       submitted = true;
+      sentRequest.current = requestId;
       const { operation } = await (observeOnly ? importComputeResource : createComputeServer)(body);
       onOperation(operation, true);
     } catch (error) {
@@ -281,6 +337,7 @@ export default function AddComputeServer({
       else setError(message);
     } finally {
       setBusy(false);
+      setChecking(false);
     }
   }
 
@@ -423,8 +480,9 @@ export default function AddComputeServer({
                 />
               </Field>
               <p id={`${storageId}-help`} className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Absolute path to an existing mounted data disk on this server. Sandboxes,
-                workspaces, and session data are stored there.
+                Absolute path to a mount point on this server, such as a mounted data disk.
+                Sandboxes, workspaces, and session data are stored there. On a machine with one
+                disk, bind a folder onto itself in /etc/fstab.
                 {providerId === 'cloudlab' &&
                   mode === 'provision' &&
                   ` CloudLab's small-lan profile mounts its data disk at ${CLOUDLAB_DATA_MOUNT}; change this if your template mounts it elsewhere.`}
@@ -464,25 +522,27 @@ export default function AddComputeServer({
                 connections={availableConnections}
                 value={ssh}
                 onChange={setSsh}
-                suppressUnverified={supportsUncheckedCloudLabSsh}
+                suppressUnverified={registersHostKey}
                 serverName={name}
                 error={sshError}
               />
             ) : !cloud ? (
-              <CredentialPicker
-                provider={provider}
-                connections={availableConnections}
-                value={account}
-                onChange={setAccount}
-                serverName={name}
-                error={accountError}
-              />
+              <>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  The server needs Ubuntu 22.04, 24.04 or 26.04 on x86-64 with KVM, and the SSH user
+                  needs passwordless sudo. Add server checks the machine first and adds nothing
+                  until it passes.
+                </p>
+                <CredentialPicker
+                  provider={provider}
+                  connections={availableConnections}
+                  value={account}
+                  onChange={setAccount}
+                  serverName={name}
+                  error={accountError}
+                />
+              </>
             ) : null}
-            {skipsCloudLabHostKeyCheck && (
-              <p className="text-sm text-amber-700 dark:text-amber-300">
-                CloudLab SSH host identity will not be verified.
-              </p>
-            )}
           </Section>
         )}
         {(advancedFields.length > 0 || canObserve) && (
@@ -525,6 +585,7 @@ export default function AddComputeServer({
             )}
           </div>
         )}
+        <ServerCheckNotice failed={failedCheck} />
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-white/10">
           <p className="text-xs text-gray-500 dark:text-gray-400">
             {observeOnly
@@ -536,13 +597,7 @@ export default function AddComputeServer({
             type="submit"
             disabled={!provider || (!observeOnly && !deploymentConfigured)}
           >
-            {busy
-              ? 'Submitting…'
-              : observeOnly
-                ? 'Import resource'
-                : mode === 'provision'
-                  ? 'Create server'
-                  : 'Add server'}
+            {submitLabel({ busy, checking, observeOnly, mode })}
           </button>
         </div>
       </fieldset>

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export type Density = 'compact' | 'comfortable';
-export const DENSITY_KEY = 'agents.admin.users.density';
+const DENSITY_KEY = 'agents.admin.users.density';
 
 function stored(): Density {
   try {

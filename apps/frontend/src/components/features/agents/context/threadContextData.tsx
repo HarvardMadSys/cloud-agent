@@ -19,20 +19,21 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useLocale } from '@/components/providers';
 import { getAgentThreadContext, type ThreadContextApi } from '@/lib/api/agents';
+import { failure, type Message } from '@/lib/i18n/translate';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
 
 /** How often a running conversation's view is read again. */
-export const CONTEXT_REFRESH_MS = 5_000;
+const CONTEXT_REFRESH_MS = 5_000;
 
-export interface ThreadContextData {
+interface ThreadContextData {
   /** The conversation this data belongs to. */
   key: string;
   view: ThreadContextApi | null;
   missing: boolean;
-  error: string | null;
+  /** Why the last read failed, translated as it is shown. */
+  error: Message | null;
   retry: () => void;
 }
 
@@ -48,15 +49,15 @@ const ThreadContextStore = createContext<Store | null>(null);
 type ContextJob = Pick<AgentJob, 'id' | 'threadId' | 'state' | 'conversationState'>;
 
 /** The conversation a job belongs to, as this page keys it. */
-export function threadContextKey(job: Pick<AgentJob, 'id' | 'threadId'>): string {
-  return job.threadId ?? job.id;
+function threadContextKey(job: Pick<AgentJob, 'id' | 'threadId'>): string {
+  return job.threadId;
 }
 
 interface Loaded {
   key: string;
   view: ThreadContextApi | null;
   missing: boolean;
-  error: string | null;
+  error: Message | null;
 }
 
 export function ThreadContextProvider({
@@ -69,7 +70,6 @@ export function ThreadContextProvider({
   onOpen?: () => void;
   children: ReactNode;
 }) {
-  const { t } = useLocale();
   const key = threadContextKey(job);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [watchers, setWatchers] = useState(0);
@@ -88,8 +88,7 @@ export function ThreadContextProvider({
         setLoaded({ key, view: next, missing: next === null, error: null });
       } catch (cause) {
         if (signal.aborted) return;
-        const message =
-          cause instanceof Error && cause.message ? cause.message : t('context.loadError');
+        const message = failure(cause, 'context.loadError');
         setLoaded((previous) =>
           previous?.key === key
             ? { ...previous, error: message }
@@ -97,7 +96,10 @@ export function ThreadContextProvider({
         );
       }
     },
-    [key, t],
+    // Not `t`: the error is kept as words to translate as it is shown. With
+    // `t` here, a change of language read the conversation again, restarted
+    // the poll below and cleared an error on screen when that read succeeded.
+    [key],
   );
 
   useEffect(() => {

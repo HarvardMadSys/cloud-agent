@@ -19,17 +19,20 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from tests.support.observers import open_streams
 
 from cloud_agent.api import _stream_slots, changes, threads
 from cloud_agent.api._stream_slots import (
     DEFAULT_MAX_STREAMS_PER_USER,
-    ENV_MAX_STREAMS_PER_USER,
     STREAM_SLOTS,
     StreamSlots,
     max_streams_per_user,
 )
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+
+#: The variable ``streams.max_per_user`` is read from until settings are adopted.
+ENV_MAX_STREAMS_PER_USER = "AGENT_MAX_STREAMS_PER_USER"
 
 
 @pytest.fixture(autouse=True)
@@ -53,14 +56,14 @@ def test_the_stream_past_the_ceiling_is_refused_and_others_are_not():
     assert slots.acquire("someone-else")
     held[0].release()
     held[0].release()  # idempotent: one stream gives back one slot
-    assert slots.open_for("owner") == 1
+    assert open_streams(slots, "owner") == 1
     assert slots.acquire("owner")
 
 
 async def test_a_slot_comes_back_when_its_stream_runs_out_or_is_closed():
     slots = StreamSlots()
     assert [item async for item in slots.acquire("owner").hold(_items(1, 2))] == [1, 2]
-    assert slots.open_for("owner") == 0
+    assert open_streams(slots, "owner") == 0
 
     closed = []
 
@@ -73,10 +76,10 @@ async def test_a_slot_comes_back_when_its_stream_runs_out_or_is_closed():
 
     stream = slots.acquire("owner").hold(endless())
     assert await anext(stream) == "frame"
-    assert slots.open_for("owner") == 1
+    assert open_streams(slots, "owner") == 1
     await stream.aclose()
     assert closed == [True], "the wrapped stream is closed with its slot"
-    assert slots.open_for("owner") == 0
+    assert open_streams(slots, "owner") == 0
 
 
 async def test_a_slot_comes_back_when_its_stream_fails():
@@ -90,17 +93,17 @@ async def test_a_slot_comes_back_when_its_stream_fails():
     await anext(stream)
     with pytest.raises(RuntimeError):
         await anext(stream)
-    assert slots.open_for("owner") == 0
+    assert open_streams(slots, "owner") == 0
 
 
 def test_a_slot_whose_stream_never_started_is_returned_when_collected():
     """The client left before the first byte: no ``finally`` ever runs."""
     slots = StreamSlots()
     stream = slots.acquire("owner").hold(_items(1))
-    assert slots.open_for("owner") == 1
+    assert open_streams(slots, "owner") == 1
     del stream
     gc.collect()
-    assert slots.open_for("owner") == 0
+    assert open_streams(slots, "owner") == 0
 
 
 @pytest.mark.parametrize(
@@ -143,7 +146,7 @@ async def test_the_change_stream_route_counts_its_owner_s_streams():
     for stream in (second, other, third):
         await stream.aclose()
     gc.collect()
-    assert STREAM_SLOTS.open_for(owner) == 0
+    assert open_streams(STREAM_SLOTS, owner) == 0
 
 
 class _Jobs:
@@ -185,5 +188,5 @@ async def test_the_job_stream_route_shares_the_same_count():
     for stream in (first, second):
         await stream.aclose()
     gc.collect()
-    assert STREAM_SLOTS.open_for(owner) == 0
+    assert open_streams(STREAM_SLOTS, owner) == 0
     assert _stream_slots.STREAM_SLOTS is STREAM_SLOTS

@@ -23,7 +23,7 @@ from cloud_agent.accounts.captcha import verify_captcha
 from cloud_agent.accounts.config import signup_flag_enabled
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
-    client_bucket,
+    address_windows,
     enforce_rate_limits,
     local_accounts,
     local_flows,
@@ -79,14 +79,9 @@ async def enforce_code_checks(request: Request, phone: str) -> None:
     """Count one code check, per address and then per number; 429 if over."""
     await enforce_rate_limits(
         request,
-        [
-            (
-                "phone_verify_ip",
-                client_bucket(request),
-                HOUR,
-                integer_setting("accounts.sms_verify_per_ip_hour"),
-            )
-        ],
+        address_windows(
+            request, ("phone_verify_ip", HOUR, integer_setting("accounts.sms_verify_per_ip_hour"))
+        ),
     )
     await enforce_rate_limits(
         request,
@@ -102,13 +97,16 @@ async def enforce_code_checks(request: Request, phone: str) -> None:
 
 
 async def _send_quota(request: Request, phone: str) -> None:
-    address = client_bucket(request)
     await enforce_rate_limits(
         request,
-        [
-            ("phone_send_ip", address, HOUR, integer_setting("accounts.sms_send_per_ip_hour")),
-            ("phone_send_ip_day", address, DAY, integer_setting("accounts.sms_send_per_ip_day")),
-        ],
+        address_windows(
+            request,
+            ("phone_send_ip", HOUR, integer_setting("accounts.sms_send_per_ip_hour")),
+            ("phone_send_ip_day", DAY, integer_setting("accounts.sms_send_per_ip_day")),
+            # Each text costs money and per-number windows cannot see one
+            # spread over many numbers: without an address, a shared window.
+            shared=True,
+        ),
     )
     await enforce_rate_limits(
         request,

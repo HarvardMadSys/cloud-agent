@@ -1,7 +1,9 @@
 """Compatibility code says when it may go, and goes by then.
 
-Nothing fails when the last old host or control plane is gone, so a
-rolling-deploy shim left to itself stays forever. Each one is marked
+Until the first release none is kept: hosts and the control plane deploy
+together (AGENTS.md section 4). After it, nothing fails when the last old host
+or control plane is gone, so a rolling-deploy shim left to itself stays
+forever. Each one is marked
 
     # COMPAT(remove-after=YYYY-MM-DD): <what makes it removable>
 

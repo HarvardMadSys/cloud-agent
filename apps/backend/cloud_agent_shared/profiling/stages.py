@@ -45,8 +45,8 @@ class StageRecorder:
 
     deadline_mono: float = float("inf")
     #: Producer that owns the sub-stages this recorder collects. Defaults to
-    #: the runner so a caller written before this producer existed, and a
-    #: request that names no producer, cannot silently claim another's work.
+    #: the runner, so a request that names no producer cannot silently claim
+    #: another's work.
     producer: str = DEFAULT_PRODUCER
     #: The operation this call belongs to, when the context named one the run
     #: selects. A producer that learned the result narrows it with
@@ -164,9 +164,7 @@ def _observed_stage(
     """Attach one in-process sub-stage to the stage currently open.
 
     ``producer`` overrides the attribution for a caller sharing another
-    producer's measurement. Omitted, the measurement's own producer is used --
-    which is also what keeps a ``StageObserver`` protocol implementation that
-    predates this parameter working unchanged.
+    producer's measurement. ``None`` uses the measurement's own producer.
     """
     if not _recording(measurement):
         yield

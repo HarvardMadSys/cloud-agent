@@ -9,6 +9,9 @@ import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
+import { agentConfig, undeclaredEfforts } from '@/test/connectionConfig';
+import { RUNNING_JOB } from '@/test/agentJobs';
+import { soleTurnConversationState } from '@/test/conversationState';
 
 // A follow-up inherits its model *and* that model's source, and a switch
 // between two sources of the same model name is a switch. Gateway-only
@@ -53,7 +56,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
 const CONNECTION = 'mconn_0123456789abcdef0123456789abcdef';
 const OTHER = 'mconn_fedcba9876543210fedcba9876543210';
 
-const CONFIG: AgentConfigApi = {
+const CONFIG: AgentConfigApi = agentConfig({
   repos: ['owner/repository'],
   runtimes: ['codex'],
   runtime_reasoning_efforts: { codex: ['high'] },
@@ -64,24 +67,29 @@ const CONFIG: AgentConfigApi = {
       name: 'My provider',
       models: ['shared', 'mine'],
       model_runtimes: { shared: ['codex'], mine: ['codex'] },
+      model_efforts: undeclaredEfforts({ shared: ['codex'], mine: ['codex'] }),
     },
     {
       id: OTHER,
       name: 'Other provider',
       models: ['shared'],
       model_runtimes: { shared: ['codex'] },
+      model_efforts: undeclaredEfforts({ shared: ['codex'] }),
     },
   ],
   github_connected: true,
   github_install_url: null,
-};
+});
 
 function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
   return {
     id: 'ajob_1',
+    threadId: 'ajob_1',
+    turnNo: 1,
     title: 'Current task',
     prompt: 'Fix the issue',
     state: 'done',
+    conversationState: soleTurnConversationState(overrides.state ?? 'done'),
     repo: 'owner/repository',
     baseRef: 'dev',
     baseSha: 'abcdef1',
@@ -102,18 +110,16 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
 
 function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
   return {
+    ...RUNNING_JOB,
     id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: 'ajob_1',
     repo: 'owner/repository',
     base_sha: 'abcdef1',
-    cancel_requested: false,
     current_attempt_id: null,
-    published_pr_url: null,
-    detail: null,
-    metadata: null,
-    created_at: null,
-    updated_at: null,
     turn_no: 2,
     state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
     task_prompt: 'Later',
     runtime: 'codex',
     model: 'shared',
@@ -255,6 +261,7 @@ describe('a conversation on a model the deployment provides', () => {
           name: 'House models',
           models: ['shared', 'house-fast'],
           model_runtimes: { shared: ['codex'], 'house-fast': ['codex'] },
+          model_efforts: undeclaredEfforts({ shared: ['codex'], 'house-fast': ['codex'] }),
         },
       ],
     });

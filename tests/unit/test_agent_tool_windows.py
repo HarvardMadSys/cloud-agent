@@ -1,11 +1,8 @@
-"""Per-call attribution: what a one-second sampler may say about a 35 ms call.
+"""Per-call windows: their rows, their boundary marks, and what the worker accepts.
 
-The answer is almost always "nothing", and these pin that the nothing arrives
-as a row saying so rather than as an absence or a zero. Production's median
-tool call is far shorter than the sampling interval, so the row that reads
-``sample_count = 0`` with null counters is not the edge case here — it is the
-common case, and the one a reader must be able to tell apart from a call that
-genuinely used no CPU.
+A member's turn shares its container with its siblings, so a call's row
+carries its timing and never a number sampled from the container; the
+worker schema refuses one that does.
 """
 
 from __future__ import annotations
@@ -17,9 +14,7 @@ from cloud_agent.schemas import (
     WorkerResourcesRequest,
     WorkerToolCallResources,
 )
-from cloud_agent_host.observe.resources import Sample
 from cloud_agent_host.observe.tool_windows import (
-    MAX_TOOL_CALLS,
     TOOL_MARK_FILE,
     TOOL_MARK_HELPER,
     TOOL_MARK_SANDBOX_PATH,
@@ -27,177 +22,53 @@ from cloud_agent_host.observe.tool_windows import (
     ToolMarkReader,
     ToolWindow,
     ToolWindowTracker,
-    attribute,
     hook_settings,
+    tool_call_rows,
     tool_time_ms,
 )
 
 
-def _second_by_second(count: int, *, cpu_step: int = 100_000, mem: int = 4_000_000):
-    """One reading a second, the way the deployed sampler takes them."""
-    return [
-        Sample(mono=float(i), cpu_usec=i * cpu_step, mem_bytes=mem + i * 1_000)
-        for i in range(count)
-    ]
-
-
-def _by_id(rows, tool_use_id):
-    return next(row for row in rows if row["tool_use_id"] == tool_use_id)
-
-
-# --- the two rules -----------------------------------------------------------
-
-
-def test_a_call_long_enough_to_hold_readings_is_measured_exclusively():
-    """Nine readings inside one call: the delta between the first and last."""
-    windows = [ToolWindow("t1", "Bash", opened_mono=0.4, closed_mono=9.9)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["sample_count"] == 9
-    assert row["overlap_n"] == 1
-    assert row["cpu_usec_exclusive"] == 800_000
-    assert row["cpu_usec_shared"] is None
-
-
-def test_a_call_shorter_than_the_interval_reports_a_row_with_no_numbers():
-    """The 97 % case. The row exists; every counter on it is null."""
-    windows = [ToolWindow("t1", "Read", opened_mono=10.15, closed_mono=10.185)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["tool_name"] == "Read"
-    assert row["duration_ms"] == 35
-    assert row["sample_count"] == 0
-    assert row["cpu_usec_exclusive"] is None
-    assert row["cpu_usec_shared"] is None
-    assert row["mem_peak_exclusive_bytes"] is None
-    assert row["mem_peak_shared_bytes"] is None
-
-
-def test_a_call_holding_one_reading_is_still_unmeasured():
-    """One reading of a cumulative counter is a level, not a consumption."""
-    windows = [ToolWindow("t1", "Bash", opened_mono=2.5, closed_mono=3.5)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["sample_count"] == 1
-    assert row["cpu_usec_exclusive"] is None
-
-
-def test_a_counter_that_went_backwards_reports_nothing():
-    """A cgroup replaced mid-call must not surface as a wild number."""
-    samples = [Sample(mono=0.0, cpu_usec=9_000), Sample(mono=1.0, cpu_usec=5)]
-    windows = [ToolWindow("t1", "Bash", opened_mono=0.0, closed_mono=1.0)]
-    (row,) = attribute(samples, windows)
-    assert row["sample_count"] == 2
-    assert row["cpu_usec_exclusive"] is None
-
-
-def test_parallel_calls_share_their_readings_and_none_of_them_is_exclusive():
-    """The counters cannot separate concurrent calls, so neither claims them."""
-    windows = [
-        ToolWindow("a", "Bash", opened_mono=2.0, closed_mono=6.0),
-        ToolWindow("b", "Bash", opened_mono=3.0, closed_mono=7.0),
-    ]
-    rows = attribute(_second_by_second(13), windows)
-    for row in rows:
-        assert row["overlap_n"] == 2
-        assert row["cpu_usec_exclusive"] is None
-        assert row["mem_peak_exclusive_bytes"] is None
-        assert row["cpu_usec_shared"] is not None
-
-
-def test_an_unfinished_parallel_call_prevents_a_false_exclusive_number():
-    """An open-ended call may have produced any reading after it opened."""
-    windows = [
-        ToolWindow("finished", "Bash", opened_mono=2.0, closed_mono=6.0),
-        ToolWindow("open", "Bash", opened_mono=3.0),
-    ]
-
-    finished, open_call = attribute(_second_by_second(13), windows)
-
-    assert finished["overlap_n"] == 2
-    assert finished["cpu_usec_exclusive"] is None
-    assert finished["cpu_usec_shared"] is not None
-    assert open_call["cpu_usec_exclusive"] is None
-
-
-def test_a_serial_neighbour_does_not_make_a_call_shared():
-    """Calls that merely follow one another each own their own readings."""
-    windows = [
-        ToolWindow("a", "Bash", opened_mono=0.5, closed_mono=4.5),
-        ToolWindow("b", "Bash", opened_mono=5.5, closed_mono=9.5),
-    ]
-    rows = attribute(_second_by_second(13), windows)
-    assert [row["overlap_n"] for row in rows] == [1, 1]
-    assert all(row["cpu_usec_exclusive"] is not None for row in rows)
-
-
-# --- honesty about what the number is ----------------------------------------
-
-
-def test_the_measured_span_says_the_number_is_a_floor():
-    """Readings start after the call and end before it; the row admits it."""
-    windows = [ToolWindow("t1", "Bash", opened_mono=0.4, closed_mono=9.9)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["duration_ms"] == 9_500
-    assert row["measured_span_ms"] == 8_000
-    assert row["measured_span_ms"] < row["duration_ms"]
-
-
-def test_an_unmeasured_call_has_no_span_either():
-    """A span of zero would read as "measured, and it took no time"."""
-    windows = [ToolWindow("t1", "Read", opened_mono=10.15, closed_mono=10.185)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["measured_span_ms"] is None
-
-
-def test_a_call_that_never_returned_is_a_row_not_a_deletion():
-    """A turn that ends mid-call is a timeout, and the row is the evidence."""
-    windows = [ToolWindow("t1", "Bash", opened_mono=1.0, closed_mono=None)]
-    (row,) = attribute(_second_by_second(13), windows)
-    assert row["duration_ms"] is None
-    assert row["sample_count"] == 0
-    assert row["cpu_usec_exclusive"] is None
-
-
-def test_heartbeat_samples_do_not_count_as_readings():
-    """A sample carrying no counter at all measures nothing, inside or out."""
-    samples = [Sample(mono=float(i)) for i in range(6)]
-    windows = [ToolWindow("t1", "Bash", opened_mono=0.5, closed_mono=5.5)]
-    (row,) = attribute(samples, windows)
-    assert row["sample_count"] == 0
-    assert row["cpu_usec_exclusive"] is None
-
-
-def test_no_samples_at_all_still_produces_every_row():
-    """An unmeasured turn still says which calls it made."""
+def test_every_call_is_a_row_with_its_timing_and_no_sampled_number():
+    """A turn says which calls it made, in order, including one that never returned."""
     windows = [
         ToolWindow("a", "Bash", opened_mono=0.5, closed_mono=4.5),
         ToolWindow("b", "Read", opened_mono=5.0, closed_mono=5.1),
+        ToolWindow("c", "Bash", opened_mono=6.0),
     ]
-    rows = attribute([], windows)
-    assert [row["tool_name"] for row in rows] == ["Bash", "Read"]
-    assert all(row["sample_count"] == 0 for row in rows)
+    rows = tool_call_rows(windows)
+    assert rows == [
+        {
+            "call_seq": 1,
+            "tool_use_id": "a",
+            "tool_name": "Bash",
+            "timing_source": "message",
+            "duration_ms": 4000,
+        },
+        {
+            "call_seq": 2,
+            "tool_use_id": "b",
+            "tool_name": "Read",
+            "timing_source": "message",
+            "duration_ms": 100,
+        },
+        {
+            "call_seq": 3,
+            "tool_use_id": "c",
+            "tool_name": "Bash",
+            "timing_source": "message",
+            "duration_ms": None,
+        },
+    ]
+    # Every row is what the worker accepts.
+    assert [WorkerToolCallResources(**row).call_seq for row in rows] == [1, 2, 3]
 
 
-def test_an_incomplete_window_list_never_claims_a_delta_is_exclusive():
-    """A dropped call may overlap any retained row, so attribution is unsafe."""
-    windows = [ToolWindow("kept", "Bash", opened_mono=0.5, closed_mono=4.5)]
-
-    (row,) = attribute(_second_by_second(6), windows, windows_complete=False)
-
-    assert row["sample_count"] == 0
-    assert row["cpu_usec_exclusive"] is None
-    assert row["mem_peak_exclusive_bytes"] is None
+_CALL = {"call_seq": 1, "tool_use_id": "toolu_1", "tool_name": "Bash"}
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
-        {"overlap_n": 2, "cpu_usec_exclusive": 10},
-        {"overlap_n": 1, "cpu_usec_shared": 10},
-        {
-            "overlap_n": 2,
-            "cpu_usec_shared": 10,
-            "mem_peak_exclusive_bytes": 20,
-        },
-        {"sample_count": 1, "measured_span_ms": 1},
         # Exit-accounted numbers need a process to have been accounted.
         {"process_count": 0, "process_cpu_usec": 10},
         {"process_count": 0, "process_mem_peak_bytes": 10},
@@ -205,15 +76,27 @@ def test_an_incomplete_window_list_never_claims_a_delta_is_exclusive():
     ],
 )
 def test_the_worker_schema_refuses_false_per_call_precision(overrides):
-    values = {
-        "call_seq": 1,
-        "tool_use_id": "toolu_1",
-        "tool_name": "Bash",
-        "sample_count": 2,
-        **overrides,
-    }
     with pytest.raises(ValueError):
-        WorkerToolCallResources(**values)
+        WorkerToolCallResources(**{**_CALL, **overrides})
+    assert WorkerToolCallResources(**_CALL).process_count == 0
+
+
+@pytest.mark.parametrize(
+    "sampled",
+    [
+        {"sample_count": 2},
+        {"overlap_n": 2},
+        {"measured_span_ms": 1},
+        {"cpu_usec_exclusive": 10},
+        {"cpu_usec_shared": 10},
+        {"mem_peak_exclusive_bytes": 20},
+        {"mem_peak_shared_bytes": 20},
+    ],
+)
+def test_the_worker_schema_refuses_a_number_sampled_from_the_container(sampled):
+    """Siblings share the container, so no call is charged its counters."""
+    with pytest.raises(ValueError):
+        WorkerToolCallResources(**{**_CALL, **sampled})
 
 
 def test_a_process_that_has_not_exited_cannot_carry_exit_counters():
@@ -239,19 +122,6 @@ def test_a_process_that_has_not_exited_cannot_carry_exit_counters():
         {
             "tool_calls_truncated": True,
             "tool_time_ms": 10,
-        },
-        {
-            "tool_calls_truncated": True,
-            "tool_calls": [
-                {
-                    "call_seq": 1,
-                    "tool_use_id": "toolu_1",
-                    "tool_name": "Bash",
-                    "sample_count": 2,
-                    "measured_span_ms": 1,
-                    "cpu_usec_exclusive": 10,
-                }
-            ],
         },
         {
             "tool_calls": [
@@ -283,7 +153,25 @@ def test_a_process_that_has_not_exited_cannot_carry_exit_counters():
 )
 def test_the_worker_rollup_refuses_completeness_without_evidence(payload):
     with pytest.raises(ValueError):
-        WorkerResourcesRequest(sampler_version="2", **payload)
+        WorkerResourcesRequest(sampler_version="shared-member-v1", **payload)
+    assert WorkerResourcesRequest(sampler_version="shared-member-v1").tool_calls == []
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # Another sampler's shape, and any container counter or coverage.
+        {"sampler_version": "2"},
+        {"sampler_version": "shared-member-v1", "cpu_usec": 1},
+        {"sampler_version": "shared-member-v1", "mem_peak_bytes": 1},
+        {"sampler_version": "shared-member-v1", "net_tx_bytes": 1},
+        {"sampler_version": "shared-member-v1", "sample_count": 1},
+        {"sampler_version": "shared-member-v1", "coverage": 1.0},
+    ],
+)
+def test_the_worker_rollup_takes_only_the_shared_member_shape(payload):
+    with pytest.raises(ValueError):
+        WorkerResourcesRequest(**payload)
 
 
 # --- the tracker -------------------------------------------------------------
@@ -363,11 +251,6 @@ def test_a_turn_past_the_cap_says_so_rather_than_keeping_a_quiet_prefix():
     assert tracker.truncated
 
 
-def test_the_cap_is_the_one_the_schema_bounds():
-    """The runner and the request model must agree, or a full turn 422s."""
-    assert MAX_TOOL_CALLS == 500
-
-
 def test_a_hostile_tool_name_cannot_widen_the_row():
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "x" * 5_000}, mono=1.0)
@@ -423,7 +306,7 @@ def test_duplicate_marks_do_not_claim_an_ambiguous_exact_window():
     assert report.outcomes[0].status == "duplicate"
 
 
-def test_a_legacy_mark_outside_the_window_it_would_narrow_is_refused():
+def test_a_file_mark_outside_the_window_it_would_narrow_is_refused():
     """The agent-writable file carries a wall clock: a clock that stepped
     mid-turn must not move a call somewhere it never ran."""
     tracker = ToolWindowTracker()
@@ -448,7 +331,7 @@ def test_a_legacy_mark_outside_the_window_it_would_narrow_is_refused():
         (1e306, "misordered"),
     ],
 )
-def test_a_legacy_mark_no_window_can_be_measured_against_is_refused_not_raised(stamp, status):
+def test_a_file_mark_no_window_can_be_measured_against_is_refused_not_raised(stamp, status):
     """Its lag is too far out for a number, so the call stays message-timed."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
@@ -582,7 +465,7 @@ def test_an_unmarked_call_is_reported_as_such():
     )
 
 
-def test_guest_marks_outrank_legacy_marks_for_the_same_call():
+def test_guest_marks_outrank_file_marks_for_the_same_call():
     """Where the observer spoke, the agent-writable file is not consulted."""
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
@@ -603,21 +486,18 @@ def test_guest_marks_outrank_legacy_marks_for_the_same_call():
     assert window.opened_guest_ns == 500_000_000
 
 
-def test_exact_windows_stop_parallel_calls_sharing_when_they_did_not_overlap():
+def test_exact_marks_narrow_parallel_calls_to_what_actually_ran():
     """Why the hooks are worth their 0.6 ms: a third of production's calls
-    overlap at message level and can only be reported as shared upper bounds.
-    Narrowed to what actually ran, the same two calls are exclusive."""
+    overlap at message level. Narrowed to what actually ran, the same two
+    calls no longer overlap, and their rows say their timing is exact."""
     tracker = ToolWindowTracker()
     # One assistant message announcing both calls: identical message windows.
     tracker.observe("tool_use", {"id": "a", "name": "Bash"}, mono=0.0)
     tracker.observe("tool_use", {"id": "b", "name": "Bash"}, mono=0.0)
     tracker.observe("tool_result", {"tool_use_id": "a"}, mono=12.0)
     tracker.observe("tool_result", {"tool_use_id": "b"}, mono=12.0)
-    samples = _second_by_second(13)
-
-    before = attribute(samples, tracker.windows())
-    assert all(row["overlap_n"] == 2 for row in before)
-    assert all(row["cpu_usec_exclusive"] is None for row in before)
+    before = tracker.windows()
+    assert [(w.opened_mono, w.closed_mono) for w in before] == [(0.0, 12.0), (0.0, 12.0)]
 
     tracker.apply_marks(
         [
@@ -627,11 +507,10 @@ def test_exact_windows_stop_parallel_calls_sharing_when_they_did_not_overlap():
             ToolMark(11.5, "post", "b"),
         ]
     )
-    after = attribute(samples, tracker.windows())
+    first, second = tracker.windows()
 
-    assert all(row["overlap_n"] == 1 for row in after)
-    assert all(row["cpu_usec_exclusive"] is not None for row in after)
-    assert all(row["timing_source"] == "exact" for row in after)
+    assert first.closed_mono is not None and first.closed_mono <= second.opened_mono
+    assert all(row["timing_source"] == "exact" for row in tool_call_rows([first, second]))
 
 
 def test_an_unmarked_turn_reports_every_row_as_message_timed():
@@ -639,7 +518,7 @@ def test_an_unmarked_turn_reports_every_row_as_message_timed():
     tracker = ToolWindowTracker()
     tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
     tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=9.0)
-    (row,) = attribute([], tracker.windows())
+    (row,) = tool_call_rows(tracker.windows())
     assert row["timing_source"] == "message"
 
 

@@ -14,10 +14,8 @@
 # tables or an alembic_version row.
 #
 # Every run starts from empty databases. The fixtures migrate a worker's
-# database on first use, and some tests write settings into the base database
-# itself (tests/integration/storage/test_identity_namespace.py), so a reused
-# database would carry one run's leftovers into the next. On tmpfs, creating
-# them again costs well under a second.
+# database on first use, so a reused database would carry one run's leftovers
+# into the next. On tmpfs, creating them again costs well under a second.
 #
 # Two runs on the same databases (one worktree, two agents) take turns rather
 # than dropping each other's tables.

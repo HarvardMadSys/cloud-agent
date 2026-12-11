@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentSessionApi, AgentSessionListOptions } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { soleTurnConversationState } from '@/test/conversationState';
+import { setPageHidden } from '@/test/pageVisibility';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -17,9 +20,15 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('./useSessionReview', () => ({ useSessionReview: mocks.review }));
 
+// jsdom never prefetches, so the anchor shows the prefetch the link asked for.
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...props }: React.ComponentProps<'a'>) => (
-    <a href={typeof href === 'string' ? href : ''} {...props}>
+  default: ({
+    href,
+    prefetch,
+    children,
+    ...props
+  }: React.ComponentProps<'a'> & { prefetch?: boolean | null }) => (
+    <a href={typeof href === 'string' ? href : ''} data-prefetch={String(prefetch)} {...props}>
       {children}
     </a>
   ),
@@ -42,6 +51,11 @@ vi.mock('@/lib/api/agents', async (importOriginal) => ({
 import { ArchivedTasksView } from './ArchivedTasksView';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 
+// Chinese loads on demand, and these tests read it synchronously.
+beforeAll(async () => {
+  await loadDictionary('zh-CN');
+});
+
 function session(
   id: string,
   overrides: Partial<AgentSessionApi> = {},
@@ -59,6 +73,7 @@ function session(
       runtime: 'codex',
       model: 'model',
       state: 'succeeded',
+      conversation_state: soleTurnConversationState(job.state ?? 'succeeded'),
       published_pr_url: 'https://github.com/owner/alpha/pull/1',
       ...job,
     } as AgentJobApi,
@@ -80,12 +95,7 @@ function listing(options: AgentSessionListOptions = {}) {
     (item) =>
       Boolean(item.archived_at) === (options.archived ?? true) &&
       (!options.search || item.title.toLowerCase().includes(options.search.toLowerCase())) &&
-      (!options.state ||
-        (item.job.conversation_state
-          ? item.job.conversation_state === options.state
-          : options.state === 'idle'
-            ? item.job.state === 'succeeded' || item.job.state === 'cancelled'
-            : item.job.state === options.state)),
+      (!options.state || item.job.conversation_state === options.state),
   );
   const facets = new Map<string | null, number>();
   for (const item of matches) facets.set(item.job.repo, (facets.get(item.job.repo) ?? 0) + 1);
@@ -159,6 +169,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setPageHidden(false);
   vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
@@ -210,6 +221,13 @@ describe('archived session management', () => {
       expect.any(AbortSignal),
     );
     expect(mocks.setArchived).not.toHaveBeenCalled();
+  });
+
+  it('links archived history without prefetching it', async () => {
+    render(<ArchivedTasksView />);
+    const title = await screen.findByRole('link', { name: /Session one/ });
+    expect(title).toHaveAttribute('href', '/job-one');
+    expect(title).toHaveAttribute('data-prefetch', 'false');
   });
 
   it('marks an archived live session waiting for an answer beside its activity and archive date', async () => {
@@ -309,9 +327,10 @@ describe('archived session management', () => {
     ];
     render(<ArchivedTasksView />);
     await screen.findByRole('link', { name: /Session latest/ });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search archived sessions' }), {
-      target: { value: 'timeout' },
-    });
+    const search = screen.getByRole('searchbox', { name: 'Search archived sessions' });
+    // The API refuses a longer search (422) rather than truncating it.
+    expect(search).toHaveAttribute('maxlength', '200');
+    fireEvent.change(search, { target: { value: 'timeout' } });
     await waitFor(() =>
       expect(mocks.list).toHaveBeenCalledWith(
         expect.objectContaining({ search: 'timeout', limit: 1 }),
@@ -574,6 +593,17 @@ describe('archived session management', () => {
     },
   );
 
+  it('words a failed unarchive whose error came with no words of its own', async () => {
+    render(<ArchivedTasksView />);
+    await screen.findByRole('button', { name: 'Unarchive Session one' });
+    // An error body without a message: shown as its text, it showed nothing.
+    mocks.setArchived.mockRejectedValueOnce(new APIError('UNKNOWN_ERROR', '', 500));
+    fireEvent.click(screen.getByRole('button', { name: 'Unarchive Session one' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not unarchive these sessions.',
+    );
+  });
+
   it('shows a retryable list failure and retains rows when deletion fails', async () => {
     mocks.list.mockRejectedValueOnce(new Error('connection unavailable'));
     render(<ArchivedTasksView />);
@@ -642,6 +672,22 @@ describe('archived session management', () => {
       await vi.advanceTimersByTimeAsync(20_000);
     });
     expect(mocks.list).toHaveBeenCalledTimes(calls);
+  });
+
+  it('reads running sessions again only while the page is shown', async () => {
+    vi.useFakeTimers();
+    sessions = [session('running', { can_delete: false }, { state: 'running' })];
+    await act(async () => {
+      render(<ArchivedTasksView />);
+    });
+    const calls = mocks.list.mock.calls.length;
+    act(() => setPageHidden(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(mocks.list).toHaveBeenCalledTimes(calls);
+    await act(async () => setPageHidden(false));
+    expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
   });
 
   it('refreshes filtered totals when the last running session finishes', async () => {

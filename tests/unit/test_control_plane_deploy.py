@@ -10,9 +10,6 @@ properties worth pinning are different:
 - **The schema is Alembic's.** Nothing creates a table at startup, so an API
   container that can start before migrations have run is a crash loop against
   tables that do not exist.
-- **The image keeps the host package's source.** The control plane imports
-  none of it, which the import-boundary tests enforce, but the image preserves
-  its package layout, host source included (see the Dockerfile's header).
 - **Every variable it sets is one the code reads.** A compose that configures
   something nothing consumes is documentation that lies — and two such
   variables were found and removed while writing it.
@@ -33,8 +30,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
@@ -102,13 +97,12 @@ def test_the_database_comes_from_the_keys_volume_never_a_default(compose: dict) 
         assert _waits_for_keys(compose, service), service
 
 
-def test_both_listeners_read_the_account_key_and_no_gateway_setting(compose: dict) -> None:
-    """Both listeners read sessions; neither is handed anything of the removed Gateway.
-    The key has no default: the keys volume supplies it where the environment does not."""
+def test_both_listeners_read_the_account_key(compose: dict) -> None:
+    """Both listeners read sessions. The key has no default: the keys volume
+    supplies it where the environment does not."""
     for service in ("control-plane", "mcp-relay"):
         environment = compose["services"][service]["environment"]
         assert environment["AGENT_LOCAL_SESSION_SECRET"] == "${AGENT_LOCAL_SESSION_SECRET:-}"
-        assert not set(environment) & set(RETIRED_GATEWAY_VARIABLES)
 
 
 def test_the_keys_service_is_isolated_and_the_postgres_password_is_its_file(
@@ -168,22 +162,6 @@ def test_the_cookie_and_proxy_switches_default_to_the_safe_answer(
         control_plane_env["AGENT_SESSION_COOKIE_SECURE"] == "${AGENT_SESSION_COOKIE_SECURE:-true}"
     )
     assert control_plane_env["AGENT_TRUST_PROXY_HEADERS"] == "${AGENT_TRUST_PROXY_HEADERS:-false}"
-
-
-def test_the_image_ships_the_host_package() -> None:
-    """The image preserves its package layout, host source included.
-
-    Nothing in the control plane imports `cloud_agent_host` any more: runtime
-    discovery facts live in `cloud_agent_shared/runtime_catalog.py`, and the
-    import-boundary tests forbid the import. Dropping the copy changes the
-    image's layout, which is a decision for the Dockerfile's header, not a
-    side effect of another edit."""
-    dockerfile = DOCKERFILE_PATH.read_text()
-    assert re.search(
-        r"^COPY apps/backend/cloud_agent_host/ apps/backend/cloud_agent_host/",
-        dockerfile,
-        re.MULTILINE,
-    ), "the control-plane image drops cloud_agent_host/; change its layout in the header first"
 
 
 def test_the_image_ships_the_migrations_it_is_told_to_run() -> None:
@@ -296,75 +274,6 @@ def test_everything_that_opens_the_bundled_database_opens_the_one_named(named: s
     assert services["pgadmin"]["environment"]["AGENT_POSTGRES_DB"] == database
 
 
-#: Pages an operator copies database commands from. Records under docs/agents
-#: keep the commands they were written with.
-OPERATOR_DOCS = (
-    REPO_ROOT / "ENVIRONMENT.md",
-    REPO_ROOT / "README.md",
-    *sorted((REPO_ROOT / "docs" / "developer").rglob("*.md")),
-    *sorted((REPO_ROOT / "deploy").rglob("*.md")),
-)
-_DATABASE_TOOL = re.compile(r"\b(?:psql|pg_dump|pg_restore|pg_isready)\b")
-#: The name on its own: not `cloudagent-postgres-1` or `cloudagent-undrain-*.sql`.
-_LITERAL_DATABASE = re.compile(r"(?<![\w-])cloudagent(?![\w-])")
-
-
-def _documented_commands(text: str) -> list[str]:
-    """Each command in the fenced code blocks, its continuation lines joined."""
-    commands, current, fenced = [], "", False
-    for line in text.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced, current = not fenced, ""
-            continue
-        if not fenced:
-            continue
-        current += line.strip()
-        if current.endswith("\\"):
-            current = current[:-1].rstrip() + " "
-            continue
-        commands.append(current)
-        current = ""
-    return commands
-
-
-def test_documented_database_commands_open_the_one_agent_postgres_db_names() -> None:
-    """`-d cloudagent` is the deployment's database only until it moves.
-
-    After the independent-accounts cutover the old `cloudagent` database stays
-    on the bundled server as the archive, so a command naming it counts, drains
-    and dumps the archive while reporting success. The Postgres container's own
-    `POSTGRES_DB` and `POSTGRES_USER` are what `AGENT_POSTGRES_DB` and
-    `AGENT_POSTGRES_USER` set.
-    """
-    offenders = [
-        f"{path.relative_to(REPO_ROOT)}: {command}"
-        for path in OPERATOR_DOCS
-        for command in _documented_commands(path.read_text())
-        if _DATABASE_TOOL.search(command) and _LITERAL_DATABASE.search(command)
-    ]
-    assert not offenders, offenders
-
-
-def test_a_command_naming_the_database_is_found_across_its_continuation_lines() -> None:
-    text = (
-        "```bash\n"
-        'docker exec cloudagent-postgres-1 psql -U "$POSTGRES_USER" \\\n'
-        "  -d cloudagent -Atc 'SELECT 1'\n"
-        "docker exec -i cloudagent-postgres-1 psql < cloudagent-undrain-x.sql\n"
-        "```\n"
-    )
-
-    found = [
-        command
-        for command in _documented_commands(text)
-        if _DATABASE_TOOL.search(command) and _LITERAL_DATABASE.search(command)
-    ]
-
-    assert found == [
-        "docker exec cloudagent-postgres-1 psql -U \"$POSTGRES_USER\" -d cloudagent -Atc 'SELECT 1'"
-    ]
-
-
 def test_the_compose_only_sets_variables_the_code_reads(control_plane_env: dict) -> None:
     """A configured variable nothing consumes is documentation that lies.
 
@@ -418,11 +327,8 @@ def _run_control_deploy(
     tmp_path: Path,
     *,
     readiness_exit: int,
-    identity_exit: int = 0,
     control_running: bool = True,
     mcp_running: bool = True,
-    shared_live: str = "1",
-    deployment_environment: str = "production",
     dotenv: str = "",
     failed_health_match: str = "",
     deploy_protocol: bool | str = True,
@@ -469,8 +375,6 @@ def _run_control_deploy(
         '    [ "${CONTROL_RUNNING}" = "1" ] && printf "%s\\n" existing-control ; exit 0 ;;\n'
         "  *' ps --status running -q mcp-relay')\n"
         '    [ "${MCP_RUNNING}" = "1" ] && printf "%s\\n" existing-mcp ; exit 0 ;;\n'
-        "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.identity_namespace --check')\n"
-        '    exit "${IDENTITY_EXIT}" ;;\n'
         "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
         '    exit "${READINESS_EXIT}" ;;\n'
         "esac\n"
@@ -505,13 +409,10 @@ def _run_control_deploy(
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
             "SOURCE_REPO": str(source),
             "DEPLOY_ROOT": str(deploy_root),
-            "DEPLOYMENT_ENVIRONMENT": deployment_environment,
-            "AGENT_SHARED_LIVE_SANDBOX": shared_live,
             "SHARED_READY_TIMEOUT": "1",
             "HEALTH_TIMEOUT": "1",
             "DOCKER_LOG": str(docker_log),
             "READINESS_EXIT": str(readiness_exit),
-            "IDENTITY_EXIT": str(identity_exit),
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_HEALTH_MATCH": failed_health_match,
@@ -523,39 +424,6 @@ def _run_control_deploy(
     return result, docker_log.read_text() if docker_log.exists() else ""
 
 
-@pytest.mark.parametrize("running", [True, False])
-def test_a_failed_identity_check_does_not_start_or_replace_listeners(tmp_path: Path, running: bool):
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        identity_exit=18,
-        control_running=running,
-        mcp_running=running,
-    )
-    assert result.returncode == 18
-    # Refused read-only, before anything could change the database it refused.
-    assert "cloud_agent.deployment.identity_namespace --check" in docker_calls
-    assert " run --rm --no-deps migrate" not in docker_calls
-    assert "cloud_agent.deployment.deploy_readiness" not in docker_calls
-    assert " up -d --no-deps " not in docker_calls
-    assert " up -d --remove-orphans" not in docker_calls
-    assert " stop " not in docker_calls
-
-
-@pytest.mark.parametrize("variable", RETIRED_GATEWAY_VARIABLES)
-def test_a_retired_variable_in_the_env_file_stops_the_deploy_before_docker(
-    tmp_path: Path, variable: str
-) -> None:
-    """Compose would drop it without a word; the deployment must say so instead."""
-    result, docker_calls = _run_control_deploy(
-        tmp_path, readiness_exit=0, dotenv=f"{variable}=stale\n"
-    )
-    assert result.returncode != 0
-    assert variable in result.stderr
-    assert " run --rm --no-deps migrate" not in docker_calls
-    assert " up -d" not in docker_calls
-
-
 def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     tmp_path: Path,
 ) -> None:
@@ -565,7 +433,6 @@ def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     assert (
         docker_calls.index(" build")
         < docker_calls.index(" up -d --wait --wait-timeout 1 postgres")
-        < docker_calls.index("cloud_agent.deployment.identity_namespace --check")
         < docker_calls.index(" run --rm --no-deps migrate")
         < docker_calls.index("cloud_agent.deployment.deploy_readiness")
     )
@@ -772,35 +639,6 @@ def test_a_missing_api_is_bootstrapped_without_restarting_a_live_mcp_relay(
     assert " up -d --no-deps control-plane" in docker_calls
     assert " up -d --no-deps control-plane mcp-relay" not in docker_calls
     assert "bootstrap MCP relay" not in result.stdout
-
-
-def test_removed_default_off_switch_is_inert(
-    tmp_path: Path,
-) -> None:
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        shared_live="0",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
-    assert " up -d --remove-orphans" in docker_calls
-
-
-def test_manual_staging_deploy_reads_its_persistent_environment(tmp_path: Path) -> None:
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        shared_live="",
-        deployment_environment="",
-        dotenv="DEPLOYMENT_ENVIRONMENT=staging\n",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "shared-live scheduling gate" not in result.stdout
-    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
-    assert " up -d --remove-orphans" in docker_calls
 
 
 def test_every_configured_file_path_is_actually_mounted(compose: dict) -> None:

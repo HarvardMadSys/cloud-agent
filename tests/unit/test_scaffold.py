@@ -54,26 +54,29 @@ def test_no_gateway_imports() -> None:
 _GATEWAY_SECRETS = ("API_KEY_SECRET", "JWT_SECRET_KEY")
 
 
-def _executable_strings(tree: ast.AST) -> list[str]:
-    """Every string literal that is not a docstring.
+def _names_and_executable_strings(tree: ast.AST) -> tuple[set[str], list[str]]:
+    """Every name and attribute, and every string literal that is not a docstring.
 
     Docstrings are excluded because they legitimately *explain* what this
     service no longer uses, and losing that explanation would cost more than
     the guard is worth. Comments never appear in the AST at all, which is the
     right outcome for the same reason: neither can be a use.
+
+    One walk of the tree: this reads every Python file in the repository.
     """
-    docstrings = {
-        ast.get_docstring(node, clean=False)
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    return [
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value not in docstrings
-    ]
+    names: set[str] = set()
+    docstrings: set[str | None] = set()
+    strings: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            strings.append(node.value)
+        elif isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            docstrings.add(ast.get_docstring(node, clean=False))
+    return names, [text for text in strings if text not in docstrings]
 
 
 def test_no_source_file_reads_a_gateway_signing_secret() -> None:
@@ -88,10 +91,7 @@ def test_no_source_file_reads_a_gateway_signing_secret() -> None:
             if path.name == Path(__file__).name:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
-                node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-            }
-            literals = _executable_strings(tree)
+            names, literals = _names_and_executable_strings(tree)
             for secret in _GATEWAY_SECRETS:
                 if secret in names or any(secret in text for text in literals):
                     offenders.append(f"{path.relative_to(_REPO_ROOT)} -> {secret}")

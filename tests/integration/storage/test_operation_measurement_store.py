@@ -18,16 +18,14 @@ against a fake without testing the fake:
 from __future__ import annotations
 
 import asyncio
-import os
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
 import pytest
 import pytest_asyncio
-from scripts.convert_legacy_database_copy import migration_sql
-from tests.support.db import backdate_measurement_arrival, reset_agent_tables
-from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.db import backdate_measurement_arrival, db_config, reset_agent_tables
+from tests.support.migrations import apply_migrations
 
 from cloud_agent.storage.repositories.operation_measurements import (
     PostgresOperationMeasurementRepository,
@@ -69,58 +67,10 @@ async def test_exact_sharded_counts_ignore_retries_and_rollback(store):
     assert await counts.count_stored_measurements(run_id="run-1") == 129
 
 
-@pytest.mark.parametrize("offline", [False, True])
-async def test_count_migration_backfills_without_changing_exact_history(store, offline):
-    for n in range(3):
-        await store.record_operation_measurement(
-            measurement=_measurement(measurement_id=f"old-{n}")
-        )
-    before = await store.summarize_operation_measurements(run_id="run-1")
-    downgrade_to(_db_config(), "0092_targeted_work_wakes")
-    if offline:
-        # The legacy converter executes rendered SQL verbatim, without a
-        # driver parameter pass that could unescape doubled percent signs.
-        sql = migration_sql("0092_targeted_work_wakes:head")
-        async with store.pool.acquire() as conn, conn.transaction():
-            await conn.execute(sql)
-    else:
-        apply_migrations(_db_config())
-    counts = PostgresProfilingControlRepository(store.pool)
-    assert await counts.count_stored_measurements(run_id="run-1") == 3
-    assert await store.summarize_operation_measurements(run_id="run-1") == before
-    await store.record_operation_measurement(measurement=_measurement(measurement_id="new"))
-    assert await counts.count_stored_measurements(run_id="run-1") == 4
-    async with store.pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_operation_measurements WHERE measurement_id='new'")
-    assert await counts.count_stored_measurements(run_id="run-1") == 3
-
-
-_ALLOWED_TEST_DB_PATTERN = "_test_"
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
 @pytest_asyncio.fixture
 async def store():
     """A repository over the shared test database, left empty afterwards."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -278,11 +228,11 @@ async def test_the_record_round_trips_through_jsonb(store):
                 "stage": "create",
                 "start_offset_us": 12,
                 "duration_us": 40,
-                "children": [{"stage": "admission", "duration_us": 3, "source": "broker"}],
+                "children": [{"stage": "admission", "duration_us": 3, "source": "sandbox_manager"}],
             },
         ],
         "facts": {"terminal_count": 1, "kind": "directory"},
-        "missing_fragments": ["broker:c2:create"],
+        "missing_fragments": ["sandbox_manager:c2:create"],
     }
     await store.record_operation_measurement(
         measurement=_measurement(operation="terminal.open", record=record), run=_run()

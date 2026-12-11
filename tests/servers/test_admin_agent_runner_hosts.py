@@ -79,7 +79,6 @@ class FakeHostStore(AllCapabilities):
         seen = datetime.now(UTC) - timedelta(minutes=seen_minutes_ago)
         self.rows[host] = {
             "host": host,
-            "last_worker_id": f"w-{host}",
             "first_seen_at": seen,
             "last_seen_at": seen,
             "drain_fence_epoch": uuid4(),

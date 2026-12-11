@@ -30,8 +30,8 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
-#: How many event streams one account may hold open on one process at once.
-ENV_MAX_STREAMS_PER_USER = "AGENT_MAX_STREAMS_PER_USER"
+#: How many event streams one account may hold open on one process at once,
+#: unless ``streams.max_per_user`` says otherwise.
 DEFAULT_MAX_STREAMS_PER_USER = 24
 
 #: Long enough for one of the account's streams to have closed, short enough
@@ -43,7 +43,7 @@ def max_streams_per_user() -> int:
     """Return the saved ceiling (``streams.max_per_user``), read on every acquire.
 
     Before a process adopts its first settings snapshot the registry reads the
-    environment; a value it cannot use there is the default, as it always was.
+    environment; a value it cannot use there is the default.
     """
     from cloud_agent.settings import integer_setting
 
@@ -95,10 +95,6 @@ class StreamSlots:
     def __init__(self) -> None:
         """Start with nothing open."""
         self._open: dict[str, int] = {}
-
-    def open_for(self, user_id: str) -> int:
-        """Return how many streams ``user_id`` holds open here."""
-        return self._open.get(user_id, 0)
 
     def acquire(self, user_id: str) -> StreamSlot:
         """Count one more open stream for ``user_id``, or refuse it.

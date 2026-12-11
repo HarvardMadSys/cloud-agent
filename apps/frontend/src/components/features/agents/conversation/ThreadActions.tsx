@@ -13,6 +13,7 @@ import {
   unpinAgentJob,
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { saveFile } from '@/lib/saveFile';
 import { toSessionLog } from '../trajectory/trajectory';
 import type { AgentJob } from '../types';
@@ -47,7 +48,7 @@ export function ThreadActions({
   const [pinned, setPinned] = useState(Boolean(job.pinnedAt));
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const mutation = useRef(false);
   const download = useRef<AbortController | null>(null);
 
@@ -59,7 +60,7 @@ export function ThreadActions({
   useEffect(
     () =>
       onAgentSessionsChanged((change) => {
-        if (!change.threadIds.includes(job.threadId ?? job.id)) return;
+        if (!change.threadIds.includes(job.threadId)) return;
         if (change.pinnedAt !== undefined) setPinned(Boolean(change.pinnedAt));
       }),
     [job.threadId, job.id],
@@ -114,7 +115,7 @@ export function ThreadActions({
       onRename(result.title);
       close();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('taskActions.renameFailed'));
+      setError(failure(cause, 'taskActions.renameFailed'));
     } finally {
       mutation.current = false;
       setBusy(false);
@@ -131,7 +132,7 @@ export function ThreadActions({
       setPinned(result.pinned);
       close();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('taskActions.pinFailed'));
+      setError(failure(cause, 'taskActions.pinFailed'));
     } finally {
       mutation.current = false;
       setBusy(false);
@@ -153,16 +154,16 @@ export function ThreadActions({
       const events = await listAllAgentThreadEvents(job.id, { signal: controller.signal });
       saveFile(
         new Blob([toSessionLog(events)], { type: 'application/x-ndjson' }),
-        `session-log-${job.threadId ?? job.id}.ndjson`,
+        `session-log-${job.threadId}.ndjson`,
       );
       // Dismissed while the log was read: focus stays where the owner moved it.
       if (openRef.current) close();
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const reason = cause instanceof Error ? cause.message : t('taskActions.downloadLogFailed');
+      const reason = failure(cause, 'taskActions.downloadLogFailed');
       // The menu shows the reason while it is open; once dismissed, it would not.
       if (openRef.current) setError(reason);
-      else toast.error(reason);
+      else toast.error(say(t, reason));
     } finally {
       download.current = null;
       if (!controller.signal.aborted) setDownloading(false);
@@ -264,7 +265,7 @@ export function ThreadActions({
           </button>
           {error && (
             <p role="alert" className="px-3 py-2 text-xs text-status-error">
-              {error}
+              {say(t, error)}
             </p>
           )}
         </div>
@@ -324,7 +325,7 @@ export function ThreadActions({
               />
               {error && (
                 <p role="alert" className="mt-3 text-sm text-status-error">
-                  {error}
+                  {say(t, error)}
                 </p>
               )}
               <div className="mt-5 flex justify-end gap-2">

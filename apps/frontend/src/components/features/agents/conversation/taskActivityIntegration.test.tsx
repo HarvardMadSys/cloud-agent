@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { RUNNING_JOB } from '@/test/agentJobs';
 import { ActivityWindow } from './ActivityWindow';
 import { buildActivityOverview } from './activityOverview';
 import { toDisplayJob } from '../adapt/jobAdapter';
@@ -17,20 +18,12 @@ import { buildTrajectorySteps } from '../trajectory/trajectorySteps';
 afterEach(cleanup);
 
 const job = {
+  ...RUNNING_JOB,
   id: 'job',
   repo: 'owner/repo',
   task_prompt: 'Fix the tests',
-  runtime: 'claude-code',
   model: 'model',
   base_sha: 'abc',
-  state: 'running',
-  cancel_requested: false,
-  current_attempt_id: 1,
-  published_pr_url: null,
-  detail: null,
-  metadata: null,
-  created_at: null,
-  updated_at: null,
 } satisfies AgentJobApi;
 
 function event(
@@ -398,7 +391,7 @@ describe('task and delegation activity in the conversation', () => {
       expect(within(cards).queryByRole('note')).not.toBeInTheDocument();
     });
 
-    it('says when an earlier host stored only the start of a task’s answer', () => {
+    it('says when only the start of a task’s answer was stored', () => {
       const clipped = `<task id="ses_child" state="completed">\n<task_result>\n${'finding '.repeat(600)}`;
       const cards = renderCards(task(clipped.slice(0, 4000)));
       expect(within(cards).getByRole('note')).toHaveTextContent(
@@ -461,7 +454,13 @@ describe('task and delegation activity in the conversation', () => {
     const rows = toDisplayJob(job, { events }).events;
     render(<EventRow event={rows[0]} />);
     expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-    expect(screen.getByText('review__task: Review the change')).toBeInTheDocument();
+    const chip = screen.getByRole('listitem');
+    expect(chip).toHaveAttribute('title', 'review__task: Review the change · Result received');
+    expect(within(chip).getByText('review__task')).toBeInTheDocument();
+    expect(within(chip).getByText('Review the change')).toBeInTheDocument();
+    // Drawn as a call to its server, not as one that starts a subagent.
+    expect(chip.querySelector('[data-tool-kind]')).toHaveAttribute('data-tool-kind', 'mcp');
+    expect(within(chip).getByText('session ·')).toBeInTheDocument();
     expect(buildActivityOverview(rows).subagents).toEqual([]);
     cleanup();
 

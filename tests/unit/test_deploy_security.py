@@ -19,8 +19,6 @@ from scripts.ci_image_matrix import image_matrix
 
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO / "deploy/host/docker-compose.sandbox.yml"
-SANDBOX_DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
-CODEX_REQUIREMENTS = REPO / "deploy/sandbox/codex-requirements.toml"
 WORKFLOW_DIR = REPO / ".github/workflows"
 
 
@@ -41,31 +39,71 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_ci_runner_routing_keeps_local_pools_and_isolates_every_pull_request() -> None:
-    """Trusted events stay local; every PR, fork or branch, selects a hosted runner."""
+def test_ci_runner_routing_isolates_every_pull_request() -> None:
+    """Every PR, fork or branch, selects a hosted runner; trusted events may use the local pools."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
+    hosted = ["ubuntu-24.04"]
+    # Where a trusted event goes: a fixed pool, or the one `changes` picked.
     special_runners = {
         "artifacts": "matrix.artifact.runner",
         "mcp": "matrix.artifact.runner",
-        "compose": ["self-hosted", "Linux", "ARM64", "image-verify-arm64"],
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": "needs.changes.outputs.arm64",
     }
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
-        expected = special_runners.get(name, ["self-hosted", "Linux", "ci-general"])
-        if name == "kata":
+        expected = special_runners.get(name, "needs.changes.outputs.general")
+        if isinstance(expected, list):
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
         routing = job["runs-on"]
         assert "github.event_name == 'pull_request'" in routing, name
         assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
         assert "ubuntu-24.04" in routing, name
-        if isinstance(expected, list):
-            assert json.dumps(expected, separators=(",", ":")) in routing, name
-        else:
-            assert expected in routing, f"{name} left its pool"
+        assert expected in routing, f"{name} left its pool"
+
+
+def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
+    """A PR's `changes` job runs PR code and has no secrets: it must not pick pools."""
+    workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
+    (step,) = [
+        step
+        for step in workflow["jobs"]["changes"]["steps"]
+        if step.get("uses") == "./.github/actions/runner-pools"
+    ]
+    assert step["if"] == "github.event_name != 'pull_request'"
+    assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
+
+
+def test_publication_never_asks_for_or_names_a_self_hosted_pool() -> None:
+    """Its jobs hold publishing credentials; the pools' machines are shared and persist.
+
+    Without the pool choice, how many self-hosted runners are online cannot
+    move a publish job, and no label of theirs appears anywhere in the file.
+    `test_ci_workflow_policy.py` evaluates where each job and cell then runs.
+    """
+    workflow = yaml.safe_load((WORKFLOW_DIR / "publish.yml").read_text())
+    # Comments, the workflow's and its scripts', may say why; the jobs may not
+    # use any of these.
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "run" in step:
+                lines = str(step["run"]).splitlines()
+                step["run"] = [line for line in lines if not line.lstrip().startswith("#")]
+    document = json.dumps(workflow)
+    for marker in (
+        "runner-pools",
+        "RUNNER_POOLS_TOKEN",
+        "self-hosted",
+        "chameleon",
+        "image-verify",
+    ):
+        assert marker not in document, marker
 
 
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
@@ -84,17 +122,17 @@ def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -
 def test_ci_images_build_on_their_deployment_architecture() -> None:
     """Matrix indirection must preserve both self-hosting and native builds.
 
-    One cell per artifact, and the console appears twice because a mount prefix
-    is resolved while its bundle is compiled — both variants are images, and
-    until this matrix covered them neither was built in CI at all.
+    One cell per artifact, the console included: until this matrix covered it,
+    the console image was not built in CI at all.
     """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     matrix = workflow["jobs"]["artifacts"]["strategy"]["matrix"]
     assert set(matrix) == {"artifact"}
     assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
     cells = image_matrix("all")
-    x64 = ["self-hosted", "Linux", "X64", "image-verify-x64"]
-    arm64 = ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]
+    x64 = ["self-hosted", "Linux", "X64", "chameleon"]
+    # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
+    arm64 = ["ubuntu-24.04-arm"]
     expected = {
         "control": ("deploy/control-plane/Dockerfile", arm64),
         "web-root": ("deploy/control-plane/Dockerfile.web", arm64),
@@ -240,6 +278,30 @@ def test_every_docker_socket_holder_is_known_and_read_only(compose: dict) -> Non
     assert set(holders) == {"runner", "sandbox-manager"}, sorted(holders)
     for name, mounts in holders.items():
         assert all(m.endswith(":ro") for m in mounts), f"{name}: {mounts}"
+
+
+def test_the_host_credential_is_held_by_the_runner_and_read_by_the_archive_relay(
+    compose: dict,
+) -> None:
+    """The credential under the state root is the host's identity to the control plane.
+
+    The runner enrolled for it and keeps it. The archive relay reads it, and
+    cannot change it, to have the sandbox manager's archive requests signed:
+    it answers only the sandbox manager, on the stack's own network. No other
+    service mounts the directory; the sandbox manager gets the archive and
+    receipt children, never the parent the credential sits in.
+    """
+    root = "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}"
+    holders = {
+        name: mounts
+        for name, svc in compose["services"].items()
+        if (mounts := [m for m in _mounts(svc) if m.startswith(f"{root}:")])
+    }
+    assert holders == {"runner": [f"{root}:{root}"], "archive-relay": [f"{root}:{root}:ro"]}
+    relay = compose["services"]["archive-relay"]
+    assert relay["environment"]["AGENT_HOST_CREDENTIAL_FILE"] == f"{root}/credential"
+    assert relay["networks"] == ["internal"]
+    assert "ports" not in relay
 
 
 def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:

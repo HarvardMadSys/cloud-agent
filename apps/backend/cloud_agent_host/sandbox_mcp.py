@@ -16,8 +16,17 @@ member's MCP credential, which the CLI sends to the gateway as it does to the
 relay (cloud_agent_shared.sandbox_mcp).
 
 An admission that fails leaves the member without its sandbox servers, not
-without its chat: the CLI is still told of the ``sandbox`` server, finds it
-refusing, and reports that server as failed, and the host logs why.
+without its chat: the host logs why, and that launch's CLI is not told of the
+``sandbox`` server at all. Told of it anyway, the CLI would send its MCP
+credential to whatever held the gateway's fixed address, and a sibling
+member's process could have taken it before the gateway did; the gateway's
+own start refuses an address another user holds for the same reason.
+
+The gateway still starts at the first launch that names sandbox servers, not
+with the container. A gateway that exits later frees the address all the
+same, so its start has to check the address either way; and one started with
+every container would hold memory within the limit of each sandbox, those
+that run no sandbox server included.
 
 A launch that names no sandbox servers removes the slot's admission, so a
 server the user turned off is not reachable by any CLI in the slot, even with
@@ -51,11 +60,10 @@ logger = logging.getLogger(__name__)
 GATEWAY = "/usr/local/bin/cloud-agent-mcp"
 #: Each step writes a file or, at most, starts a listener.
 STEP_TIMEOUT_S = 30
-_NO_GATEWAY = frozenset({126, 127})
 ROOT_UID = 0
 
-#: (container, slot) pairs this host saw left with no admission, by its own
-#: revoke or by finding no gateway. Anything else is revoked before trusted.
+#: (container, slot) pairs this host saw left with no admission by its own
+#: revoke. Anything else is revoked before trusted.
 _known_clean: set[tuple[str, int]] = set()
 _known_clean_lock = threading.Lock()
 
@@ -101,7 +109,6 @@ class _StepFailed(Exception):
         super().__init__(
             f"{step} failed" + (f" (status {status})" if status else "") + f": {detail}"
         )
-        self.status = status
 
 
 def _step(
@@ -181,15 +188,6 @@ def admit_sandbox_mcp(
         secrets = runner_secrets(servers, environment or {})
         _step(manager, spec, "server runner", ["runner", "start", str(slot_id)], uid, secrets)
     except _StepFailed as exc:
-        if exc.status in _NO_GATEWAY:
-            # An image older than the gateway: nothing there to admit or revoke.
-            with _known_clean_lock:
-                _known_clean.add(key)
-            if servers:
-                logger.warning(
-                    "sandbox MCP servers for %s: its image has no MCP gateway", spec.container_name
-                )
-            return False
         logger.warning("sandbox MCP for %s slot %s: %s", spec.container_name, slot_id, exc)
         return False
     return True

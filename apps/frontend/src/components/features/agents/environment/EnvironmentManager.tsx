@@ -21,8 +21,16 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
+import { failure, say, type Message } from '@/lib/i18n/translate';
 import { EnvironmentDialog, OwnerSelect } from './EnvironmentDialog';
-import { ACTIVE_STATES, Badge, SnapshotBadge, TeamBadge, TestBadge } from './EnvironmentStatus';
+import {
+  ACTIVE_STATES,
+  Badge,
+  SnapshotBadge,
+  TeamBadge,
+  TestBadge,
+  variableCount,
+} from './EnvironmentStatus';
 
 export function emptyEnvironment(repo: string | null): EnvironmentConfig {
   return {
@@ -118,7 +126,7 @@ function RowMenu({
 }
 
 /** The teams whose environments you may add and change: those you own or administer. */
-export async function editableTeams(): Promise<EnvironmentTeam[]> {
+async function editableTeams(): Promise<EnvironmentTeam[]> {
   const teams = await listTeams();
   return teams
     .filter((team) => team.role === 'owner' || team.role === 'admin')
@@ -138,7 +146,8 @@ export function EnvironmentManager() {
   const [globals, setGlobals] = useState(emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
-  const [error, setError] = useState('');
+  // Said as it is shown: the effect that sets it needs no `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [copying, setCopying] = useState<EnvironmentConfig | null>(null);
   const [copyName, setCopyName] = useState('');
@@ -175,13 +184,13 @@ export function EnvironmentManager() {
   );
   useEffect(() => {
     if (!building) return;
-    const timer = setInterval(() => void load().catch(() => {}), 10_000);
+    const timer = setInterval(() => document.hidden || void load().catch(() => {}), 10_000);
     return () => clearInterval(timer);
   }, [building, load]);
   useEffect(() => {
     let active = true;
     void load().catch((e) => {
-      if (active) setError(e instanceof Error ? e.message : String(e));
+      if (active) setError(failure(e, 'common.failed'));
     });
     void getAgentConfig()
       .then((config) => {
@@ -200,12 +209,12 @@ export function EnvironmentManager() {
   }, [load]);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     try {
       await action();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(failure(e, 'common.failed'));
     } finally {
       setBusy(false);
     }
@@ -242,8 +251,7 @@ export function EnvironmentManager() {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{t('environment.globalVariables')}</p>
           <p className="text-xs text-muted">
-            {t('environment.variableCount', { count: globals.variables.length })} ·{' '}
-            {t('environment.globalScope')}
+            {variableCount(t, globals.variables.length)} · {t('environment.globalScope')}
           </p>
         </div>
         <button
@@ -313,7 +321,7 @@ export function EnvironmentManager() {
                         ) : null}
                       </span>
                       <span className="mt-0.5 block text-xs text-muted">
-                        {t('environment.variableCount', { count: item.variables.length })} ·{' '}
+                        {variableCount(t, item.variables.length)} ·{' '}
                         {t('environment.versionLabel', { revision: item.revision })}
                       </span>
                     </button>
@@ -491,7 +499,7 @@ export function EnvironmentManager() {
       ))}
       {error ? (
         <p role="alert" className="mt-3 text-sm text-status-error">
-          {error}
+          {say(t, error)}
         </p>
       ) : null}
       {editing ? (

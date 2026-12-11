@@ -21,7 +21,7 @@ import { compactCount, relativeTime } from '@/components/features/settings/usage
 import { DashCard, shareText } from './DashCard';
 import { labelOf, swatchOf } from './palette';
 
-export interface Coverage {
+interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];
   estimate: number;
   /** Hatched width, % of the track: what no record explains. */

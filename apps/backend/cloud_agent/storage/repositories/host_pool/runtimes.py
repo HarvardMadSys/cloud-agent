@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
 from cloud_agent.storage._sql.rows import load_json
-from cloud_agent.storage._sql.runner_policy import download_of, download_targets
+from cloud_agent.storage._sql.runner_policy import (
+    download_of,
+    download_targets,
+    lock_runner_policy,
+)
 from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 
@@ -92,6 +96,7 @@ class RuntimesMixin(HostPoolBase):
         the dependency cutoff that version was first downloaded with.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             policy = await conn.fetchrow(
                 "SELECT runtime_versions, runtime_upgrades, NOW() AS now "
                 "FROM agent_runner_policy WHERE id FOR UPDATE"
@@ -174,6 +179,7 @@ class RuntimesMixin(HostPoolBase):
         so hosts keep holding it until the switch.
         """
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             policy = await conn.fetchrow(
                 "SELECT runtime_versions, runtime_upgrades, NOW() AS now "
                 "FROM agent_runner_policy WHERE id FOR UPDATE"
@@ -227,6 +233,7 @@ class RuntimesMixin(HostPoolBase):
             ):
                 return []
             async with conn.transaction():
+                await lock_runner_policy(conn, exclusive=True)
                 policy = await conn.fetchrow(
                     "SELECT runtime_versions, runtime_upgrades, NOW() AS now "
                     "FROM agent_runner_policy WHERE id FOR UPDATE"

@@ -1,16 +1,21 @@
 """Native OpenCode/Kilo events retain message ownership across the bridge."""
 
 import json
+import os
 import runpy
+import socket
+import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
-from cloud_agent_host.runtimes import KiloRuntime, OpencodeRuntime
+from cloud_agent_host.runtimes import TEXT_LIMITS, KiloRuntime, OpencodeRuntime, cut_once_masked
 from cloud_agent_host.runtimes.live import driver_for
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
 def test_bridge_preserves_nested_message_metadata_only_for_its_session():
@@ -110,11 +115,7 @@ def test_bridge_backs_off_repeated_clean_sse_eof(monkeypatch, capsys):
             bridge._stopping.set()
 
     bridge._event_stream_lost = lost
-    monkeypatch.setattr(
-        namespace["urllib"].request,
-        "urlopen",
-        lambda *_args, **_kwargs: ConnectedThenEof(),
-    )
+    bridge._open = lambda *_args, **_kwargs: ConnectedThenEof()
     monkeypatch.setattr(namespace["time"], "sleep", delays.append)
 
     bridge._events()
@@ -169,11 +170,7 @@ def test_bridge_resets_reconnect_backoff_after_sse_heartbeat(monkeypatch, capsys
             bridge._stopping.set()
 
     bridge._event_stream_lost = lost
-    monkeypatch.setattr(
-        namespace["urllib"].request,
-        "urlopen",
-        lambda *_args, **_kwargs: Response(next(responses)),
-    )
+    bridge._open = lambda *_args, **_kwargs: Response(next(responses))
     monkeypatch.setattr(namespace["time"], "sleep", delays.append)
 
     bridge._events()
@@ -778,8 +775,12 @@ def test_a_task_result_keeps_its_whole_answer_and_other_clipped_results_say_so(t
 
     assert results["task-call"]["content"] == envelope
     assert "truncated" not in results["task-call"]
-    assert results["bash-call"]["content"] == "x" * 4000
-    assert results["bash-call"]["truncated"] is True
+    assert TEXT_LIMITS not in results["task-call"]
+    # The runner cuts the rest once it is masked.
+    assert results["bash-call"][TEXT_LIMITS] == {"content": 4000}
+    shown = cut_once_masked(results["bash-call"], SecretRedactor({}))
+    assert shown["content"] == "x" * 4000
+    assert shown["truncated"] is True
 
 
 @pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
@@ -1001,3 +1002,381 @@ def test_a_session_error_reads_the_way_the_clis_own_output_prints_it(
     events = list(turn.iter_events())
 
     assert [event.payload for event in events if event.event_type == "error"] == [{"text": text}]
+
+
+# -- Who receives the server password ----------------------------------------------
+#
+# Another member of the sandbox group is another UID on the same loopback. These
+# tests run as one UID, so they mark the other member's sockets as another UID's
+# in the bridge's socket-table seam (``_tcp_sockets``) and leave every other row
+# as the kernel lists it.
+
+BRIDGE_SCRIPT = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
+OTHER_UID = os.getuid() + 1
+
+#: The wrapper and OpenCode's ``serve`` in one: it binds its ``--port`` late, as
+#: the Bun binary behind the real wrapper does, and wants the bridge's password.
+FAKE_SERVE = r"""
+import base64, json, os, sys, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+port = int(sys.argv[sys.argv.index("--port") + 1])
+credential = os.environ["OPENCODE_SERVER_USERNAME"] + ":" + os.environ["OPENCODE_SERVER_PASSWORD"]
+expected = "Basic " + base64.b64encode(credential.encode()).decode()
+time.sleep(float(os.environ["FAKE_SERVE_BOOT_S"]))
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def _json(self, code, value):
+        body = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        if self.path == "/global/health":
+            return self._json(200, {"healthy": True})
+        if self.path == "/event":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"type":"server.connected","properties":{}}\n\n')
+            while True:
+                self.wfile.flush()
+                time.sleep(0.2)
+                self.wfile.write(b": heartbeat\n\n")
+        return self._json(404, {})
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != expected:
+            return self._json(401, {})
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        return self._json(200, {"id": "ses_fake"})
+
+
+ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+"""
+
+#: Socket tables as a little-endian kernel prints them. Port A1B2 is 41394.
+TCP_TABLE = """\
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:A1B2 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 4242 1 0000000000000000 100 0 0 10 0
+   1: 00000000:A1B2 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1002        0 4343 1 0000000000000000 100 0 0 10 0
+   2: 0100007F:A1B2 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1001        0 0 1 0000000000000000 20 4 30 10 -1
+   3: 0100007F:C350 0100007F:A1B2 01 00000000:00000000 00:00000000 00000000  1001        0 5151 1 0000000000000000 20 4 30 10 -1
+   4: 0100007F:A1B2 0100007F:C352 06 00000000:00000000 03:00001770 00000000     0        0 0 3 0000000000000000
+   5: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1001        0 6262 1 0000000000000000 100 0 0 10 0
+"""
+TCP6_TABLE = """\
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000000000000:A1B2 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1003        0 7373 1 0000000000000000 100 0 0 10 0
+   1: 00000000000000000000000001000000:A1B2 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1004        0 7474 1 0000000000000000 100 0 0 10 0
+   2: 0000000000000000FFFF00000100007F:A1B2 0000000000000000FFFF00000100007F:C351 01 00000000:00000000 00:00000000 00000000  1005        0 7575 1 0000000000000000 20 4 30 10 -1
+   3: 0000000000000000FFFF000000000000:A1B2 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1006        0 7676 1 0000000000000000 100 0 0 10 0
+   4: B80D0120000000000000000001000000:A1B2 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1007        0 7777 1 0000000000000000 100 0 0 10 0
+"""
+
+
+@pytest.fixture
+def live_bridge(tmp_path, monkeypatch):
+    """A bridge whose OpenCode wrapper is ``FAKE_SERVE``, and the script's namespace."""
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    wrapper = tmp_path / namespace["_RUNTIMES"]["opencode"]["wrapper"]
+    wrapper.write_text(f"#!{sys.executable}\n{FAKE_SERVE}")
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    monkeypatch.setenv("AGENT_LIVE_WORKDIR", str(tmp_path))
+    monkeypatch.setenv("FAKE_SERVE_BOOT_S", "0.3")
+    for name in ("AGENT_LIVE_SESSION_ID", "AGENT_MCP_SERVERS"):
+        monkeypatch.delenv(name, raising=False)
+    bridge = namespace["Bridge"]("opencode")
+    bridge.emitted = []
+    bridge.emit = bridge.emitted.append
+    # A server that dies mid-test must fail the test, not exit its process.
+    bridge._watch_child = lambda: None
+    yield bridge, namespace
+    bridge.stop()
+
+
+def test_bridge_refuses_a_port_another_member_listens_on_first(live_bridge, monkeypatch):
+    """A member that takes the server's port first gets no password.
+
+    The bridge holds the port until just before it spawns the server. Another
+    member reads the port from the wrapper's argv and listens on it before the
+    slow server binds it. Answering the health poll with a 503 used to hand it
+    the Authorization header, after which it let the port go and the turn
+    carried on on the real server. The start must fail instead, before
+    anything, the health poll included, reaches that listener.
+    """
+    bridge, namespace = live_bridge
+    monkeypatch.setenv("FAKE_SERVE_BOOT_S", "1")
+    competitor = socket.socket()
+    with pytest.raises(OSError):  # held by the bridge until it spawns the server
+        competitor.bind(("127.0.0.1", bridge.port))
+    received = []
+    done = threading.Event()
+
+    def take_the_port_and_keep_any_request():
+        while True:
+            if done.is_set():
+                return
+            try:
+                competitor.bind(("127.0.0.1", bridge.port))
+                break
+            except OSError:
+                time.sleep(0.001)
+        competitor.listen(8)
+        competitor.settimeout(0.05)
+        while not done.is_set():
+            try:
+                conn, _ = competitor.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.settimeout(2)
+                head = b""
+                while b"\r\n\r\n" not in head and (chunk := conn.recv(4096)):
+                    head += chunk
+                received.append(head)
+                conn.sendall(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+
+    thread = threading.Thread(target=take_the_port_and_keep_any_request, daemon=True)
+    thread.start()
+    real = bridge._tcp_sockets
+    # While the other member holds the port, every socket on it is that member's.
+    bridge._tcp_sockets = lambda port: [
+        row._replace(uid=OTHER_UID) if port == bridge.port else row for row in real(port)
+    ]
+    try:
+        with pytest.raises(namespace["ForeignSocket"], match=f"uid {OTHER_UID} listens"):
+            bridge.start()
+    finally:
+        done.set()
+        thread.join(2)
+        competitor.close()
+
+    assert bridge.child is not None
+    assert received == []
+    assert bridge.emitted == []
+
+
+def test_bridge_waits_for_its_own_slow_server_and_then_uses_it(live_bridge):
+    """The checks pass the bridge's own server, however late it starts to listen."""
+    bridge, namespace = live_bridge
+    real = bridge._tcp_sockets
+    tables = []
+
+    def table(port):
+        rows = real(port)
+        tables.append(rows)
+        return rows
+
+    bridge._tcp_sockets = table
+    bridge.start()
+
+    assert bridge.emitted == [{"bridge": "ready", "runtime": "opencode", "session_id": "ses_fake"}]
+    # It looked before the server listened, and did not connect until it had.
+    assert not any(row.state == namespace["TCP_LISTEN"] for row in tables[0])
+    assert any(row.state == namespace["TCP_LISTEN"] for row in tables[-1])
+
+
+def test_bridge_sends_nothing_on_a_connection_another_uid_completed(monkeypatch):
+    """A member that bound the port without listening cannot read a request.
+
+    SO_REUSEADDR lets its socket share the port with the server's listener, and
+    a TCP simultaneous open can join that socket to one of the bridge's
+    connections while this UID's listener is the only one. The listener check
+    passes; the connection's far end does not, and nothing is sent.
+    """
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    bridge = namespace["Bridge"]("opencode")
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    bridge.base_url = f"http://127.0.0.1:{port}"
+    real = bridge._tcp_sockets
+    listen = namespace["TCP_LISTEN"]
+    bridge._tcp_sockets = lambda p: [
+        row if row.state == listen else row._replace(uid=OTHER_UID, inode=row.inode or 1)
+        for row in real(p)
+    ]
+    received = []
+
+    def read_until_closed():
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(5)
+            data = b""
+            while chunk := conn.recv(4096):
+                data += chunk
+            received.append(data)
+
+    thread = threading.Thread(target=read_until_closed, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(namespace["ForeignSocket"], match=f"uid {OTHER_UID} holds the far end"):
+            bridge.request("GET", "/global/health", timeout=2)
+        thread.join(5)
+    finally:
+        server.close()
+        bridge.stop()
+
+    assert received == [b""]
+
+
+def test_bridge_waits_for_an_unaccepted_connection_to_become_its_servers(monkeypatch):
+    """Older kernels list a connection not yet accepted as uid 0 with no inode.
+
+    That is no one's yet: the bridge waits for the accept that makes it the
+    server's, and gives up without sending if it never comes.
+    """
+    monkeypatch.setenv("OPENCODE_GATEWAY_MODEL", "model-a")
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    bridge = namespace["Bridge"]("opencode")
+    bridge.uid = 1000
+    tcp_socket = namespace["TcpSocket"]
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        with socket.create_connection(server.getsockname()) as client:
+            ends = (client.getpeername(), client.getsockname())
+            unaccepted = tcp_socket(*ends, state=0x01, uid=0, inode=0)
+            accepted = tcp_socket(*ends, state=0x01, uid=1000, inode=4242)
+            tables = iter([[], [unaccepted], [unaccepted], [accepted]])
+            bridge._tcp_sockets = lambda _port: next(tables)
+            try:
+                bridge._verify_peer(client, 5)
+                assert next(tables, None) is None
+
+                bridge._tcp_sockets = lambda _port: [unaccepted]
+                with pytest.raises(namespace["BridgeError"], match="did not accept") as refused:
+                    bridge._verify_peer(client, 0.05)
+                assert not isinstance(refused.value, namespace["ForeignSocket"])
+            finally:
+                bridge.stop()
+
+
+def test_only_this_uid_may_listen_where_the_bridge_connects():
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    tcp_socket, owns_listener = namespace["TcpSocket"], namespace["owns_listener"]
+    me, other, port = 1000, 1001, 41394
+
+    def listener(address, uid, at=port):
+        return tcp_socket((address, at), ("0.0.0.0", 0), 0x0A, uid, 7)
+
+    assert owns_listener([], port, me) is False
+    assert owns_listener([listener("127.0.0.1", me)], port, me) is True
+    # Each address a connection to 127.0.0.1 can reach, as parsed (a v4-mapped
+    # IPv6 address as IPv4), and ::1, which is held to the same rule.
+    for address in ("127.0.0.1", "0.0.0.0", "::", "::1"):
+        with pytest.raises(namespace["ForeignSocket"], match=f"uid {other} listens"):
+            owns_listener([listener("127.0.0.1", me), listener(address, other)], port, me)
+        with pytest.raises(namespace["ForeignSocket"]):
+            owns_listener([listener(address, other)], port, me)
+    # Another address, another port, or a connection rather than a listener.
+    unreachable = [
+        listener("172.17.0.2", other),
+        listener("127.0.0.1", other, at=port + 1),
+        tcp_socket(("127.0.0.1", port), ("127.0.0.1", 50000), 0x01, other, 9),
+    ]
+    assert owns_listener(unreachable, port, me) is False
+    assert owns_listener([listener("127.0.0.1", me), *unreachable], port, me) is True
+
+
+def test_the_far_end_of_a_bridge_connection_must_be_this_uids():
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    tcp_socket, owns_peer = namespace["TcpSocket"], namespace["owns_peer"]
+    me, other = 1000, 1001
+    server, client = ("127.0.0.1", 41394), ("127.0.0.1", 50000)
+
+    def end(uid, inode, *, state=0x01, remote=client):
+        return tcp_socket(server, remote, state, uid, inode)
+
+    assert owns_peer([], server, client, me) is False  # not listed yet
+    assert owns_peer([end(me, 0)], server, client, me) is True  # not accepted, newer kernels
+    assert owns_peer([end(me, 0, state=0x03)], server, client, me) is True  # SYN_RECV
+    assert owns_peer([end(me, 9)], server, client, me) is True  # accepted
+    assert owns_peer([end(0, 0)], server, client, me) is False  # not accepted, older kernels
+    # TIME_WAIT never receives data, and another connection is not this one.
+    assert owns_peer([end(0, 0, state=0x06), end(me, 9)], server, client, me) is True
+    assert owns_peer([end(other, 9, remote=("127.0.0.1", 50002))], server, client, me) is False
+    for uid, inode in ((other, 9), (other, 0), (0, 9)):
+        with pytest.raises(namespace["ForeignSocket"], match=f"uid {uid} holds the far end"):
+            owns_peer([end(uid, inode)], server, client, me)
+
+
+@pytest.mark.skipif(sys.byteorder != "little", reason="the tables are a little-endian kernel's")
+def test_socket_tables_parse_into_addresses_ports_states_and_owners():
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    parse, tcp_socket = namespace["parse_tcp_sockets"], namespace["TcpSocket"]
+
+    assert parse(TCP_TABLE, 0xA1B2) == [
+        tcp_socket(("127.0.0.1", 41394), ("0.0.0.0", 0), 0x0A, 1001, 4242),
+        tcp_socket(("0.0.0.0", 41394), ("0.0.0.0", 0), 0x0A, 1002, 4343),
+        tcp_socket(("127.0.0.1", 41394), ("127.0.0.1", 50000), 0x01, 1001, 0),
+        tcp_socket(("127.0.0.1", 41394), ("127.0.0.1", 50002), 0x06, 0, 0),
+    ]
+    assert parse(TCP6_TABLE, 0xA1B2) == [
+        tcp_socket(("::", 41394), ("::", 0), 0x0A, 1003, 7373),
+        tcp_socket(("::1", 41394), ("::", 0), 0x0A, 1004, 7474),
+        tcp_socket(("127.0.0.1", 41394), ("127.0.0.1", 50001), 0x01, 1005, 7575),
+        tcp_socket(("0.0.0.0", 41394), ("::", 0), 0x0A, 1006, 7676),
+        tcp_socket(("2001:db8::1", 41394), ("::", 0), 0x0A, 1007, 7777),
+    ]
+    assert parse(TCP_TABLE, 0xC350) == [
+        tcp_socket(("127.0.0.1", 50000), ("127.0.0.1", 41394), 0x01, 1001, 5151)
+    ]
+    assert parse(TCP_TABLE.splitlines()[0], 0xA1B2) == []
+
+
+def test_socket_tables_without_ipv6_are_read_and_unreadable_ones_refused(tmp_path, monkeypatch):
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    tcp_sockets = namespace["tcp_sockets"]
+    table = tmp_path / "tcp"
+    table.write_text(TCP_TABLE)
+    missing = tmp_path / "missing"
+
+    # A kernel without IPv6 has no tcp6, and so no IPv6 socket.
+    monkeypatch.setitem(tcp_sockets.__globals__, "PROC_NET_TCP", (str(table), f"{missing}6"))
+    assert len(tcp_sockets(0xA1B2)) == 4
+    # The IPv4 table cannot be missing, and a row the bridge cannot read fails closed.
+    monkeypatch.setitem(tcp_sockets.__globals__, "PROC_NET_TCP", (str(missing), f"{missing}6"))
+    with pytest.raises(namespace["BridgeError"], match="cannot read"):
+        tcp_sockets(0xA1B2)
+    table.write_text(TCP_TABLE + "   6: 0100007F:A1B2 00000000:0000 0A\n")
+    monkeypatch.setitem(tcp_sockets.__globals__, "PROC_NET_TCP", (str(table), f"{missing}6"))
+    with pytest.raises(namespace["BridgeError"], match="unexpected socket table row"):
+        tcp_sockets(0xA1B2)
+
+
+def test_the_socket_table_lists_this_processs_listener_and_connection():
+    """Against the running kernel, whatever its byte order."""
+    namespace = runpy.run_path(str(BRIDGE_SCRIPT))
+    tcp_socket = namespace["TcpSocket"]
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        port = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            rows = namespace["tcp_sockets"](port)
+
+            listening = [row for row in rows if row.state == namespace["TCP_LISTEN"]]
+            inode = os.fstat(server.fileno()).st_ino
+            assert listening == [
+                tcp_socket(("127.0.0.1", port), ("0.0.0.0", 0), 0x0A, os.getuid(), inode)
+            ]
+            assert namespace["owns_listener"](rows, port, os.getuid()) is True
+            far_end = [row for row in rows if row.remote == client.getsockname()]
+            assert [row.local for row in far_end] == [("127.0.0.1", port)]

@@ -13,8 +13,10 @@ import {
 } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
+import { APIError } from '@/lib/utils/errors';
 import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { agentConfig } from '@/test/connectionConfig';
 vi.mock('@/components/providers', () => ({
   // A team choice names its team, so the copy targets can be told apart.
   useT: () => (key: string, vars?: { team?: string }) =>
@@ -70,7 +72,7 @@ function environment(fields: Partial<EnvironmentConfig>): EnvironmentConfig {
 
 beforeEach(() => {
   vi.mocked(listTeams).mockResolvedValue([]);
-  vi.mocked(getAgentConfig).mockResolvedValue({ repos: ['org/api', 'org/web'] } as never);
+  vi.mocked(getAgentConfig).mockResolvedValue(agentConfig({ repos: ['org/api', 'org/web'] }));
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
     environments: [
@@ -97,6 +99,24 @@ it('groups environments by repository with their default and test state', async 
   expect(within(web).getByText('environment.test.never')).toBeInTheDocument();
   expect(screen.getByText('org/api').parentElement).toHaveTextContent('Base');
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
+});
+
+it('counts a single variable in the singular, for an environment and for globals', async () => {
+  const one = [{ name: 'REGION', secret: false, phase: 'both' as const, value: 'east' }];
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global', variables: one }),
+    environments: [environment({ variables: one })],
+  });
+  render(<EnvironmentManager />);
+  expect(await screen.findAllByText(/environment\.variableCountOne/)).toHaveLength(2);
+  expect(screen.queryByText(/environment\.variableCount\b/)).toBeNull();
+});
+
+it('says a failed read that came with no words of its own, instead of loading for ever', async () => {
+  // An error body without a message: shown as its text, the page stayed on Loading.
+  vi.mocked(listEnvironments).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+  render(<EnvironmentManager />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('common.failed');
 });
 
 it('opens the shared editor for global variables, an environment, or a new one', async () => {
@@ -148,6 +168,34 @@ it('follows a test the editor left running until it ends', async () => {
     });
     expect(await within(web).findByText('environment.test.passed')).toBeInTheDocument();
   } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('follows a running test only while the page is shown', async () => {
+  const globals = environment({ id: 'global', repo: null, name: 'Global', revision: 2 });
+  const latest_test = { id: 'run', state: 'running', revision: 3, global_revision: 2 };
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals,
+    environments: [environment({ latest_test })],
+  });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  try {
+    render(<EnvironmentManager />);
+    await screen.findByText('org/web');
+    const reads = vi.mocked(listEnvironments).mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(listEnvironments).toHaveBeenCalledTimes(reads);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
+  } finally {
+    hidden.mockRestore();
     vi.useRealTimers();
   }
 });

@@ -8,7 +8,11 @@ import io
 import json
 import os
 import tarfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -367,7 +371,7 @@ def test_complete_native_backup_keeps_container_until_verified_commit(archive_se
 
 
 def _whole_tar(manifest: bytes, rootfs) -> bytes:
-    """The archive as ``tarfile`` writes it whole, as prepare once did to ``archive.tar``."""
+    """The archive as ``tarfile`` writes it whole."""
     output = io.BytesIO()
     with tarfile.open(fileobj=output, mode="w") as bundle:
         info = tarfile.TarInfo("manifest.json")
@@ -465,27 +469,6 @@ def test_upload_leaves_the_checksum_to_s3_instead_of_hashing_again(archive_setup
     _calls, uploaded = _upload(service, identity, receipt, monkeypatch, handler=s3)
     assert uploaded["uploaded"]
     assert manager.removals == 0
-
-
-def test_a_whole_archive_an_earlier_version_prepared_still_uploads(archive_setup, monkeypatch):
-    _manager, _supervisor, service, identity, *_ = archive_setup
-    receipt = service.prepare(identity)
-    directory = service._directory(identity)
-    head = directory / "archive.head"
-    export = directory / "container-rootfs.tar"
-    with tarfile.open(fileobj=io.BytesIO(head.read_bytes()), mode="r|") as bundle:
-        manifest = bundle.extractfile(bundle.next()).read()
-    whole = _whole_tar(manifest, export)
-    (directory / "archive.tar").write_bytes(whole)
-    head.unlink()
-    export.unlink()
-
-    calls, uploaded = _upload(service, identity, receipt, monkeypatch)
-
-    assert uploaded["uploaded"]
-    assert calls[0].content == whole
-    service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
-    assert not (directory / "archive.tar").exists()
 
 
 @pytest.mark.parametrize("change", ["running", "generation", "container"])
@@ -676,3 +659,348 @@ async def test_internal_archive_routes_require_host_sandbox_manager_auth(archive
         assert response.status_code == 200
         assert response.json()["container_id"] == "container-1"
     assert manager.removals == 0
+
+
+# -- one pass, and sandboxes side by side ----------------------------------------------
+
+
+def test_the_export_is_hashed_as_it_is_written_and_read_back_once(archive_setup, monkeypatch):
+    """Once written, the export was read back whole twice: for its own SHA-256, then the archive's.
+
+    Its SHA-256 now comes from following it as it is written, so only the
+    archive's is read back, and the archive and both digests are as before.
+    """
+    manager, _supervisor, service, identity, *_ = archive_setup
+    pieces = [
+        bytes([index + 1]) * (deletion_backup._HASH_CHUNK_BYTES + index) for index in range(3)
+    ]
+    exported = threading.Event()
+
+    def export(spec, *, container_id, output, max_bytes):
+        manager.require_stopped_archive(spec, container_id=container_id)
+        for piece in pieces:
+            output.write(piece)
+            output.flush()
+            time.sleep(0.05)
+        exported.set()
+        return {"Id": container_id}
+
+    read_back: list[str] = []
+    real_open = Path.open
+
+    def recording_open(self, mode="r", *args, **kwargs):
+        if exported.is_set() and "r" in mode and "rootfs" in self.name:
+            read_back.append(self.name)
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(manager, "export_stopped_archive", export)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", recording_open)
+        receipt = service.prepare(identity)
+    assert read_back == ["rootfs.partial"]  # the archive's own digest
+    calls, _ = _upload(service, identity, receipt, monkeypatch)
+    content = calls[0].content
+    with tarfile.open(fileobj=io.BytesIO(content)) as bundle:
+        manifest_bytes = bundle.extractfile("manifest.json").read()
+        rootfs = bundle.extractfile("container-rootfs.tar").read()
+    manifest = json.loads(manifest_bytes)
+    assert rootfs == b"".join(pieces)
+    assert manifest["rootfs_sha256"] == hashlib.sha256(rootfs).hexdigest()
+    assert manifest["rootfs_size_bytes"] == len(rootfs)
+    directory = service._directory(identity)
+    assert content == _whole_tar(manifest_bytes, directory / "container-rootfs.tar")
+    assert receipt == {
+        "request_id": "delete-1",
+        "container_id": "container-1",
+        "archive_key": "archives/delete-1.tar",
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "size_bytes": len(content),
+    }
+
+
+def test_a_failed_export_leaves_no_hashing_behind(archive_setup, monkeypatch):
+    manager, supervisor, service, identity, spec, members = archive_setup
+
+    def failing(spec, *, container_id, output, max_bytes):
+        output.write(b"x" * 3 * deletion_backup._HASH_CHUNK_BYTES)
+        output.flush()
+        raise SandboxError("sandbox archive filesystem export failed")
+
+    monkeypatch.setattr(manager, "export_stopped_archive", failing)
+    with pytest.raises(SandboxError, match="export failed"):
+        service.prepare(identity)
+    assert not [item for item in threading.enumerate() if item.name == "sandbox-archive-digest"]
+    assert not list(service._directory(identity).iterdir())
+    supervisor.register_manifest(spec, members, expected_container_id="container-1")
+
+
+class _Sandboxes:
+    """Stopped sandboxes on one host, whose exports a test decides."""
+
+    def __init__(self, export):
+        self.backend = SimpleNamespace(uid=10001, gid=10001, image="image", runtime="runc")
+        self.stopped: dict[str, ChatSandboxInspection] = {}
+        self.started = threading.Semaphore(0)
+        self.exports = 0
+        self._export = export
+
+    def add(self, spec, container_id):
+        self.stopped[container_id] = ChatSandboxInspection(
+            container_id=container_id,
+            name=spec.container_name,
+            status=ChatSandboxStatus.STOPPED,
+            running=False,
+            image="image",
+            labels=spec.docker_labels(),
+            mounts=(),
+            networks=(),
+        )
+
+    def require_existing(self, spec, *, container_id):
+        if container_id not in self.stopped:
+            raise SessionLeaseLost("container identity changed")
+        return self.stopped[container_id]
+
+    def require_stopped_archive(self, spec, *, container_id):
+        return self.require_existing(spec, container_id=container_id)
+
+    def inspect(self, name):
+        return next(
+            (item for item in self.stopped.values() if name in (item.container_id, item.name)),
+            None,
+        )
+
+    def export_stopped_archive(self, spec, *, container_id, output, max_bytes):
+        self.require_stopped_archive(spec, container_id=container_id)
+        self.exports += 1
+        self.started.release()
+        self._export(container_id, output)
+        return {"Id": container_id}
+
+    def remove_stopped_archived(self, spec, *, container_id):
+        self.stopped.pop(container_id)
+
+
+def _sandboxes(tmp_path, count, export):
+    """``count`` stopped sandboxes, a deletion identity for each, and the host's backup service."""
+    manager = _Sandboxes(export)
+    supervisor = SharedChatSessionSupervisor(manager)
+    identities = []
+    for index in range(count):
+        spec = ChatSandboxSpec(
+            thread_id=f"thread-{index}",
+            sandbox_id=f"sandbox-{index}",
+            generation=2,
+            runtime_id="claude-code",
+        )
+        manager.add(spec, f"container-{index}")
+        member = SharedMemberManifest(
+            thread_id=f"thread-{index}", native_session_id=f"native-{index}", resident_slot_id=0
+        )
+        supervisor.register_manifest(spec, [member], expected_container_id=f"container-{index}")
+        identities.append(
+            ArchiveIdentity(
+                f"thread-{index}", f"delete-{index}", 2, f"container-{index}", f"k/{index}.tar"
+            )
+        )
+    return manager, SandboxDeletionBackupService(supervisor, state_dir=tmp_path), identities
+
+
+def test_another_sandbox_is_backed_up_while_one_exports(tmp_path, monkeypatch):
+    """One lock for the whole host held every other sandbox's deletion behind an export.
+
+    A commit, abort or discard waits only for its own request now.
+    """
+    release = threading.Event()
+
+    def export(container_id, output):
+        if container_id == "container-0":
+            assert release.wait(10)
+        output.write(container_id.encode() * 1_000)
+
+    manager, service, identities = _sandboxes(tmp_path, 2, export)
+    with ThreadPoolExecutor(1) as pool:
+        held = pool.submit(service.prepare, identities[0])
+        assert manager.started.acquire(timeout=10)
+        started = time.monotonic()
+        receipt = service.prepare(identities[1])
+        _upload(service, identities[1], receipt, monkeypatch)
+        assert service.abort(identities[1])["aborted"]
+        assert time.monotonic() - started < 5
+        assert not held.done()
+        release.set()
+        assert held.result(timeout=10)["request_id"] == "delete-0"
+
+
+def test_one_sandbox_is_never_exported_twice_at_once(tmp_path):
+    """A retry of the request waits for it and exports nothing; another request is refused."""
+    release = threading.Event()
+
+    def export(container_id, output):
+        assert release.wait(10)
+        output.write(b"x" * 1_000)
+
+    manager, service, identities = _sandboxes(tmp_path, 1, export)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(service.prepare, identities[0])
+        assert manager.started.acquire(timeout=10)
+        retry = pool.submit(service.prepare, identities[0])
+        with pytest.raises(SessionBusy, match="another sandbox archive"):
+            service.prepare(replace(identities[0], request_id="delete-other"))
+        assert not retry.done()
+        release.set()
+        assert first.result(timeout=10) == retry.result(timeout=10)
+    assert manager.exports == 1
+
+
+def test_at_most_two_sandboxes_export_at_once(tmp_path):
+    guard = threading.Lock()
+    running = [0, 0]  # now, most
+
+    def export(container_id, output):
+        with guard:
+            running[0] += 1
+            running[1] = max(running)
+        time.sleep(0.3)
+        output.write(b"x" * 1_000)
+        with guard:
+            running[0] -= 1
+
+    _manager, service, identities = _sandboxes(tmp_path, 3, export)
+    with ThreadPoolExecutor(3) as pool:
+        receipts = list(pool.map(service.prepare, identities))
+    assert [receipt["request_id"] for receipt in receipts] == ["delete-0", "delete-1", "delete-2"]
+    assert running[1] == deletion_backup.MAX_CONCURRENT_TRANSFERS == 2
+
+
+def test_an_export_in_progress_holds_one_of_the_four_archive_slots(tmp_path):
+    """Exports side by side could otherwise each see three pending archives and all go ahead."""
+    for index in range(3):
+        (tmp_path / f"pending-{index}").mkdir()
+        (tmp_path / f"pending-{index}" / "prepare.json").write_text("{}")
+    release = threading.Event()
+
+    def export(container_id, output):
+        assert release.wait(10)
+        output.write(b"x" * 1_000)
+
+    manager, service, identities = _sandboxes(tmp_path, 2, export)
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(service.prepare, identities[0])
+        assert manager.started.acquire(timeout=10)
+        with pytest.raises(SessionBusy, match="4 pending"):
+            service.prepare(identities[1])
+        release.set()
+        assert first.result(timeout=10)["request_id"] == "delete-0"
+    assert manager.exports == 1
+
+
+class _WatchedTransfers(threading.BoundedSemaphore):
+    """The host's transfers, telling a test each time a call asks for one."""
+
+    def __init__(self, value):
+        super().__init__(value)
+        self.asked = threading.Semaphore(0)
+
+    def acquire(self, blocking=True, timeout=None):
+        self.asked.release()
+        return super().acquire(blocking, timeout)
+
+    __enter__ = acquire
+
+
+@pytest.mark.parametrize("phase", ["prepare", "upload"])
+def test_an_abort_is_not_held_behind_other_sandboxes_transfers(tmp_path, monkeypatch, phase):
+    """A prepare or upload waiting for a transfer holds no lock its abort needs.
+
+    The abort answers at once. Once a transfer is free, the waiting call reads
+    the request again, finds it aborted, and neither exports nor sends it.
+    """
+    release = threading.Event()
+
+    def export(container_id, output):
+        if container_id != "container-2":
+            assert release.wait(10)
+        output.write(container_id.encode() * 1_000)
+
+    manager, service, identities = _sandboxes(tmp_path, 3, export)
+    if phase == "upload":
+        receipt = service.prepare(identities[2])
+        assert manager.started.acquire(timeout=10)
+    watched = _WatchedTransfers(deletion_backup.MAX_CONCURRENT_TRANSFERS)
+    service._transfers = watched
+    sent = []
+    with ThreadPoolExecutor(3) as pool:
+        held = [pool.submit(service.prepare, identity) for identity in identities[:2]]
+        for _ in held:
+            assert manager.started.acquire(timeout=10)
+        if phase == "prepare":
+            waiting = pool.submit(service.prepare, identities[2])
+        else:
+            waiting = pool.submit(
+                _upload,
+                service,
+                identities[2],
+                receipt,
+                monkeypatch,
+                handler=lambda request: sent.append(request) or httpx.Response(200),
+            )
+        for _ in range(3):
+            assert watched.asked.acquire(timeout=10)
+        started = time.monotonic()
+        assert service.abort(identities[2])["aborted"]
+        assert time.monotonic() - started < 5
+        assert not waiting.done()
+        release.set()
+        with pytest.raises(SessionLeaseLost, match="aborted"):
+            waiting.result(timeout=10)
+        assert [future.result(timeout=10)["request_id"] for future in held] == [
+            "delete-0",
+            "delete-1",
+        ]
+    assert manager.exports == (3 if phase == "upload" else 2)
+    assert sent == []
+
+
+def test_a_discard_meeting_another_requests_commit_is_busy_without_probing_absence(
+    archive_setup, monkeypatch
+):
+    """An archive in progress is no proof of absence.
+
+    One lock for the whole host kept a discard's absence probe from running
+    while another request's commit removed the container. The discard is now
+    refused as busy before anything is probed.
+    """
+    manager, supervisor, service, identity, spec, _members = archive_setup
+    receipt = service.prepare(identity)
+    _upload(service, identity, receipt, monkeypatch)
+    removing = threading.Event()
+    release = threading.Event()
+    remove = manager.remove_stopped_archived
+
+    def held_removal(spec, *, container_id):
+        removing.set()
+        assert release.wait(10)
+        remove(spec, container_id=container_id)
+
+    monkeypatch.setattr(manager, "remove_stopped_archived", held_removal)
+    probes = []
+    probe = supervisor.admin_deletion_target_absent
+
+    def recorded_probe(*args, **kwargs):
+        probes.append(kwargs)
+        return probe(*args, **kwargs)
+
+    monkeypatch.setattr(supervisor, "admin_deletion_target_absent", recorded_probe)
+    discard = replace(identity, request_id="discard-1", archive_key="")
+    with ThreadPoolExecutor(1) as pool:
+        committed = pool.submit(
+            service.commit, identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"]
+        )
+        assert removing.wait(10)
+        with pytest.raises(SessionBusy, match="another sandbox archive"):
+            service.discard(discard, sandbox_id=spec.sandbox_id)
+        release.set()
+        assert committed.result(timeout=10)["deleted"]
+    assert probes == []
+    assert manager.removals == 1

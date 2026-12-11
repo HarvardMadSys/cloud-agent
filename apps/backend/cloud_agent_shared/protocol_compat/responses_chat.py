@@ -2,11 +2,9 @@
 
 The Responses API (``POST /v1/responses``) is a re-shaping of Chat
 Completions: a different request/response envelope over the same underlying
-model call. Rather than re-implement routing, cost accounting, logging and
-metrics, the northbound router (``serving/servers/routers/responses.py``)
-translates a Responses request into a Chat Completions request, dispatches it
-through the existing ``/v1/chat/completions`` handler, and translates the
-result back into a Responses object. This module owns that translation.
+model call. A Responses client on a Chat Completions upstream has its request
+translated into a Chat Completions request and the result translated back into
+a Responses object. This module owns that translation.
 
 It is pure (no I/O, no logging). Three concerns:
 
@@ -15,14 +13,14 @@ It is pure (no I/O, no logging). Three concerns:
    :func:`responses_request_to_chat_params` extracts the sampling / tool /
    structured-output params.
 2. **Chat → response (non-streaming)** — :func:`chat_response_to_responses`
-   builds the Responses object; :func:`assistant_message_from_chat` extracts
-   the assistant turn for conversation persistence.
+   builds the Responses object.
 3. **Chat → response (streaming)** — :class:`ResponsesStreamTranslator`
    consumes OpenAI SSE chunks and emits Responses-API SSE events.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import time
 import uuid
@@ -36,7 +34,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ResponsesStreamTranslator",
-    "assistant_message_from_chat",
     "chat_response_to_responses",
     "merge_leading_system_messages",
     "new_response_id",
@@ -443,24 +440,6 @@ def _output_items_from_message(
     return output
 
 
-def assistant_message_from_chat(chat: dict[str, Any]) -> dict[str, Any]:
-    """Extract the assistant chat message (content + tool_calls) for storage.
-
-    Used to append the model's turn onto the persisted conversation so a
-    follow-up request via ``previous_response_id`` can replay it. ``reasoning_content``
-    is preserved because some providers (e.g. DeepSeek) require the assistant's
-    reasoning history to be echoed back in thinking-mode tool flows.
-    """
-    choices = chat.get("choices") or []
-    message = (choices[0].get("message") if choices else None) or {}
-    out: dict[str, Any] = {"role": "assistant", "content": message.get("content")}
-    if message.get("tool_calls"):
-        out["tool_calls"] = message["tool_calls"]
-    if message.get("reasoning_content"):
-        out["reasoning_content"] = message["reasoning_content"]
-    return out
-
-
 def _echo_request_fields(target: dict[str, Any], request_body: dict[str, Any]) -> None:
     """Copy request-echo fields onto a Responses object, mirroring OpenAI."""
     target["instructions"] = request_body.get("instructions")
@@ -570,13 +549,15 @@ class ResponsesStreamTranslator:
         # text → tool call → text). Each is tracked as its own output item.
         self._cur_text_id: str | None = None
         self._cur_text_index: int | None = None
-        self._cur_text = ""
+        # Text, reasoning and arguments arrive a token at a time; buffers keep
+        # gathering them linear, where ``+=`` would copy all of it every time.
+        self._cur_text = io.StringIO()
         # Completed text segments: {"item_id", "output_index", "text"}.
         self._text_segments: list[dict[str, Any]] = []
         # Accumulated reasoning_content (not emitted as Responses output, but
         # carried into the persisted assistant message for chaining — some
         # providers require it echoed in thinking-mode tool flows).
-        self._reasoning_accum = ""
+        self._reasoning = io.StringIO()
 
         # Tool call accumulation, keyed by chat delta index.
         self._tool_calls: dict[int, dict[str, Any]] = {}
@@ -703,7 +684,7 @@ class ResponsesStreamTranslator:
             delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
         )
         if isinstance(reasoning, str) and reasoning:
-            self._reasoning_accum += reasoning
+            self._reasoning.write(reasoning)
 
         tool_calls = delta.get("tool_calls")
         if tool_calls:
@@ -714,7 +695,7 @@ class ResponsesStreamTranslator:
             self._cur_text_id = _msg_item_id()
             self._cur_text_index = self._next_output_index
             self._next_output_index += 1
-            self._cur_text = ""
+            self._cur_text = io.StringIO()
             item = {
                 "type": "message",
                 "id": self._cur_text_id,
@@ -735,7 +716,7 @@ class ResponsesStreamTranslator:
                     "part": {"type": "output_text", "text": "", "annotations": []},
                 },
             )
-        self._cur_text += content
+        self._cur_text.write(content)
         yield self._emit(
             "response.output_text.delta",
             {
@@ -763,7 +744,7 @@ class ResponsesStreamTranslator:
                     "output_index": self._next_output_index,
                     "call_id": "",
                     "name": "",
-                    "arguments": "",
+                    "arguments": io.StringIO(),
                 }
                 self._next_output_index += 1
                 self._tool_order.append(idx)
@@ -791,7 +772,7 @@ class ResponsesStreamTranslator:
                 )
             arg_delta = fn.get("arguments")
             if arg_delta:
-                state["arguments"] += arg_delta
+                state["arguments"].write(arg_delta)
                 yield self._emit(
                     "response.function_call_arguments.delta",
                     {
@@ -806,11 +787,11 @@ class ResponsesStreamTranslator:
         if item_id is None:
             return
         text_oi = self._cur_text_index
-        text = self._cur_text
+        text = self._cur_text.getvalue()
         # Reset current-item state so a later text run opens a fresh item.
         self._cur_text_id = None
         self._cur_text_index = None
-        self._cur_text = ""
+        self._cur_text = io.StringIO()
         yield self._emit(
             "response.output_text.done",
             {
@@ -889,12 +870,13 @@ class ResponsesStreamTranslator:
         tool_calls_for_msg: list[dict[str, Any]] = []
         for idx in self._tool_order:
             st = self._tool_calls[idx]
+            arguments = st["arguments"].getvalue()
             item = {
                 "type": "function_call",
                 "id": st["item_id"],
                 "call_id": st["call_id"],
                 "name": st["name"],
-                "arguments": st["arguments"],
+                "arguments": arguments,
                 "status": "completed",
             }
             yield self._emit(
@@ -902,7 +884,7 @@ class ResponsesStreamTranslator:
                 {
                     "item_id": st["item_id"],
                     "output_index": st["output_index"],
-                    "arguments": st["arguments"],
+                    "arguments": arguments,
                 },
             )
             yield self._emit(
@@ -914,7 +896,7 @@ class ResponsesStreamTranslator:
                 {
                     "id": st["call_id"],
                     "type": "function",
-                    "function": {"name": st["name"], "arguments": st["arguments"]},
+                    "function": {"name": st["name"], "arguments": arguments},
                 }
             )
 
@@ -936,8 +918,8 @@ class ResponsesStreamTranslator:
         }
         if tool_calls_for_msg:
             assistant_msg["tool_calls"] = tool_calls_for_msg
-        if self._reasoning_accum:
-            assistant_msg["reasoning_content"] = self._reasoning_accum
+        if reasoning := self._reasoning.getvalue():
+            assistant_msg["reasoning_content"] = reasoning
         self._assistant_message = assistant_msg
 
         # Truncated responses (length / content_filter) terminate with

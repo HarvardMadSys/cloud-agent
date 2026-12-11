@@ -222,6 +222,10 @@ class _QueuedProcess:
     def stderr_text(self) -> str:
         return ""
 
+    def request_prefixes(self) -> list[dict]:
+        """No request meter runs beside this stand-in."""
+        return []
+
 
 def _context(process, tmp_path) -> LaunchContext:
     return LaunchContext(

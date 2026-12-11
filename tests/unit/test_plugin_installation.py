@@ -13,6 +13,7 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 from tests.support.owners import launch_connection
 
 from cloud_agent_host import resident_transport
@@ -24,6 +25,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     claude_member_config_dir,
 )
+from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.plugins import run_plugin_command
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
@@ -74,7 +76,7 @@ def _launch(**updates) -> ResidentLaunch:
     )
 
 
-class _LocalProcess:
+class _LocalProcess(SandboxProcess):
     def __init__(self, process: subprocess.Popen[str]) -> None:
         self.process = process
 
@@ -87,6 +89,9 @@ class _LocalProcess:
 
     def kill(self) -> None:
         self.process.kill()
+
+    def stderr_text(self) -> str:
+        return ""
 
 
 class _LocalManager:
@@ -228,7 +233,7 @@ def test_plugin_deadline_kills_and_reaps_even_when_output_is_already_closed():
     class Process:
         waited = False
 
-        def lines(self):
+        def chunks(self):
             return iter(())
 
         def wait(self):
@@ -256,7 +261,7 @@ def test_plugin_deadline_kills_and_reaps_even_when_output_is_already_closed():
 
 def test_plugin_failures_include_the_retained_process_stderr_tail():
     process = SimpleNamespace(
-        lines=lambda: iter(()),
+        chunks=lambda: iter(()),
         wait=lambda: 1,
         stderr_text=lambda: "x" * 10000 + "registry download failed",
     )
@@ -272,6 +277,8 @@ def test_installation_precedes_the_first_private_claude_launch(monkeypatch, fail
     manager = Mock()
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
+    # The browser service and the slot's sandbox MCP revoke, before the CLI is configured.
+    manager.exec_capture.return_value = subprocess.CompletedProcess([], 0, b"", b"")
     manager.reap_member_processes.side_effect = lambda *_args, **_kwargs: events.append("reap")
     factory = ResidentTransportFactory(manager)
     monkeypatch.setattr(claude_member, "prepare_member_state", lambda *_a: events.append("prepare"))
@@ -313,6 +320,8 @@ def test_other_runtime_installers_receive_private_env_before_launch(monkeypatch,
     manager = Mock()
     manager.backend.gid = 10001
     manager.backend.base_env.return_value = {"HOME": "/home/agent", "PATH": "/usr/bin"}
+    # The browser service and the slot's sandbox MCP revoke, before the CLI is configured.
+    manager.exec_capture.return_value = subprocess.CompletedProcess([], 0, b"", b"")
     factory = ResidentTransportFactory(manager)
     monkeypatch.setattr(factory, "_prepare_member_state", lambda *_a: None)
 
@@ -348,8 +357,9 @@ def test_other_runtime_installers_receive_private_env_before_launch(monkeypatch,
     assert events == ["install", "launch"]
 
 
-def test_claim_validates_runtime_plugin_specs_and_preserves_legacy_claims():
+def test_claim_validates_runtime_plugin_specs():
     body = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_plugins",
         "thread_id": "athr_origin",
         "attempt_id": 1,

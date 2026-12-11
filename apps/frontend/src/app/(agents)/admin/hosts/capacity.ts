@@ -14,10 +14,7 @@
 //     the same namespace reported twice must not double, and two Docker hosts
 //     behind one physical name must not merge;
 //   * an age advances with local monotonic time, never with the browser's wall
-//     clock, so a clock adjustment cannot make an hour-old reading look new;
-//   * a field this client has no schema for is missing, not zero — the storage
-//     block arrived after the page did, so a control plane older than it sends
-//     neither the numbers nor a reason, and both must read as "not measured".
+//     clock, so a clock adjustment cannot make an hour-old reading look new.
 //
 // The server's contract is in `cloud_agent/schemas/capacity_protocol.py`; where a name
 // here differs from that module it is deliberate (the chart's `value` is the
@@ -31,7 +28,6 @@ import type {
   CapacityInventoryStatus,
   CapacityRange,
 } from '@/lib/api/admin';
-import { HOST_CONCURRENCY_CAPABILITY } from '@/lib/api/admin';
 
 import { isReporting } from './format';
 
@@ -155,12 +151,11 @@ export function executionCeiling(reported: number | null, requested: number | nu
 }
 
 /** Whether the host has taken up the number an operator saved, and if not, why. */
-export type ConcurrencyState =
+type ConcurrencyState =
   | 'default' // nothing saved; the host runs its own
   | 'applied' // saved, and the host reports the same limit
   | 'pending' // saved; the host has not confirmed it yet
-  | 'offline' // saved; nothing will confirm it until the host comes back
-  | 'unsupported'; // saved; this runner changes only by redeployment
+  | 'offline'; // saved; nothing will confirm it until the host comes back
 
 /**
  * What an operator needs to read off one host's concurrency, as facts.
@@ -172,7 +167,7 @@ export type ConcurrencyState =
  * the scheduler will actually admit against, `running` is what is running, and
  * `finishing` is how many of those are above a limit that has since come down.
  */
-export interface ConcurrencyFacts {
+interface ConcurrencyFacts {
   state: ConcurrencyState;
   requested: number | null;
   reported: number | null;
@@ -189,25 +184,20 @@ export interface ConcurrencyFacts {
 export function concurrencyFacts(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): ConcurrencyFacts {
-  const requested = host.slots_desired ?? null;
+  const requested = host.slots_desired;
   const reported = host.slots_total;
   const enforced = executionCeiling(reported, requested);
   const running = host.slots_used;
   const launchError = (host.launch_error ?? '').trim() || null;
-  const resizable = host.capabilities.includes(HOST_CONCURRENCY_CAPABILITY);
   const offline = host.status === 'offline' || host.status === 'enrolling';
 
   let state: ConcurrencyState = 'default';
   let explanation: string | null = null;
   if (requested !== null) {
-    if (!resizable) {
-      state = 'unsupported';
-      explanation =
-        "This host's runner predates remote limits. It keeps the number it was deployed with until it is redeployed.";
-    } else if (reported === requested) {
+    if (reported === requested) {
       state = 'applied';
     } else if (offline) {
       state = 'offline';
@@ -237,8 +227,9 @@ export function concurrencyFacts(
  * The denominator is what the scheduler enforces, never the number that was
  * merely saved — a page that showed the saved number would claim a change the
  * host has not made. Everything the two can disagree about is said in the
- * note instead: a saved number still being taken up, one a host cannot take
- * up, and turns that were admitted before a limit came down and are finishing.
+ * note instead: a saved number still being taken up, one an offline host
+ * cannot take up yet, and turns that were admitted before a limit came down
+ * and are finishing.
  *
  * A host with nothing reported and nothing saved has an unknown number of free
  * slots, not zero and not every number: it says `Limit not set` and the
@@ -247,7 +238,7 @@ export function concurrencyFacts(
 export function executionSlotsCell(
   host: Pick<
     AgentRunnerHost,
-    'slots_used' | 'slots_total' | 'slots_desired' | 'capabilities' | 'status' | 'launch_error'
+    'slots_used' | 'slots_total' | 'slots_desired' | 'status' | 'launch_error'
   >,
 ): CapacityCell {
   const facts = concurrencyFacts(host);
@@ -257,7 +248,6 @@ export function executionSlotsCell(
   const notes = [`${facts.free} free`];
   if (facts.state === 'pending') notes.push(`applying ${facts.requested}`);
   if (facts.state === 'offline') notes.push(`${facts.requested} not applied`);
-  if (facts.state === 'unsupported') notes.push('redeploy to change');
   if (facts.finishing > 0) notes.push(`${facts.finishing} finishing`);
   if (facts.launchError !== null) notes.push('not claiming');
   return {
@@ -371,8 +361,8 @@ function storageNumber(bytes: number, unitDivisor: number): string {
  * Used for the *available* figure, which is small when the disk is nearly full
  * and would otherwise be printed in the total's unit as `0 TiB`.
  */
-export function formatStorageSize(bytes: number | null | undefined): string | null {
-  if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return null;
+export function formatStorageSize(bytes: number | null): string | null {
+  if (bytes === null || !Number.isFinite(bytes)) return null;
   const [unit, divisor] = storageUnit(bytes);
   return `${storageNumber(bytes, divisor)} ${unit}`;
 }
@@ -387,27 +377,11 @@ export function formatStorageSize(bytes: number | null | undefined): string | nu
  * is not a coarser reading than 0.5 TiB — it is the same one in the unit the
  * total chose.
  */
-export function formatStoragePair(
-  used: number | null | undefined,
-  total: number | null | undefined,
-): string | null {
-  if (used === null || used === undefined || total === null || total === undefined) return null;
+export function formatStoragePair(used: number | null, total: number | null): string | null {
+  if (used === null || total === null) return null;
   if (!Number.isFinite(used) || !Number.isFinite(total)) return null;
   const [unit, divisor] = storageUnit(total);
   return `${storageNumber(used, divisor)} / ${storageNumber(total, divisor)} ${unit}`;
-}
-
-/**
- * One optional storage field, with absence and null collapsed into "missing".
- *
- * The DTO's storage fields are optional because the page ships on its own
- * schedule; a control plane older than this client omits them rather than
- * sending nulls. Every read below goes through here, so "not measured" has one
- * spelling instead of two, and the null checks stay honest without a `?? null`
- * on each of them.
- */
-function optionalBytes(value: number | null | undefined): number | null {
-  return value === undefined ? null : value;
 }
 
 /**
@@ -434,23 +408,23 @@ export function storageCell(capacity: AgentHostCapacity | null): CapacityCell {
       title: 'No capacity observation has arrived from this host.',
     };
   }
-  const percent = formatPercentCeil(optionalBytes(capacity.storage_used_percent));
+  const percent = formatPercentCeil(capacity.storage_used_percent);
   if (percent === null) {
     return {
-      text: missingReasonLabel(capacity.storage_missing_reason ?? null),
+      text: missingReasonLabel(capacity.storage_missing_reason),
       note: null,
       title: `Storage is not measured: ${
         capacity.storage_missing_reason ?? 'reason not reported'
       }.${unverifiedNote(capacity)}`,
     };
   }
-  const total = optionalBytes(capacity.storage_total_bytes);
-  const used = optionalBytes(capacity.storage_used_bytes);
+  const total = capacity.storage_total_bytes;
+  const used = capacity.storage_used_bytes;
   const pair = formatStoragePair(used, total);
   // The available figure is fitted with its own unit rather than the pair's:
   // on a 2 TiB disk with 40 GiB left, "0 TiB available" is a number nobody can
   // act on and reading it as zero would be worse than the number itself.
-  const available = formatStorageSize(optionalBytes(capacity.storage_available_bytes));
+  const available = formatStorageSize(capacity.storage_available_bytes);
   return {
     text: pair === null ? percent : `${percent} · ${pair}`,
     note: available === null ? null : `${available} available`,
@@ -515,13 +489,7 @@ function storageTitle(capacity: AgentHostCapacity): string {
 // ── Retained sandboxes ─────────────────────────────────────────────────
 
 /** Fixed vocabulary of Docker states outside running and exited. */
-export const OTHER_CONTAINER_STATES = [
-  'created',
-  'paused',
-  'restarting',
-  'removing',
-  'dead',
-] as const;
+const OTHER_CONTAINER_STATES = ['created', 'paused', 'restarting', 'removing', 'dead'] as const;
 
 /**
  * Operator-facing text for the bounded reason identifiers a runner may send.
@@ -531,7 +499,6 @@ export const OTHER_CONTAINER_STATES = [
  * client cannot translate is still better than no reason at all.
  */
 const REASON_LABELS: Record<string, string> = {
-  unscoped_legacy_containers: 'Legacy containers carry no namespace label',
   namespace_unset: 'This runner has no sandbox namespace configured',
   unknown_state: 'A container reported a state outside the fixed vocabulary',
   docker_timeout: 'The Docker container listing timed out',
@@ -555,7 +522,6 @@ export interface SandboxSourceLine {
   /** ISO-8601 UTC of the observation behind this line, or null. */
   sampledAt: string | null;
   reason: string | null;
-  unscopedLegacyContainers: number;
   duplicateSandboxId: boolean;
 }
 
@@ -716,7 +682,6 @@ function sourceLine(report: InventoryReport): SandboxSourceLine {
     counts: countsPhrase(report.inventory),
     sampledAt: report.capacity.sampled_at,
     reason: report.inventory.reason,
-    unscopedLegacyContainers: report.inventory.unscoped_legacy_containers ?? 0,
     duplicateSandboxId: report.inventory.duplicate_sandbox_id,
   };
 }
@@ -736,9 +701,9 @@ function sourceLine(report: InventoryReport): SandboxSourceLine {
  *   * a report with no boot id cannot be proven to describe the same Docker
  *     host as another, so the per-environment counts are listed instead of a
  *     sum that might be double;
- *   * a report with no measurement at all — an older runner, a host that has
- *     only just enrolled — leaves the total a lower bound rather than letting
- *     the machines that did report look like the whole server;
+ *   * a reporting host with no observation yet — one that has only just
+ *     enrolled — leaves the total a lower bound rather than letting the
+ *     machines that did report look like the whole server;
  *   * any partial, unavailable or unscoped contributor makes the whole a
  *     lower bound, and the reasons travel with it;
  *   * a stale report is not part of the current count at all. It describes a
@@ -761,19 +726,18 @@ export function summarizeSandboxes(
   const reports: InventoryReport[] = [];
   for (const member of members) {
     const capacity = member.capacity;
-    const inventory = capacity?.inventory;
-    if (capacity && inventory) reports.push({ host: member.host, capacity, inventory });
+    if (capacity) reports.push({ host: member.host, capacity, inventory: capacity.inventory });
   }
   // Enrollments that hold containers this server cannot see, so their silence
   // bounds the total from below.
   //
-  // A *reporting* enrollment that sends no inventory is one of those: a runner
-  // running code older than the collector, alive on this machine and unable to
-  // describe it. A row that is neither reporting nor ever sent an observation
-  // is not: it is a record of a machine that used to answer under this name —
-  // what a rename leaves behind — and it holds nothing this page can be short
-  // of. Counting it made every server that had ever been renamed report a
-  // lower bound forever, which is a claim about coverage that nobody made.
+  // A *reporting* enrollment that has sent no observation yet is one of those:
+  // a runner alive on this machine that has not described it. A row that is
+  // neither reporting nor ever sent an observation is not: it is a record of a
+  // machine that used to answer under this name — what a rename leaves behind
+  // — and it holds nothing this page can be short of. Counting it made every
+  // server that had ever been renamed report a lower bound forever, which is a
+  // claim about coverage that nobody made.
   const observed = members.filter((member) => member.capacity !== null || isReporting(member));
   const unreported = observed.length - reports.length;
   const perSource = [...reports]
@@ -786,14 +750,11 @@ export function summarizeSandboxes(
   const stale = reports.filter((report) => staleHosts.has(report.host));
 
   if (reports.length === 0) {
-    const measured = members.some((member) => member.capacity !== null);
     return {
-      text: measured ? 'Unavailable' : 'Not measured',
-      partial: measured,
+      text: 'Not measured',
+      partial: false,
       reasons: [],
-      explanation: measured
-        ? 'A capacity observation arrived without a container inventory.'
-        : 'No capacity observation has arrived from this server.',
+      explanation: 'No capacity observation has arrived from this server.',
       perSource,
       contributingHosts: [],
       staleOnly: false,
@@ -821,14 +782,8 @@ export function summarizeSandboxes(
   for (const report of reports) {
     if (report.inventory.reason) reasons.add(report.inventory.reason);
     if (report.inventory.duplicate_sandbox_id) reasons.add('duplicate_sandbox_id');
-    if ((report.inventory.unscoped_legacy_containers ?? 0) > 0) {
-      reasons.add('unscoped_legacy_containers');
-    }
   }
-  if (unscoped.length > 0) {
-    reasons.add('namespace_unset');
-    reasons.add('unscoped_legacy_containers');
-  }
+  if (unscoped.length > 0) reasons.add('namespace_unset');
   if (unreported > 0) reasons.add('inventory_not_reported');
   if (stale.length > 0) reasons.add('source_stale');
 
@@ -930,8 +885,7 @@ export function summarizeSandboxes(
     unreported === 0 &&
     missing.length === 0 &&
     countable.length === contributing.length &&
-    countable.every((report) => report.inventory.status === 'available') &&
-    reports.every((report) => (report.inventory.unscoped_legacy_containers ?? 0) === 0);
+    countable.every((report) => report.inventory.status === 'available');
   if (complete) {
     return {
       text: countPhrase(total),
@@ -1092,7 +1046,7 @@ export const CAPACITY_FRESH_SECONDS = 90;
  * the age it reported is what keeps a page that stopped polling from going on
  * presenting an old reading as a current one.
  */
-export function capacityIsStale(capacity: AgentHostCapacity | null, elapsedMs: number): boolean {
+function capacityIsStale(capacity: AgentHostCapacity | null, elapsedMs: number): boolean {
   if (capacity === null) return false;
   if (capacity.freshness === 'stale') return true;
   const age = capacity.sample_age_seconds + Math.max(0, elapsedMs) / 1000;
@@ -1137,7 +1091,7 @@ interface UtcParts {
 }
 
 /** UTC calendar parts, or null for an absent or unparsable instant. */
-export function utcParts(iso: string | null): UtcParts | null {
+function utcParts(iso: string | null): UtcParts | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
@@ -1180,7 +1134,7 @@ export const CAPACITY_RANGES: CapacityRange[] = ['1h', '6h', '24h'];
 
 export type CapacityMetric = 'cpu' | 'memory';
 
-export interface CapacitySeriesPoint {
+interface CapacitySeriesPoint {
   /** ISO-8601 UTC; the start of the minute this point belongs to. */
   bucketAt: string;
   /** ISO-8601 UTC of the observation, or null for a minute nobody observed. */
@@ -1222,7 +1176,7 @@ export function capacitySeries(
   });
 }
 
-export function isObservedPoint(point: CapacitySeriesPoint): boolean {
+function isObservedPoint(point: CapacitySeriesPoint): boolean {
   return (
     point.sampledAt !== null &&
     point.value !== null &&
@@ -1249,7 +1203,7 @@ export function formatPointTooltip(metric: CapacityMetric, point: CapacitySeries
 // ── Chart geometry ─────────────────────────────────────────────────────
 
 /** SVG user units. The chart scales to its container; these set the aspect. */
-export interface ChartView {
+interface ChartView {
   width: number;
   height: number;
   left: number;
@@ -1272,7 +1226,7 @@ export const CHART_VIEW: ChartView = {
   bottom: 30,
 };
 
-export const CHART_PLOT_WIDTH = CHART_VIEW.width - CHART_VIEW.left - CHART_VIEW.right;
+const CHART_PLOT_WIDTH = CHART_VIEW.width - CHART_VIEW.left - CHART_VIEW.right;
 export const CHART_PLOT_HEIGHT = CHART_VIEW.height - CHART_VIEW.top - CHART_VIEW.bottom;
 /** Y grid lines; 0-100 is fixed so two charts can be read against each other. */
 export const CHART_Y_TICKS = [0, 25, 50, 75, 100];
@@ -1295,14 +1249,14 @@ export function chartYForValue(value: number): number {
   return CHART_VIEW.top + (1 - ratio) * CHART_PLOT_HEIGHT;
 }
 
-export interface PlottedPoint {
+interface PlottedPoint {
   point: CapacitySeriesPoint;
   value: number;
   x: number;
   y: number;
 }
 
-export interface ChartGeometry {
+interface ChartGeometry {
   /** Every observed point, in time order; the keyboard and pointer walk this. */
   points: PlottedPoint[];
   /** Contiguous runs of observed points. Each run is one polyline. */
@@ -1413,7 +1367,7 @@ export function svgXFromClientX(
   return Math.min(CHART_VIEW.width, Math.max(0, x));
 }
 
-export interface ChartGap {
+interface ChartGap {
   key: string;
   startX: number;
   endX: number;

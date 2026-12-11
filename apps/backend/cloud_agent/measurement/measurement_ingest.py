@@ -71,7 +71,6 @@ ALLOWED_FACTS: Final = frozenset(
     {
         "operation",
         "outcome",
-        "startup_outcome",
         "failure_stage",
         "startup_path",
         "container_action",
@@ -107,35 +106,15 @@ KNOWN_OPERATIONS: Final = V3_OPERATIONS
 KNOWN_OUTCOMES: Final = V3_OUTCOMES
 
 
-#: Top-level aliases accepted for compatibility but not emitted by the current
-#: producer. Keeping the extension visible here prevents an additive producer
-#: change from silently becoming an ingest trust-policy change.
-_COMPATIBILITY_RECORD_KEYS: Final = frozenset(
-    {
-        "request_kind",
-        "startup_path",
-        "recorded_at",
-        "profiling_stopped",
-        "container_action",
-        "resident_action",
-        "context_status",
-        "workspace_action",
-        "runtime_id",
-        "runtime_version",
-        "execution_profile",
-    }
-)
-
 #: Every top-level field a stored record may carry. A record is reduced to
 #: these, so a producer cannot add a field this deployment does not know -- and
 #: the reduction is what keeps the promise that no prompt, file body or
 #: credential reaches the table, however a future producer names it.
-KNOWN_RECORD_KEYS: Final = V3_RECORD_FIELDS | _COMPATIBILITY_RECORD_KEYS
+KNOWN_RECORD_KEYS: Final = V3_RECORD_FIELDS
 
-#: Nested shapes stay distinct. Stage attributes are an accepted compatibility
-#: extension and remain free-form and bounded; span identity fields can no
-#: longer appear in a stage, nor can stage-tree fields appear in a span.
-KNOWN_STAGE_KEYS: Final = V3_STAGE_FIELDS | {"attributes"}
+#: Nested shapes stay distinct: span identity fields cannot appear in a stage,
+#: nor can stage-tree fields appear in a span.
+KNOWN_STAGE_KEYS: Final = V3_STAGE_FIELDS
 KNOWN_SPAN_KEYS: Final = V3_SPAN_FIELDS
 
 #: A milestone is a named instant on the producer's own timeline, so it has
@@ -271,23 +250,15 @@ def _require_measurement_id(record: Mapping[str, Any]) -> str:
     return measurement_id
 
 
-def _from_either(record: Mapping[str, Any], key: str) -> Any:
-    """Return a field from the top level, or from facts when it is only there.
+def _fact(record: Mapping[str, Any], key: str) -> Any:
+    """Return one of the record's facts, or ``None`` when it states none.
 
-    The collector states some fields both ways -- a startup path and a request
-    kind are facts about the operation *and* the dimensions a distribution is
-    grouped by -- and a reader that only looked at the top level would file
-    every startup path as null and every terminal request kind as empty. The
-    fallback is one-directional on purpose: facts never override a stated
-    top-level field.
+    A request kind, a startup path and the runtime are facts about the
+    operation that are also the dimensions a distribution is grouped by; the
+    collector states them only among the facts.
     """
-    value = record.get(key)
-    if value is not None and value != "":
-        return value
     facts = record.get("facts")
-    if isinstance(facts, Mapping):
-        return facts.get(key)
-    return value
+    return facts.get(key) if isinstance(facts, Mapping) else None
 
 
 def _strip_unknown(value: Any, allowed: frozenset[str], *, where: str, depth: int = 0) -> Any:
@@ -516,7 +487,7 @@ def _completeness_contradictions(
     for key in ("missing_fragments", "missing_producers", "truncated_fragments"):
         if record.get(key):
             contradictory.append(key)
-    if _from_either(record, "profiling_stopped"):
+    if _fact(record, "profiling_stopped"):
         contradictory.append("profiling_stopped")
     return contradictory
 
@@ -529,12 +500,6 @@ def _validate_completeness(
     end_to_end_complete: bool,
 ) -> None:
     """Reject records whose summary flag contradicts their own evidence."""
-    alias = record.get("measurement_complete")
-    if alias is not None:
-        if not isinstance(alias, bool):
-            raise MeasurementRejected("measurement_complete must be a boolean")
-        if alias != collection_complete:
-            raise MeasurementRejected("measurement_complete contradicts collection_complete")
     truncated = record.get("truncated", False)
     if not isinstance(truncated, bool):
         raise MeasurementRejected("truncated must be a boolean")
@@ -572,7 +537,7 @@ def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
     if operation not in KNOWN_OPERATIONS:
         raise MeasurementRejected(f"unknown operation: {operation}")
     producer = _require(record, "producer", limit=MAX_ATTRIBUTE_CHARS)
-    coverage_scope = str(_from_either(record, "coverage_scope") or "")
+    coverage_scope = str(record.get("coverage_scope") or "")
     expected_producer = "runner" if operation == STARTUP_OPERATION else CONTROL_PLANE_PRODUCER
     expected_scope = (
         COVERAGE_HOST_STARTUP if operation == STARTUP_OPERATION else COVERAGE_SERVER_REQUEST
@@ -585,7 +550,7 @@ def _validate_operation(record: Mapping[str, Any]) -> tuple[str, str, str, str]:
         raise MeasurementRejected(
             f"operation {operation!r} must use coverage_scope {expected_scope!r}"
         )
-    request_kind = str(_from_either(record, "request_kind") or "")
+    request_kind = str(_fact(record, "request_kind") or "")
     allowed_request_kinds = {
         "attempt.startup": {"attempt.startup"},
         "files.list": {"files.list"},
@@ -708,10 +673,10 @@ def validate_measurement(
         end_to_end_complete=end_to_end_complete,
     )
 
-    startup_path = _from_either(record, "startup_path")
-    runtime_id = _from_either(record, "runtime_id")
-    runtime_version = _from_either(record, "runtime_version")
-    execution_profile = _from_either(record, "execution_profile")
+    startup_path = _fact(record, "startup_path")
+    runtime_id = _fact(record, "runtime_id")
+    runtime_version = _fact(record, "runtime_version")
+    execution_profile = _fact(record, "execution_profile")
     # Unknown top-level fields are refused, not dropped. Silently discarding
     # one would leave the producer believing it had been stored, and the field
     # it chose might be exactly the content this promise is about.
@@ -720,12 +685,9 @@ def validate_measurement(
 
     return StoredMeasurement(
         measurement_id=_require_measurement_id(record),
-        # An operation with no interaction of its own is its own interaction,
-        # which is what the collector states; a producer that omits the field
-        # is taken at that same meaning rather than refused.
-        interaction_id=str(record.get("interaction_id") or _require_measurement_id(record))[
-            :MAX_MEASUREMENT_ID_CHARS
-        ],
+        # The collector always states it: an operation with no interaction of
+        # its own is its own interaction.
+        interaction_id=_require(record, "interaction_id")[:MAX_MEASUREMENT_ID_CHARS],
         profiling_run_id=_require_run_id(record, "profiling_run_id"),
         schema_version=int(schema_version),
         operation=operation,
@@ -791,7 +753,7 @@ def require_record_matches_its_experiment(
         raise MeasurementRejected(
             f"record belongs to run {named!r}, not the manifest's {run['run_id']!r}"
         )
-    operation = str(_from_either(record, "operation") or "").strip()
+    operation = str(record.get("operation") or "").strip()
     if operation and operation not in {str(item) for item in run["operations"]}:
         raise MeasurementRejected(f"run does not select operation {operation!r}")
     expires_at = run["expires_at"]

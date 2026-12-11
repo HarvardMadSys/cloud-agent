@@ -46,6 +46,8 @@ const call: McpInvocationApi = {
   decided_at: null,
   result_summary: null,
   guidance: '',
+  attempt_id: null,
+  always_allow_status: null,
 };
 function page(invocations: McpInvocationApi[], next: number | null = null): McpInvocationsApi {
   return { invocations, has_more: next != null, next_before_id: next };

@@ -35,6 +35,7 @@ configuration, such as tests.
 
 from __future__ import annotations
 
+import asyncio
 import threading
 import time
 from dataclasses import dataclass
@@ -45,16 +46,19 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, settings_environment
 from cloud_agent.source_control.github_app import (
     AppConfig,
+    GitHubApiUrlUnusable,
     GitHubAppCredentials,
     GitHubAppError,
     build_app_jwt,
 )
+from cloud_agent.source_control.github_user_token import drain_github_renewals
 from cloud_agent.source_control.source_control import (
     ENV_ENCRYPTION_KEY,
     GitLabOAuthClient,
     GitLabOAuthConfig,
     SourceControlCipher,
     SourceControlError,
+    drain_gitlab_rotations,
 )
 
 if TYPE_CHECKING:
@@ -194,6 +198,14 @@ class GitHubAppProvider:
             return "unconfigured"
         return "ready" if self._credentials is not None else "unavailable"
 
+    @property
+    def request_timeout_s(self) -> float:
+        """The loaded App's request timeout, or the setting it reads; loads nothing."""
+        credentials = self._credentials
+        if credentials is not None:
+            return credentials.request_timeout_s
+        return number_setting("github_request_timeout_s")
+
     def get(self) -> GitHubAppCredentials | None:
         """Return the credentials, or ``None`` when no App is configured.
 
@@ -291,8 +303,10 @@ class GitHubAppProvider:
     def _build(self) -> GitHubAppCredentials:
         try:
             config = AppConfig.from_env(self._env)
+        except GitHubApiUrlUnusable as exc:
+            raise _LoadFailed("api_url_unusable") from exc
         except GitHubAppError as exc:
-            # `from_env` raises for one thing: a key file it could not read.
+            # Otherwise `from_env` raises for one thing: a key file it could not read.
             reason = "key_file_unreadable" if isinstance(exc.__cause__, OSError) else "unexpected"
             raise _LoadFailed(reason) from exc
         if config is None:
@@ -366,6 +380,14 @@ class GitLabOAuthLoad:
         self._refresh_settings()
         return self._load_status
 
+    @property
+    def request_timeout_s(self) -> float:
+        """The current client's request timeout, or the setting it reads; loads nothing."""
+        client = self._client
+        if client is not None:
+            return client.request_timeout_s
+        return number_setting("gitlab_request_timeout_s")
+
     def _refresh_settings(self) -> None:
         if not self._dynamic:
             return
@@ -418,6 +440,47 @@ class SourceControlRuntime:
     def from_env(cls, env: Mapping[str, str] | None = None) -> SourceControlRuntime:
         """Load saved provider settings, or an explicitly fixed environment."""
         return cls(github=GitHubAppProvider(env), gitlab=GitLabOAuthLoad(env))
+
+    async def drain_token_rotations(self) -> None:
+        """Wait, for at most a request timeout, for the token rotations in flight here.
+
+        Shutdown calls this before it closes the App's client and the database
+        pool, which a rotation in flight still needs. Its provider may already
+        have spent the single-use refresh token, and only the rotation's fenced
+        write keeps the tokens that came back.
+
+        Each provider's rotations get that provider's request timeout, not its
+        refresh lease. The timeout bounds the provider call in which a rotation
+        spends the token, and the write after it is one statement. A rotation
+        still waiting for the account lock, or for another holder's lease, has
+        spent nothing yet. The lease's extra 30 s keeps other processes off a
+        row whose write is slow; it is not time worth holding shutdown for. A
+        rotation not done in time is left running, to be cancelled as before,
+        and the lease it holds lapses into the next attempt. The providers are
+        drained together, so shutdown waits at most the longer timeout.
+        """
+        started = time.monotonic()
+        (
+            (gitlab_drained, gitlab_abandoned),
+            (github_drained, github_abandoned),
+        ) = await asyncio.gather(
+            drain_gitlab_rotations(timeout_s=self.gitlab.request_timeout_s),
+            drain_github_renewals(timeout_s=self.github.request_timeout_s),
+        )
+        if not (gitlab_drained or gitlab_abandoned or github_drained or github_abandoned):
+            return
+        log = logger.warning if gitlab_abandoned or github_abandoned else logger.info
+        log(
+            "source_control_token_rotations_drained",
+            extra={
+                "event": "source_control_token_rotations_drained",
+                "gitlab_drained": gitlab_drained,
+                "gitlab_abandoned": gitlab_abandoned,
+                "github_drained": github_drained,
+                "github_abandoned": github_abandoned,
+                "waited_s": round(time.monotonic() - started, 3),
+            },
+        )
 
     async def aclose(self) -> None:
         """Close what the providers opened. GitLab opens a client per call."""

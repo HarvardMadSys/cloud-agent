@@ -15,10 +15,12 @@ from cloud_agent.api.deps import (
     require_store,
     verify_admin_access,
 )
+from cloud_agent.application.kept_logins import purge_unkept_logins
 from cloud_agent.deployment import site_content
+from cloud_agent.deployment.operational_health import WebhookRefused, guard_webhook
 
 if TYPE_CHECKING:
-    from cloud_agent.ports import AuditRepository, SettingsRepository
+    from cloud_agent.ports import AuditRepository, SettingsRepository, SubscriptionLoginRepository
 
 
 class _SettingsStorage(Protocol):
@@ -26,6 +28,7 @@ class _SettingsStorage(Protocol):
 
     settings: SettingsRepository
     audit: AuditRepository
+    subscription_logins: SubscriptionLoginRepository
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -68,6 +71,24 @@ def _refuse_managed(changes: dict[str, Any]) -> None:
         )
 
 
+async def _refuse_unreachable_webhook(changes: dict[str, Any]) -> None:
+    """Refuse an alert webhook before it is saved, as its every delivery would be refused.
+
+    Whatever the administrator typed, the control plane will POST to it, so
+    its host has to resolve to public addresses only (``guard_webhook``).
+    """
+    setting = settings.SETTINGS_BY_KEY[settings.ALERT_WEBHOOK_SETTING]
+    url = changes.get(setting.key)
+    if not isinstance(url, str) or not url.strip():
+        return
+    try:
+        await guard_webhook(url.strip())
+    except WebhookRefused as exc:
+        raise settings.InvalidSetting(
+            setting.key, f"Invalid value for {setting.label} ({setting.key}). {exc}"
+        ) from None
+
+
 def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
@@ -105,6 +126,7 @@ async def update_settings(
     _refuse_managed(payload.settings)
     try:
         changes = settings.encode_changes(payload.settings)
+        await _refuse_unreachable_webhook(payload.settings)
         revision, encoded, previous = await storage.settings.update_settings(
             changes, expected_revision=payload.expected_revision
         )
@@ -115,6 +137,12 @@ async def update_settings(
                 "Settings changed after this review. Refresh the settings, check the "
                 "current values, and review the changes again."
             ),
+        ) from None
+    except settings.InvalidSetting as exc:
+        # Names the setting it refused, so the editor can mark that field.
+        raise HTTPException(
+            status_code=422,
+            detail={"error": {"type": "invalid_setting", "setting": exc.key, "message": str(exc)}},
         ) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -131,21 +159,22 @@ async def update_settings(
             status_code=503,
             detail="Settings secrets cannot be loaded. Check the server encryption key.",
         ) from None
+    # A sign-in the deployment no longer keeps is no longer stored either.
+    await purge_unkept_logins(storage)
     current_view = _settings_view(revision, encoded)
     defaults = {
         definition["key"]: definition["default"] for definition in current_view["definitions"]
     }
     safe_changes = {}
-    for stored_key in changes:
-        key = settings.SETTINGS_BY_STORAGE_KEY[stored_key].key
+    for key in changes:
         if key in current_view["secret_configured"]:
             safe_changes[key] = {
-                "previous": "[redacted]" if previous.get(stored_key) else None,
+                "previous": "[redacted]" if previous.get(key) else None,
                 "value": "[redacted]" if current_view["secret_configured"].get(key) else None,
             }
         else:
             safe_changes[key] = {
-                "previous": previous.get(stored_key, defaults.get(key)),
+                "previous": previous.get(key, defaults.get(key)),
                 "value": current_view["values"].get(key),
             }
     await log_admin_action(

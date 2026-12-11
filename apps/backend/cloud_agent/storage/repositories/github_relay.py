@@ -90,20 +90,3 @@ class PostgresGitHubRelayRepository:
                 url,
                 thread_id,
             )
-
-    async def list_pull_requests(self, *, thread_id: str, limit: int = 20) -> list[dict[str, Any]]:
-        """Newest first, bounded."""
-        async with self._pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT thread_id, repo, number, url, job_id, user_id, head_ref, base_ref,
-                       draft, created_at
-                FROM agent_thread_pull_requests
-                WHERE thread_id = $1
-                ORDER BY created_at DESC, number DESC
-                LIMIT $2
-                """,
-                thread_id,
-                limit,
-            )
-        return [dict(row) for row in rows]

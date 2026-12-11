@@ -51,7 +51,6 @@ def _row(**overrides: Any) -> dict[str, Any]:
         "resource": "https://mcp.example.com/mcp",
         "refresh_rotates": False,
         "token_endpoint": "https://auth.example.com/token",
-        "revocation_endpoint": None,
         "registration_endpoint": None,
         "client_auth_method": "none",
         "registration": "preregistered",
@@ -735,6 +734,25 @@ class TestTheLeaseAfterANetworkFailure:
             await refresh.refresh_credential(store, row=store.row, policy=EgressPolicy())
         assert raised.value.kind == "blocked_target"
         assert not raised.value.uncertain
+        assert store.released == [1]
+
+    @pytest.mark.asyncio
+    async def test_with_no_policy_given_the_deployments_protected_blocks_are_refused(
+        self, monkeypatch
+    ) -> None:
+        """A token endpoint there is never sent the refresh token."""
+        import asyncio
+        import socket
+
+        async def protected_address(_host: str, port: Any, **_kwargs: Any) -> Any:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+        monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", protected_address)
+        store = FakeStore(_row())
+        with pytest.raises(refresh.RefreshRefused, match="this deployment protects") as raised:
+            await refresh.refresh_credential(store, row=store.row)
+        assert raised.value.kind == "blocked_target"
         assert store.released == [1]
 
 

@@ -5,6 +5,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -22,7 +23,6 @@ import {
   type ThreadCommandsApi,
   type ThreadContextApi,
 } from '@/lib/api/agents';
-import type { AgentJob } from '../types';
 import { ContextView } from './ContextView';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -135,8 +135,10 @@ function view(): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
+    tokens: null,
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
   };
@@ -344,7 +346,10 @@ function operationsPage(): FileOperationsPageApi {
   };
 }
 
-const JOB = { id: 'j2', state: 'succeeded', conversationState: 'idle' } as unknown as AgentJob;
+/** The fields of the page's job that the view reads. */
+type ContextJob = ComponentProps<typeof ContextView>['job'];
+
+const JOB: ContextJob = { id: 'j2', threadId: 'j2', state: 'done', conversationState: 'idle' };
 
 function show(onOpenPoint = vi.fn(), onOpenTurn = vi.fn()) {
   render(
@@ -383,7 +388,7 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     const commands = await vi.waitFor(() => card('Command Executions'));
     expect(events.compareDocumentPosition(files)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(files.compareDocumentPosition(commands)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    // No legacy block came back with them.
+    // None of the blocks this layout replaced came back with them.
     for (const name of ['Compactions', 'Largest changes', 'Turns', 'What each agent reports']) {
       expect(screen.queryByRole('heading', { name })).not.toBeInTheDocument();
     }
@@ -423,16 +428,8 @@ describe('Command Executions and File Activity in the one-flow layout', () => {
     );
     vi.mocked(getAgentThreadContext).mockResolvedValue(running);
 
-    const runningJob = {
-      ...JOB,
-      state: 'running',
-      conversationState: 'running',
-    } as unknown as AgentJob;
-    const settledJob = {
-      ...JOB,
-      state: 'succeeded',
-      conversationState: 'idle',
-    } as unknown as AgentJob;
+    const runningJob: ContextJob = { ...JOB, state: 'running', conversationState: 'running' };
+    const settledJob: ContextJob = { ...JOB, state: 'done', conversationState: 'idle' };
     const { rerender } = render(
       <LocaleProvider>
         <ContextView job={runningJob} onOpenPoint={vi.fn()} onOpenTurn={vi.fn()} />

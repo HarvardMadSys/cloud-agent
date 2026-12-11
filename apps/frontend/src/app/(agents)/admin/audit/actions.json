@@ -70,16 +70,6 @@
     "kind": "change"
   },
   {
-    "action": "agent.local_account.provision_invite",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.local_account.provision_revoke",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
     "action": "agent.local_account.signup",
     "category": "accounts",
     "kind": "self_service"
@@ -101,6 +91,21 @@
   },
   {
     "action": "agent.local_account.bind_phone",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.remove_phone",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.link_provider",
+    "category": "accounts",
+    "kind": "self_service"
+  },
+  {
+    "action": "agent.local_account.unlink_provider",
     "category": "accounts",
     "kind": "self_service"
   },
@@ -170,6 +175,11 @@
     "kind": "change"
   },
   {
+    "action": "agent.source_control.github_app_created",
+    "category": "settings",
+    "kind": "change"
+  },
+  {
     "action": "agent.runtime_version.set",
     "category": "settings",
     "kind": "change"
@@ -212,46 +222,6 @@
   {
     "action": "agent.operator_model_connection.delete",
     "category": "settings",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_connection.set_terms",
-    "category": "settings",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_connection.set_limit",
-    "category": "settings",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_budget.set",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_budget.clear",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_access.set",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_access.clear",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_limit.set",
-    "category": "accounts",
-    "kind": "change"
-  },
-  {
-    "action": "agent.operator_model_user_limit.clear",
-    "category": "accounts",
     "kind": "change"
   },
   {
@@ -300,12 +270,22 @@
     "kind": "change"
   },
   {
+    "action": "agent.compute.profile.remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
     "action": "agent.compute.connection.create",
     "category": "servers",
     "kind": "change"
   },
   {
     "action": "agent.compute.connection.update",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
+    "action": "agent.compute.connection.remove",
     "category": "servers",
     "kind": "change"
   },
@@ -321,6 +301,11 @@
   },
   {
     "action": "agent.compute.server.remove",
+    "category": "servers",
+    "kind": "change"
+  },
+  {
+    "action": "agent.compute.server.force_remove",
     "category": "servers",
     "kind": "change"
   },
@@ -415,7 +400,7 @@
     "kind": "access"
   },
   {
-    "action": "agent.run.event_content.read",
+    "action": "agent.database.backup.download",
     "category": "sensitive_access",
     "kind": "access"
   }

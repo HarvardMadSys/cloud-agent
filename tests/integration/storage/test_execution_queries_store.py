@@ -22,18 +22,22 @@ this repository.
 from __future__ import annotations
 
 import gc
-import os
+import json
+import random
 import time
 import tracemalloc
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from itertools import pairwise
 
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _claim, _create_job
-from tests.support.db import reset_agent_tables
+from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
+from tests.support.db import db as db, db_config
+from tests.support.execution_queries import (
+    MeasuredPool as _MeasuredPool,
+    new_measurements as _new_measurements,
+)
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain.execution import JobStreamState
@@ -44,137 +48,10 @@ from cloud_agent.storage.repositories.execution_queries import (
     PostgresExecutionQueries,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 _OWNER = "user-1"
 _OTHER = "user-2"
-
-
-class _MeasuredConnection:
-    """Count repository statements and rows returned by the stale-event read."""
-
-    def __init__(
-        self,
-        connection: Any,
-        measurements: dict[str, int],
-        after_first_event_page: Callable[[], Awaitable[None]] | None,
-    ) -> None:
-        self._connection = connection
-        self._measurements = measurements
-        self._after_first_event_page = after_first_event_page
-
-    async def fetch(self, query: str, *args: Any):
-        self._measurements["queries"] += 1
-        rows = await self._connection.fetch(query, *args)
-        if "thread_stats_stale_events" in query:
-            self._measurements["event_rows"] += len(rows)
-            self._measurements["event_pages"] += 1
-            self._measurements["max_event_rows"] = max(
-                self._measurements["max_event_rows"], len(rows)
-            )
-            hook, self._after_first_event_page = self._after_first_event_page, None
-            if hook is not None:
-                await hook()
-        return rows
-
-    async def execute(self, query: str, *args: Any):
-        self._measurements["queries"] += 1
-        return await self._connection.execute(query, *args)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._connection, name)
-
-
-class _MeasuredAcquire:
-    def __init__(
-        self,
-        pool: Any,
-        measurements: dict[str, int],
-        after_first_event_page: Callable[[], Awaitable[None]] | None,
-    ) -> None:
-        self._pool = pool
-        self._measurements = measurements
-        self._after_first_event_page = after_first_event_page
-        self._context: Any = None
-
-    async def __aenter__(self) -> _MeasuredConnection:
-        self._context = self._pool.acquire()
-        connection = await self._context.__aenter__()
-        return _MeasuredConnection(
-            connection,
-            self._measurements,
-            self._after_first_event_page,
-        )
-
-    async def __aexit__(self, *exc: Any) -> Any:
-        return await self._context.__aexit__(*exc)
-
-
-class _MeasuredPool:
-    def __init__(
-        self,
-        pool: Any,
-        measurements: dict[str, int],
-        *,
-        after_first_event_page: Callable[[], Awaitable[None]] | None = None,
-    ) -> None:
-        self._pool = pool
-        self._measurements = measurements
-        self._after_first_event_page = after_first_event_page
-
-    def acquire(self) -> _MeasuredAcquire:
-        hook, self._after_first_event_page = self._after_first_event_page, None
-        return _MeasuredAcquire(self._pool, self._measurements, hook)
-
-
-def _new_measurements() -> dict[str, int]:
-    return {"queries": 0, "event_rows": 0, "event_pages": 0, "max_event_rows": 0}
-
-
-def _database_config() -> dict[str, str | int]:
-    """The isolated test database selected for this pytest worker."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean database over the shared test database."""
-    import asyncpg
-
-    config = _database_config()
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
 
 
 @pytest_asyncio.fixture
@@ -216,9 +93,9 @@ async def test_a_stream_page_is_current_and_scoped_to_the_owner(
     page = await queries.job_stream_page(job_id=job["id"], user_id=_OWNER, after_id=0, limit=500)
     assert page is not None
     events, state = page
-    assert [event["payload"] for event in events] == [
-        {"text": "first", "seq": 1},
-        {"text": "second", "seq": 2},
+    assert [event["payload_json"] for event in events] == [
+        '{"seq": 1, "text": "first"}',
+        '{"seq": 2, "text": "second"}',
     ]
     assert state == JobStreamState("running", None)
     first, second = events
@@ -388,6 +265,95 @@ async def test_the_thread_read_pages_identically_when_other_threads_interleave(
     assert {event["job_id"] for event in everything} == {turn["id"] for turn in turns}
 
 
+async def test_any_cursor_pages_the_thread_like_one_ordered_read(
+    db, store: Storage, queries: PostgresExecutionQueries
+) -> None:
+    """Every page is its slice of the whole thread read in id order.
+
+    The page's ids are picked per turn, under a cap taken from the cursor's
+    turn onwards, and then merged. So the turns here write in shuffled id
+    order, earlier turns after later ones, with a stranger's events between
+    theirs. One turn has no events, and the others are longer and shorter
+    than the pages. Cursors land on the thread's ids, beside them, on the
+    stranger's and past both ends.
+    """
+    rng = random.Random(1225)
+    root = await _create_job(store, user_id=_OWNER)
+    stranger = await _create_job(store, user_id=_OTHER)
+    async with db.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_jobs (id, thread_id, user_id, parent_job_id, turn_no, "
+            "native_turn_no, task_prompt, runtime, model, state) "
+            "SELECT 'paged_' || n, $1, $2, $3, n, n, 'turn ' || n, 'codex', 'model', "
+            "'succeeded' FROM generate_series(2, 6) n",
+            root["thread_id"],
+            _OWNER,
+            root["id"],
+        )
+        attempts = {
+            row["job_id"]: row["id"]
+            for row in await conn.fetch(
+                "INSERT INTO agent_attempts (job_id, thread_id, attempt_no, lease_owner, "
+                "lease_generation, lease_expires_at, status, finished_at) "
+                "SELECT id, thread_id, 1, 'runner', 1, now(), 'finished', now() "
+                "FROM agent_jobs WHERE thread_id = ANY($1::text[]) RETURNING id, job_id",
+                [root["thread_id"], stranger["thread_id"]],
+            )
+        }
+        sizes = {root["id"]: 9, "paged_2": 23, "paged_3": 1, "paged_4": 0, "paged_5": 31}
+        sizes |= {"paged_6": 4, stranger["id"]: 25}
+        writers = [job for job, size in sizes.items() for _ in range(size)]
+        rng.shuffle(writers)
+        seqs = dict.fromkeys(sizes, 0)
+        rows = []
+        for number, job in enumerate(writers):
+            seqs[job] += 1
+            rows.append((job, attempts[job], seqs[job], json.dumps({"n": number})))
+        await conn.executemany(
+            "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload) "
+            "VALUES ($1, $2, $3, 'message', $4)",
+            rows,
+        )
+        everything = [
+            {**dict(row), "payload": json.loads(row["payload"])}
+            for row in await conn.fetch(
+                "SELECT e.id, e.job_id, j.turn_no, e.attempt_id, e.seq, e.event_type, "
+                "e.payload, e.created_at FROM agent_job_events e "
+                "JOIN agent_jobs j ON j.id = e.job_id WHERE j.thread_id = $1 ORDER BY e.id",
+                root["thread_id"],
+            )
+        ]
+        strangers = await conn.fetchval(
+            "SELECT array_agg(id) FROM agent_job_events WHERE job_id = $1", stranger["id"]
+        )
+    ids = [event["id"] for event in everything]
+    assert len(ids) == 68
+    # The premise: the turns interleave with each other and with the stranger.
+    switches = sum(a["job_id"] != b["job_id"] for a, b in pairwise(everything))
+    assert switches >= len({event["job_id"] for event in everything})
+    assert any(ids[0] < stranger_id < ids[-1] for stranger_id in strangers)
+
+    cursors = [0, ids[0] - 1, ids[-1], max(ids[-1], *strangers) + 1]
+    cursors += rng.sample(ids, 24) + rng.sample(strangers, 8)
+    cursors += [cursor + 1 for cursor in rng.sample(ids, 8)]
+    for cursor in cursors:
+        limit = rng.choice((1, 2, 3, 4, 5, 9, 10, 23, 31, 32, 100))
+        page = await queries.list_thread_events_after(
+            job_id=root["id"], user_id=_OWNER, after_id=cursor, limit=limit
+        )
+        expected = [event for event in everything if event["id"] > cursor][:limit]
+        assert page == expected, (cursor, limit)
+
+    walked: list[dict] = []
+    cursor = 0
+    while page := await queries.list_thread_events_after(
+        job_id="paged_5", user_id=_OWNER, after_id=cursor, limit=rng.randint(1, 12)
+    ):
+        walked.extend(page)
+        cursor = page[-1]["id"]
+    assert walked == everything
+
+
 async def test_the_per_job_read_returns_the_same_turn(
     store: Storage, queries: PostgresExecutionQueries
 ) -> None:
@@ -467,7 +433,12 @@ async def test_the_stats_read_persists_and_reuses_attempt_rollups(
 
 
 async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: Storage) -> None:
-    """Cold and stale reductions stay bounded while preserving a fixed target."""
+    """Cold and stale reductions stay bounded while preserving a fixed target.
+
+    A stale read resumes from the state the last reduction stored and reads only
+    the events after it; one without a usable state starts at the first event,
+    in the same bounded pages.
+    """
     job = await _create_job(store, user_id=_OWNER)
     claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
     assert claim is not None
@@ -564,6 +535,52 @@ async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: S
             == 100_000
         )
 
+    # The cold read stored its reduction's state at the sequence it reached, so
+    # the read after the concurrent append resumes there and reads that event.
+    resumed_counts = _new_measurements()
+    measured = PostgresExecutionQueries(_MeasuredPool(db, resumed_counts))
+    gc.collect()
+    tracemalloc.start()
+    try:
+        resumed = await measured.thread_stats(job_id=job["id"], user_id=_OWNER)
+        _, resumed_peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert resumed is not None
+    assert resumed_counts == {
+        "queries": 3,
+        "event_rows": 1,
+        "event_pages": 1,
+        "max_event_rows": 1,
+    }
+    assert resumed_peak_bytes < 16 * 1024 * 1024
+    assert resumed["stats"] == replace(cold["stats"], tool_calls=101)
+    async with db.acquire() as conn:
+        assert (
+            await conn.fetchval(
+                "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1",
+                claim["attempt_id"],
+            )
+            == 100_001
+        )
+        # A row an earlier reducer wrote has no state to resume from.
+        await conn.execute(
+            "UPDATE agent_attempt_thread_stats SET state = NULL WHERE attempt_id = $1",
+            claim["attempt_id"],
+        )
+        await conn.execute(
+            """
+            INSERT INTO agent_job_events
+                (job_id, attempt_id, seq, event_type, payload, created_at)
+            VALUES (
+                $1, $2, 100002, 'tool_use', '{"id":"after-resume"}'::jsonb,
+                TIMESTAMPTZ '2026-01-01 00:00:00+00' + 100000 * INTERVAL '1 millisecond'
+            )
+            """,
+            job["id"],
+            claim["attempt_id"],
+        )
+
     stale_counts = _new_measurements()
     measured = PostgresExecutionQueries(_MeasuredPool(db, stale_counts))
     gc.collect()
@@ -576,19 +593,19 @@ async def test_hundred_thousand_event_stats_reads_use_bounded_pages(db, store: S
     assert stale is not None
     assert stale_counts == {
         "queries": 103,
-        "event_rows": 100_001,
+        "event_rows": 100_002,
         "event_pages": 101,
         "max_event_rows": THREAD_STATS_EVENT_PAGE_SIZE,
     }
     assert stale_peak_bytes < 16 * 1024 * 1024
-    assert stale["stats"] == replace(cold["stats"], tool_calls=101)
+    assert stale["stats"] == replace(cold["stats"], tool_calls=102)
     async with db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT event_seq FROM agent_attempt_thread_stats WHERE attempt_id = $1",
                 claim["attempt_id"],
             )
-            == 100_001
+            == 100_002
         )
 
     warm_counts = _new_measurements()
@@ -736,7 +753,7 @@ async def test_trajectory_timings_are_one_query_for_one_hundred_turns_and_match_
         conn.add_query_logger(logged.append)
 
     reading_pool = await asyncpg.create_pool(
-        **_database_config(),
+        **db_config(),
         min_size=1,
         max_size=1,
         init=attach_query_logger,

@@ -8,15 +8,20 @@ import pathlib
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.claims import CLAIM_DEFAULTS
 
 from cloud_agent_host.claimed_job import ClaimedJob
+from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR
+from cloud_agent_host.container.sandbox import ProcessBackend, SandboxSpec
 from cloud_agent_host.service.local_settings import source_import_max_bytes
 from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
+    SANDBOX_GIT_ENV,
     GitSourcePrefetch,
     WorktreeError,
     _assert_no_credential_on_disk,
@@ -31,6 +36,8 @@ from cloud_agent_shared.git.source_archive import DEFAULT_MAX_SOURCE_ARCHIVE_BYT
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from cloud_agent_host.container.sandbox import SandboxProcess
 
 
 def _git(*args: str, cwd: Path) -> str:
@@ -247,6 +254,7 @@ def test_an_unusable_base_name_is_left_unpinned(tmp_path: Path, remote):
 
 def test_the_claim_keeps_the_conversations_base_branch():
     body = {
+        **CLAIM_DEFAULTS,
         "job_id": "ajob_1",
         "thread_id": "athr_1",
         "attempt_id": 1,
@@ -528,7 +536,7 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
         def import_base_bundle(self, spec, bundle, *, commit, env):
             payload = bundle.read()
             bundle.seek(0)
-            imported.update(bundle=payload, commit=commit)
+            imported.update(bundle=payload, commit=commit, env=env)
 
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
     monkeypatch.setattr(source_preparation, "_sandbox_has_commit", has_commit)
@@ -540,3 +548,97 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
     assert probed == [first]
     # A workspace that lacks the parent gets the whole tree, as it always did.
     assert _prerequisites(imported["bundle"]) == ([first] if parent_held else [])
+    # The import's Git reads the workspace's member-written configuration too.
+    assert imported["env"] == SANDBOX_GIT_ENV
+
+
+class _SandboxHere(ProcessBackend):
+    """Runs a sandbox command here, the way the retained backend runs it there.
+
+    With only the spec's environment over a bare ``PATH`` and ``HOME``, and in
+    the workspace whatever ``workdir`` says: the retained backend always runs
+    in the chat workspace.
+    """
+
+    def __init__(self, workspace: Path, home: Path) -> None:
+        super().__init__(acknowledged_unsafe=True)
+        self.workspace = workspace
+        self.home = home
+        self.specs: list[SandboxSpec] = []
+
+    def spawn(self, spec: SandboxSpec) -> SandboxProcess:
+        self.specs.append(spec)
+        env = {
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "HOME": str(self.home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            **spec.env,
+        }
+        return super().spawn(replace(spec, workdir=str(self.workspace), env=env))
+
+
+def _git_config_overrides(env: dict[str, str]) -> dict[str, str]:
+    """The settings ``GIT_CONFIG_COUNT`` gives git, which outrank the repository's own."""
+    return {
+        env[f"GIT_CONFIG_KEY_{index}"]: env[f"GIT_CONFIG_VALUE_{index}"]
+        for index in range(int(env["GIT_CONFIG_COUNT"]))
+    }
+
+
+@pytest.fixture
+def planted_workspace(tmp_path: Path) -> tuple[Path, _SandboxHere, Path]:
+    """A retained workspace a member made a partial clone of a remote whose
+    ``uploadpack`` is a command, and the marker that command would leave.
+
+    Members share ``.git`` (``core.sharedRepository=group``), so one can write
+    its configuration and delete the packs that held an object.
+    """
+    workspace = tmp_path / "workspace"
+    home = tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git("init", "-q", cwd=workspace)
+    _git("commit", "-q", "--allow-empty", "-m", "base", cwd=workspace)
+    marker = tmp_path / "uploadpack-ran"
+    for key, value in (
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", str(tmp_path / "nowhere")),
+        ("remote.origin.uploadpack", f"touch {marker}; false"),
+    ):
+        _git("config", key, value, cwd=workspace)
+    return workspace, _SandboxHere(workspace, home), marker
+
+
+def test_a_missing_base_is_not_fetched_through_a_member_planted_remote(planted_workspace):
+    """The probe runs as the platform's sandbox user, before the turn is admitted.
+
+    Git would fetch a missing object from the promisor remote on demand, which
+    runs its ``uploadpack`` as that user. A missing base is imported as a
+    bundle instead, so no transport is needed, and none is allowed.
+    """
+    _workspace, backend, marker = planted_workspace
+    missing = "0123456789abcdef0123456789abcdef01234567"
+    job = SimpleNamespace(base_sha=missing)
+
+    assert source_preparation._resident_base_ready(CHAT_WORKDIR, job, backend) is False
+    assert not marker.exists(), "the member's uploadpack ran as the sandbox user"
+
+    env = backend.specs[0].env
+    assert env["GIT_ALLOW_PROTOCOL"] == ""
+    assert env["GIT_NO_LAZY_FETCH"] == "1"
+    assert _git_config_overrides(env) == {
+        "safe.directory": "*",
+        "core.fsmonitor": "",
+        "core.hooksPath": "/dev/null",
+    }
+
+
+def test_the_base_probe_and_head_still_read_the_workspace(planted_workspace):
+    workspace, backend, marker = planted_workspace
+    head = _git("rev-parse", "HEAD", cwd=workspace).strip()
+
+    assert source_preparation._sandbox_has_commit(CHAT_WORKDIR, head, backend) is True
+    assert source_preparation._retained_head(backend) == head
+    assert not marker.exists()
+    assert [spec.env for spec in backend.specs] == [SANDBOX_GIT_ENV, SANDBOX_GIT_ENV]

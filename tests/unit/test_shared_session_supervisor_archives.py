@@ -11,7 +11,6 @@ from tests.unit.test_shared_session_supervisor import (
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
-    GuestObservation,
     SandboxError,
     SessionBusy,
     SessionLeaseLost,
@@ -34,7 +33,7 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
-from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE
+from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
 from cloud_agent_host.observe.tool_windows import ToolMark
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_host.supervisor.shared_session_supervisor import archive_failure_http_detail
@@ -692,27 +691,6 @@ def test_ambiguous_post_start_failure_remains_pending_until_exact_stop_retry() -
     assert current.networks == ()
 
 
-def test_external_stopped_group_with_missing_final_marker_keeps_its_bridge() -> None:
-    manager = _Manager()
-    spec = _spec()
-    supervisor = hooked_supervisor(
-        manager,
-        stopped=lambda *_args: (_ for _ in ()).throw(
-            SandboxError("final archive marker is missing")
-        ),
-    )
-    supervisor.register_manifest(spec, _members())
-    manager.items[spec.container_name] = manager._inspection(spec, running=False)
-
-    descriptors = supervisor.list()
-
-    assert all(item.running is False for item in descriptors)
-    assert manager.items[spec.container_name].networks == ("agent-net",)
-    assert manager.stop_count == 0
-    with pytest.raises(SessionBusy, match="native flush failure"):
-        supervisor.operation_opened(spec.thread_id)
-
-
 @pytest.mark.parametrize("generations", [{"athr_source": 0}, {"athr_source": 1, "athr_peer": 0}])
 def test_delayed_admin_stop_cannot_stop_changed_members(generations):
     manager = _Manager()
@@ -1103,10 +1081,10 @@ def test_github_placeholder_is_kept_by_a_probe_and_replaced_only_by_another_resi
     assert not transport.compatible_with(replace(launch, git_author_email="8+other@x"))
     assert not transport.compatible_with(replace(launch, github_repo="owner/other"))
     # A process holding something other than a residency placeholder is not borrowed.
-    legacy = ResidentTransport(
+    holding_installation = ResidentTransport(
         launch=replace(launch, github_credential="ghs_installation"), session=SimpleNamespace()
     )
-    assert not legacy.compatible_with(replace(launch, github_credential=""))
+    assert not holding_installation.compatible_with(replace(launch, github_credential=""))
 
 
 def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fresh():
@@ -1302,7 +1280,7 @@ def test_kata_turn_observation_is_uid_scoped_and_closes_before_platform_cleanup(
     )
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.complete is True
+    assert telemetry.observation.complete is True
     assert telemetry.tool_marks == (
         ToolMark(10.0, "pre", "toolu_1"),
         ToolMark(10.1, "post", "toolu_1"),
@@ -1354,8 +1332,8 @@ def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():
 
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.source == GUEST_OBSERVER_SOURCE
-    assert telemetry.complete is False
+    assert telemetry.observation.source == GUEST_OBSERVER_SOURCE
+    assert telemetry.observation.complete is False
 
 
 def test_lost_shared_residency_preserves_observation_until_turn_closes():
@@ -1394,7 +1372,7 @@ def test_lost_shared_residency_preserves_observation_until_turn_closes():
 
     telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
 
-    assert telemetry.complete is True
+    assert telemetry.observation.complete is True
     assert manager.events[-5:] == [
         ("member-window", "sample"),
         ("observe-finish", 11001),
@@ -1633,23 +1611,26 @@ def test_a_loss_during_its_turn_ends_the_activation_once_its_stream_closes_the_t
     assert supervisor.state.groups[_spec().sandbox_id].lifecycle.is_quiescent()
 
 
-def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_sweep():
+def test_a_lost_turn_whose_stream_never_closes_it_is_closed_by_the_guard_pass():
     """A stream to a runner that stopped reading never reaches its turn's end.
 
     Its frames wait on a socket the runner no longer drains, so the turn the
     loss interrupted stays open with its member lock and lease. Once the
-    stream has had ample time, the sweep closes that turn's boundary on its
-    behalf, which ends the activation; a stream that wakes later finds it gone.
+    stream has had ample time, the guard's pass closes that turn's boundary on
+    its behalf, which ends the activation; a stream that wakes later finds it
+    gone. The idle sweep then stops the group as any other.
     """
     now = [1000.0]
     manager, supervisor, hung, turn = _hung_turn_with_a_live_sibling(now)
     member = supervisor.state.members["athr_source"].members["athr_source"]
     supervisor.residency_lost("athr_source", generation=1)
 
+    supervisor.close_lost_turns()
     supervisor.sweep()
     assert supervisor.status("athr_source").busy is True
     now[0] += 60
 
+    supervisor.close_lost_turns()
     assert supervisor.sweep() == []
 
     ended = supervisor.status("athr_source")

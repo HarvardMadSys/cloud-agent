@@ -1,6 +1,6 @@
-"""The local-mode pass that sends administrator mail to accounts when it is due.
+"""The pass that sends administrator mail to accounts when it is due.
 
-Runs only in the process that owns background work, and only in local mode.
+Runs only in the process that owns background work.
 See :mod:`cloud_agent.application.account_broadcasts`.
 """
 

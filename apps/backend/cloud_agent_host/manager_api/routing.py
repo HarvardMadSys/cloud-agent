@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from fastapi import APIRouter, Depends
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
 _Endpoint = TypeVar("_Endpoint", bound="Callable[..., Any]")
 
@@ -32,7 +32,9 @@ def route(method: str, path: str) -> Callable[[_Endpoint], _Endpoint]:
     return declare
 
 
-def bind(router: APIRouter, routes: object, *, authenticate: Callable[..., None]) -> None:
+def bind(
+    router: APIRouter, routes: object, *, authenticate: Callable[..., Awaitable[None]]
+) -> None:
     """Add every route ``routes`` declares to ``router``, in the order its class declares them.
 
     ``create_app`` passes the app's own router, so the app keeps one flat route

@@ -1,8 +1,6 @@
-"""Postgres implementation of the Model-credential resolution port.
+"""Postgres implementation of the MCP relay's credential lookups.
 
-Lifted from the single storage class this package replaced. The statements,
-their bound parameters and their transaction ownership are what they were;
-their fence predicates are composed from :mod:`cloud_agent.storage._sql.fences`,
+Their fence predicates are composed from :mod:`cloud_agent.storage._sql.fences`,
 which the GitHub relay's caller fence reads too.
 """
 
@@ -16,13 +14,16 @@ from cloud_agent.storage._sql.fences import (
     RESIDENCY_CALLER_FROM,
     residency_caller_sql,
 )
-from cloud_agent.storage._sql.mcp import mcp_binding_row
+from cloud_agent.storage._sql.mcp import LIVE_RELAY_BINDING, mcp_binding_row
 from cloud_agent.storage._sql.mcp_residency import residency_fence_sql
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from typing import Any
 
     import asyncpg
+
+    from cloud_agent.ports.credential_queries import AttemptFence
 
 
 class PostgresCredentialQueries:
@@ -57,6 +58,45 @@ class PostgresCredentialQueries:
             )
         return dict(row) if row is not None else None
 
+    async def live_mcp_connections(
+        self, attempts: Collection[AttemptFence]
+    ) -> dict[AttemptFence, set[int]]:
+        """Name, in one read, the MCP connections each attempt may still hold a session to.
+
+        The same fence and bindings as :meth:`resolve_model_credential` with
+        no residency, whose residency predicate is then true, joined for every
+        attempt at once. The reaper kept a binding only while it was enabled,
+        its connection not deleted, its job owner's own and not disabled, and
+        so does this read (:data:`LIVE_RELAY_BINDING`); the owner and status
+        columns it compares are NOT NULL, so SQL's comparisons are Python's.
+        """
+        if not attempts:
+            return {}
+        job_ids, attempt_ids, generations = (list(column) for column in zip(*attempts, strict=True))
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT o.job_id, o.attempt_id, o.lease_generation, b.connection_id
+                FROM unnest($1::text[], $2::bigint[], $3::bigint[])
+                     AS o(job_id, attempt_id, lease_generation)
+                JOIN agent_attempts a
+                  ON a.id = o.attempt_id AND a.lease_generation = o.lease_generation
+                JOIN agent_jobs j ON j.id = a.job_id AND j.id = o.job_id
+                JOIN agent_mcp_thread_bindings b ON b.thread_id = j.thread_id
+                JOIN agent_mcp_connections c ON c.id = b.connection_id
+                WHERE {LIVE_ATTEMPT}
+                  AND {LIVE_RELAY_BINDING}
+                """,
+                job_ids,
+                attempt_ids,
+                generations,
+            )
+        live: dict[AttemptFence, set[int]] = {}
+        for row in rows:
+            attempt = (row["job_id"], row["attempt_id"], row["lease_generation"])
+            live.setdefault(attempt, set()).add(row["connection_id"])
+        return live
+
     async def resolve_model_credential(
         self,
         *,
@@ -80,10 +120,9 @@ class PostgresCredentialQueries:
         serving tools to a turn its owner had stopped, or to a machine that
         was taken out of the pool, until the lease ran out.
 
-        Only Agent job, attempt and host tables participate. Gateway account
-        roles and status do not belong to this database. Inference
-        authorization uses Gateway-issued grants separately from this MCP
-        lookup.
+        Only Agent-owned execution and connection state participates. The
+        model connection's key reaches a member through its claim and
+        residency, not through this MCP lookup.
 
         The bindings are read fresh on every call rather than carried on the
         job, so narrowing a session takes effect on its next tool call instead

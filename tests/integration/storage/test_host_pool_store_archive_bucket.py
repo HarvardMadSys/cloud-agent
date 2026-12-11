@@ -10,13 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import seed
-from tests.integration.storage.test_host_pool_store import (
-    _archive_settings,
-    db as db,
-    hosts as hosts,
-    store as store,
-)
+from tests.support.admin_sandboxes import seed
+from tests.support.host_pool import archive_settings as _archive_settings
 
 from cloud_agent.domain.errors import Refused
 from cloud_agent_shared.sandbox_archive_settings import (
@@ -36,7 +31,7 @@ _IMAGE = "ghcr.io/example/cloud-agent-sandbox@sha256:" + "a" * 64
 
 
 async def test_archive_policy_keeps_another_bucket_and_stores_no_default(
-    db, hosts: PostgresHostPoolRepository
+    host_pool_db, hosts: PostgresHostPoolRepository
 ):
     """A configured bucket survives the round trip; the default is never stored.
 
@@ -55,7 +50,7 @@ async def test_archive_policy_keeps_another_bucket_and_stores_no_default(
     )
     assert back is not None and back["revision"] == 2
     assert back["s3_uri"] == SANDBOX_ARCHIVE_S3_URI
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         stored = await conn.fetchval(
             "SELECT sandbox_archive_settings ? 's3_uri' FROM agent_runner_policy WHERE id"
         )
@@ -80,15 +75,17 @@ async def _refused(hosts: PostgresHostPoolRepository, revision: int, **changes: 
     return refused.value.message
 
 
-async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(db, store, hosts):
+async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(
+    host_pool_db, host_pool_store, hosts
+):
     """Restores read the bucket in force now, and a checkpoint row names none.
 
     So a change would leave the group to fail its restores and be lost. Other
     edits still save, and a group that can no longer be restored holds nothing.
     """
     assert await _save(hosts, 0) is not None
-    await seed(db, store, "kept", state="stopped", host="runner-a")
-    async with db.acquire() as conn:
+    await seed(host_pool_db, host_pool_store, "kept", state="stopped", host="runner-a")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_sandbox_checkpoints
                (id, sandbox_id, generation, host, container_id, base_image, runtime_id,
@@ -110,7 +107,7 @@ async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(db, store, 
     edited = await _save(hosts, 1, max_archive_bytes=1024**3)
     assert edited is not None and edited["revision"] == 2
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_sandboxes SET state = 'lost' WHERE id = 'kept'")
     moved = await _save(hosts, 2, s3_uri=_OTHER, max_archive_bytes=1024**3)
     assert moved is not None and moved["s3_uri"] == _OTHER
@@ -128,11 +125,11 @@ async def test_the_bucket_stays_once_a_live_sandbox_has_a_checkpoint(db, store, 
     ],
 )
 async def test_the_bucket_stays_while_an_environment_snapshot_is_stored(
-    db, hosts, state: str, held: bool
+    host_pool_db, hosts, state: str, held: bool
 ):
     """A snapshot is loaded from the bucket in force now; one being built uploads to it."""
     assert await _save(hosts, 0) is not None
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_environment_snapshots (id, user_id, environment_id, revision, "
             "setup_fingerprint, state, base_image, source_sha, object_key, sha256, size_bytes, "
@@ -153,7 +150,9 @@ async def test_the_bucket_stays_while_an_environment_snapshot_is_stored(
         assert moved is not None and moved["s3_uri"] == _OTHER
 
 
-async def test_an_enabled_bucket_change_waits_for_every_host_to_archive_there(db, hosts):
+async def test_an_enabled_bucket_change_waits_for_every_host_to_archive_there(
+    host_pool_db, hosts
+):
     """An older host is sent no enabled policy in another bucket, and keeps archiving.
 
     A disabled policy still reaches it, in the default bucket, and so does the
@@ -178,7 +177,7 @@ async def test_an_enabled_bucket_change_waits_for_every_host_to_archive_there(db
     back = await _save(hosts, 2, s3_uri=SANDBOX_ARCHIVE_S3_URI)
     assert back is not None and back["revision"] == 3
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_runner_hosts SET status = 'disabled' WHERE host = 'runner-old'"
         )

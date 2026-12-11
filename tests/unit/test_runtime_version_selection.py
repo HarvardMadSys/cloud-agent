@@ -6,9 +6,9 @@ pinned here rather than left to the end-to-end run:
 * **Resolution order** decides which version an attempt is stamped with. Get it
   wrong in favour of the admin's selection and every in-flight thread may lose
   access to the native session files in its retained container.
-* **Label parsing** decides what the pool believes each host can run. Degrade a
-  missing menu to *empty* rather than to "just the default" and every stored
-  selection becomes unservable at once.
+* **Label parsing** decides what the pool believes each host can run. Leave
+  the default off a menu that omits it and the host refuses every job that
+  selects nothing.
 * **PATH selection** decides what the sandbox executes. This is the one that
   cannot be allowed to fall back: the binary name still resolves without the
   versioned directory — to the image default — so a job would run one version
@@ -33,6 +33,7 @@ from cloud_agent_host.service.host_capabilities import claim_attestation as _cla
 from cloud_agent_host.turn.shared_live_attempt import runtime_version_unavailable
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef, snapshot_object_key
+from cloud_agent_shared.kept_logins import KeptLogin
 from cloud_agent_shared.model_connections import ModelConnectionAccess
 from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
 from cloud_agent_shared.ssh_access import SshAccess
@@ -151,16 +152,6 @@ def test_the_menu_and_the_default_come_from_different_labels() -> None:
     assert _labelled(labels, ".versions") == {"claude-code": "2.1.220,2.1.235"}
 
 
-def test_an_image_with_no_menu_label_offers_its_default() -> None:
-    """Built before menus existed — it holds one version, and offers it.
-
-    Degrading to an empty list instead would read as "this host can run
-    nothing" and make every stored selection unservable at once.
-    """
-    assert _split_menu(None, "2.1.220") == ["2.1.220"]
-    assert _split_menu("", "2.1.220") == ["2.1.220"]
-
-
 def test_a_menu_missing_its_own_default_still_offers_it() -> None:
     """The default is what an unselected job runs; it is always available."""
     assert _split_menu("2.1.235", "2.1.220") == ["2.1.220", "2.1.235"]
@@ -199,7 +190,7 @@ class _Backend:
         return {"runtime_versions_available": menus}
 
 
-def _job(version: str | None) -> ClaimedJob:
+def _job(version: str | None, runtime: str = "claude-code") -> ClaimedJob:
     return ClaimedJob(
         model_connection=connection_access("claude-code"),
         job_id="ajob_1",
@@ -209,7 +200,7 @@ def _job(version: str | None) -> ClaimedJob:
         repo="owner/name",
         base_sha=None,
         task_prompt="hi",
-        runtime="claude-code",
+        runtime=runtime,
         model="m",
         worker_token="w",
         runtime_version=version,
@@ -252,6 +243,26 @@ def test_no_selection_reads_no_stamp_at_all() -> None:
 
     assert runtime_version_unavailable(_job(None), backend) is None
     assert backend.asked == []
+
+
+def test_a_vendor_release_nobody_installed_tells_its_owner_who_installs_it() -> None:
+    """No image carries Muse Code: with no version selected there is nothing to run."""
+    backend = _Backend(_MENU)
+
+    reason = runtime_version_unavailable(_job(None, runtime="muse"), backend)
+
+    assert reason == (
+        "Muse Code is not installed on this server. An admin installs it from Settings → "
+        "Agent versions, which downloads Meta's release to every server."
+    )
+    assert backend.asked == []
+
+
+def test_an_installed_vendor_release_is_confirmed_like_any_download() -> None:
+    backend = _Backend(_MENU, {"muse": ["1.4.25-R9361.1"]})
+
+    assert runtime_version_unavailable(_job("1.4.25-R9361.1", runtime="muse"), backend) is None
+    assert backend.asked == ["skip", "fresh"]
 
 
 # ── The wire between them ────────────────────────────────────────────────
@@ -393,13 +404,13 @@ def _full_claim() -> WorkerClaimResponse:
             "activation_generation": 1,
             "process_generation": 1,
         },
-        mcp_token="t",
         clone_token="c",
         mcp_bindings=["docs"],
         sandbox_mcp_servers=[
             SandboxMcpServer(alias="browser", command="npx", args=("-y", "@playwright/mcp@0.0.83"))
         ],
         metadata={"source": "test"},
+        kept_login=KeptLogin(runtime="codex", state="none"),
     )
 
 

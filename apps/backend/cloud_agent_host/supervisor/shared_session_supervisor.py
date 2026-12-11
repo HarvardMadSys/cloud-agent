@@ -10,6 +10,7 @@ Each public call is delegated to the component that implements it:
 Component                                   Responsibility
 ==========================================  =====================================================
 ``group_lifecycle_controller``              Start, stop, network fail-stop, archive deletion
+``final_archive_worker``                    The idle sweep's final archives, off its thread
 ``group_registration``                      Manifests: create, adopt or restore a group
 ``group_reconciliation``                    Discover and recover containers; observe groups
 ``member_sessions``                         Member leases, resident processes, turns, settlement
@@ -48,6 +49,10 @@ from cloud_agent_host.session_lifecycle import (
     SessionBusy,
     SessionLeaseLost,
 )
+from cloud_agent_host.supervisor.final_archive_worker import (
+    FinalArchiveWorker,
+    FinalArchiveWorkerUnavailable,
+)
 from cloud_agent_host.supervisor.group_archive_policy import GroupArchivePolicy, NullArchivePolicy
 from cloud_agent_host.supervisor.group_environment import GroupEnvironmentPreparation
 from cloud_agent_host.supervisor.group_lifecycle_controller import GroupLifecycleController
@@ -79,6 +84,8 @@ if TYPE_CHECKING:
     )
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.drivers import DialectRuntime, InputOutcome
+    from cloud_agent_host.kept_logins import KeptLoginCopy
+    from cloud_agent_host.supervisor.group_lifecycle_controller import StoppedFinal
     from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
     from cloud_agent_host.supervisor.native_session_fork import NativeSessionForkResult
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
@@ -117,17 +124,21 @@ class SharedChatSessionSupervisor:
         self._sweep_interval_s = sweep_interval_s
         transport_factory = transport_factory or ResidentTransportFactory(manager)
         # The final archive runs only after Docker has cleanly stopped the
-        # exact generation, while a lifecycle barrier still blocks concurrent
-        # workspace writes. It is synchronous so success means the durable
-        # final object exists; failure remains pending and prevents the group
-        # from restarting. The policy is fixed for the supervisor's lifetime.
+        # exact generation, while the stop's lifecycle barrier still blocks
+        # concurrent workspace writes; the idle sweep hands its stops' finals
+        # to the archive worker with that barrier held. The stop completes
+        # only once the durable final object exists; failure remains pending
+        # and prevents the group from restarting. The policy is fixed for the
+        # supervisor's lifetime.
         self._archive = archive_policy if archive_policy is not None else NullArchivePolicy()
         self._state = SharedSessionState(
             manager, archive=self._archive, clock=clock, idle_timeout_s=idle_timeout_s
         )
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._guard_thread: threading.Thread | None = None
         self._lifecycle = GroupLifecycleController(self._state)
+        self._finals = FinalArchiveWorker(self._finish_final)
         self._registration = GroupRegistration(self._state)
         self._reconciler = GroupReconciler(self._state, lifecycle=self._lifecycle)
         self._recovery = self._reconciler.recovery
@@ -189,7 +200,7 @@ class SharedChatSessionSupervisor:
         return self._archive
 
     def start(self) -> None:
-        """Reconstruct shared containers and start the group idle sweep."""
+        """Reconstruct shared containers and start the idle sweep and the network guard."""
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
                 return
@@ -197,6 +208,7 @@ class SharedChatSessionSupervisor:
         # retain the supervisor-wide metadata lock while that bounded I/O is
         # in flight: unrelated status calls must remain responsive.
         self._recovery.start()
+        self._finals.start()
         self.reconcile()
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
@@ -208,6 +220,13 @@ class SharedChatSessionSupervisor:
                 name="shared-chat-sandbox-idle-sweep",
             )
             self._thread.start()
+            # Its own thread, so no sweep, stop or upload delays its pass.
+            self._guard_thread = threading.Thread(
+                target=self._guard_loop,
+                daemon=True,
+                name="shared-chat-sandbox-network-guard",
+            )
+            self._guard_thread.start()
             if self._sampler_thread is None or not self._sampler_thread.is_alive():
                 self._sampler_thread = threading.Thread(
                     target=self._sample_loop,
@@ -219,21 +238,25 @@ class SharedChatSessionSupervisor:
     def quiesce(self) -> None:
         """Stop background admission without detaching live native transports."""
         self._stop.set()
-        threads = (self._thread, self._sampler_thread)
+        threads = (self._thread, self._guard_thread, self._sampler_thread)
         current_thread = threading.current_thread()
         if any(thread is current_thread for thread in threads):
             raise RuntimeError("cannot close the supervisor from its background thread")
-        # A sweep may already be inside the synchronous final-archive hook.
-        # Its upload is bounded by the archive service's operation deadline,
-        # so wait for completion instead of abandoning a daemon thread and
-        # closing the service underneath it.  The sampler is joined for the
-        # same ownership guarantee.
+        # The sweep may be stopping a group, the guard fail-stopping one, and
+        # the archive worker uploading the finals the sweep handed it. Each
+        # upload is bounded by the archive service's operation deadline, so
+        # wait for all of them instead of abandoning a thread and closing the
+        # service underneath it: the threads first, as the sweep may still
+        # hand the worker a final, then every final handed. The sampler is
+        # joined for the same ownership guarantee.
         for thread in threads:
             if thread is not None:
                 thread.join()
+        self._finals.quiesce()
         self._recovery.quiesce()
         with self._state.lock:
             self._thread = None
+            self._guard_thread = None
             self._sampler_thread = None
 
     def close(self) -> None:
@@ -292,13 +315,16 @@ class SharedChatSessionSupervisor:
             with contextlib.suppress(RuntimeError):
                 turn_lock.release()
 
-    def sweep(self) -> builtins.list[SharedSessionDescriptor]:
+    def sweep(self, *, background: bool = False) -> builtins.list[SharedSessionDescriptor]:
         """Stop groups whose single refreshed inactivity deadline elapsed.
 
-        Each pass first closes the turns :meth:`residency_lost` left to a
-        stream that has not closed them within ``LOST_TURN_GRACE_S``.
+        The background sweep hands each stop's final archive to the archive
+        worker, which uploads it under the stop that stopped the group, so it
+        stops every expired group without waiting for an upload; it returns
+        the stops. A final the worker cannot take, its stop uploads itself. A
+        direct call uploads each group's final before it stops the next, and
+        returns once all are done.
         """
-        self._sessions.close_lost_turns()
         now = self._state.clock()
         with self._state.lock:
             candidates = [
@@ -309,6 +335,7 @@ class SharedChatSessionSupervisor:
                 and group.idle_deadline <= now
                 and group.lifecycle.is_quiescent()
             ]
+        hand_off = self._hand_off_final if background else None
         stopped: builtins.list[SharedSessionDescriptor] = []
         for thread_id, generation in candidates:
             try:
@@ -318,22 +345,44 @@ class SharedChatSessionSupervisor:
                             thread_id,
                             generation=generation,
                             require_expired_deadline=True,
+                            hand_off=hand_off,
                         )
                     )
             except Exception as exc:
                 # One group that cannot be stopped must not keep the groups
-                # after it running. Only the error type is logged: an archive
-                # provider's message can carry what a log must not.
-                logger.error(
-                    "idle shared sandbox could not be stopped",
-                    extra={
-                        "event": "shared_chat_idle_stop_failed",
-                        "thread_id": thread_id,
-                        "generation": generation,
-                        "error_type": _safe_error_type(exc),
-                    },
-                )
+                # after it running.
+                _log_idle_stop_failure(thread_id, generation, exc)
         return stopped
+
+    def close_lost_turns(self) -> None:
+        """Close the turns :meth:`residency_lost` left to a stream that has not closed them.
+
+        A stream gets ``LOST_TURN_GRACE_S`` to close its turn first.
+        """
+        self._sessions.close_lost_turns()
+
+    def _hand_off_final(self, final: StoppedFinal) -> None:
+        """Give the archive worker one final the sweep's stop owes; log why it could not take it.
+
+        A thread that could not start leaves the final to the stop, which
+        uploads it itself: the error goes on to say so. That stop succeeds, so
+        only the worker's failure is logged, under its own event. Any other
+        error means the worker took the final; it goes on unlogged here.
+        """
+        try:
+            self._finals.hand_off(final)
+        except FinalArchiveWorkerUnavailable as exc:
+            _log_final_worker_start_failure(
+                final.requested.thread_id, final.check.spec.generation, exc
+            )
+            raise
+
+    def _finish_final(self, final: StoppedFinal) -> None:
+        """Upload one final the sweep handed on, on the archive worker's thread."""
+        try:
+            self._lifecycle.finish_stopped_final(final)
+        except Exception as exc:
+            _log_idle_stop_failure(final.requested.thread_id, final.check.spec.generation, exc)
 
     def _sample_loop(self) -> None:
         """Census every open window once a second until the supervisor stops."""
@@ -341,12 +390,18 @@ class SharedChatSessionSupervisor:
             with contextlib.suppress(Exception):
                 self.sample_open_windows()
 
-    def _sweep_loop(self) -> None:
+    def _guard_loop(self) -> None:
+        """Check the host rules, then lost turns, every pass, whatever the sweep is doing."""
         while not self._stop.wait(self._sweep_interval_s):
             with contextlib.suppress(Exception):
                 self.guard_network()
             with contextlib.suppress(Exception):
-                self.sweep()
+                self.close_lost_turns()
+
+    def _sweep_loop(self) -> None:
+        while not self._stop.wait(self._sweep_interval_s):
+            with contextlib.suppress(Exception):
+                self.sweep(background=True)
 
     def stop_all_for_shutdown(self, *, include_running: bool = True) -> None:
         """Cleanly stop and archive every running group during sandbox manager shutdown."""
@@ -445,9 +500,13 @@ class SharedChatSessionSupervisor:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        *,
+        borrow_only: bool = False,
     ) -> SharedSessionDescriptor:
         """Open or reuse the member transport after workspace preparation."""
-        return self._sessions.ensure_resident(thread_id, token, launch, profiling)
+        return self._sessions.ensure_resident(
+            thread_id, token, launch, profiling, borrow_only=borrow_only
+        )
 
     def start_turn(
         self,
@@ -526,6 +585,12 @@ class SharedChatSessionSupervisor:
     ) -> SharedTurnTelemetry:
         """Fence a turn whose sandbox manager stream disappeared before its result."""
         return self._sessions.abort_turn(thread_id, token, turn)
+
+    def kept_login(
+        self, thread_id: str, token: str, *, mark: str | None = None
+    ) -> KeptLoginCopy | None:
+        """A leased member's login when it changed since its marker; or mark ``mark``."""
+        return self._sessions.kept_login(thread_id, token, mark=mark)
 
     def settle(
         self,
@@ -699,6 +764,7 @@ class SharedChatSessionSupervisor:
         member_activation_generations: dict[str, int] | None = None,
         require_expired_deadline: bool = False,
         defer_archive: bool = False,
+        hand_off: Callable[[StoppedFinal], None] | None = None,
     ) -> SharedSessionDescriptor:
         """Close all member transports, then stop the group exactly once."""
         return self._lifecycle.stop_if_idle(
@@ -709,6 +775,7 @@ class SharedChatSessionSupervisor:
             member_activation_generations=member_activation_generations,
             require_expired_deadline=require_expired_deadline,
             defer_archive=defer_archive,
+            hand_off=hand_off,
         )
 
     def begin_archive(
@@ -737,6 +804,41 @@ class SharedChatSessionSupervisor:
     def guard_network(self) -> builtins.list[SharedSessionDescriptor]:
         """Fail-stop every running workload when the host cannot prove its rules."""
         return self._lifecycle.guard_network()
+
+
+def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> None:
+    """Log an idle stop, or the final it handed on, that failed; by its error type only.
+
+    An archive provider's message can carry what a log must not.
+    """
+    logger.error(
+        "idle shared sandbox could not be stopped",
+        extra={
+            "event": "shared_chat_idle_stop_failed",
+            "thread_id": thread_id,
+            "generation": generation,
+            "error_type": _safe_error_type(exc),
+        },
+    )
+
+
+def _log_final_worker_start_failure(
+    thread_id: str, generation: int, exc: FinalArchiveWorkerUnavailable
+) -> None:
+    """Log an archive worker whose thread could not start for an idle stop's final; by type only.
+
+    The stop uploads that final itself: it is not a stop that failed. A
+    failed upload is logged as one, with its own error type.
+    """
+    logger.error(
+        "final archive worker could not start; the idle stop uploads its final itself",
+        extra={
+            "event": "shared_chat_final_archive_worker_start_failed",
+            "thread_id": thread_id,
+            "generation": generation,
+            "error_type": exc.error_type,
+        },
+    )
 
 
 __all__ = [

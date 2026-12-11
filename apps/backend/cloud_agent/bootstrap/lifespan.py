@@ -11,14 +11,16 @@ serving an API that fails at every call.
 from __future__ import annotations
 
 import asyncio
+import gc
 import inspect
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.workers.agent_memory import maintain_agent_memories
 from cloud_agent.workers.attempts import reap_expired_attempts
+from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent.workers.job_event_signal import JobEventSignal
 from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
@@ -36,7 +38,7 @@ from cloud_agent.workers.sandbox_move_out import coordinate_move_out
 from cloud_agent.workers.work_signal import WorkSignal
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Coroutine
+    from collections.abc import AsyncIterator, Coroutine, Iterator
 
     import asyncpg
     from fastapi import FastAPI
@@ -343,6 +345,10 @@ async def _shutdown_lifespan(
     await _invoke(close_sandbox_manager_clients, errors)
     source_control = getattr(app.state, "source_control", None)
     if source_control is not None:
+        # A token rotation in flight may have spent its single-use refresh
+        # token, and needs the App's client and the pool to keep the new one.
+        # The loops that start them have stopped; the wait is bounded.
+        await _invoke(source_control.drain_token_rotations, errors)
         await _invoke(source_control.aclose, errors)
     if http is not None:
         await _invoke(http.aclose, errors)
@@ -351,6 +357,38 @@ async def _shutdown_lifespan(
     if log_stopped:
         await _invoke(lambda: logger.info("cloud agent control plane stopped"), errors)
     return errors
+
+
+@contextmanager
+def _startup_heap_frozen() -> Iterator[None]:
+    """Leave what startup built out of every full garbage collection until shutdown.
+
+    A full (generation-2) collection walks every tracked object while it holds
+    the GIL, on whichever thread runs it, so each one stalls every request in
+    flight. About 226,000 of the objects it walked are startup's: the modules,
+    the routes and their models, the pool, the clients. They last as long as the
+    process and are never garbage, yet walking them was half of each pass. The
+    pass inside a Context read of 50 turns of 1,000 tool calls fell from about
+    200 ms to under 100 ms with them frozen.
+
+    What it costs: a frozen object is never reclaimed as cyclic garbage.
+    Reference counting still frees it, and only what exists now is frozen, so
+    whatever is allocated later is collected as before; something built here
+    and later dropped inside a reference cycle would stay until shutdown. Startup
+    pays one full collection, about 0.1 s, which also clears its own garbage
+    first. Frozen objects leave the long-lived count that paces full passes, so
+    those come about a third more often, each half as long: total collection
+    time fell by about a quarter under mixed load.
+
+    Released at shutdown, so a process that starts the application more than
+    once, as the test suite does, keeps nothing frozen between runs.
+    """
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
 
 
 @asynccontextmanager
@@ -376,8 +414,10 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
 
     import httpx
 
-    from cloud_agent.accounts.config import refuse_retired_configuration
-    from cloud_agent.application.profiling_control import ProfilingControlService
+    from cloud_agent.application.profiling_control import (
+        PolicySnapshots,
+        ProfilingControlService,
+    )
     from cloud_agent.deployment.operational_health import monitor_queue
     from cloud_agent.mcp.catalog import McpCatalog
     from cloud_agent.mcp.runtime import close_host, maintain_host_sessions
@@ -393,9 +433,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     from cloud_agent.workers.capacity_history import prune_host_capacity_history
     from cloud_agent.workers.profiling_control import ProfilingPolicyWorker
 
-    # Before the database is touched at all: a deployment still configured for
-    # the removed Gateway integration stops here, with the variables named.
-    refuse_retired_configuration()
     dsn = os.environ.get(ENV_DATABASE_URL, "")
     if not dsn:
         raise RuntimeError(f"{ENV_DATABASE_URL} must be set")
@@ -409,7 +446,12 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     entered = False
     primary: BaseException | None = None
     try:
-        storage = Storage(pool)
+        # What this process stores that a stream waits on wakes this process's
+        # streams the moment it commits, and other processes' through the
+        # outbox the listening connection below sends.
+        outbox = NotifyOutbox()
+        wakes = ProcessWakes(outbox)
+        storage = Storage(pool, wakes=wakes)
         await initialize_settings(storage.settings, seed=background)
         # Schema is Alembic's. There is no initialize step to run: the store's
         # no-op one went with the store, and the DDL and backfills it used to
@@ -429,15 +471,16 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
         for name in _SHUTDOWN_TASK_ATTRS:
             setattr(app.state, name, None)
         _spawn(app, "settings_task", synchronize_settings(storage.settings))
-        # One outbound pool. Draft pull requests, web search, the MCP catalog and
-        # CloudLab borrow it, each at a bounded rate, rather than each paying a
-        # connect and a TLS handshake per call. Every borrower passes its own
-        # deadline per request, so this one carries no default timeout of its
-        # own.
+        # One outbound pool. Web search, the MCP catalog and CloudLab borrow it,
+        # each at a bounded rate, rather than each paying a connect and a TLS
+        # handshake per call. The relays, whose calls last as long as a clone or
+        # a streamed answer, forward with clients of their own. Every borrower
+        # passes its own deadline per request, so this one carries no default
+        # timeout of its own.
         #
         # It keeps no cookies. A cookie one answer set would go out with every
-        # later request to that host, and these requests carry repositories'
-        # tokens; the per-call clients they replaced kept none.
+        # later request to that host, and these requests carry the deployment's
+        # credentials; the per-call clients they replaced kept none.
         #
         # Idle connections expire at httpx's five seconds: no upstream here
         # documents a longer idle timeout.
@@ -532,21 +575,30 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             profiling_service = ProfilingControlService(
                 control=storage.profiling_control,
                 deployment=profiling_control_deployment(),
-                host_pool=storage.host_pool,
             )
             profiling_worker = ProfilingPolicyWorker(service=profiling_service)
             app.state.profiling_policy_worker = profiling_worker
             _spawn(app, "profiling_policy_task", profiling_worker.run())
+            # Every host asks for the same configuration every few seconds; the
+            # asks that come within a second of one read share it.
+            app.state.host_policy_snapshots = PolicySnapshots()
             _spawn(app, "queue_monitor_task", monitor_queue(storage.host_pool))
             # One connection to Postgres answers what waits on a change: idle hosts
             # parked on the worker wait endpoint (a job was queued, requeued or
-            # ended), owners' event streams (their job stored an event or changed
-            # state), owners' change streams (one of their jobs, conversations,
-            # usage, queue or tool approvals changed), and this process's own
-            # usage workers.
+            # ended, or an environment run was queued), owners' event streams
+            # (their job stored an event or changed state), owners' change streams
+            # (one of their jobs, conversations, usage, queue or tool approvals
+            # changed), and this process's own usage workers. It also sends the
+            # outbox, so the events this process stores reach the streams of any
+            # other process too.
             app.state.work_signal = WorkSignal()
             app.state.job_event_signal = JobEventSignal()
             app.state.owner_change_signal = OwnerChangeSignal()
+            wakes.serve(
+                job_events=app.state.job_event_signal,
+                owner_changes=app.state.owner_change_signal,
+                work=app.state.work_signal,
+            )
             _spawn(
                 app,
                 "notification_listener_task",
@@ -557,6 +609,7 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                         app.state.job_event_signal,
                         app.state.owner_change_signal,
                     ),
+                    outbox,
                 ),
             )
             # This listener holds no tool call for its owner's decision.
@@ -566,28 +619,37 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             # The relay listener roots no file or terminal request, so it has no
             # configuration to apply and nothing to collect.
             app.state.profiling_policy_worker = None
+            app.state.host_policy_snapshots = None
             app.state.work_signal = None
             app.state.job_event_signal = None
             app.state.owner_change_signal = None
             # The relay holds tool calls for their owners' decisions, and a
             # decision wakes the call it names: its own connection, on that one
-            # channel.
+            # channel. It sends this process's outbox too, which a relay that
+            # stores no job events leaves empty.
             app.state.mcp_decision_signal = McpDecisionSignal()
-            _spawn(app, "notification_listener_task", listen(dsn, (app.state.mcp_decision_signal,)))
+            _spawn(
+                app,
+                "notification_listener_task",
+                listen(dsn, (app.state.mcp_decision_signal,), outbox),
+            )
             logger.info("cloud agent relay listener started")
 
         # Reached only after the start log. Shutdown then logs the stop line,
         # including when a later setup step fails.
         entered = True
         # Each listener owns upstream sockets in its own process, even when it
-        # does not run the control plane's grant reaper or maintenance.
-        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage))
+        # does not run the control plane's grant reaper or maintenance, and
+        # reaps them; only the background one expires and applies approvals.
+        _spawn(app, "mcp_maintenance_task", maintain_host_sessions(storage, background=background))
         # Created per process, but worker tasks remain lazy until a selected
         # file/terminal record is actually offered.
         local_measurement_writer = MeasurementWriter()
         reset_writer(local_measurement_writer)
         writer_installed = True
-        yield
+        # The last step of startup: everything long-lived is built.
+        with _startup_heap_frozen():
+            yield
     except BaseException as exc:
         primary = exc
         raise

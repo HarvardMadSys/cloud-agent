@@ -160,11 +160,26 @@ def inspect(disk, monkeypatch, capsys, *, selected="/mydata", install=True, depl
     return result["checks"]
 
 
+STORAGE_PARTS = (
+    "daemon_storage_default",
+    "daemon_services_installed",
+    "daemon_mounts_compatible",
+    "daemon_data_releasable",
+)
+
+
+def failed_parts(checks):
+    """Which parts of the storage check failed: each conflict names its own cause."""
+    assert checks["data_mount_conflict_free"] is all(checks[part] for part in STORAGE_PARTS)
+    return {part for part in STORAGE_PARTS if not checks[part]}
+
+
 def test_fresh_disk_preflight_succeeds_without_creating_store_directories(
     disk, monkeypatch, capsys
 ):
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"] and checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == set()
     assert not (disk.root / "mydata/docker").exists()
     assert not (disk.root / "var/lib/containerd").exists()
 
@@ -207,7 +222,8 @@ def test_store_path_conflicts_are_reported_without_mutation(
         path.write_text("unexpected file")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    # A link is never read through as retained data: it is only the layout's conflict.
+    assert failed_parts(checks) == {"daemon_mounts_compatible"}
 
 
 @pytest.mark.parametrize("source", ["missing", "wrong", "correct"])
@@ -237,7 +253,7 @@ def test_existing_store_mount_must_match_the_selected_disk(
         disk, monkeypatch, capsys, deployment={"root": str(root), "identity": identity}
     )
     assert checks["data_mount_available"]
-    assert checks["data_mount_conflict_free"] is (source == "correct")
+    assert failed_parts(checks) == (set() if source == "correct" else {"daemon_mounts_compatible"})
 
 
 def test_unmounted_containerd_state_blocks_even_when_docker_inventory_is_empty(
@@ -248,7 +264,7 @@ def test_unmounted_containerd_state_blocks_even_when_docker_inventory_is_empty(
     (directory / "snapshots").write_text("retained user state")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == {"daemon_data_releasable"}
 
 
 @pytest.mark.parametrize(
@@ -265,7 +281,7 @@ def test_nonempty_unmounted_docker_store_is_preserved_without_contacting_any_dae
     disk.daemon_root = daemon_root
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    assert failed_parts(checks) == {"daemon_data_releasable"}
     assert disk.daemon_active is daemon_active
     assert not any(command[0] == "docker" for command in disk.calls)
 
@@ -276,8 +292,45 @@ def test_initial_docker_metadata_also_requires_explicit_operator_cleanup(disk, m
     (target / "engine-metadata").write_text("initial daemon metadata")
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
-    assert not checks["data_mount_conflict_free"]
+    # A machine that already ran Docker fails on its data alone.
+    assert failed_parts(checks) == {"daemon_data_releasable"}
     assert not any(command[0] == "docker" for command in disk.calls)
+
+
+@pytest.mark.parametrize("customized", ["daemon.json", "service"])
+def test_a_customized_daemon_and_its_data_are_both_named_by_one_check(
+    disk, monkeypatch, capsys, customized
+):
+    if customized == "daemon.json":
+        (disk.root / "etc/docker/daemon.json").write_text(json.dumps({"data-root": "/srv/docker"}))
+    else:
+        disk.units["docker"]["ExecStart"] = (
+            "{ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd --data-root=/srv/docker ; "
+            "ignore_errors=no ; }"
+        )
+    (disk.root / "var/lib/containerd/io.containerd.metadata.v1.bolt").mkdir(parents=True)
+    checks = inspect(disk, monkeypatch, capsys)
+    assert checks["data_mount_available"]
+    assert failed_parts(checks) == {"daemon_storage_default", "daemon_data_releasable"}
+
+
+@pytest.mark.parametrize("install", [True, False])
+@pytest.mark.parametrize("leftover_config", [False, True])
+def test_daemons_that_are_not_installed_are_reported_apart_from_their_settings(
+    disk, monkeypatch, capsys, install, leftover_config
+):
+    for service in ("docker", "containerd"):
+        disk.units[service] = {"LoadState": "not-found", "ExecStart": "", "MainPID": "0"}
+    if leftover_config:
+        # Docker installed later would read it: named even before Docker exists.
+        (disk.root / "etc/docker/daemon.json").write_text(json.dumps({"data-root": "/srv/docker"}))
+    checks = inspect(disk, monkeypatch, capsys, install=install)
+    assert checks["data_mount_available"]
+    # Missing services matter only when setup does not install them.
+    assert failed_parts(checks) == (
+        ({"daemon_storage_default"} if leftover_config else set())
+        | (set() if install else {"daemon_services_installed"})
+    )
 
 
 @pytest.mark.parametrize(
@@ -307,6 +360,41 @@ def test_management_user_inspects_root_owned_storage_through_sudo(disk, monkeypa
     assert disk.sudo_inspected
 
 
+@pytest.mark.parametrize("state", ["mounted", "unmounted", "symlink", "readonly"])
+def test_a_user_without_sudo_still_learns_whether_the_storage_is_a_mount(
+    disk, monkeypatch, capsys, state
+):
+    """Without sudo only the mount is judged; the daemon stores stay unread."""
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    machine = subprocess.run
+
+    def without_sudo(args, **kwargs):
+        if args[0] == "sudo":
+            disk.calls.append(list(args))
+            return subprocess.CompletedProcess(args, 1)
+        return machine(args, **kwargs)
+
+    monkeypatch.setattr("subprocess.run", without_sudo)
+    if state == "unmounted":
+        disk.mounted.clear()
+    elif state == "symlink":
+        (disk.root / "mydata").rmdir()
+        (disk.root / "alias").mkdir()
+        (disk.root / "mydata").symlink_to(disk.root / "alias", target_is_directory=True)
+    elif state == "readonly":
+        disk.readonly.add("/mydata")
+    checks = inspect(disk, monkeypatch, capsys)
+    assert checks["privileged_deploy"] is False
+    assert checks["data_mount_available"] is (state == "mounted")
+    assert checks["data_mount_conflict_free"] is False
+    assert not disk.sudo_inspected
+    assert [call for call in disk.calls if call[0] == "sudo"] == [
+        ["sudo", "-n", "true"],
+        ["sudo", "-n", "docker", "compose", "version"],
+    ]
+    assert not any(call[0] in {"docker", "mount"} for call in disk.calls)
+
+
 def test_legacy_preflight_without_a_storage_selection_keeps_its_original_checks(
     disk, monkeypatch, capsys
 ):
@@ -321,3 +409,23 @@ def test_legacy_preflight_without_a_storage_selection_keeps_its_original_checks(
     }
     assert not disk.sudo_inspected
     assert not any(command[0] == "mountpoint" for command in disk.calls)
+
+
+@pytest.mark.parametrize(
+    ("os_release", "supported"),
+    [
+        ('ID=ubuntu\nVERSION_ID="22.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="24.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="26.04"\n', True),
+        ('ID=ubuntu\nVERSION_ID="20.04"\n', False),
+        ('ID=ubuntu\nVERSION_ID="25.10"\n', False),
+        ('ID=debian\nVERSION_ID="12"\n', False),
+    ],
+    ids=["22.04", "24.04", "26.04", "20.04", "interim-25.10", "debian"],
+)
+def test_bootstrap_takes_the_ubuntu_lts_releases_it_supports(
+    disk, monkeypatch, capsys, os_release, supported
+):
+    """Ubuntu 22.04, 24.04 and 26.04 LTS; an older LTS, an interim release or another OS is refused."""
+    (disk.root / "etc/os-release").write_text(os_release)
+    assert inspect(disk, monkeypatch, capsys)["supported_os"] is supported

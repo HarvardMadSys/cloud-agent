@@ -10,7 +10,9 @@ import {
   type CreatedGitHubRepository,
   type RepoBranchesApi,
 } from '@/lib/api/agents';
+import { APIError } from '@/lib/utils/errors';
 import { CreateRepositoryDialog } from './CreateRepositoryDialog';
+import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/agents', () => ({
   createGitHubRepository: vi.fn(),
@@ -22,12 +24,13 @@ vi.mock('@/components/providers', async () => {
   return { useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key) };
 });
 
-const config = (repos: string[] = []): AgentConfigApi => ({
-  repos,
-  github_connected: true,
-  github_install_url: null,
-  runtimes: [],
-});
+const config = (repos: string[] = []): AgentConfigApi =>
+  agentConfig({
+    repos,
+    github_connected: true,
+    github_install_url: null,
+    runtimes: [],
+  });
 const repository = (accessible = false): CreatedGitHubRepository => ({
   repo: 'alice/new-project',
   web_url: 'https://github.com/alice/new-project',
@@ -112,6 +115,15 @@ describe('create repository dialog', () => {
     expect(createGitHubRepository).toHaveBeenCalledTimes(1);
     expect(getAgentConfig).not.toHaveBeenCalled();
     expect(available).not.toHaveBeenCalled();
+  });
+
+  it('says a creation failed when its error came with no words of its own', async () => {
+    // An error body without a message: shown as its text, it showed nothing.
+    vi.mocked(createGitHubRepository).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
+    render(<CreateRepositoryDialog open onClose={vi.fn()} onAvailable={vi.fn()} />);
+
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not create the repository.');
   });
 
   it('keeps a created repository while access is unavailable and refreshes until it is usable', async () => {

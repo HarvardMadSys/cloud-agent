@@ -31,7 +31,11 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_inspect import container_inspection
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
-from cloud_agent_host.container.chat_sandbox_models import BROWSER_SERVICE_UID
+from cloud_agent_host.container.chat_sandbox_models import (
+    BROWSER_SERVICE_UID,
+    MCP_RUNNER_UID_BASE,
+    MCP_SERVICE_UID,
+)
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, ContainerBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch import inference as inference_facet
@@ -43,19 +47,24 @@ from cloud_agent_host.member_setup.member_preparation import (
     MemberStep,
 )
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
+from cloud_agent_host.runtimes.base import MERGED_MCP_SERVER_NAME, AgentRuntime
 from cloud_agent_host.runtimes.claude import member as claude_member
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.pi import member as pi_member
 from cloud_agent_host.sandbox_browser import LAUNCHER
 from cloud_agent_host.sandbox_mcp import GATEWAY
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentVariable
+from cloud_agent_shared.sandbox_mcp import (
+    SANDBOX_MCP_SERVER_NAME,
+    SANDBOX_MCP_URL,
+    SandboxMcpServer,
+)
 
 _SPEC = ChatSandboxSpec(
     thread_id="athr_member",
     sandbox_id="asbx_group",
     generation=1,
     runtime_id="claude-code",
-    shared_live=True,
     resident_slot_capacity=4,
 )
 
@@ -70,6 +79,7 @@ class _LocalExec:
         self.environment = environment
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.reaper_ensured = 0
+        self.backend = SimpleNamespace(runtime=None)
 
     def exec_capture(self, _spec, argv, **kwargs):
         self.calls.append((list(argv), kwargs))
@@ -295,13 +305,13 @@ def test_a_runner_that_ends_early_fails_the_step_it_was_in(tmp_path, capsys):
             return subprocess.CompletedProcess(argv, 137, reports, b"killed")
         return manager.exec_capture(_spec, argv, **kwargs)
 
-    hard = _preparation(SimpleNamespace(exec_capture=killed))
+    hard = _preparation(SimpleNamespace(exec_capture=killed, backend=manager.backend))
     _queue(hard, _step("true"), _step("true", failure="state"), _step("true"))
     with pytest.raises(SandboxError, match=r"^state: killed$"):
         hard.run()
 
     after = tmp_path / "after"
-    soft = _preparation(SimpleNamespace(exec_capture=killed))
+    soft = _preparation(SimpleNamespace(exec_capture=killed, backend=manager.backend))
     _queue(soft, _step("true"), _step("true", soft="hooks not merged"), _step(f"touch {after}"))
     soft.run()
     assert "hooks not merged: step failed: killed" in capsys.readouterr().err
@@ -373,7 +383,9 @@ def test_successful_runner_with_missing_reports_does_not_blame_next_step():
     def truncated(_spec, argv, **kwargs):
         return subprocess.CompletedProcess(argv, 0, b'{"status": 0, "stderr": ""}\n', b"")
 
-    preparation = _preparation(SimpleNamespace(exec_capture=truncated))
+    preparation = _preparation(
+        SimpleNamespace(exec_capture=truncated, backend=SimpleNamespace(runtime=None))
+    )
     _queue(preparation, _step("true"), _step("true", failure="stale cleanup"))
     with pytest.raises(
         SandboxError, match=r"incomplete report \(1 of 2 steps\); outcome is unknown"
@@ -410,7 +422,9 @@ def _name(argv: list[str]) -> str:
 
 
 #: The sandbox's shared browser service, started as its own user before each CLI,
-#: and the first launch's revoke of any sandbox MCP admission the slot held.
+#: and the first launch's revoke of any sandbox MCP admission the slot held. Both
+#: run before the CLI is configured, ahead of the member's own queue: whether a
+#: launch's sandbox servers are served decides whether its CLI is told of them.
 _BROWSER = ("exec", LAUNCHER, BROWSER_SERVICE_UID)
 _MCP_REVOKE = ("exec", GATEWAY, 0)
 
@@ -533,9 +547,9 @@ def test_a_launch_runs_its_member_steps_in_one_exec_in_their_order(driver, runti
     factory.open(_SPEC, _launch(runtime_id))
 
     assert guest.events == [
-        ("runner", queue, MEMBER_UID_BASE + 1),
         _BROWSER,
         _MCP_REVOKE,
+        ("runner", queue, MEMBER_UID_BASE + 1),
         ("spawn", None, None),
     ]
 
@@ -548,10 +562,10 @@ def test_owner_credentials_are_written_by_their_own_exec_after_the_reap(driver, 
 
     factory.open(_SPEC, _launch(runtime_id, environment=_OWNER_SECRET))
 
-    (runner, write, browser, revoke, spawn) = guest.events
+    (browser, revoke, runner, write, spawn) = guest.events
+    assert (browser, revoke) == (_BROWSER, _MCP_REVOKE)
     assert runner[0] == "runner" and "reap" in runner[1]
     assert write == ("exec", "inference-env", MEMBER_UID_BASE + 1)
-    assert (browser, revoke) == (_BROWSER, _MCP_REVOKE)
     assert spawn[0] == "spawn"
 
 
@@ -584,13 +598,13 @@ def test_plugin_installers_find_their_slot_reaped_and_home_prepared(
     home = {"claude-code": ["claude-home"], "codex": ["home"], "pi": []}[runtime_id]
     hooks = [("exec", "hooks", MEMBER_UID_BASE + 1)] if runtime_id == "claude-code" else []
     assert guest.events == [
+        _BROWSER,
+        _MCP_REVOKE,
         ("runner", ["reap", "stale", *home], MEMBER_UID_BASE + 1),
         ("install", None, None),
         # After the installers, alone, as before: its failure is the driver's to report.
         *hooks,
         ("exec", "inference-env", MEMBER_UID_BASE + 1),
-        _BROWSER,
-        _MCP_REVOKE,
         ("spawn", None, None),
     ]
 
@@ -612,7 +626,11 @@ def test_a_home_that_cannot_be_prepared_stops_the_launch_before_its_reap(driver)
     with pytest.raises(DriverError, match="codex member state could not be prepared"):
         factory.open(_SPEC, _launch("codex"))
 
-    assert guest.events == [("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1)]
+    assert guest.events == [
+        _BROWSER,
+        _MCP_REVOKE,
+        ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
+    ]
 
 
 def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(driver):
@@ -622,13 +640,79 @@ def test_an_untrusted_collection_is_secured_and_the_queue_resumed_from_the_home(
     factory.open(_SPEC, _launch("opencode"))
 
     assert guest.events == [
+        _BROWSER,
+        _MCP_REVOKE,
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
         ("exec", "collections", None),  # as the sandbox user, never a member
         ("runner", ["home", "reap", "stale"], MEMBER_UID_BASE + 1),
-        _BROWSER,
-        _MCP_REVOKE,
         ("spawn", None, None),
     ]
+
+
+#: A launch with a sandbox MCP server, and the three steps that serve it: the
+#: admission as root, the gateway as its own user, then the slot's runner.
+_SANDBOX_SERVER = SandboxMcpServer(
+    alias="playwright",
+    command="npx",
+    args=("-y", "@playwright/mcp@0.0.83", "--cdp-endpoint", "${CLOUD_AGENT_BROWSER_CDP}"),
+)
+_ADMIT = ("exec", GATEWAY, 0)
+_GATEWAY_START = ("exec", GATEWAY, MCP_SERVICE_UID)
+_RUNNER_START = ("exec", GATEWAY, MCP_RUNNER_UID_BASE + 1)
+
+
+def _with_sandbox_server() -> ResidentLaunch:
+    return _launch(
+        "claude-code",
+        mcp_server_ids=("memory",),
+        mcp_base_url="http://relay:18093",
+        mcp_credential="member-mcp-" + "5" * 24,
+        sandbox_mcp_servers=(_SANDBOX_SERVER,),
+    )
+
+
+@pytest.mark.parametrize(
+    ("statuses", "steps"),
+    [
+        ([1], [_ADMIT]),
+        # Among others, a gateway whose address another user holds.
+        ([0, 1], [_ADMIT, _GATEWAY_START]),
+        ([0, 0, 1], [_ADMIT, _GATEWAY_START, _RUNNER_START]),
+    ],
+    ids=["admission", "gateway", "runner"],
+)
+def test_a_cli_is_not_told_of_sandbox_servers_its_launch_could_not_serve(driver, statuses, steps):
+    """Told of them, the CLI would send its MCP credential to whatever holds the address."""
+    guest = _Guest({GATEWAY: statuses})
+
+    ResidentTransportFactory(_manager(guest)).open(_SPEC, _with_sandbox_server())
+
+    assert guest.events[: 1 + len(steps)] == [_BROWSER, *steps]
+    (context,) = driver
+    assert context.mcp_config.sandbox is False
+    endpoints = AgentRuntime.relay_urls(context.mcp_config)
+    assert SANDBOX_MCP_SERVER_NAME not in endpoints
+    # The chat keeps its relay's servers, and its turn.
+    assert MERGED_MCP_SERVER_NAME in endpoints
+    assert guest.events[-1] == ("spawn", None, None)
+
+
+def test_a_cli_is_told_of_its_sandbox_servers_once_they_are_served(driver):
+    guest = _Guest()
+
+    ResidentTransportFactory(_manager(guest)).open(_SPEC, _with_sandbox_server())
+
+    # All before the member's own queue, which the CLI's configuration follows.
+    assert guest.events[:5] == [
+        _BROWSER,
+        _ADMIT,
+        _GATEWAY_START,
+        _RUNNER_START,
+        ("runner", ["reap", "stale", "claude-home", "hooks"], MEMBER_UID_BASE + 1),
+    ]
+    (context,) = driver
+    assert context.mcp_config.sandbox is True
+    assert AgentRuntime.relay_urls(context.mcp_config)[SANDBOX_MCP_SERVER_NAME] == SANDBOX_MCP_URL
 
 
 def test_the_hooks_reach_the_members_own_settings_through_the_queue(driver):
@@ -693,4 +777,4 @@ def test_claude_slot_is_reaped_before_new_member_launch_state(monkeypatch):
     factory.open(_SPEC, _launch("claude-code", native_session_id=None, thread_id="athr_new"))
 
     assert events == ["reap", "prepare", "browser", "mcp", "helper", "spawn"]
-    assert contexts[0].claude_config_dir == claude_member_config_dir(1, "athr_new")
+    assert contexts[0].member_config_dir == claude_member_config_dir(1, "athr_new")

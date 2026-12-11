@@ -75,7 +75,7 @@ function view(): ThreadContextApi {
       unparsed_raw: 0,
     },
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
     category_keys: KEYS,

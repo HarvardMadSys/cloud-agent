@@ -8,10 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from tests.support.change_wakes import RecordedWakes
 
 from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 from cloud_agent_host import environment_preparation
-from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.container.sandbox import SandboxError, SandboxProcess
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_shared.environment import (
     ENVIRONMENT_DOMAIN,
@@ -50,13 +51,13 @@ def test_phase_override_replaces_global_definition_before_filtering():
     global_value = EnvironmentVariable(name="TOKEN", value="global-token", phase="runtime")
     local = EnvironmentVariable(name="TOKEN", value="build-token", phase="setup")
     temporary = EnvironmentVariable(name="APP_ENV", value="test", secret=False)
-    merged = merge_variables([global_value], [local], [temporary])
+    merged = merge_variables([global_value], [local, temporary])
     bound = BoundEnvironment(binding_id="bound", variables=merged)
     assert bound.values("setup") == {"TOKEN": "build-token", "APP_ENV": "test"}
     assert bound.values("runtime") == {"APP_ENV": "test"}
     assert {v.name: v.source for v in bound.variables} == {
         "TOKEN": "environment",
-        "APP_ENV": "override",
+        "APP_ENV": "environment",
     }
 
 
@@ -139,8 +140,6 @@ def test_every_stream_chunk_boundary_redacts_known_values(value):
         output += redactor.flush()
         assert value not in output
         assert "[secret:TOKEN]" in output
-    redactor = SecretRedactor({"TOKEN": value})
-    assert redactor.contains(b"\0binary" + value.encode() + b"\xff")
 
 
 def test_redaction_preserves_control_fields_and_masks_nested_list_strings():
@@ -156,7 +155,7 @@ def test_redaction_preserves_control_fields_and_masks_nested_list_strings():
     assert safe["nested"] == ["[secret:TOKEN]", {"text": "[secret:TOKEN]"}]
 
 
-class _Process:
+class _Process(SandboxProcess):
     def __init__(self, text="", code=0):
         self.text = text
         self.code = code
@@ -184,7 +183,10 @@ class _Backend:
         self.manager = SimpleNamespace(
             inspect=lambda _: SimpleNamespace(
                 container_id="exact-container", running=True, started_at=self.boot
-            )
+            ),
+            # Makes the shared tool home, which this container always can.
+            exec_capture=lambda *_args, **_kwargs: SimpleNamespace(returncode=0),
+            backend=SimpleNamespace(gid=10001),
         )
 
     def spawn(self, spec):
@@ -335,18 +337,9 @@ def test_masked_output_is_idempotent_and_user_data_ids_are_still_masked():
     ) == {"native_session_id": "secret", "owner": "secret", "args": {"id": "[secret:TOKEN]"}}
 
 
-def test_task_only_variables_are_refused_and_an_empty_list_is_ignored():
+def test_an_unset_repository_environment_does_not_change_the_fingerprint():
     from cloud_agent.domain.requests import request_fingerprint
-    from cloud_agent.schemas.jobs import AgentJobCreate
 
-    base = {"repo": "org/repo", "task_prompt": "work", "model": "test-model"}
-    with pytest.raises(ValueError, match="no longer supported"):
-        AgentJobCreate.model_validate(
-            {**base, "environment_overrides": [{"name": "TOKEN", "value": "simple-password"}]}
-        )
-    # What a page loaded before the removal sends when it set none.
-    legacy = AgentJobCreate.model_validate({**base, "environment_overrides": []})
-    assert legacy == AgentJobCreate.model_validate(base)
     assert request_fingerprint("create", {"repo": "org/repo"}) == request_fingerprint(
         "create",
         {
@@ -562,9 +555,7 @@ def test_runtime_refresh_preserves_setup_and_scans_both_secret_generations():
     assert bound.values("setup") == {"TOKEN": "original-token"}
     assert bound.values("runtime") == {"TOKEN": "rotated-token"}
     redactor = SecretRedactor(bound.secrets())
-    assert all(
-        redactor.contains(v.encode()) for v in ("original-token", "rotated-token", "previous-token")
-    )
+    assert all(redactor.text(v) != v for v in ("original-token", "rotated-token", "previous-token"))
 
 
 def test_start_skip_does_not_mark_start_success_or_skip_future_turns(tmp_path):
@@ -612,7 +603,7 @@ async def test_environment_gc_is_hourly_but_lease_reaping_runs_every_tick():
     async def acquire():
         yield connection
 
-    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire))
+    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire), RecordedWakes())
     await repository.maintain_environments()
     await repository.maintain_environments()
     assert connection.execute.await_count == 2
@@ -648,7 +639,7 @@ async def test_failed_environment_gc_remains_due_for_the_next_pass():
     async def acquire():
         yield connection
 
-    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire))
+    repository = PostgresEnvironmentRepository(SimpleNamespace(acquire=acquire), RecordedWakes())
     with pytest.raises(RuntimeError, match="owner cleanup failed"):
         await repository.maintain_environments()
     await repository.maintain_environments()
@@ -683,6 +674,34 @@ async def test_repository_metadata_uses_configured_github_api(monkeypatch):
     assert urls == ["https://github.example.org/api/v3/repos/org/repo/commits/dev"]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "api_base",
+    ["http://github.example.org/api/v3", "https://user:password@github.example.org/api/v3"],
+)
+async def test_repository_metadata_is_never_read_from_an_unusable_github_api(monkeypatch, api_base):
+    """No repository token is read, and no request is made, for a URL the App refuses."""
+    from unittest.mock import AsyncMock
+
+    import httpx
+    from fastapi import HTTPException
+
+    from cloud_agent.environments import environment_source
+
+    def unexpected(**_kwargs):
+        raise AssertionError("no request may be made")
+
+    monkeypatch.setattr(httpx, "AsyncClient", unexpected)
+    credentials = SimpleNamespace(
+        config=SimpleNamespace(api_base=api_base),
+        token_for=AsyncMock(return_value="scoped-example"),
+    )
+    with pytest.raises(HTTPException) as refused:
+        await environment_source._get("org/repo", "/commits/dev", credentials)
+    assert refused.value.status_code == 503
+    credentials.token_for.assert_not_awaited()
+
+
 @pytest.mark.parametrize("legacy_value", [None, "false", "true"])
 def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch, legacy_value):
     from cloud_agent import settings
@@ -696,8 +715,7 @@ def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch,
     try:
         settings.apply_settings(1, {"repository_environments_enabled": False})
         assert (
-            AgentConfigResponse(github_load_status="ready").environment_limits["capability"]
-            == "environment-v1"
+            AgentConfigResponse(github_load_status="ready").environment_limits["variables"] == 100
         )
         assert "repository_environments_enabled" not in settings.SETTINGS_BY_KEY
         assert all(

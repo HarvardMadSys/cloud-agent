@@ -934,6 +934,8 @@ class TestProductionChainRegressions:
             duration_ms=60_000,
         )
         snapshot["report_seq"] = 1
+        # As the census completes it: this sandbox has no CPU quota.
+        snapshot["cpu"]["capacity_cores"] = None
 
         assert snapshot["state"] == "collecting"
         assert snapshot["window"]["duration_ms"] == 60_000
@@ -1138,10 +1140,9 @@ class TestTheRunningAccumulator:
         first = self.record(0, cpu_ns=1_000_000_000, offset_seconds=1) + "\n"
 
         assert window.offset == 0
-        window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first))
+        assert window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first)) == 1
 
         assert window.offset == len(first)
-        assert window.cycles == 1
 
     def test_the_checkpoint_is_what_the_final_report_will_carry(self) -> None:
         """Both read the same state, so a crash loses only the unreached tail."""

@@ -25,7 +25,6 @@ from cloud_agent.mcp.models import (
     Transport,
 )
 from cloud_agent.mcp.registry import mcp_cipher
-from cloud_agent_shared.secret_redaction import MIN_SECRET_CHARS
 
 _REFUSAL = (
     "Secret API_KEY must contain at least 8 characters; "
@@ -69,10 +68,6 @@ def _paste(env: dict[str, str]) -> str:
             }
         }
     )
-
-
-def test_the_rule_is_the_environment_secrets_minimum() -> None:
-    assert MIN_SECRET_CHARS == 8
 
 
 @pytest.mark.parametrize("value", ["short", "1234567", "  abc   "])

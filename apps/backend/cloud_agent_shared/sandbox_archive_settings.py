@@ -1,25 +1,21 @@
 """Validated deployment-wide policy for retained-sandbox archives.
 
 The control plane stores this policy and returns it on every host heartbeat.
-The runner relays it over the authenticated sandbox-manager channel. SandboxManagers
-authenticate with their workload identity, or with an AWS access key saved by
-an administrator. The secret stays out of ``as_dict``: that form is written
-into sandbox markers, and long-lived credentials never enter the sandbox.
+The runner relays it over the authenticated sandbox-manager channel. Hosts hold
+no S3 credential: the control plane signs each archive request a host makes,
+with its own workload identity or with an AWS access key saved by an
+administrator. The key stays out of ``as_dict``, the form hosts receive and
+sandbox markers record; only the control plane's stored form keeps it.
 
 Enabled archives also capture a restorable checkpoint at each clean stop: the
 container's changes over its image, kept beside the archives. That is the
-default; ``checkpoints_enabled=False`` opts out. Only the opt-out ever appears
-on the wire, and only a host that advertises
-:data:`SANDBOX_CHECKPOINT_CAPABILITY` receives it: older managers reject unknown
-policy keys, and a policy without the key means the default.
+default; ``checkpoints_enabled=False`` opts out. ``as_dict`` writes only the
+opt-out: a policy or sandbox marker without the key means the default.
 
 The bucket is part of the policy; the prefix inside it is not. Every key is
 derived from the fixed prefix, so it is the same in any bucket. A copy keeps
 the keys but not the object versions that checkpoints and snapshots are read
-back by, so those in a previous bucket are not restored. A bucket other than
-the default reaches only a host that advertises
-:data:`SANDBOX_ARCHIVE_DESTINATION_CAPABILITY`: an older sandbox manager
-refuses any other ``s3_uri``.
+back by, so those in a previous bucket are not restored.
 """
 
 from __future__ import annotations
@@ -52,10 +48,6 @@ MIN_MULTIPART_PART_BYTES: Final = 5 * MIB
 MAX_MULTIPART_PART_BYTES: Final = 64 * MIB
 MAX_SINGLE_UPLOAD_BYTES: Final = 64 * MIB
 MAX_MULTIPART_PARTS: Final = 10_000
-
-SANDBOX_ARCHIVE_CAPABILITY: Final = "sandbox-archive-settings-v1"
-SANDBOX_CHECKPOINT_CAPABILITY: Final = "sandbox-checkpoints-v1"
-SANDBOX_ARCHIVE_DESTINATION_CAPABILITY: Final = "sandbox-archive-destination-v1"
 
 _ACCOUNT_ID_RE: Final = re.compile(r"[0-9]{12}")
 _ACCESS_KEY_ID_RE: Final = re.compile(r"[A-Z0-9]{20}")
@@ -106,9 +98,9 @@ class SandboxArchivePolicy:
     region: str = ""
     kms_key_arn: str = ""
     expected_bucket_owner: str = ""
-    # True when uploads authenticate with an access key. Markers keep this
-    # flag and drop the secret, so a sandbox never receives the credential
-    # while still matching the live policy.
+    # True when the control plane signs with a saved access key, which spares
+    # the policy the KMS key and bucket owner a workload identity needs. Hosts
+    # and markers keep this flag and never the key.
     access_key_auth: bool = False
     aws_access_key_id: str = field(default="", compare=False, repr=False)
     aws_secret_access_key: str = field(default="", compare=False, repr=False)
@@ -238,17 +230,11 @@ class SandboxArchivePolicy:
         """Whether enabled archives explicitly skip checkpoints."""
         return self.enabled and not self.checkpoints_enabled
 
-    @property
-    def uses_access_key(self) -> bool:
-        """Whether uploads authenticate with a saved access key."""
-        return self.access_key_auth
-
     def equivalent(self, other: SandboxArchivePolicy) -> bool:
-        """Compare archive identity and credentials.
+        """Compare archive identity and the access key.
 
-        Equality ignores credentials so a sandbox marker matches the live
-        policy. Heartbeat replay still has to notice a key rotation that
-        arrives without a new revision.
+        Equality ignores the key, so a sandbox marker matches the live policy;
+        this also notices a key that changed without a new revision.
         """
         return (
             self == other
@@ -310,10 +296,11 @@ class SandboxArchivePolicy:
         )
 
     def as_dict(self) -> dict[str, bool | int | str]:
-        """Return the marker and admin identity, without AWS credentials.
+        """Return the policy as hosts receive it and markers record it: without the key.
 
-        Sandbox markers are written inside the container. Keeping the access
-        key out of this form is what stops it from entering the sandbox.
+        Sandbox markers are written inside the container, and hosts sign
+        nothing themselves. Keeping the access key out of this form is what
+        keeps it in the control plane.
         """
         return {
             "enabled": self.enabled,
@@ -326,25 +313,17 @@ class SandboxArchivePolicy:
             "multipart_part_bytes": self.multipart_part_bytes,
             "revision": self.revision,
             **({"access_key_auth": True} if self.access_key_auth else {}),
-            # Only the opt-out is written. The default stays byte-identical
-            # to policies and markers that predate checkpoints.
+            # Only the opt-out is written. A sandbox marker records this form
+            # and is re-encoded and compared byte for byte when it is read, so
+            # changing it would make every marker already written unreadable.
             **({"checkpoints_enabled": False} if self.checkpoints_opted_out else {}),
         }
-
-    def as_sandbox_manager_dict(self) -> dict[str, bool | int | str]:
-        """Return the host payload, including a saved access key when one exists."""
-        values = self.as_dict()
-        if self.aws_access_key_id:
-            values["aws_access_key_id"] = self.aws_access_key_id
-        if self.aws_secret_access_key:
-            values["aws_secret_access_key"] = self.aws_secret_access_key
-        return values
 
     def as_storage_dict(self) -> dict[str, bool | int | str]:
         """Return only values kept inside the JSONB policy column.
 
-        The default destination is not stored, so a row saved before the
-        bucket was a setting reads the same as one saved after.
+        The default destination is not stored: a row without ``s3_uri`` means
+        the default bucket.
         """
         values = self.as_dict()
         if self.bucket == SANDBOX_ARCHIVE_BUCKET:
@@ -367,11 +346,8 @@ __all__ = [
     "MAX_SINGLE_UPLOAD_BYTES",
     "MIN_MULTIPART_PART_BYTES",
     "SANDBOX_ARCHIVE_BUCKET",
-    "SANDBOX_ARCHIVE_CAPABILITY",
-    "SANDBOX_ARCHIVE_DESTINATION_CAPABILITY",
     "SANDBOX_ARCHIVE_PREFIX",
     "SANDBOX_ARCHIVE_S3_URI",
-    "SANDBOX_CHECKPOINT_CAPABILITY",
     "SandboxArchivePolicy",
     "SandboxArchivePolicyError",
     "archive_bucket",

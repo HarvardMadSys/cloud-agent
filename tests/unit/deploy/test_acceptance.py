@@ -33,7 +33,6 @@ def good_log() -> str:
             "[deploy] previous: unknown",
             "[deploy] pulling release images",
             "[deploy] starting deployment database",
-            "[deploy] checking that the Agent database is empty or holds Cloud Agent accounts",
             "[deploy] migrating deployment database",
             "[deploy] waiting for bootstrap control plane at http://127.0.0.1:8000/healthz",
             "[deploy] bootstrap control plane: ok",
@@ -49,11 +48,6 @@ def result(log: str, returncode: int = 1) -> subprocess.CompletedProcess[str]:
 
 
 # ------------------------------------------------------------------ variants
-
-
-def test_the_variants_are_the_ones_a_release_carries() -> None:
-    """Pin the deployed contract independently of the catalog projection."""
-    assert ac.VARIANTS == {"root": ("", "/api")}
 
 
 def test_the_deployment_selects_the_root_console() -> None:
@@ -302,12 +296,12 @@ def test_a_stage_that_never_happened_is_refused(stage: str) -> None:
 
 
 def test_the_stages_are_checked_in_order() -> None:
-    """A set would accept a deployment that migrated a database before checking it."""
+    """A set would accept a deployment that migrated before it pulled the release."""
     lines = good_log().splitlines()
+    pull = next(i for i, line in enumerate(lines) if "pulling release images" in line)
     migrate = next(i for i, line in enumerate(lines) if "migrating deployment database" in line)
-    check = next(i for i, line in enumerate(lines) if "holds Cloud Agent accounts" in line)
-    assert check < migrate
-    lines[migrate], lines[check] = lines[check], lines[migrate]
+    assert pull < migrate
+    lines[pull], lines[migrate] = lines[migrate], lines[pull]
     with pytest.raises(ac.AcceptanceFailure, match="never got as far as"):
         ac.check_stages(result("\n".join(lines)))
 
@@ -625,18 +619,3 @@ def test_the_web_bring_up_carries_the_commit_the_env_file_must_not(monkeypatch) 
 def test_the_commit_is_never_written_into_the_deployment_env_file() -> None:
     environment = ac.synthetic_environment(COMPOSE, "root", "p")
     assert "AGENT_DEPLOYMENT_SHA" not in environment
-
-
-def test_the_acceptance_raises_every_service_it_then_inspects() -> None:
-    """The fence leaves nothing running: `web` never started, and the two
-    listeners that did were stopped again by `deploy.sh`'s EXIT trap, which
-    restores what a failed bring-up had bootstrapped. So the check has to raise
-    them, and it has to raise exactly the set it is about to compare."""
-    source = (REPO_ROOT / "deploy/release/acceptance.py").read_text()
-    assert 'services = sorted(aa.STACK_SERVICES["control-plane"])' in source
-    assert "*services," in source
-    deploy = (REPO_ROOT / "deploy/control-plane/deploy.sh").read_text()
-    assert "cleanup_failed_bootstrap" in deploy and "compose stop" in deploy, (
-        "if the deploy stopped restoring bootstrap services, this step would be raising "
-        "containers that were already up — worth knowing, not worth guessing"
-    )

@@ -25,10 +25,12 @@ import pytest
 import pytest_asyncio
 from fastapi import Depends, FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
+from starlette.datastructures import Headers
 from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET, LOCAL_SESSION_COOKIE
 from cloud_agent.api import deps
+from cloud_agent.api._local_auth import client_bucket
 from cloud_agent.api.deps import (
     AGENT_TOKEN_PREFIX,
     get_client_ip,
@@ -377,6 +379,133 @@ async def test_a_trusted_deployment_falls_back_to_the_socket(
     response = await client.get("/ip")
 
     assert response.json()["ip"] == "203.0.113.9"
+
+
+async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
+    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
+
+    assert response.json()["ip"] == "203.0.113.9"
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "recorded"),
+    [
+        ("198.51.100.7:40001", "198.51.100.7"),
+        ("[2001:db8::7]:40001", "2001:db8::7"),
+        ("[2001:db8::7]", "2001:db8::7"),
+        ("2001:db8::7", "2001:db8::7"),
+        ("10.9.9.9, 198.51.100.7:40002", "198.51.100.7"),
+    ],
+)
+async def test_a_trusted_entry_is_recorded_without_its_port(
+    client: AsyncClient, monkeypatch, forwarded, recorded
+) -> None:
+    """Some proxies write the caller's port as well, as Azure Application Gateway does."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == recorded
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "recorded"),
+    [
+        ("::ffff:198.51.100.7", "198.51.100.7"),
+        ("[::ffff:198.51.100.7]:40001", "198.51.100.7"),
+        ("2001:DB8::7", "2001:db8::7"),
+        ("2001:db8:0:0::7", "2001:db8::7"),
+        ("[2001:DB8:0::7]:443", "2001:db8::7"),
+    ],
+)
+async def test_a_trusted_entry_is_recorded_in_one_spelling(
+    client: AsyncClient, monkeypatch, forwarded, recorded
+) -> None:
+    """One caller, one address in the audit trail, however the proxy wrote it."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == recorded
+
+
+@pytest.mark.parametrize(
+    "forwarded",
+    [
+        "unknown",
+        "_hidden",
+        "198.51.100.7:",
+        "198.51.100.7:port",
+        "[2001:db8::7",
+        "[2001:db8::7]x",
+        "a.b.c.d:40001",
+    ],
+)
+async def test_a_trusted_entry_that_names_no_address_records_the_socket(
+    client: AsyncClient, monkeypatch, forwarded
+) -> None:
+    """Recorded as written, any text would be a caller of its own."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == "203.0.113.9"
+
+
+@pytest.mark.parametrize(
+    ("caller", "bucket"),
+    [("198.51.100.7:{port}", "198.51.100.7"), ("[2001:db8::7]:{port}", "2001:db8::/64")],
+)
+async def test_each_connection_of_one_caller_counts_in_the_same_windows(
+    monkeypatch, caller, bucket
+) -> None:
+    """Sign-in, sign-up and code limits are kept per ``client_bucket``.
+
+    Keyed with the port, a caller trying passwords over a new connection each
+    time would find a fresh window every time.
+    """
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    buckets = {
+        client_bucket(
+            SimpleNamespace(
+                headers=Headers({"x-forwarded-for": caller.format(port=port)}),
+                client=SimpleNamespace(host="203.0.113.9"),
+            )
+        )
+        for port in (40001, 40002)
+    }
+
+    assert buckets == {bucket}
+
+
+@pytest.mark.parametrize(
+    ("spellings", "bucket"),
+    [
+        (["198.51.100.7", "::ffff:198.51.100.7", "[::FFFF:198.51.100.7]:40001"], "198.51.100.7"),
+        (["2001:db8::7", "2001:DB8::7", "2001:db8:0:0::7", "[2001:DB8::7]:40001"], "2001:db8::/64"),
+    ],
+)
+async def test_each_spelling_of_one_address_counts_in_the_same_windows(
+    monkeypatch, spellings, bucket
+) -> None:
+    """An IPv4 address mapped into IPv6 is that IPv4 address; IPv6 in any case is one /64."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    buckets = {
+        client_bucket(
+            SimpleNamespace(
+                headers=Headers({"x-forwarded-for": spelling}),
+                client=SimpleNamespace(host="203.0.113.9"),
+            )
+        )
+        for spelling in spellings
+    }
+
+    assert buckets == {bucket}
 
 
 # ── log_admin_action ───────────────────────────────────────────────────

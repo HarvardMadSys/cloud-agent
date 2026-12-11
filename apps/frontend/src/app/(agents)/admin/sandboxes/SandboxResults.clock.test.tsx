@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -30,6 +31,7 @@ vi.mock('./inventory', async (original) => {
 const observedAt = '2026-10-10T10:00:00Z';
 function sandbox(index: number, age = 5): AdminSandbox {
   return {
+    ...SANDBOX_DEFAULTS,
     id: `sandbox-${index}`,
     generation: 1,
     state: 'running',
@@ -93,6 +95,7 @@ function inventory(rows: AdminSandbox[]) {
     sandbox: rows[0],
     members: [],
     observed_at: observedAt,
+    deletion_attempts: [],
   });
 }
 
@@ -119,9 +122,9 @@ afterEach(() => {
 });
 
 describe('sandbox inventory clock isolation', () => {
-  it('ticks ages without recomputing 2,000 rows, inventory selection, or fleet totals', async () => {
+  it('ticks ages without recomputing 400 rows, inventory selection, or fleet totals', async () => {
     let rowQuotaReads = 0;
-    const rows = Array.from({ length: 2_000 }, (_, index) => {
+    const rows = Array.from({ length: 400 }, (_, index) => {
       const row = sandbox(index);
       Object.defineProperty(row, 'cpu_limit', {
         get: () => {
@@ -133,8 +136,8 @@ describe('sandbox inventory clock isolation', () => {
     });
     inventory(rows);
     const view = await mount();
-    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(2_000);
-    expect(rowQuotaReads).toBeGreaterThanOrEqual(2_000);
+    expect(view.container.querySelectorAll('tbody > tr')).toHaveLength(400);
+    expect(rowQuotaReads).toBeGreaterThanOrEqual(400);
     const reads = rowQuotaReads;
     vi.mocked(summarizeSandboxes).mockClear();
     vi.mocked(selectSandboxes).mockClear();
@@ -147,8 +150,10 @@ describe('sandbox inventory clock isolation', () => {
     expect(rowQuotaReads).toBe(reads);
     expect(summarizeSandboxes).not.toHaveBeenCalled();
     expect(selectSandboxes).not.toHaveBeenCalled();
-    expect(getAdminSandboxes).toHaveBeenCalledTimes(10);
-  }, 30_000);
+    expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
+    // Two pages of 200 are enough to show a tick reads no row again; the 2,000
+    // rows this used to draw took 20 s of jsdom on a modest machine.
+  });
 
   it('updates totals only when retained samples cross their individual freshness deadlines', async () => {
     inventory([sandbox(0, 89), sandbox(1, 80)]);

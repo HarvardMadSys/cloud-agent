@@ -24,12 +24,12 @@ from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import SshConnection
 from cloud_agent.providers.compute.sandbox_image import find_published_sandbox_image
 from cloud_agent.providers.compute.setup_tunnels import (
+    REVERSE_PORTS,
     ControlPlaneEndpoint,
     generate_tunnel_key,
     tunnel_username,
 )
 from cloud_agent.settings import text_setting
-from cloud_agent_shared.sandbox_manager_compat import manager_environment
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -163,15 +163,15 @@ def load_control_plane_host_release(directory: Path | None = None) -> HostReleas
     Memoized per process, keyed by the ``(st_mtime_ns, st_size)`` of
     ``release.json`` and ``source.tar.gz`` plus the expected deployment SHA
     (issue #770). The reconciler's schedule pass calls this every
-    ``compute.poll_seconds`` — synchronous work that used to re-read,
-    re-hash, and re-validate the whole archive each pass. Both files are
-    still stat'ed on every call, so a bundle that changes on disk (a new
+    ``compute.poll_seconds``, and the memo spares that synchronous pass
+    re-reading, re-hashing and re-validating the whole archive. Both files
+    are still stat'ed on every call, so a bundle that changes on disk (a new
     deployment) reloads and re-validates from scratch. Only a successful
     load is memoized. Any failure returns None and is retried on the next
     call: an OSError while stat'ing, invalid content, a SHA mismatch, and
     an OSError mid-read, which ``load_host_release`` raises as
     ``HostReleaseError``. A bundle that stays invalid is therefore re-read
-    on every pass, as it was before the memo existed.
+    on every pass.
     """
     directory = directory or Path("/app/compute-host-release")
     if not directory.is_dir():
@@ -322,8 +322,7 @@ class AutomaticComputeSetup:
         return connection
 
     async def _reserved_ports(self, bind: str) -> set[int]:
-        """Honor legacy and custom routes as well as generated route identities."""
-        profiles = list(self.configuration.profiles.values())
+        """Honor custom routes as well as generated route identities."""
         rows = await self.repository.list_deployment_profiles()
         ports = set()
         for row in rows:
@@ -332,30 +331,15 @@ class AutomaticComputeSetup:
                 ports.add(int(automatic["reverse_port"]))
             elif not automatic:
                 template = await self.resolver.resolve(f"stored-profile:{row['id']}:environment")
-                values = manager_environment(
-                    {
-                        key: value
-                        for key, value in dotenv_values(
-                            stream=io.StringIO(template), interpolate=False
-                        ).items()
-                        if value is not None
-                    }
-                )
-                if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
-                    ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
-        for profile in profiles:
-            template = await self.resolver.resolve(profile.environment_ref)
-            values = manager_environment(
-                {
+                values = {
                     key: value
                     for key, value in dotenv_values(
                         stream=io.StringIO(template), interpolate=False
                     ).items()
                     if value is not None
                 }
-            )
-            if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
-                ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
+                if values.get("AGENT_SANDBOX_MANAGER_REVERSE_BIND") == bind:
+                    ports.add(int(values.get("AGENT_SANDBOX_MANAGER_REVERSE_PORT") or 0))
         return ports
 
     def _assets(
@@ -397,14 +381,11 @@ class AutomaticComputeSetup:
                 endpoint.main_port,
                 control_hosts,
             ),
-        ]
-        if endpoint.model_port is not None:
             # The model relay's tunnel: with it the Host advertises the model
             # relay and runs turns on the models this deployment provides.
-            tunnels.append(
-                ("model", "AGENT_MODEL_TUNNEL", request.control, endpoint.model_port, control_hosts)
-            )
-            environment.update({"AGENT_SANDBOX_MODEL_RELAY_URL": _SANDBOX_MODEL_RELAY_URL})
+            ("model", "AGENT_MODEL_TUNNEL", request.control, endpoint.model_port, control_hosts),
+        ]
+        environment.update({"AGENT_SANDBOX_MODEL_RELAY_URL": _SANDBOX_MODEL_RELAY_URL})
         for role, prefix, machine, port, hosts in tunnels:
             key = generate_tunnel_key()
             files[f".compute-secrets/{role}.key"] = key.private_key.get_secret_value()
@@ -440,13 +421,7 @@ class AutomaticComputeSetup:
 
     @staticmethod
     def _validate_endpoint(metadata: dict[str, Any], endpoint: ControlPlaneEndpoint) -> None:
-        current = endpoint.model_dump(mode="json")
-        saved = metadata.get("endpoint")
-        if isinstance(saved, dict) and "model_port" not in saved:
-            # Saved before Hosts were given the model relay's tunnel: its
-            # route is the API, MCP and reverse ports, which must not move.
-            current.pop("model_port")
-        if saved != current:
+        if metadata.get("endpoint") != endpoint.model_dump(mode="json"):
             raise ComputeRefusal(
                 "automatic_infrastructure_changed",
                 "The stable control-plane route changed. Prepare a new setup rather than changing saved deployment inputs.",
@@ -464,9 +439,12 @@ class AutomaticComputeSetup:
         control_hosts: str,
         sandbox_image: str | None = None,
     ) -> dict[str, Any]:
-        first = int(hashlib.sha256(request.request_id.encode()).hexdigest()[:8], 16) % 30000
-        for offset in range(30000):
-            reverse_port = 20000 + (first + slot + offset) % 30000
+        # Only from the range the control-plane machine's firewall keeps on
+        # its Docker bridge.
+        count = len(REVERSE_PORTS)
+        first = int(hashlib.sha256(request.request_id.encode()).hexdigest()[:8], 16) % count
+        for offset in range(count):
+            reverse_port = REVERSE_PORTS[(first + slot + offset) % count]
             route = f"{endpoint.machine_identity}:{endpoint.gateway_ip}:{reverse_port}"
             profile_id = "auto-" + hashlib.sha256(route.encode()).hexdigest()[:24]
             existing = await self.repository.get_deployment_profile(profile_id)
@@ -614,13 +592,15 @@ class AutomaticComputeSetup:
         )
         control_hosts = await self.resolver.resolve(control.known_hosts_ref or "")
         reserved = await self._reserved_ports(endpoint.gateway_ip)
-        reserved.update({endpoint.main_port, endpoint.mcp_port})
-        if endpoint.model_port is not None:
-            reserved.add(endpoint.model_port)
-        # A release that was published has its sandbox image in the registry.
-        # Name it by the commit placeholder the bootstrap fills in, not by
-        # this commit's digest: stored profiles advance with each release and
-        # must pull that release's image, never this one's.
+        reserved.update({endpoint.main_port, endpoint.mcp_port, endpoint.model_port})
+        # A release that was published has its sandbox image in the registry,
+        # attested by the publish workflow; one nothing proves is not used, and
+        # the Host builds its own. Name it by the commit placeholder the
+        # bootstrap fills in, not by this commit's digest: stored profiles
+        # advance with each release and must pull that release's image, never
+        # this one's. Each deploy pins the tag to the digest proven for its own
+        # commit (`SshHostBootstrap._pinned_sandbox_image`), so no Host is
+        # handed the tag itself.
         published = (
             None
             if len(checkpoints) == request.slots
@@ -669,9 +649,7 @@ class AutomaticComputeSetup:
                 endpoint,
                 row["configuration"]["automatic_setup"]["reverse_port"],
                 row["id"],
-                # Absent from a setup saved before Hosts had the model relay's
-                # tunnel; its Hosts run without provided models.
-                keys.get("model"),
+                keys["model"],
             )
         await self.repository.activate_automatic_profiles(
             profile_ids=[row["id"] for row in rows],

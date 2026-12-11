@@ -5,7 +5,7 @@
 # Small on purpose: it sits on every group bridge. The host rules open only its
 # service port to a sandbox there, but the less installed here, the less to
 # reason about. openssh-client and a shell, nothing else.
-FROM alpine:3.21
+FROM alpine:3.21.10@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 RUN apk add --no-cache openssh-client
 
@@ -30,7 +30,7 @@ RUN chmod +x /usr/local/bin/agent-ssh-tunnel
 # deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
 # built by hand says `unknown`, and a resolver refuses it.
 ARG SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="tunnel"
 

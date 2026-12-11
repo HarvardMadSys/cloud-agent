@@ -18,6 +18,7 @@ answered with; the API maps them onto HTTP (``cloud_agent.api.errors``).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -30,6 +31,7 @@ from cloud_agent.mcp.models import (
     AuthKind,
     ExecutionLocation,
     HeaderAuth,
+    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
@@ -51,7 +53,7 @@ def _no_encryption_key() -> Unavailable:
 
 
 def parse_transport(value: str) -> Transport:
-    """Read a transport name, refusing one this platform cannot carry."""
+    """Read a transport name."""
     try:
         return Transport(value)
     except ValueError as exc:
@@ -130,24 +132,86 @@ def validate_target(
         raise _invalid("a local process needs the stdio transport")
     if not launch or not launch.get("command"):
         raise _invalid("a stdio connection needs a command")
+    command, args, env, cwd = _launch_fields(launch)
     try:
-        spec = LaunchSpec(
-            command=str(launch["command"]),
-            args=tuple(str(arg) for arg in launch.get("args") or ()),
-            env={str(k): str(v) for k, v in (launch.get("env") or {}).items()},
-            cwd=str(launch["cwd"]) if launch.get("cwd") else None,
-        )
+        spec = LaunchSpec(command=command, args=args, env=env, cwd=cwd)
         build_launch_plan(spec, connection_id="draft", location=location)
-    except LaunchPlanError as exc:
+    except InvalidEnvironmentName as exc:
+        # An environment name no process can take (empty, or holding "="). Its
+        # reason repeats the name whole, so the name is shown as the other
+        # refused launch fields here are: short.
+        raise _invalid(f"invalid environment variable name: {_shown(exc.name)}") from exc
+    except ValueError as exc:
+        # LaunchSpec refuses a blank command with a plain ValueError, not a
+        # LaunchPlanError.
         raise _invalid(str(exc)) from exc
     rendered: dict[str, Any] = {
         "command": spec.command,
         "args": list(spec.args),
         "env": dict(spec.env),
         "cwd": spec.cwd,
+        # Every stored launch has the key, and a launch sent back unchanged
+        # has to compare equal to it (edited_launch_spec).
         "mounts": [],
     }
     return None, rendered
+
+
+#: Characters of a refused value a refusal shows, as the import shows a key.
+_SHOWN_VALUE = 64
+
+
+def _shown(value: Any) -> str:
+    """A refused launch value as its refusal shows it: in JSON's spelling, short, never walked into.
+
+    The body is JSON, so ``null`` and ``true`` read as written, not as Python
+    names them. A character that does not print is shown as its JSON escape and
+    any other as it is, so a value in any language stays readable. A string is
+    cut before it is escaped, so an escape is never cut in two.
+    """
+    if isinstance(value, Mapping):
+        return "an object"
+    if isinstance(value, list):
+        return "a list"
+    if isinstance(value, str):
+        text = json.dumps(value[:_SHOWN_VALUE], ensure_ascii=False)
+        text = "".join(char if char.isprintable() else json.dumps(char)[1:-1] for char in text)
+        # The closing quote goes with the cut: the string goes on.
+        return text if len(value) <= _SHOWN_VALUE else text[:-1] + "\u2026"
+    text = json.dumps(value)
+    return text if len(text) <= _SHOWN_VALUE else text[:_SHOWN_VALUE] + "\u2026"
+
+
+def _launch_fields(
+    launch: Mapping[str, Any],
+) -> tuple[str, tuple[str, ...], dict[str, str], str | None]:
+    """A submitted launch's command, arguments, environment and directory, as text.
+
+    The body is JSON, so each field may hold any value. Each is refused unless it
+    has the shape a launch spec takes: a number for the arguments answered 500,
+    and an object as an environment value was stored as Python writes it out.
+    """
+    command = launch["command"]
+    if not isinstance(command, str):
+        raise _invalid(f"the command must be a string, not {_shown(command)}")
+    args = launch.get("args")
+    args = [] if args is None else args
+    if not isinstance(args, list):
+        raise _invalid(f"args must be a list of strings, not {_shown(args)}")
+    for index, arg in enumerate(args):
+        if not isinstance(arg, str):
+            raise _invalid(f"args[{index}] must be a string, not {_shown(arg)}")
+    env = launch.get("env")
+    env = {} if env is None else env
+    if not isinstance(env, Mapping):
+        raise _invalid(f"env must map names to strings, not {_shown(env)}")
+    for name, value in env.items():
+        if not isinstance(value, str):
+            raise _invalid(f"env {_shown(name)} must be a string, not {_shown(value)}")
+    cwd = launch.get("cwd")
+    if cwd is not None and not isinstance(cwd, str):
+        raise _invalid(f"cwd must be a string, not {_shown(cwd)}")
+    return command, tuple(args), dict(env), cwd or None
 
 
 def static_credential(

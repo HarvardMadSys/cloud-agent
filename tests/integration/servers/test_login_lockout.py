@@ -10,7 +10,12 @@ from __future__ import annotations
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.local_accounts import LOCAL_SECRET, PASSWORD, close_pool, make_account, open_pool
+from tests.support.local_accounts import (
+    LOCAL_SECRET,
+    PASSWORD,
+    make_account,
+    pool as pool,
+)
 
 from cloud_agent.accounts import config
 from cloud_agent.accounts.directory import (
@@ -28,19 +33,9 @@ _WRONG = "Wrong1Horse"
 
 
 @pytest_asyncio.fixture
-async def pool():
-    created = await open_pool()
-    try:
-        yield created
-    finally:
-        await close_pool(created)
-
-
-@pytest_asyncio.fixture
 async def http(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(ENV_TRUST_PROXY_HEADERS, "1")
-    monkeypatch.delenv("AGENT_SESSION_SECRET", raising=False)
     from cloud_agent.app import create_app
 
     app = create_app()
@@ -84,7 +79,7 @@ async def _login(http, address: str, password: str = PASSWORD, email: str = _EMA
     http.cookies.clear()
     response = await http.post(
         "/v1/auth/login",
-        json={"email": email, "password": password},
+        json={"identifier": email, "password": password},
         headers={"x-forwarded-for": address},
     )
     return response.status_code

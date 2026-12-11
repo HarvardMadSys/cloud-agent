@@ -1,11 +1,9 @@
 /** UI locators are shared across windows; request IDs belong to the record. */
-export function sideChatKeys(userId: string, threadId: string, sideId = 'side-chat') {
-  const scope = `${encodeURIComponent(userId)}:${encodeURIComponent(threadId)}`;
-  // Keep the original tab's locator, including any in-flight fork request.
-  const suffix = sideId === 'side-chat' ? '' : `:${encodeURIComponent(sideId)}`;
+export function sideChatKeys(userId: string, threadId: string, sideId: string) {
+  const scope = `${encodeURIComponent(userId)}:${encodeURIComponent(threadId)}:${encodeURIComponent(sideId)}`;
   return {
-    session: `agents.sideChat.session.${scope}${suffix}`,
-    draft: `agents.sideChat.draft.${scope}${suffix}`,
+    session: `agents.sideChat.session.${scope}`,
+    draft: `agents.sideChat.draft.${scope}`,
   };
 }
 
@@ -14,12 +12,7 @@ export function clearSideChatDrafts(userId?: string): void {
   try {
     const prefix = `agents.sideChat.draft.${encodeURIComponent(userId)}:`;
     for (const key of Object.keys(sessionStorage)) {
-      if (
-        key.startsWith(prefix) ||
-        (key.startsWith(`agent-side-chat:${userId}:`) && key.endsWith(':draft'))
-      ) {
-        sessionStorage.removeItem(key);
-      }
+      if (key.startsWith(prefix)) sessionStorage.removeItem(key);
     }
     window.dispatchEvent(new CustomEvent('agents:side-chat-drafts-cleared', { detail: userId }));
   } catch {

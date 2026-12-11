@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-export type EnvironmentStatus = 'loading' | 'ready' | 'error';
+type EnvironmentStatus = 'loading' | 'ready' | 'error';
 
 /**
  * Whether the chosen repository's environments have arrived.

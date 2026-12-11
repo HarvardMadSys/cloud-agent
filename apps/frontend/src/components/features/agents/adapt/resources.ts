@@ -42,8 +42,7 @@ export function toTurnResources(api: AttemptResourcesApi): TurnResources {
     !processesTruncated;
   // An incomplete census may have lost a process a call started, so no
   // call's exit-accounted numbers can be presented as its total. The host
-  // marks this too; the reader is kept conservative even against an older
-  // or wrong row.
+  // marks this too; the reader stays conservative even when a row does not.
   const conservativeCalls = toolCalls.map((call) => {
     if (processObservationComplete || (call.processCount ?? 0) === 0) return call;
     return { ...call, processResourcesPartial: true };

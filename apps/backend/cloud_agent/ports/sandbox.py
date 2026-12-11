@@ -52,6 +52,9 @@ class TerminalControlRoute:
     #: ``host`` and ``sandbox_manager_url``, as ``host_for_job`` returns them,
     #: or ``None`` when the job names no host.
     host: dict[str, Any] | None
+    #: Whether the chat runs a team's environment whose owner is no longer the
+    #: member who bound it: they left, or left and rejoined, or the team is gone.
+    team_access_revoked: bool = False
 
 
 class SandboxRepository(Protocol):
@@ -319,10 +322,6 @@ class SandboxRepository(Protocol):
         """Revoke readiness only for the still-live fenced attempt."""
         ...
 
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        """List settled workspaces whose sandbox manager resume still needs confirmation."""
-        ...
-
     async def mark_terminal_resume_complete(self, *, job_id: str) -> bool:
         """Clear durable recovery state after the sandbox manager confirms a resume."""
         ...
@@ -474,8 +473,10 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def recorded_sandbox_checkpoints(self, *, checkpoint_ids: Sequence[str]) -> set[str]:
-        """Return which of these checkpoint receipts are already recorded, without locks."""
+    async def recorded_sandbox_checkpoints(
+        self, *, checkpoint_ids: Sequence[str]
+    ) -> dict[str, str]:
+        """Return the host each of these checkpoint receipts is recorded from, without locks."""
         ...
 
     async def record_sandbox_checkpoint(
@@ -497,16 +498,15 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def due_thread_sandbox_stop(
-        self,
-        *,
-        thread_id: str,
-        host: str,
-        sandbox_id: str,
-        container_id: str,
-        sandbox_generation: int,
-    ) -> dict[str, Any] | None:
-        """Return the exact shared-group fence for a due retained stop."""
+    async def due_thread_sandbox_stops(
+        self, *, host: str, observations: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any] | None]:
+        """Return the exact shared-group fence of each listed group whose stop is due.
+
+        Each observation names a group as ``host`` lists it (``thread_id``,
+        ``sandbox_id``, ``container_id`` and ``sandbox_generation``) and gets
+        its answer, in order: the fence for its due retained stop, or ``None``.
+        """
         ...
 
     async def abandon_thread_sandbox(

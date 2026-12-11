@@ -12,8 +12,11 @@ from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtur
 )
 
 
-async def test_a_heartbeat_still_takes_the_address_as_broker_url(client):
-    """Hosts of the previous release send that name; the alias is dated."""
+async def test_a_heartbeat_names_its_address_only_as_sandbox_manager_url(client):
+    """A beat that carries ``broker_url`` instead reports no address.
+
+    The address enrollment stored stays.
+    """
     async_client, store = client
     credential = await _enroll(async_client, store)
 
@@ -24,7 +27,7 @@ async def test_a_heartbeat_still_takes_the_address_as_broker_url(client):
     )
 
     assert response.status_code == 200, response.text
-    assert store.rows["runner-a"]["sandbox_manager_url"] == "http://sandbox-manager-a:8092"
+    assert store.rows["runner-a"]["sandbox_manager_url"] == "http://sandbox_manager.test:8092"
 
 
 async def test_a_residency_two_groups_report_is_renewed_once_and_lost_once(residency_client):
@@ -36,7 +39,7 @@ async def test_a_residency_two_groups_report_is_renewed_once_and_lost_once(resid
     """
     client, store = residency_client
     credential = await _enroll(client, store)
-    store.beat_answers = {("th-1", 1): "agr-1"}  # th-gone absent → not extended → lost
+    store.beat_extends = {("th-1", 1)}  # th-gone is not extended, so it is lost
     group = _live_group(("th-1", 1), ("th-gone", 4))
     second = {**group, "sandbox_id": "asbx_2", "container_id": "fedcba9876543210"}
 

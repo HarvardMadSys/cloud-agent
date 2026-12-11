@@ -4,7 +4,11 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getAgentJobUsage, type AgentJobUsageApi } from '@/lib/api/agents';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { setPageHidden } from '@/test/pageVisibility';
 
 import { LedgerUsage as UsageView, useLedgerUsage } from './LedgerUsage';
 import {
@@ -78,18 +82,19 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetAgentPush();
+  setPageHidden(false);
   vi.useRealTimers();
 });
 
 describe('LedgerUsage', () => {
-  it('shows the agent-reported tokens and that the provider bills it, never a cost', async () => {
+  it('shows the agent-reported tokens and never a cost', async () => {
     await mount();
     expect(screen.getByLabelText('Run usage')).toHaveTextContent(
       '1.2k input tokens · 80 output tokens',
     );
     expect(screen.getByTitle('1,200 input tokens')).toHaveTextContent('1.2k input tokens');
     expect(screen.getByText('Reported by agent.')).toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
     // Agents count no model calls: none is claimed.
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent(/model call/);
@@ -116,7 +121,7 @@ describe('LedgerUsage', () => {
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
   });
 
-  it('shows no counts until the agent reports one, and still says who bills it', async () => {
+  it('shows no counts until the agent reports one', async () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       runtime: {
         source: 'runtime',
@@ -130,11 +135,11 @@ describe('LedgerUsage', () => {
     // Uncached input alone is not a total; it is not shown as one.
     expect(screen.queryByLabelText('Run usage')).not.toBeInTheDocument();
     expect(screen.queryByText(/200/)).not.toBeInTheDocument();
-    expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
   });
 
   it('never substitutes a conversation total for the current run', async () => {
-    // An older server's response, still carrying a conversation's sum.
+    // A response that also carries a conversation's sum.
     vi.mocked(getAgentJobUsage).mockResolvedValue({
       ...usage(),
       conversation: { totals: { tokens_in: 2800, tokens_out: 900 }, turn_count: 3 },
@@ -189,6 +194,20 @@ describe('LedgerUsage', () => {
     await advance(14_999);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
     await advance(1);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a running turn on neither its clock nor a push while the page is hidden', async () => {
+    await mount({ ...job, state: 'running' });
+    act(() => setPageHidden(true));
+    await advance(60_000);
+    act(() => receiveHint('usage', 'ajob_1'));
+    await advance(PUSH_BATCH_MS);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+    act(() => setPageHidden(false));
+    await advance(0);
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
+    await advance(14_999);
     expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
   });
 
@@ -322,18 +341,40 @@ it('says a turn on a provided model ran on the deployment’s key, not the owner
   await mount();
   expect(screen.getByText(/a model this deployment provides/)).toBeInTheDocument();
   expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
-  expect(screen.queryByText(/your provider bills it/)).not.toBeInTheDocument();
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
 });
 
-it('keeps saying the provider bills a turn that names its source as personal', async () => {
+it('shows no billing line for a turn that names its source as personal', async () => {
   vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(1200, 80), source: 'personal' });
   await mount();
-  expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Run usage')).toBeInTheDocument();
+  expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
 });
 
-it('names provider-owned billing before any usage response arrives', () => {
+it('shows nothing before any usage response arrives', () => {
   render(<UsageView usage={null} />);
-  expect(screen.getByText(/your provider bills it/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
+  expect(screen.getByLabelText('Usage')).toBeEmptyDOMElement();
+});
+
+it('reads the turn’s usage line in the reader’s language, counts where Chinese puts them', async () => {
+  await loadDictionary('zh-CN');
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  try {
+    await act(async () => {
+      render(
+        <LocaleProvider>
+          <LedgerUsage job={job} />
+        </LocaleProvider>,
+      );
+    });
+    expect(screen.getByRole('region', { name: '用量' })).toBeInTheDocument();
+    expect(screen.getByLabelText('本轮用量')).toHaveTextContent('输入 1.2k Token · 输出 80 Token');
+    expect(screen.getByTitle('输入 1,200 Token')).toHaveTextContent('输入 1.2k Token');
+    expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
+      'title',
+      expect.stringContaining('Codex 子智能体'),
+    );
+  } finally {
+    localStorage.clear();
+  }
 });

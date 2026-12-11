@@ -48,6 +48,24 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 "This chat uses an environment of a team you are no longer a member of"
             )
 
+    async def require_binding_access(self, user_id: str, binding_id: str) -> None:
+        """Refuse a team binding whose owner is no longer the member who bound it.
+
+        What :meth:`get_environment_binding` checks before it hands values out,
+        for a path that hands none out itself but serves a process that holds
+        them: an open terminal's output and input.
+        """
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT user_id, team_id, team_access_generation "
+                "FROM agent_environment_bindings WHERE id=$1 AND user_id=$2",
+                binding_id,
+                user_id,
+            )
+            if row is None:
+                raise EnvironmentNotFound("Binding not found")
+            await self._require_team_binding_access(conn, row)
+
     async def get_environment_binding(
         self,
         user_id: str,
@@ -100,9 +118,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                     await self._environment_stored_variables(conn, row["environment_version_id"]),
                     include_secrets=include_secrets,
                 ),
-                # Task-only variables are no longer accepted, but a workspace
-                # bound before their removal keeps the ones it was given.
-                self._environment_decode(_json(row["overrides"]), include_secrets=include_secrets),
             )
             document = _json(version["document"]) if version else EnvironmentScripts().model_dump()
             if row["has_setup_override"]:
@@ -181,8 +196,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
                 self._environment_decode(
                     await self._environment_stored_variables(conn, latest["id"] if latest else None)
                 ),
-                # Empty for every binding made since task-only variables were removed.
-                self._environment_decode(_json(binding["overrides"])),
             )
             runtime = [v for v in merged if v.phase in ("runtime", "both")]
             # Original installation secrets remain in the base snapshot. Retain prior
@@ -315,47 +328,20 @@ class BindingsMixin(EnvironmentRepositoryBase):
         """Mask host output with bounded, key-aware immutable-binding material."""
         return (await self._environment_redactor(user_id, binding_id)).payload(steps)
 
-    async def get_job_environment(self, job_id: str) -> BoundEnvironment | None:
-        """Resolve a turn's immutable owned configuration, for masking."""
-        async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT t.user_id,t.environment_binding_id FROM agent_threads t JOIN agent_jobs j ON j.thread_id=t.id WHERE j.id=$1",
-                job_id,
-            )
-        return (
-            await self.get_environment_binding(
-                row["user_id"], row["environment_binding_id"], for_masking=True
-            )
-            if row and row["environment_binding_id"]
-            else None
-        )
-
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
         """Expose fixed versions and masked variables for one owned workspace."""
         async with self._pool.acquire() as conn:
-            thread = await conn.fetchrow(
-                "SELECT environment_binding_id,setup_script FROM agent_threads WHERE id=$1 AND user_id=$2",
+            binding_id = await conn.fetchval(
+                "SELECT environment_binding_id FROM agent_threads WHERE id=$1 AND user_id=$2",
                 thread_id,
                 user_id,
             )
-            if thread is None:
+            if binding_id is None:
                 raise EnvironmentNotFound("Thread not found")
-            binding_id = thread["environment_binding_id"]
             steps = await conn.fetchval(
                 "SELECT p.steps FROM agent_environment_preparation p JOIN agent_thread_sandbox_memberships m ON m.sandbox_id=p.sandbox_id WHERE m.thread_id=$1",
                 thread_id,
             )
-        if not binding_id:
-            return {
-                "legacy": True,
-                "binding_id": None,
-                "variables": [],
-                "setup_script": thread["setup_script"],
-                "start_script": "",
-                "actions": [],
-                "action_runs": [],
-                "steps": _json(steps) or [],
-            }
         bound = await self.get_environment_binding(user_id, binding_id, include_secrets=False)
         view = bound.model_dump(
             mode="json", exclude={"variables", "runtime_variables", "previous_secrets"}
@@ -394,7 +380,6 @@ class BindingsMixin(EnvironmentRepositoryBase):
             )
         return {
             **view,
-            "legacy": False,
             "required": bound.required,
             "environment_name": current["name"] if current else None,
             "team": (

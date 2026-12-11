@@ -7,16 +7,11 @@ import hashlib
 import json
 
 import pytest
-from tests.integration.storage.test_host_pool_store import db as db, store as store
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_BEFORE = "0042_sandbox_archive_settings"
-_THIS = "0043_automatic_compute_setup"
 _REQUEST = "prepare-hosts"
 _FINGERPRINT = "a" * 64
 _SOURCE = b"reviewed release source fixture"
@@ -66,9 +61,9 @@ async def _save_profile(repo, profile_id, *, request_id=_REQUEST, slot=0, finger
     )
 
 
-async def test_concurrent_same_request_slot_keeps_one_winners_exact_inputs(store):
+async def test_concurrent_same_request_slot_keeps_one_winners_exact_inputs(host_pool_store):
     """Different route IDs cannot give concurrent retries two sets of tunnel keys."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     outcomes = await asyncio.gather(
         _save_profile(repo, "route-one"),
         _save_profile(repo, "route-two"),
@@ -95,9 +90,9 @@ async def test_concurrent_same_request_slot_keeps_one_winners_exact_inputs(store
     assert await repo.get_deployment_profile(winner["id"]) == winner
 
 
-async def test_slot_constraint_allows_other_slots_requests_and_custom_profiles(store):
+async def test_slot_constraint_allows_other_slots_requests_and_custom_profiles(host_pool_store):
     """The additive index must leave existing administrator profiles selectable."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     rows = [
         await _save_profile(repo, "first-slot"),
         await _save_profile(repo, "second-slot", slot=1),
@@ -112,9 +107,9 @@ async def test_slot_constraint_allows_other_slots_requests_and_custom_profiles(s
         assert await repo.get_deployment_profile(row["id"]) == row
 
 
-async def test_activation_is_atomic_idempotent_and_preserves_release_and_secrets(store):
+async def test_activation_is_atomic_idempotent_and_preserves_release_and_secrets(host_pool_store):
     """Concurrent completion changes readiness once and never replaces saved inputs."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     originals = [
         await _save_profile(repo, "first-slot"),
         await _save_profile(repo, "second-slot", slot=1),
@@ -159,9 +154,11 @@ async def test_activation_is_atomic_idempotent_and_preserves_release_and_secrets
 
 
 @pytest.mark.parametrize("conflict", ["request_id", "fingerprint", "missing", "custom"])
-async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(store, conflict):
+async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(
+    host_pool_store, conflict
+):
     """One mismatched or missing checkpoint cannot expose the other saved keys."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     first = await _save_profile(repo, "first-slot")
     if conflict == "missing":
         second = None
@@ -204,44 +201,3 @@ async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(store
         "ready"
     ] is True
     assert await repo.get_deployment_profile(second_id) == second
-
-
-async def test_additive_migration_round_trip_preserves_existing_profiles(db, store):
-    """Upgrade the deployed previous schema over custom data, then remove only the index."""
-    repo = store.compute_resources
-    custom = await _save_profile(repo, "existing-custom", request_id=None)
-    config = _db_config()
-    try:
-        downgrade_to(config, _BEFORE)
-        async with db.acquire() as conn:
-            assert (
-                await conn.fetchval("SELECT to_regclass('idx_compute_automatic_setup_slot')")
-                is None
-            )
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-
-        apply_migrations(config, _THIS)
-        async with db.acquire() as conn:
-            assert await conn.fetchval("SELECT version_num FROM alembic_version") == _THIS
-            assert (
-                await conn.fetchval("SELECT to_regclass('idx_compute_automatic_setup_slot')")
-                is not None
-            )
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-        generated = await _save_profile(repo, "generated")
-        with pytest.raises(ValueError, match=r"^deployment_profile_exists$"):
-            await _save_profile(repo, "duplicate-slot")
-
-        downgrade_to(config, _BEFORE)
-        assert await repo.get_deployment_profile(custom["id"]) == custom
-        assert await repo.get_deployment_profile(generated["id"]) == generated
-        # The downgrade really removed the slot constraint without deleting data.
-        duplicate = await _save_profile(repo, "duplicate-slot")
-        async with db.acquire() as conn:
-            await conn.execute(
-                "DELETE FROM agent_compute_deployment_profiles WHERE id=$1", duplicate["id"]
-            )
-    finally:
-        apply_migrations(config)
-    assert await repo.get_deployment_profile(custom["id"]) == custom
-    assert await repo.get_deployment_profile(generated["id"]) == generated

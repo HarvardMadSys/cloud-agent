@@ -32,9 +32,11 @@ budget names its scope. Continuous runs have no cumulative sample limit.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -49,7 +51,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent_shared.operation_profiling import profile_mode
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent.ports.profiling_control import ProfilingControl
 
@@ -79,9 +81,6 @@ KNOWN_OPERATIONS = frozenset(
     operation for group in SELECTABLE_OPERATIONS.values() for operation in group
 )
 
-#: What a request body names, so a typo is refused rather than silently
-#: selecting nothing.
-SELECTABLE_GROUPS = frozenset(SELECTABLE_OPERATIONS)
 
 #: Duration bounds. The UI offers four choices; the bounds are enforced here
 #: because a request that did not come from the UI is still a request.
@@ -182,18 +181,15 @@ class ProfilingControlService:
         *,
         control: ProfilingControl,
         deployment: str,
-        host_pool: Any = None,
     ) -> None:
         """Bind the service to one deployment's namespace.
 
         ``deployment`` comes from trusted configuration and never from a
         request: a caller that could name its namespace could read or stop
-        another deployment's experiment. ``host_pool`` is used only to validate
-        a target and to enumerate the hosts a scope expects to hear from.
+        another deployment's experiment.
         """
         self._control = control
         self._deployment = deployment
-        self._host_pool = host_pool
 
     @property
     def deployment(self) -> str:
@@ -532,6 +528,95 @@ class ProfilingControlService:
         return STATUS_ON
 
 
+#: How long one read of the configuration in force answers every host that asks
+#: for it (:class:`PolicySnapshots`).
+POLICY_SNAPSHOT_MAX_AGE_S = 1.0
+
+
+@dataclass(frozen=True)
+class _PolicyRead:
+    """One read of the configuration in force: whose, when it began, and its result."""
+
+    deployment: str
+    started: float
+    task: asyncio.Future[dict[str, Any]]
+
+    def failed(self) -> bool:
+        """Whether the read has ended without an answer to share."""
+        return self.task.done() and (self.task.cancelled() or self.task.exception() is not None)
+
+
+class PolicySnapshots:
+    """This process's latest :meth:`ProfilingControlService.policy_snapshot`, shared for a second.
+
+    Every host asks for the configuration in force every five seconds while a run
+    is in force and every thirty otherwise
+    (``cloud_agent_host.service.profiling_policy``), and each ask read the control
+    row and its run: two statements after the host's credential check, many times
+    a second across a fleet. Now the hosts that ask within
+    :data:`POLICY_SNAPSHOT_MAX_AGE_S` of one read share it, and those that ask
+    while it is in flight wait for it rather than start their own.
+
+    An answer up to a second old is harmless:
+
+    - It is a configuration, not a permission (``cloud_agent.api.host_profiling``).
+      A host keeps what it heard until it hears something else and asks again at
+      its own interval, so a change reaches it at most a second later than it did.
+    - It never goes back. A host refuses a revision lower than the one it
+      applied, and a shared read is only ever replaced by a later one.
+    - A Start or a Stop this process accepts drops the shared read
+      (:meth:`invalidate`) before the operator is answered, so every host that
+      asks afterwards reads the change from the database. Only a change another
+      process wrote waits out the second, on top of the five to thirty seconds a
+      host takes anyway and within the thirty the Admin page states.
+    - A timed run still ends on the host at its absolute expiry, whatever an
+      answer says, and the mode and the server time are read for each ask.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_age_s: float = POLICY_SNAPSHOT_MAX_AGE_S,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Start with nothing read."""
+        self._max_age_s = max_age_s
+        self._clock = clock
+        self._read: _PolicyRead | None = None
+
+    async def read(self, service: ProfilingControlService, *, now: datetime) -> dict[str, Any]:
+        """``service``'s policy snapshot, from a read begun within the last second if any.
+
+        A read that failed is not shared: each ask that waited for it gets its
+        error, and the next ask reads again.
+        """
+        started = self._clock()
+        current = self._read
+        if (
+            current is None
+            or current.deployment != service.deployment
+            or started - current.started >= self._max_age_s
+            or current.failed()
+        ):
+            current = _PolicyRead(
+                deployment=service.deployment,
+                started=started,
+                task=asyncio.ensure_future(service.policy_snapshot(now=now)),
+            )
+            self._read = current
+        # Shielded: an ask whose host hung up must not cancel the read the
+        # others are waiting for.
+        return await asyncio.shield(current.task)
+
+    def invalidate(self) -> None:
+        """Forget the shared read, so the next ask reads the database.
+
+        A read still in flight answers the asks already waiting for it, which
+        came before the change, and is not shared with any after.
+        """
+        self._read = None
+
+
 def _run_payload(run: Mapping[str, Any] | None, *, now: datetime) -> dict[str, Any] | None:
     """Return one experiment as the control card reads it.
 
@@ -578,12 +663,13 @@ __all__ = [
     "OPERATION_FILES_OPEN",
     "OPERATION_STARTUP",
     "OPERATION_TERMINAL_OPEN",
-    "SELECTABLE_GROUPS",
+    "POLICY_SNAPSHOT_MAX_AGE_S",
     "SELECTABLE_OPERATIONS",
     "STATUS_OFF",
     "STATUS_ON",
     "STATUS_UNAVAILABLE",
     "STATUS_UNMANAGED",
+    "PolicySnapshots",
     "ProfilingControlService",
     "Refusal",
     "StartRequest",

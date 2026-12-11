@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { listEnvironments } from '@/lib/api/environments';
+import { APIError, ERROR_MESSAGES } from '@/lib/utils/errors';
 import { EnvironmentPicker } from './EnvironmentPicker';
 import { VariableEditor, variableEdits } from './VariableEditor';
 import { chooseOption } from '@/components/ui/__tests__/select';
@@ -163,6 +164,17 @@ it('leaves loading on failure and recovers through retry without silently droppi
     ),
   );
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+it('explains an edge refusal instead of showing its bare status line', async () => {
+  // A non-JSON 429 (an edge's rate-limit page) arrives with an empty status
+  // text over HTTP/2; its raw message alone read as "HTTP 429: ".
+  vi.mocked(listEnvironments).mockRejectedValueOnce(
+    new APIError('RATE_LIMIT_EXCEEDED', 'HTTP 429: ', 429),
+  );
+  render(<EnvironmentPicker repo="org/repo" open={false} onClose={vi.fn()} onChange={vi.fn()} />);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(ERROR_MESSAGES.RATE_LIMIT_EXCEEDED);
+  expect(alert).not.toHaveTextContent('HTTP 429');
 });
 it("marks a team's environment, and runs your install-only globals without it", async () => {
   vi.mocked(listEnvironments).mockResolvedValue({

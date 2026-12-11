@@ -5,15 +5,9 @@ import type { AgentJobApi } from '@/lib/api/agents';
 import { latestJob } from '../conversationJob';
 import type { AgentJob } from '../types';
 
-export type WorkspaceTab =
-  | 'git'
-  | 'terminal'
-  | 'files'
-  | 'environment'
-  | 'side-chat'
-  | `side-chat-${string}`;
+export type WorkspaceTab = 'git' | 'terminal' | 'files' | 'environment' | `side-chat-${string}`;
 export interface SideChatTab {
-  id: 'side-chat' | `side-chat-${string}`;
+  id: `side-chat-${string}`;
   number: number;
   anchor?: { jobId: string; sandboxId: string };
   reviewPrompt?: string;
@@ -29,9 +23,7 @@ export function sideChatAnchor(
   jobs: AgentJobApi[],
 ) {
   const rows = jobs.filter((row) => row.thread_id === source.threadId);
-  const anchor =
-    latestJob(rows.filter((row) => ['running', 'publishing'].includes(row.state))) ??
-    latestJob(rows);
+  const anchor = latestJob(rows.filter((row) => row.state === 'running')) ?? latestJob(rows);
   return { jobId: anchor?.id ?? source.id, sandboxId: source.sandboxId ?? '' };
 }
 
@@ -49,7 +41,7 @@ function read(key: string): TabsState {
       value.chats.some(
         (chat) =>
           !chat ||
-          !/^side-chat(?:-[\w-]+)?$/.test(chat.id) ||
+          !/^side-chat-[\w-]+$/.test(chat.id) ||
           !Number.isSafeInteger(chat.number) ||
           chat.number < 1 ||
           chat.number >= value.nextNumber ||
@@ -61,8 +53,7 @@ function read(key: string): TabsState {
       new Set(value.chats.map((chat) => chat.id)).size !== value.chats.length
     )
       return initial;
-    // An unknown tab, or Context from when it was a workspace tab (it is a
-    // main view now), falls back to Git.
+    // An unknown tab falls back to Git.
     if (
       !['git', 'terminal', 'files', 'environment'].includes(value.selected) &&
       !value.chats.some((chat) => chat.id === value.selected)
@@ -80,7 +71,7 @@ export function useWorkspaceTabs(
   source: AgentJob,
   jobs: AgentJobApi[],
 ) {
-  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId ?? source.id)}`;
+  const key = `agents.workspace.tabs.${encodeURIComponent(userId ?? 'signed-out')}:${encodeURIComponent(source.threadId)}`;
   const [stored, setStored] = useState(() => ({ key, state: read(key) }));
   // Reset before rendering children when navigating to another thread/account.
   if (stored.key !== key) setStored({ key, state: read(key) });
@@ -101,9 +92,7 @@ export function useWorkspaceTabs(
     },
     add() {
       const chat: SideChatTab = {
-        // The first chat of a conversation keeps the original tab's locator so
-        // a receipt written by the earlier UI reopens instead of forking again.
-        id: state.nextNumber === 1 ? 'side-chat' : `side-chat-${crypto.randomUUID()}`,
+        id: `side-chat-${crypto.randomUUID()}`,
         number: state.nextNumber,
         anchor: sideChatAnchor(source, jobs),
       };

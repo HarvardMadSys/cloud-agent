@@ -7,6 +7,7 @@ import json
 
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
+from tests.support.supervisor_stand_ins import StandInTurn as _Turn
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
     _UNBLOCKED_S,
@@ -14,7 +15,6 @@ from tests.unit.test_shared_session_supervisor import (
     Any,
     ChatSandboxSpec,
     ChatSandboxStatus,
-    GuestObserverCursor,
     ProcessBackend,
     ResidentLaunch,
     RetainedChatLost,
@@ -32,7 +32,6 @@ from tests.unit.test_shared_session_supervisor import (
     _spec,
     _Transport,
     _TransportFactory,
-    _Turn,
     create_app,
     logging,
     pytest,
@@ -42,6 +41,7 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
 from cloud_agent_host.manager_api.models import SharedTurnRequest
+from cloud_agent_host.observe.guest_observer import GuestObserverCursor
 from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.session_lifecycle import StaleStartFence
 
@@ -89,17 +89,23 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
         return client
 
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", client_from_env)
+    beat_client = host_service._HostBeatSandboxManager()
     calls = ThreadPoolExecutor(max_workers=8)
     http = TestClient(app, headers={"X-Agent-Workspace-Token": "test-secret"})
     http.portal = portal
     try:
         # This first observation must discover AND enqueue the orphan without
         # making the HTTP request own the archive upload's lifetime.
-        rows = calls.submit(host_service._retained_sandbox_heartbeat_rows).result(timeout=2)
+        rows = calls.submit(host_service._retained_sandbox_heartbeat_rows, beat_client).result(
+            timeout=2
+        )
         assert rows is not None
         assert {row["sandbox_id"] for row in rows} == {"asbx_shared", "asbx_orphan"}
         assert entered.wait(timeout=2)
-        beats = [calls.submit(host_service._retained_sandbox_heartbeat_rows) for _ in range(16)]
+        beats = [
+            calls.submit(host_service._retained_sandbox_heartbeat_rows, beat_client)
+            for _ in range(16)
+        ]
         for beat in beats:
             rows = beat.result(timeout=2)
             assert rows is not None
@@ -125,6 +131,7 @@ def test_http_observations_and_runner_heartbeats_do_not_wait_for_final_archive(m
     finally:
         release.set()
         calls.shutdown(wait=True)
+        beat_client.close()
         supervisor.quiesce()
         http.close()
         portal_context.__exit__(None, None, None)

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
+import { agentConfig, offering, TEST_CONNECTION, undeclaredEfforts } from '@/test/connectionConfig';
 import receiptContract from '../../../../../../../tests/fixtures/side_chat_job_receipt.json';
 import { installSideChatLocks } from './sideChatTestSupport';
 import '@testing-library/jest-dom/vitest';
@@ -11,9 +11,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import {
   cancelAgentJob,
   forkAgentJob,
@@ -23,7 +27,6 @@ import {
   getAgentJobThread,
   listAllAgentThreadEvents,
   streamAgentJob,
-  type AgentConfigApi,
   type AgentJobApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
@@ -40,6 +43,7 @@ import { conversationReadStorageKey } from '../sidebar/useConversationReadState'
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
+import { jobRow } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -85,7 +89,7 @@ vi.mock('../mcp/McpSessionPanel', () => ({
   ),
 }));
 
-const anchor = {
+const anchor = jobRow({
   id: 'main-2',
   thread_id: 'main',
   sandbox_id: 'shared',
@@ -102,10 +106,12 @@ const anchor = {
   title: 'Main task',
   title_source: 'manual',
   turn_no: 2,
+  revision: 1,
+  thread_revision: 1,
   current_attempt_id: null,
   metadata: null,
   detail: null,
-} as AgentJobApi;
+});
 const copied: AgentJobApi = {
   ...anchor,
   ...receiptContract,
@@ -122,11 +128,13 @@ const next: AgentJobApi = {
   conversation_state: 'running',
   current_attempt_id: 12,
 };
-const config = { ...offering(['model-a', 'model-b']) } as AgentConfigApi;
+const config = agentConfig({ ...offering(['model-a', 'model-b']) });
 let jobs: AgentJobApi[];
 let events: AgentThreadEventApi[];
 let waiting: PendingMessageApi[];
 const userId = 'side-test-user';
+/** The tab a test's side chat opens in, where the test names none of its own. */
+const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -224,7 +232,14 @@ afterEach(() => {
 });
 
 function props(active = true) {
-  return { sourceJob: toDisplayJob(anchor), sourceJobs: [anchor], userId, config, active };
+  return {
+    sourceJob: toDisplayJob(anchor),
+    sourceJobs: [anchor],
+    userId,
+    config,
+    active,
+    tab: sideTab,
+  };
 }
 async function ready() {
   await waitFor(() =>
@@ -522,7 +537,9 @@ describe('Side Chat', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Why keep the files?');
     expect(screen.queryByText('Later main question')).not.toBeInTheDocument();
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
-    expect(JSON.parse(localStorage.getItem(sideChatKeys(userId, 'main').session)!)).toMatchObject({
+    expect(
+      JSON.parse(localStorage.getItem(sideChatKeys(userId, 'main', sideTab.id).session)!),
+    ).toMatchObject({
       anchorJobId: 'main-2',
       jobId: 'side-copy',
     });
@@ -1015,6 +1032,7 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
             name: 'Mine',
             models: ['model-a'],
             model_runtimes: { 'model-a': ['codex'] },
+            model_efforts: undeclaredEfforts({ 'model-a': ['codex'] }),
           },
         ],
       }}
@@ -1030,4 +1048,94 @@ it('an open side chat keeps a deleted source unavailable instead of sending to a
   fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
   fireEvent.submit(screen.getByRole('textbox').closest('form')!);
   expect(submitThreadMessage).not.toHaveBeenCalled();
+});
+
+// A change of language re-renders the side chat from what it holds. Opening it
+// again read the conversation a second time, showed it as preparing, cleared an
+// error on screen and started its wait for a busy turn over.
+describe('Side Chat through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <SideChat {...props()} />
+      </LocaleProvider>,
+    );
+  }
+
+  /** Change the language, then let anything it started run to its end. */
+  async function switchToChinese() {
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+
+  const reads = () =>
+    [getAgentJob, getAgentJobThread, forkAgentJob].map((read) => vi.mocked(read).mock.calls.length);
+
+  it('changes language in place, without opening the side chat again', async () => {
+    renderSwitchable();
+    await ready();
+    const before = reads();
+
+    await switchToChinese();
+
+    expect(reads()).toEqual(before);
+    expect(screen.getByRole('button', { name: '发送侧聊消息' })).toBeEnabled();
+  });
+
+  it("keeps a failed opening on screen through a change of language, in the service's words", async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new Error('The conversation could not be read.'));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The conversation could not be read.',
+    );
+
+    await switchToChinese();
+
+    expect(getAgentJob).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('The conversation could not be read.');
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it('says a failed stop again in the new language', async () => {
+    // Not an Error, so the side chat words the failure itself.
+    vi.mocked(cancelAgentJob).mockRejectedValueOnce('offline');
+    renderSwitchable();
+    await send();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop side chat' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not stop side chat.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法停止侧聊。');
+  });
+
+  // An error with an empty message, as for an error body without one, used to
+  // store '' and show no alert at all.
+  it('says an opening that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(getAgentJob).mockRejectedValueOnce(new Error(''));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not open side chat.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法打开侧聊。');
+  });
+
+  it('says a send that failed with no words of its own in its own sentence', async () => {
+    vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('   '));
+    renderSwitchable();
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Send side chat message' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send this message.');
+
+    await switchToChinese();
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法发送这条消息。');
+  });
 });

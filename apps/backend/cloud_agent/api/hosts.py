@@ -1,9 +1,5 @@
 """The two endpoints a host agent calls about itself: register and heartbeat.
 
-Kept out of ``routes.py``. That file is the moved gateway router and is held to
-a move-as-is diff; these are net-new phase-G surface, and mixing them in would
-make the one file nobody should be editing the file everybody edits.
-
 **Why enrollment exists at all.** A host must be something the platform issued
 a credential to, so revoking it has meaning and a heartbeat/claim is evidence
 rather than a request-body assertion. The credential opens those surfaces for
@@ -20,6 +16,7 @@ minutes.
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import TYPE_CHECKING, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -52,11 +49,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent.tokens import InvalidHostToken, mint_host_token, parse_host_token
 from cloud_agent_shared.host_settings import merge_admin_values, reported_values
-from cloud_agent_shared.sandbox_archive_settings import (
-    SANDBOX_ARCHIVE_DESTINATION_CAPABILITY,
-    SANDBOX_ARCHIVE_S3_URI,
-    SANDBOX_CHECKPOINT_CAPABILITY,
-)
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED
 
 if TYPE_CHECKING:
@@ -68,6 +60,13 @@ if TYPE_CHECKING:
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
 
 logger = logging.getLogger(__name__)
+
+#: Names this control-plane process in every heartbeat answer. A host that sees
+#: it change makes its next beat full, carrying every checkpoint receipt again:
+#: a restart is when the database behind the answers may have been restored or
+#: failed over, so no receipt a host leaves out rests on an earlier process's
+#: word for longer than one beat.
+CONTROL_PLANE_INSTANCE = secrets.token_hex(8)
 
 
 class _HostsStorage(Protocol):
@@ -288,9 +287,9 @@ async def heartbeat_host(
         settings_applied=reported_values(body.settings_applied),
         settings_local=reported_values(body.settings_local),
         sandbox_archive_settings_applied_revision=(body.sandbox_archive_settings_applied_revision),
-        sandbox_archive_settings_revision_reported=(
-            "sandbox_archive_settings_applied_revision" in body.model_fields_set
-        ),
+        # Every beat states it, null included: a host that stopped confirming
+        # the policy must not keep a confirmation it no longer makes.
+        sandbox_archive_settings_revision_reported=True,
         runtime_downloads=body.runtime_downloads,
         config_reports=body.config_reports,
     )
@@ -318,7 +317,7 @@ async def heartbeat_host(
         host=updated["host"],
         observations=[_sandbox_observation(retained) for retained in retained_rows],
     )
-    await _record_checkpoints(job_store, updated["host"], retained_rows)
+    checkpoints_held = await _record_checkpoints(job_store, updated["host"], retained_rows)
     incidents_stored = await record_heartbeat_incidents(
         job_store.sandbox_incidents, updated["host"], retained_rows
     )
@@ -363,10 +362,7 @@ async def heartbeat_host(
         # The whole set every time: this server's values over global values
         # and built-in defaults, so clearing an override never revives its .env.
         settings=merge_admin_values(host_settings, updated.get("settings_desired")),
-        sandbox_archive_settings=_host_archive_settings(
-            archive,
-            updated.get("capabilities") or body.capabilities or [],
-        ),
+        sandbox_archive_settings=HostSandboxArchiveSettings.model_validate(archive),
         runtime_downloads=runtime_downloads,
         # The saved registry, so every host downloads from the one the
         # Settings page lists versions from (runtime_upgrades.registry_url).
@@ -383,6 +379,8 @@ async def heartbeat_host(
             updated["host"], body.sandbox_manager_url
         ),
         incidents=INCIDENTS_ACCEPTED if incidents_stored else None,
+        checkpoints_held=checkpoints_held,
+        control_plane_instance=CONTROL_PLANE_INSTANCE,
     )
 
 
@@ -429,11 +427,11 @@ async def _extend_residencies(
     extended = await store.residency.heartbeat_residencies(
         residencies=residencies, host=host, ttl_seconds=ttl_seconds
     )
-    lost: list[ResidencyBeat] = []
-    for thread_id, generation in residencies:
-        if extended.get((thread_id, generation)) is None:
-            lost.append(ResidencyBeat(thread_id=thread_id, generation=generation))
-    return lost
+    return [
+        ResidencyBeat(thread_id=thread_id, generation=generation)
+        for thread_id, generation in residencies
+        if (thread_id, generation) not in extended
+    ]
 
 
 async def _release_stopped_residencies(
@@ -477,18 +475,25 @@ async def _release_stopped_residencies(
 async def _due_retained_stops(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
 ) -> list[RetainedSandboxStop]:
-    """The exact stop fence of every running group whose stop the database says is due."""
+    """The exact stop fence of every running group whose stop the database says is due.
+
+    One statement checks every running group the beat lists.
+    """
+    running = [retained for retained in retained_rows if retained.running]
+    answers = await store.sandbox.due_thread_sandbox_stops(
+        host=host,
+        observations=[
+            {
+                "thread_id": retained.thread_id,
+                "sandbox_id": retained.sandbox_id,
+                "container_id": retained.container_id,
+                "sandbox_generation": retained.generation,
+            }
+            for retained in running
+        ],
+    )
     stops: list[RetainedSandboxStop] = []
-    for retained in retained_rows:
-        if not retained.running:
-            continue
-        due = await store.sandbox.due_thread_sandbox_stop(
-            thread_id=retained.thread_id,
-            host=host,
-            sandbox_id=retained.sandbox_id,
-            container_id=retained.container_id,
-            sandbox_generation=retained.generation,
-        )
+    for retained, due in zip(running, answers, strict=True):
         if due is not None:
             # Fence the stop to the activation this beat reported idle. The
             # sandbox manager refuses any other activation, so a database
@@ -548,14 +553,18 @@ async def _switch_ready_runtime_upgrades(store: _HostsStorage, host: str) -> lis
 
 async def _record_checkpoints(
     store: _HostsStorage, host: str, retained_rows: list[RetainedSandboxBeat]
-) -> None:
-    """Record the checkpoint receipts a beat carries, the new ones only.
+) -> list[str]:
+    """Record the new checkpoint receipts a beat carries; return those held from this host.
 
-    A host repeats a group's latest receipt on every beat until the group is
-    gone. Recording is idempotent and fenced to this host's current
-    generation, but it takes the compute fence and the group's lock to find
-    that out, so one read first sets aside every receipt already recorded. A
-    bookkeeping failure must not cost the host its liveness beat.
+    A host repeats a group's latest receipt until an answer names it held, and
+    on every full beat. Recording is idempotent and fenced to this host's
+    current generation, but it takes the compute fence and the group's lock to
+    find that out, so one read first sets aside every receipt already
+    recorded. A receipt is held only when it is recorded from this same host,
+    so the answer tells a host nothing of another's receipts. A receipt a beat
+    leaves out is not read: not as gone, nor as changed. A bookkeeping failure
+    must not cost the host its liveness beat, and a receipt that could not be
+    looked up or recorded is not held, so the host sends it again.
     """
     receipts = [
         (retained, retained.checkpoint)
@@ -563,7 +572,7 @@ async def _record_checkpoints(
         if retained.checkpoint is not None
     ]
     if not receipts:
-        return
+        return []
     try:
         recorded = await store.sandbox.recorded_sandbox_checkpoints(
             checkpoint_ids=[checkpoint.checkpoint_id for _, checkpoint in receipts]
@@ -575,16 +584,20 @@ async def _record_checkpoints(
             extra={"event": "sandbox_checkpoint_lookup_failed", "host": host},
             exc_info=True,
         )
-        recorded = set()
+        recorded = {}
+    held: list[str] = []
     for retained, checkpoint in receipts:
         if checkpoint.checkpoint_id in recorded:
+            if recorded[checkpoint.checkpoint_id] == host:
+                held.append(checkpoint.checkpoint_id)
             continue
         try:
-            await store.sandbox.record_sandbox_checkpoint(
+            if await store.sandbox.record_sandbox_checkpoint(
                 host=host,
                 thread_id=retained.thread_id,
                 checkpoint=checkpoint.model_dump(mode="json"),
-            )
+            ):
+                held.append(checkpoint.checkpoint_id)
         except Exception:
             logger.warning(
                 "sandbox checkpoint receipt could not be recorded",
@@ -595,40 +608,7 @@ async def _record_checkpoints(
                 },
                 exc_info=True,
             )
-
-
-def _host_archive_settings(
-    values: dict[str, Any],
-    capabilities: list[str],
-) -> HostSandboxArchiveSettings | None:
-    """Return the policy one host can apply, or ``None`` for one that cannot.
-
-    A host whose sandbox manager predates checkpoints rejects the unknown key,
-    so an opt-out is reduced to the default (which serializes to nothing) for
-    it. It receives the same revision and keeps archiving without checkpoints.
-
-    A host whose sandbox manager predates the bucket setting refuses any bucket
-    but the default. A disabled policy is reduced to the default bucket for it:
-    it creates no S3 service and starts no new archive (a final already fenced
-    under an earlier enabled revision still uploads under that revision), and
-    the host confirms the revision and keeps taking work. An enabled one has no
-    such reduction, since archiving to the default would write somewhere the
-    policy does not say, so that host gets no policy. Until it is redeployed,
-    its sandbox manager keeps the last policy it applied and goes on archiving
-    the groups it holds, checkpoints included, into the previous bucket, and
-    with no confirmed revision the host takes no work at all.
-    """
-    settings = HostSandboxArchiveSettings.model_validate(values)
-    if (
-        settings.s3_uri != SANDBOX_ARCHIVE_S3_URI
-        and SANDBOX_ARCHIVE_DESTINATION_CAPABILITY not in capabilities
-    ):
-        if settings.enabled:
-            return None
-        settings = settings.model_copy(update={"s3_uri": SANDBOX_ARCHIVE_S3_URI})
-    if SANDBOX_CHECKPOINT_CAPABILITY not in capabilities:
-        settings = settings.model_copy(update={"checkpoints_enabled": settings.enabled})
-    return settings
+    return held
 
 
 async def _probed_sandbox_manager_error(

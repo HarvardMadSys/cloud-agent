@@ -18,6 +18,7 @@ from cloud_agent.application.compute_rotation import (
 )
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
+from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.schemas.compute import RenewalPolicy
 
 NOW = datetime.now(UTC)
@@ -225,7 +226,7 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -249,7 +250,7 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -275,7 +276,7 @@ async def test_scheduler_still_extends_when_the_move_is_stuck(monkeypatch):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -304,13 +305,13 @@ def old_node_scheduler(operations, *, expires, existing=None):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=SimpleNamespace(observation_seconds=120),
+        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
     reconciler = ComputeReconciler(
         commands=commands,  # type: ignore[arg-type]
-        # No configured turn limit: the default hour applies.
+        # No configured turn limit: the default two hours apply.
         host_pool=SimpleNamespace(get_host=AsyncMock(return_value={})),  # type: ignore[arg-type]
         bootstrap=SimpleNamespace(),  # type: ignore[arg-type]
     )
@@ -333,7 +334,7 @@ def move(state: str, **result) -> dict:
     [
         # The drain deadline (a turn, the switch and a margin before expiry)
         # is still ahead: the move is on time and replaces the extension.
-        (NOW + timedelta(hours=2), False),
+        (NOW + timedelta(minutes=170), False),
         # Past it, the replacement is late; the old node must outlive the move.
         (NOW + timedelta(minutes=90), True),
     ],
@@ -420,7 +421,7 @@ async def test_replacement_profile_preserves_the_hosts_explicit_storage_path():
         source_bundle="/bundle.tar.gz",
         source_sha256="a" * 64,
         deployment_sha="b" * 40,
-        environment_ref="deployment:spare",
+        environment_ref="stored-profile:spare:environment",
         data_mount="/profile-disk",
         sandbox_storage_path="/spare-data",
     )

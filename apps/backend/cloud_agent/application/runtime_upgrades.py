@@ -14,6 +14,10 @@ and one progress number the page shows.
 The version menu also lists every stable release npm has, so an admin can move
 an agent to any of them, older ones included, through the same download and
 check.
+
+An agent no image may carry (``runtime_catalog.release_runtimes``) has no npm
+package and no image default: its versions are the vendor releases this
+deployment pins, and new chats run none until an admin installs one here.
 """
 
 from __future__ import annotations
@@ -30,7 +34,11 @@ import httpx
 
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
-from cloud_agent_shared.runtime_catalog import downloadable_runtimes
+from cloud_agent_shared.runtime_catalog import (
+    RuntimeDefinition,
+    downloadable_runtimes,
+    release_runtimes,
+)
 from cloud_agent_shared.runtime_downloads import (
     DEFAULT_REGISTRY_URL,
     FAILED,
@@ -38,9 +46,6 @@ from cloud_agent_shared.runtime_downloads import (
     find_report,
     is_exact_version,
 )
-
-#: The npm registry this page reads; set the same value on the hosts.
-ENV_RUNTIME_REGISTRY_URL = "AGENT_RUNTIME_REGISTRY_URL"
 
 #: The page's states. ``downloading`` covers fetching and checking alike:
 #: the admin waits either way, and the bar moves through both.
@@ -82,12 +87,10 @@ def registry_url() -> str:
 def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
     """Online hosts not known to download from the saved registry, by name.
 
-    A host reports the registry its next download uses (``config_reports``).
-    One that reports another value is lagging. One that reports nothing runs a
-    release from before the report; it uses its own environment value, which
-    is unknown here. With the public registry saved that is how every
-    deployment worked before, so such a host is not counted; with any other
-    registry saved, it is, since nothing shows it has the same one.
+    A host that downloads agent versions reports the registry its next
+    download uses (``config_reports``); one that reports another value is
+    lagging. A host that reports none downloads nothing (only a container
+    backend builds downloaded versions), so no update waits for it.
     """
     configured = configured_registry_url()
     lagging: list[str] = []
@@ -96,8 +99,6 @@ def registry_lagging_hosts(hosts: list[dict[str, Any]]) -> list[str]:
             continue
         reported = (host.get("config_reports") or {}).get("runtime_registry_url")
         if reported is None:
-            if configured:
-                lagging.append(str(host.get("host")))
             continue
         if str(reported).strip().rstrip("/") != configured:
             lagging.append(str(host.get("host")))
@@ -408,3 +409,25 @@ def is_newer(candidate: str | None, current: str | None) -> bool:
 def update_runtimes() -> list[str]:
     """The runtimes this page can update, in display order."""
     return sorted(downloadable_runtimes())
+
+
+def pinned_versions(runtime: str) -> list[str]:
+    """The vendor releases of ``runtime`` this deployment pins, newest first; ``[]`` for npm's."""
+    definition = release_runtimes().get(runtime)
+    if definition is None:
+        return []
+    return sorted((release.version for release in definition.releases), key=version_key)[::-1]
+
+
+async def latest_version(
+    registry: RegistryClient, definition: RuntimeDefinition
+) -> tuple[str | None, str | None]:
+    """``(version, None)`` for the newest an agent can move to, or ``(None, why)``.
+
+    npm's latest release, or the newest vendor release pinned here: those
+    change only with a release of this service, and no registry is asked.
+    """
+    pinned = pinned_versions(definition.name)
+    if pinned:
+        return pinned[0], None
+    return await registry.latest(definition.npm_package)

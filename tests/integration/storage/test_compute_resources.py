@@ -8,15 +8,16 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from tests.integration.storage.test_admin_sandbox_queries import member, seed
-from tests.integration.storage.test_host_pool_store import (
-    _claim,
-    _create_job,
-    _enrol,
-    db as db,
-    hosts as hosts,
-    store as store,
+from tests.support.admin_sandboxes import member, seed
+from tests.support.compute_resources import (
+    autoscale_acquisition,
+    fence,
+    node_identity as _identity,
+    observe_nodes,
+    operation,
+    resource,
 )
+from tests.support.host_pool import claim_job as _claim, create_job as _create_job, enrol as _enrol
 
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.storage._sql.compute_admission import (
@@ -26,93 +27,6 @@ from cloud_agent.storage._sql.compute_admission import (
 )
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-
-def _identity(node: dict) -> dict:
-    """A stored node as the provider reports it again."""
-    return {key: node[key] for key in ("provider_node_id", "instance_identity", "name")}
-
-
-async def observe_nodes(repo, allocation_id: str, *nodes: dict) -> None:
-    """A later observation of a ready machine reporting ``nodes``, as reconciliation saves it."""
-    await repo.observe_allocation(
-        allocation_id=allocation_id,
-        observation={
-            "observed_state": "ready",
-            "expiration_known": True,
-            "expires_at": datetime.now(UTC) + timedelta(hours=4),
-            "scope_complete": True,
-            "nodes": list(nodes),
-        },
-    )
-
-
-async def resource(store, hosts=None, *, name="machine", provision=False):
-    """Create one observed resource; optionally bind an enrolled ready Host."""
-    repo = store.compute_resources
-    request = str(uuid4())
-    op = await repo.create_allocation_operation(
-        request_id=request,
-        fingerprint=request,
-        kind="add",
-        allocation={
-            "name": name,
-            "provider_id": "cloudlab",
-            "mode": "provision" if provision else "attach",
-            "management_mode": "manage",
-            "lease_managed": True,
-            "release_supported": True,
-        },
-        parameters={},
-        requested_by="admin",
-    )
-    allocation_id = op["allocation_id"]
-    claimed = await repo.claim_operation(worker_id="fixture")
-    assert claimed["id"] == op["id"]
-    await repo.observe_allocation(
-        allocation_id=allocation_id,
-        observation={
-            "external_id": request,
-            "observed_state": "ready",
-            "expiration_known": True,
-            "expires_at": datetime.now(UTC) + timedelta(hours=4),
-            "scope_complete": True,
-            "nodes": [{"provider_node_id": "node-1", "instance_identity": request, "name": name}],
-        },
-    )
-    (node,) = (await repo.get_allocation(allocation_id))["nodes"]
-    if hosts:
-        await repo.prepare_bootstrap_binding(node_id=node["id"], host=name, operation_id=op["id"])
-        await hosts.register_host(
-            host=name, credential_hash=hash_secret("cred-" + name), slots_total=2
-        )
-        await hosts.record_host_heartbeat(host=name)
-        assert await repo.clear_bootstrap_hold(node_id=node["id"], host=name, operation_id=op["id"])
-    assert await repo.finish_operation(
-        operation_id=op["id"],
-        generation=claimed["generation"],
-        worker_id="fixture",
-        state="succeeded",
-        step="ready",
-    )
-    return allocation_id, node, op
-
-
-async def operation(repo, allocation_id, kind="retire"):
-    request = str(uuid4())
-    await repo.create_operation(
-        request_id=request,
-        fingerprint=request,
-        kind=kind,
-        allocation_id=allocation_id,
-        parameters={},
-        requested_by="admin",
-    )
-    return await repo.claim_operation(worker_id="worker")
-
-
-def fence(op):
-    return {"operation_id": op["id"], "generation": op["generation"], "worker_id": "worker"}
 
 
 async def complete_admin_deletion(store, sandbox_id: str) -> None:
@@ -162,58 +76,6 @@ async def retained_group_counts(store, *, allocation_id: str, host: str) -> tupl
         allocation_host["retained_groups"],
         inventory_host["retained_groups"],
     )
-
-
-async def autoscale_acquisition(
-    db,
-    store,
-    *,
-    request_id: str,
-    state: str | None = "blocked",
-    result: dict | None = None,
-):
-    """Create and optionally finish one owned acquisition without a provider call."""
-    repo = store.compute_resources
-    async with db.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO agent_compute_connections
-               (id,name,provider_id,secret_ciphertext,status)
-               VALUES ('cancel-cloudlab','CloudLab','cloudlab','ciphertext','verified'),
-                      ('cancel-ssh','SSH','existing_ssh','ciphertext','verified')"""
-        )
-        await conn.execute(
-            """UPDATE agent_cloudlab_autoscaling_policy
-               SET enabled=TRUE,min_hosts=0,max_hosts=1,
-                   connection_id='cancel-cloudlab',ssh_connection_id='cancel-ssh',
-                   deployment_profiles=ARRAY['cancel-route']"""
-        )
-        await conn.execute(
-            """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
-               (deployment_profile,profile_snapshot)
-               VALUES ('cancel-route','{"id":"cancel-route"}')"""
-        )
-    created = await repo.create_autoscale_allocation_operation(
-        expected_revision=0,
-        expected_generation=0,
-        request_id=request_id,
-        fingerprint=request_id,
-        allocation={"name": "cancel candidate"},
-        parameters={},
-        requested_by="system:cloudlab-autoscaler",
-        decision={"action": "scale_up"},
-        cooldown_seconds=60,
-    )
-    claimed = await repo.claim_operation(worker_id="worker")
-    assert claimed["id"] == created["operation"]["id"]
-    if state is not None:
-        assert await repo.finish_operation(
-            **fence(claimed),
-            state=state,
-            step="pending",
-            message="provider rejected before submission",
-            result=result or {},
-        )
-    return created["operation"]["allocation_id"], claimed
 
 
 SLOT_CAPACITY = {
@@ -275,8 +137,8 @@ async def wait_until_blocked_by(db, blocker_pid: int) -> None:
     raise AssertionError("slot target transaction did not reach the expected database lock")
 
 
-async def test_provider_defaults_are_isolated_and_replace_atomically(store):
-    repo = store.compute_resources
+async def test_provider_defaults_are_isolated_and_replace_atomically(host_pool_store):
+    repo = host_pool_store.compute_resources
     assert await repo.provider_defaults("cloudlab") == {}
 
     saved = {"project": "research", "duration": 12}
@@ -289,9 +151,9 @@ async def test_provider_defaults_are_isolated_and_replace_atomically(store):
 
 
 async def test_concurrent_request_replay_creates_one_allocation_and_conflicts_on_changed_payload(
-    store,
+    host_pool_store,
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     kwargs = {
         "request_id": "same",
         "fingerprint": "same",
@@ -309,8 +171,10 @@ async def test_concurrent_request_replay_creates_one_allocation_and_conflicts_on
         await repo.create_allocation_operation(**{**kwargs, "fingerprint": "changed"})
 
 
-async def test_connection_ciphertext_is_not_in_list_and_revision_prevents_lost_update(store):
-    repo = store.compute_resources
+async def test_connection_ciphertext_is_not_in_list_and_revision_prevents_lost_update(
+    host_pool_store,
+):
+    repo = host_pool_store.compute_resources
     kwargs = {
         "connection_id": "account",
         "provider_id": "cloudlab",
@@ -327,14 +191,16 @@ async def test_connection_ciphertext_is_not_in_list_and_revision_prevents_lost_u
         await repo.save_connection(**kwargs, expected_revision=1)
 
 
-async def test_external_uuid_cannot_be_adopted_through_alias_connection(db, store):
+async def test_external_uuid_cannot_be_adopted_through_alias_connection(
+    host_pool_db, host_pool_store
+):
     import asyncpg
 
-    repo = store.compute_resources
-    one, _, _ = await resource(store)
-    two, _, _ = await resource(store)
+    repo = host_pool_store.compute_resources
+    one, _, _ = await resource(host_pool_store)
+    two, _, _ = await resource(host_pool_store)
     existing = await repo.get_allocation(one)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_compute_allocations SET external_id=NULL WHERE id=$1", two)
     with pytest.raises(asyncpg.UniqueViolationError):
         await repo.observe_allocation(
@@ -352,10 +218,12 @@ async def test_external_uuid_cannot_be_adopted_through_alias_connection(db, stor
         "observed_at=NOW()-INTERVAL '10 minutes'",
     ],
 )
-async def test_bootstrap_binding_requires_a_current_complete_ready_allocation(db, store, change):
-    repo = store.compute_resources
-    allocation_id, node, op = await resource(store)
-    async with db.acquire() as conn:
+async def test_bootstrap_binding_requires_a_current_complete_ready_allocation(
+    host_pool_db, host_pool_store, change
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, op = await resource(host_pool_store)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             f"UPDATE agent_compute_allocations SET {change} WHERE id=$1", allocation_id
         )
@@ -365,7 +233,7 @@ async def test_bootstrap_binding_requires_a_current_complete_ready_allocation(db
             node_id=node["id"], host="machine", operation_id=op["id"]
         )
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert (
             await conn.fetchval("SELECT COUNT(*) FROM agent_runner_hosts WHERE host='machine'") == 0
         )
@@ -379,9 +247,9 @@ async def test_bootstrap_binding_requires_a_current_complete_ready_allocation(db
         )
 
 
-async def test_bootstrap_binding_requires_exactly_one_observed_node(db, store):
-    repo = store.compute_resources
-    allocation_id, node, op = await resource(store)
+async def test_bootstrap_binding_requires_exactly_one_observed_node(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, op = await resource(host_pool_store)
     await observe_nodes(
         repo,
         allocation_id,
@@ -396,15 +264,15 @@ async def test_bootstrap_binding_requires_exactly_one_observed_node(db, store):
 
 
 async def test_expired_worker_cannot_overwrite_observation_and_resume_keeps_fixed_receipt(
-    db, store
+    host_pool_db, host_pool_store
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     first = await operation(repo, allocation_id, "extend")
     assert await repo.checkpoint_operation(
         **fence(first), step="extending", result={"target": "fixed"}
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET lease_expires_at=NOW()-INTERVAL '1 second' WHERE id=$1",
             first["id"],
@@ -422,9 +290,9 @@ async def test_expired_worker_cannot_overwrite_observation_and_resume_keeps_fixe
     assert (await repo.get_allocation(allocation_id))["observed_state"] == "ready"
 
 
-async def test_unknown_external_call_blocks_another_mutation_until_recovered(store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+async def test_unknown_external_call_blocks_another_mutation_until_recovered(host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     op = await operation(repo, allocation_id, "extend")
     await repo.finish_operation(**fence(op), state="unknown", step="extending")
     await repo.create_operation(
@@ -442,14 +310,19 @@ async def test_unknown_external_call_blocks_another_mutation_until_recovered(sto
     assert reclaimed["step"] == "extending"
 
 
-async def test_bootstrap_and_drain_are_independent_and_node_identity_cannot_change(store, hosts):
-    repo = store.compute_resources
-    allocation_id, node, _op = await resource(store, hosts)
+async def test_bootstrap_and_drain_are_independent_and_node_identity_cannot_change(
+    host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _op = await resource(host_pool_store, hosts)
     await repo.prepare_bootstrap_binding(
         node_id=node["id"], host="machine", operation_id="second-boot"
     )
-    await _create_job(store)
-    assert await _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine") is None
+    await _create_job(host_pool_store)
+    assert (
+        await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
+        is None
+    )
     await hosts.set_host_status(host="machine", status="draining")
     assert not await repo.clear_bootstrap_hold(
         node_id=node["id"], host="machine", operation_id="second-boot"
@@ -464,10 +337,12 @@ async def test_bootstrap_and_drain_are_independent_and_node_identity_cannot_chan
     assert await hosts.forget_runner_host(host="machine") == "resource_bound"
 
 
-async def test_autoscaling_bootstrap_keeps_claims_closed_until_slots_are_applied(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, name="autoscale-sizing")
-    async with db.acquire() as conn:
+async def test_autoscaling_bootstrap_keeps_claims_closed_until_slots_are_applied(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, name="autoscale-sizing")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile) VALUES ($1,'sizing-route')""",
@@ -509,7 +384,7 @@ async def test_autoscaling_bootstrap_keeps_claims_closed_until_slots_are_applied
     reasserted = (await repo.get_allocation(allocation_id))["holds"]
     assert len(reasserted) == 1
     assert reasserted[0]["revision"] == revision
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "autoscale-sizing") == (
             False,
@@ -523,7 +398,7 @@ async def test_autoscaling_bootstrap_keeps_claims_closed_until_slots_are_applied
             source_id=allocation_id,
             scope=None,
         )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_cloudlab_autoscaling_policy SET enabled=TRUE WHERE id")
         sampled_at = await conn.fetchval(
             """UPDATE agent_runner_hosts
@@ -551,10 +426,14 @@ async def test_autoscaling_bootstrap_keeps_claims_closed_until_slots_are_applied
     assert (await repo.get_allocation(allocation_id))["holds"] == []
 
 
-async def test_autoscaling_slot_target_stays_held_until_the_host_confirms(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, sampled_at = await autoscaling_slot_member(db, store, hosts, name="slot-apply")
-    async with db.acquire() as conn:
+async def test_autoscaling_slot_target_stays_held_until_the_host_confirms(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, sampled_at = await autoscaling_slot_member(
+        host_pool_db, host_pool_store, hosts, name="slot-apply"
+    )
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_runner_hosts
                SET slots_total=2,slots_desired=NULL WHERE host='slot-apply'"""
@@ -573,7 +452,7 @@ async def test_autoscaling_slot_target_stays_held_until_the_host_confirms(db, st
     assert awaiting["outcome"] == "awaiting_host_apply"
     assert awaiting["slots_desired"] == 6
     assert (await repo.get_allocation(allocation_id))["holds"][0]["scope"] == "all_claims"
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("UPDATE agent_runner_hosts SET slots_total=6 WHERE host='slot-apply'")
 
     ready = await repo.apply_cloudlab_autoscaling_slot_target(
@@ -590,18 +469,20 @@ async def test_autoscaling_slot_target_stays_held_until_the_host_confirms(db, st
     assert (await repo.get_allocation(allocation_id))["holds"] == []
 
 
-async def test_pause_committing_before_slot_clear_keeps_all_claims_held(db, store, hosts):
-    repo = store.compute_resources
+async def test_pause_committing_before_slot_clear_keeps_all_claims_held(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
     allocation_id, sampled_at = await autoscaling_slot_member(
-        db, store, hosts, name="slot-pause-race"
+        host_pool_db, host_pool_store, hosts, name="slot-pause-race"
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "DELETE FROM agent_host_admission_holds WHERE allocation_id=$1",
             allocation_id,
         )
     slot_task = None
-    async with db.acquire() as admin:
+    async with host_pool_db.acquire() as admin:
         transaction = admin.transaction()
         await transaction.start()
         try:
@@ -626,7 +507,7 @@ async def test_pause_committing_before_slot_clear_keeps_all_claims_held(db, stor
                     capacity_snapshot=SLOT_CAPACITY,
                 )
             )
-            await wait_until_blocked_by(db, blocker_pid)
+            await wait_until_blocked_by(host_pool_db, blocker_pid)
             await transaction.commit()
         except BaseException:
             if slot_task is not None:
@@ -663,10 +544,12 @@ async def test_pause_committing_before_slot_clear_keeps_all_claims_held(db, stor
     ]
 
 
-async def test_pin_committing_before_slot_clear_keeps_all_claims_held(db, store, hosts):
-    repo = store.compute_resources
+async def test_pin_committing_before_slot_clear_keeps_all_claims_held(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
     allocation_id, sampled_at = await autoscaling_slot_member(
-        db, store, hosts, name="slot-pin-race"
+        host_pool_db, host_pool_store, hosts, name="slot-pin-race"
     )
     await hosts.register_host(
         host="manual-pin",
@@ -675,13 +558,13 @@ async def test_pin_committing_before_slot_clear_keeps_all_claims_held(db, store,
     )
     await hosts.record_host_heartbeat(host="manual-pin")
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "DELETE FROM agent_host_admission_holds WHERE allocation_id=$1",
             allocation_id,
         )
     slot_task = None
-    async with db.acquire() as admin:
+    async with host_pool_db.acquire() as admin:
         transaction = admin.transaction()
         await transaction.start()
         try:
@@ -703,7 +586,7 @@ async def test_pin_committing_before_slot_clear_keeps_all_claims_held(db, store,
                     capacity_snapshot=SLOT_CAPACITY,
                 )
             )
-            await wait_until_blocked_by(db, blocker_pid)
+            await wait_until_blocked_by(host_pool_db, blocker_pid)
             await transaction.commit()
         except BaseException:
             if slot_task is not None:
@@ -741,13 +624,13 @@ async def test_pin_committing_before_slot_clear_keeps_all_claims_held(db, store,
 
 
 async def test_autoscaling_ownership_committing_before_admin_slot_edit_refuses_write(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    allocation_id, _, _ = await resource(store, hosts, name="slot-admin-race")
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="slot-admin-race")
     assert await hosts.set_host_slots_desired(host="slot-admin-race", slots=2) == "ok"
 
     slot_task = None
-    async with db.acquire() as owner:
+    async with host_pool_db.acquire() as owner:
         transaction = owner.transaction()
         await transaction.start()
         try:
@@ -762,7 +645,7 @@ async def test_autoscaling_ownership_committing_before_admin_slot_edit_refuses_w
             slot_task = asyncio.create_task(
                 hosts.set_host_slots_desired(host="slot-admin-race", slots=8)
             )
-            await wait_until_blocked_by(db, blocker_pid)
+            await wait_until_blocked_by(host_pool_db, blocker_pid)
             await transaction.commit()
         except BaseException:
             if slot_task is not None:
@@ -777,11 +660,11 @@ async def test_autoscaling_ownership_committing_before_admin_slot_edit_refuses_w
 
 
 async def test_expiry_is_enforced_by_claim_even_without_worker_and_stale_observation_is_not_eternal(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
-    await _create_job(store)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    await _create_job(host_pool_store)
     # No renewal worker runs. A known deadline alone prevents dispatch.
     await repo.observe_allocation(
         allocation_id=allocation_id,
@@ -792,8 +675,11 @@ async def test_expiry_is_enforced_by_claim_even_without_worker_and_stale_observa
             "scope_complete": True,
         },
     )
-    assert await _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine") is None
-    async with db.acquire() as conn, conn.transaction():
+    assert (
+        await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
+        is None
+    )
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, False)
     await repo.observe_allocation(
@@ -805,7 +691,7 @@ async def test_expiry_is_enforced_by_claim_even_without_worker_and_stale_observa
             "scope_complete": True,
         },
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET observed_at=NOW()-INTERVAL '6 minutes' WHERE id=$1",
             allocation_id,
@@ -817,18 +703,24 @@ async def test_expiry_is_enforced_by_claim_even_without_worker_and_stale_observa
         before["expires_at"] == after["expires_at"]
         and before["observed_at"] == after["observed_at"]
     )
-    assert await _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine") is None
+    assert (
+        await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
+        is None
+    )
 
 
 async def test_retirement_blocks_new_claims_binding_registration_and_pin_but_renewal_continues(
-    store, hosts
+    host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    await _create_job(store)
-    assert await _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine") is None
+    await _create_job(host_pool_store)
+    assert (
+        await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
+        is None
+    )
     assert not await hosts.set_active_runner_host(host="machine")
     with pytest.raises(ValueError, match="resource_retiring"):
         await repo.prepare_bootstrap_binding(
@@ -846,10 +738,10 @@ async def test_retirement_blocks_new_claims_binding_registration_and_pin_but_ren
     assert await hosts.set_active_runner_host(host="machine")
 
 
-async def test_a_retirement_that_stopped_its_runners_cannot_reopen_the_host(store, hosts):
+async def test_a_retirement_that_stopped_its_runners_cannot_reopen_the_host(host_pool_store, hosts):
     """Cancelling lifts the hold, and nothing would start the stopped runner again."""
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
     assert await repo.checkpoint_operation(
@@ -867,11 +759,13 @@ async def test_a_retirement_that_stopped_its_runners_cannot_reopen_the_host(stor
     assert not await hosts.set_active_runner_host(host="machine")
 
 
-async def test_stopped_retained_group_blocks_release_even_with_zero_slots(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts)
-    job = await _create_job(store)
-    async with db.acquire() as conn:
+async def test_stopped_retained_group_blocks_release_even_with_zero_slots(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
+    job = await _create_job(host_pool_store)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_sandboxes
             (id,user_id,origin_thread_id,host,container_name,runtime_id,execution_profile,state)
@@ -890,19 +784,21 @@ async def test_stopped_retained_group_blocks_release_even_with_zero_slots(db, st
     assert await hosts.forget_runner_host(host="machine") == "retained_groups_present"
 
 
-async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligible(db, store, hosts):
-    repo = store.compute_resources
-    first, _, _ = await resource(store, hosts, name="autoscale-retained-peer")
-    candidate, _, _ = await resource(store, hosts, name="autoscale-retained-candidate")
+async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligible(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    first, _, _ = await resource(host_pool_store, hosts, name="autoscale-retained-peer")
+    candidate, _, _ = await resource(host_pool_store, hosts, name="autoscale-retained-candidate")
     origin = await seed(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         "autoscale-retained-group",
         state="stopped",
         host="autoscale-retained-candidate",
     )
-    await member(db, "autoscale-retained-group", origin, None)
-    async with db.acquire() as conn:
+    await member(host_pool_db, "autoscale-retained-group", origin, None)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=1,max_hosts=2,scale_down_enabled=TRUE,
@@ -927,7 +823,7 @@ async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligibl
             )
 
     assert await retained_group_counts(
-        store, allocation_id=candidate, host="autoscale-retained-candidate"
+        host_pool_store, allocation_id=candidate, host="autoscale-retained-candidate"
     ) == (1, 1, 1)
     with pytest.raises(ValueError, match="autoscaling_member_not_idle"):
         await repo.queue_autoscale_retire(
@@ -942,14 +838,14 @@ async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligibl
             cooldown_seconds=60,
         )
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET state='lost',deletion_state='failed'
                WHERE id='autoscale-retained-group'"""
         )
     assert await retained_group_counts(
-        store, allocation_id=candidate, host="autoscale-retained-candidate"
+        host_pool_store, allocation_id=candidate, host="autoscale-retained-candidate"
     ) == (1, 1, 1)
     with pytest.raises(ValueError, match="autoscaling_member_not_idle"):
         await repo.queue_autoscale_retire(
@@ -964,16 +860,16 @@ async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligibl
             cooldown_seconds=60,
         )
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET state='stopped',deletion_state='none'
                WHERE id='autoscale-retained-group'"""
         )
-    await complete_admin_deletion(store, "autoscale-retained-group")
+    await complete_admin_deletion(host_pool_store, "autoscale-retained-group")
 
     assert await retained_group_counts(
-        store, allocation_id=candidate, host="autoscale-retained-candidate"
+        host_pool_store, allocation_id=candidate, host="autoscale-retained-candidate"
     ) == (0, 0, 0)
     # The deleted audit row no longer counts as retained capacity. Forgetting
     # the pool row is still refused while the live allocation owns the host.
@@ -993,17 +889,19 @@ async def test_completed_admin_deletion_makes_autoscaled_host_scale_down_eligibl
     assert queued["operation"]["allocation_id"] == candidate
 
 
-async def test_completed_admin_deletion_unblocks_resource_retirement(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="retirement-after-deletion")
+async def test_completed_admin_deletion_unblocks_resource_retirement(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="retirement-after-deletion")
     origin = await seed(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         "retirement-retained-group",
         state="stopped",
         host="retirement-after-deletion",
     )
-    await member(db, "retirement-retained-group", origin, None)
+    await member(host_pool_db, "retirement-retained-group", origin, None)
     op = await operation(repo, allocation_id)
 
     impact = await repo.begin_retirement(allocation_id=allocation_id, **fence(op))
@@ -1011,7 +909,7 @@ async def test_completed_admin_deletion_unblocks_resource_retirement(db, store, 
     assert [group["id"] for group in impact["retained_groups"]] == ["retirement-retained-group"]
     assert "retained_groups_present" in impact["blocked_reasons"]
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET state='lost',deletion_state='failed'
@@ -1022,13 +920,13 @@ async def test_completed_admin_deletion_unblocks_resource_retirement(db, store, 
     assert [group["id"] for group in lost["retained_groups"]] == ["retirement-retained-group"]
     assert "retained_groups_present" in lost["blocked_reasons"]
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET state='stopped',deletion_state='none'
                WHERE id='retirement-retained-group'"""
         )
-    await complete_admin_deletion(store, "retirement-retained-group")
+    await complete_admin_deletion(host_pool_store, "retirement-retained-group")
 
     deleted = await repo.retirement_impact(allocation_id)
     assert deleted["hosts"][0]["retained_groups"] == 0
@@ -1047,18 +945,22 @@ async def test_completed_admin_deletion_unblocks_resource_retirement(db, store, 
     assert committed["blocked_reasons"] == []
 
 
-async def test_completed_sandbox_deletion_lets_an_unbound_host_be_forgotten(db, store, hosts):
+async def test_completed_sandbox_deletion_lets_an_unbound_host_be_forgotten(
+    host_pool_db, host_pool_store, hosts
+):
     """A finished deletion is history, so Forget can drop the pool row.
 
     The sandbox row keeps the host name. A stopped group, and one whose
     deletion failed, still blocks. Only ``deletion_state='deleted'`` does not.
     """
-    await _enrol(store, "retired-host", hosts=hosts)
-    origin = await seed(db, store, "retired-host-group", state="stopped", host="retired-host")
-    await member(db, "retired-host-group", origin, None)
+    await _enrol(host_pool_store, "retired-host", hosts=hosts)
+    origin = await seed(
+        host_pool_db, host_pool_store, "retired-host-group", state="stopped", host="retired-host"
+    )
+    await member(host_pool_db, "retired-host-group", origin, None)
     assert await hosts.forget_runner_host(host="retired-host") == "retained_groups_present"
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET state='stopped', deletion_state='failed'
@@ -1066,16 +968,16 @@ async def test_completed_sandbox_deletion_lets_an_unbound_host_be_forgotten(db, 
         )
     assert await hosts.forget_runner_host(host="retired-host") == "retained_groups_present"
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_sandboxes
                SET deletion_state='none'
                WHERE id='retired-host-group'"""
         )
-    await complete_admin_deletion(store, "retired-host-group")
+    await complete_admin_deletion(host_pool_store, "retired-host-group")
     assert await hosts.forget_runner_host(host="retired-host") == "deleted"
     assert await hosts.get_host(host="retired-host") is None
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         row = await conn.fetchrow(
             "SELECT host, deletion_state FROM agent_sandboxes WHERE id='retired-host-group'"
         )
@@ -1084,12 +986,12 @@ async def test_completed_sandbox_deletion_lets_an_unbound_host_be_forgotten(db, 
 
 
 async def test_terminal_provider_state_commits_release_and_revokes_host_despite_retention(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts, name="terminal-release")
-    job = await _create_job(store)
-    async with db.acquire() as conn:
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts, name="terminal-release")
+    job = await _create_job(host_pool_store)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_sandboxes
             (id,user_id,origin_thread_id,host,container_name,runtime_id,execution_profile,state)
@@ -1115,9 +1017,11 @@ async def test_terminal_provider_state_commits_release_and_revokes_host_despite_
     assert not host["enrolled"]
 
 
-async def test_complete_inventory_and_pin_are_rechecked_at_irreversible_commit(store, hosts):
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts)
+async def test_complete_inventory_and_pin_are_rechecked_at_irreversible_commit(
+    host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
     assert await hosts.set_active_runner_host(host="machine")
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
@@ -1151,9 +1055,9 @@ async def test_complete_inventory_and_pin_are_rechecked_at_irreversible_commit(s
         )
 
 
-async def test_release_commit_waits_for_active_deployment_drain(store, hosts):
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts, name="drain-safe-release")
+async def test_release_commit_waits_for_active_deployment_drain(host_pool_store, hosts):
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts, name="drain-safe-release")
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, **fence(op))
     assert await repo.record_inventory(
@@ -1189,9 +1093,9 @@ async def test_release_commit_waits_for_active_deployment_drain(store, hosts):
     assert committed["release_committed"]
 
 
-async def test_failed_bootstrap_can_retire_after_full_trusted_node_scan(store):
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, provision=True)
+async def test_failed_bootstrap_can_retire_after_full_trusted_node_scan(host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, provision=True)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
     assert not await repo.record_inventory(
@@ -1209,19 +1113,21 @@ async def test_failed_bootstrap_can_retire_after_full_trusted_node_scan(store):
     ]
 
 
-async def test_server_inventory_reports_legacy_and_managed_actual_distribution(store, hosts):
-    await resource(store, hosts)
+async def test_server_inventory_reports_legacy_and_managed_actual_distribution(
+    host_pool_store, hosts
+):
+    await resource(host_pool_store, hosts)
     await hosts.register_host(host="legacy", credential_hash="legacy")
-    inventory = await store.compute_resources.server_inventory()
+    inventory = await host_pool_store.compute_resources.server_inventory()
     assert {h["host"] for h in inventory["hosts"]} == {"legacy", "machine"}
     legacy = next(h for h in inventory["hosts"] if h["host"] == "legacy")
     assert legacy["allocation_id"] is None
     assert inventory["allocations"][0]["nodes"]
 
 
-async def test_waiting_external_call_serializes_until_positive_confirmation(store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+async def test_waiting_external_call_serializes_until_positive_confirmation(host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     op = await operation(repo, allocation_id, "extend")
     await repo.finish_operation(
         **fence(op),
@@ -1242,14 +1148,14 @@ async def test_waiting_external_call_serializes_until_positive_confirmation(stor
 
 
 @pytest.mark.parametrize("renewal_state", ["waiting", "unknown", "running"])
-async def test_recovery_rotation_can_pass_only_a_waiting_extension(store, renewal_state):
+async def test_recovery_rotation_can_pass_only_a_waiting_extension(host_pool_store, renewal_state):
     """A lost renewal reply must not prevent moving the Host before expiry.
 
     An in-flight local call or an unknown internal outcome remains exclusive;
     retirement also stays blocked by an unresolved provider mutation.
     """
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     renewal = await operation(repo, allocation_id, "extend")
     if renewal_state != "running":
         await repo.finish_operation(
@@ -1292,9 +1198,9 @@ async def test_recovery_rotation_can_pass_only_a_waiting_extension(store, renewa
     assert await repo.claim_operation(worker_id="release-worker") is None
 
 
-async def test_retirement_revision_check_is_atomic(store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+async def test_retirement_revision_check_is_atomic(host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     await repo.update_policy(
         allocation_id=allocation_id, expected_revision=1, policy={"enabled": False}
     )
@@ -1310,9 +1216,9 @@ async def test_retirement_revision_check_is_atomic(store):
     assert await repo.list_operations(request_id="old-preview") == []
 
 
-async def test_imported_resource_is_adopted_once_without_duplicate_identity(store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+async def test_imported_resource_is_adopted_once_without_duplicate_identity(host_pool_store):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     observed = await repo.get_allocation(allocation_id)
     kwargs = {
         "kind": "acquire",
@@ -1346,8 +1252,10 @@ async def test_imported_resource_is_adopted_once_without_duplicate_identity(stor
         )
 
 
-async def test_admin_resolution_keeps_operation_identity_and_does_not_claim_resource_ready(store):
-    repo = store.compute_resources
+async def test_admin_resolution_keeps_operation_identity_and_does_not_claim_resource_ready(
+    host_pool_store,
+):
+    repo = host_pool_store.compute_resources
     op = await repo.create_allocation_operation(
         request_id="ambiguous",
         fingerprint="ambiguous",
@@ -1367,12 +1275,12 @@ async def test_admin_resolution_keeps_operation_identity_and_does_not_claim_reso
     )
 
 
-async def test_retirement_freezes_fork_membership_at_source_group(store, hosts):
-    from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
+async def test_retirement_freezes_fork_membership_at_source_group(host_pool_store, hosts):
+    from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
 
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="shared-runner")
-    job, claim, sandbox = await _reserve_shared_chat(store)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="shared-runner")
+    job, claim, sandbox = await _reserve_shared_chat(host_pool_store)
     attempt_fence = {
         "thread_id": job["thread_id"],
         "attempt_id": claim["attempt_id"],
@@ -1380,13 +1288,13 @@ async def test_retirement_freezes_fork_membership_at_source_group(store, hosts):
         "sandbox_generation": sandbox["generation"],
         "activation_generation": sandbox["activation_generation"],
     }
-    assert await store.sandbox.mark_thread_sandbox_running(
+    assert await host_pool_store.sandbox.mark_thread_sandbox_running(
         **attempt_fence, container_id="fork-container", context_status="new"
     )
-    assert await store.sandbox.admit_thread_sandbox_turn(
+    assert await host_pool_store.sandbox.admit_thread_sandbox_turn(
         **attempt_fence, residency_generation=sandbox["residency_generation"], job_id=job["id"]
     )
-    assert await store.sandbox.settle_thread_sandbox(
+    assert await host_pool_store.sandbox.settle_thread_sandbox(
         **attempt_fence,
         residency_generation=sandbox["residency_generation"],
         job_id=job["id"],
@@ -1395,7 +1303,7 @@ async def test_retirement_freezes_fork_membership_at_source_group(store, hosts):
         idle_timeout_seconds=1800,
         base_sha=job["base_sha"],
     )
-    assert await store.attempt_commands.transition(
+    assert await host_pool_store.attempt_commands.transition(
         job_id=job["id"],
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
@@ -1404,31 +1312,34 @@ async def test_retirement_freezes_fork_membership_at_source_group(store, hosts):
     )
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
-    fork = await store.session_fork.prepare_session_fork(
+    fork = await host_pool_store.session_fork.prepare_session_fork(
         source_job_id=job["id"], user_id=job["user_id"], idempotency_key="late-fork"
     )
     assert fork == {"error": "resource_admission_blocked"}
 
 
-async def test_claim_and_retirement_serialize_dependency_before_release(store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
-    await _create_job(store)
+async def test_claim_and_retirement_serialize_dependency_before_release(host_pool_store, hosts):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    await _create_job(host_pool_store)
     op = await operation(repo, allocation_id)
     claimed, _impact = await asyncio.gather(
-        _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine"),
+        _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine"),
         repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"]),
     )
     final = await repo.retirement_impact(allocation_id)
     assert claimed is None or "active_attempts_present" in final["blocked_reasons"]
-    assert await _claim(store, worker_id="runner2", lease_ttl_seconds=90, host="machine") is None
+    assert (
+        await _claim(host_pool_store, worker_id="runner2", lease_ttl_seconds=90, host="machine")
+        is None
+    )
 
 
 async def test_existing_ssh_unmonitored_lease_can_claim_but_managed_unknown_expiry_cannot(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     await repo.observe_allocation(
         allocation_id=allocation_id,
         observation={
@@ -1438,32 +1349,34 @@ async def test_existing_ssh_unmonitored_lease_can_claim_but_managed_unknown_expi
             "configuration": {"expected_machine_identity": "verified-machine"},
         },
     )
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, True)
     # Existing SSH explicitly has no provider-managed lease. Unknown does not
     # pretend to be an infinite lease; it permits execution after readiness.
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET provider_id='existing_ssh',lease_managed=FALSE WHERE id=$1",
             allocation_id,
         )
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (True, True)
     assert (await repo.get_allocation(allocation_id))["configuration"][
         "expected_machine_identity"
     ] == "verified-machine"
-    await _create_job(store)
+    await _create_job(host_pool_store)
     assert (
-        await _claim(store, worker_id="ssh-runner", lease_ttl_seconds=90, host="machine")
+        await _claim(host_pool_store, worker_id="ssh-runner", lease_ttl_seconds=90, host="machine")
         is not None
     )
 
 
-async def test_unknown_expiry_observation_preserves_known_hard_deadline(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+async def test_unknown_expiry_observation_preserves_known_hard_deadline(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     expired = datetime.now(UTC) - timedelta(seconds=1)
     await repo.observe_allocation(
         allocation_id=allocation_id,
@@ -1475,14 +1388,16 @@ async def test_unknown_expiry_observation_preserves_known_hard_deadline(db, stor
     )
     row = await repo.get_allocation(allocation_id)
     assert row["expires_at"] == expired and not row["expiration_known"]
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, False)
 
 
-async def test_compute_admission_uses_wall_time_in_an_aged_transaction(db, store, hosts):
-    allocation_id, _, _ = await resource(store, hosts)
-    async with db.acquire() as conn:
+async def test_compute_admission_uses_wall_time_in_an_aged_transaction(
+    host_pool_db, host_pool_store, hosts
+):
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """
             UPDATE agent_compute_allocations
@@ -1493,7 +1408,7 @@ async def test_compute_admission_uses_wall_time_in_an_aged_transaction(db, store
             """,
             allocation_id,
         )
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         started_at = await conn.fetchval("SELECT NOW()")
         await asyncio.sleep(0.55)
         await lock_compute_entry(conn)
@@ -1501,9 +1416,11 @@ async def test_compute_admission_uses_wall_time_in_an_aged_transaction(db, store
         assert await host_compute_admission(conn, "machine") == (False, False)
 
 
-async def test_stale_worker_cannot_clear_retirement_or_bootstrap_hold(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, hosts)
+async def test_stale_worker_cannot_clear_retirement_or_bootstrap_hold(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id, "inspect")
     await repo.set_admission_hold(
         allocation_id=allocation_id,
@@ -1512,7 +1429,7 @@ async def test_stale_worker_cannot_clear_retirement_or_bootstrap_hold(db, store,
         scope="all_claims",
         **fence(op),
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_operations SET lease_expires_at=NOW()-INTERVAL '1 second' WHERE id=$1",
             op["id"],
@@ -1530,8 +1447,8 @@ async def test_stale_worker_cannot_clear_retirement_or_bootstrap_hold(db, store,
     assert (await repo.get_allocation(allocation_id))["holds"]
 
 
-async def test_uncreated_allocation_releases_without_a_provider_observation(store):
-    repo = store.compute_resources
+async def test_uncreated_allocation_releases_without_a_provider_observation(host_pool_store):
+    repo = host_pool_store.compute_resources
     request = str(uuid4())
     created = await repo.create_allocation_operation(
         request_id=request,
@@ -1590,10 +1507,12 @@ async def test_uncreated_allocation_releases_without_a_provider_observation(stor
     assert row["release_committed_at"] is not None
 
 
-async def test_incomplete_scope_still_blocks_release_when_a_node_exists(db, store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, provision=True)
-    async with db.acquire() as conn:
+async def test_incomplete_scope_still_blocks_release_when_a_node_exists(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, provision=True)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET scope_complete=FALSE, observed_at=NULL WHERE id=$1",
             allocation_id,
@@ -1606,10 +1525,10 @@ async def test_incomplete_scope_still_blocks_release_when_a_node_exists(db, stor
 
 
 async def test_failed_bootstrap_with_reserved_unregistered_host_can_retire_by_full_node_proof(
-    store,
+    host_pool_store,
 ):
-    repo = store.compute_resources
-    allocation_id, node, acquire = await resource(store, provision=True)
+    repo = host_pool_store.compute_resources
+    allocation_id, node, acquire = await resource(host_pool_store, provision=True)
     await repo.prepare_bootstrap_binding(
         node_id=node["id"], host="never-registered", operation_id=acquire["id"]
     )
@@ -1630,10 +1549,10 @@ async def test_failed_bootstrap_with_reserved_unregistered_host_can_retire_by_fu
 
 
 async def test_forget_cleans_verified_terminated_history_only_after_pending_operations_finish(
-    store, hosts
+    host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
     await repo.record_inventory(
@@ -1651,10 +1570,12 @@ async def test_forget_cleans_verified_terminated_history_only_after_pending_oper
     assert (await repo.get_allocation(allocation_id))["observed_state"] == "terminated"
 
 
-async def test_attached_machine_remove_and_forget_only_deregisters_local_identity(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
-    async with db.acquire() as conn:
+async def test_attached_machine_remove_and_forget_only_deregisters_local_identity(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET provider_id='existing_ssh',release_supported=FALSE,lease_managed=FALSE,management_mode='observe' WHERE id=$1",
             allocation_id,
@@ -1677,10 +1598,10 @@ async def test_attached_machine_remove_and_forget_only_deregisters_local_identit
 
 
 async def test_allocator_identity_is_immutable_and_resolution_cannot_replace_journalled_resource(
-    store,
+    host_pool_store,
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store)
     with pytest.raises(ValueError, match="resource_identity_changed"):
         await repo.observe_allocation(
             allocation_id=allocation_id, observation={"external_id": "replacement"}
@@ -1705,17 +1626,20 @@ async def test_allocator_identity_is_immutable_and_resolution_cannot_replace_jou
 
 
 async def test_failed_latest_inspection_stops_new_groups_before_snapshot_age_limit(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     deadline = (await repo.get_allocation(allocation_id))["expires_at"]
     await repo.record_observation_error(allocation_id=allocation_id, message="credentials_expired")
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, True)
-    await _create_job(store)
-    assert await _claim(store, worker_id="new-group", lease_ttl_seconds=90, host="machine") is None
+    await _create_job(host_pool_store)
+    assert (
+        await _claim(host_pool_store, worker_id="new-group", lease_ttl_seconds=90, host="machine")
+        is None
+    )
     await repo.observe_allocation(
         allocation_id=allocation_id,
         observation={
@@ -1726,16 +1650,20 @@ async def test_failed_latest_inspection_stops_new_groups_before_snapshot_age_lim
         },
     )
     assert (
-        await _claim(store, worker_id="after-recovery", lease_ttl_seconds=90, host="machine")
+        await _claim(
+            host_pool_store, worker_id="after-recovery", lease_ttl_seconds=90, host="machine"
+        )
         is not None
     )
 
 
-async def test_node_identity_validation_and_ready_observation_commit_atomically(db, store, hosts):
+async def test_node_identity_validation_and_ready_observation_commit_atomically(
+    host_pool_db, host_pool_store, hosts
+):
     import asyncpg
 
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, hosts)
     await repo.record_observation_error(
         allocation_id=allocation_id, message="previous_inspection_failed"
     )
@@ -1795,7 +1723,7 @@ async def test_node_identity_validation_and_ready_observation_commit_atomically(
     )
     assert after["observation_error"] == "previous_inspection_failed"
     assert after["nodes"] == before["nodes"]
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, True)
     await repo.observe_allocation(
@@ -1818,9 +1746,11 @@ async def test_node_identity_validation_and_ready_observation_commit_atomically(
     assert successful["nodes"][0]["name"] == "verified-name"
 
 
-async def test_partial_ready_scope_does_not_reopen_new_group_admission(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+async def test_partial_ready_scope_does_not_reopen_new_group_admission(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     await repo.observe_allocation(
         allocation_id=allocation_id,
         observation={
@@ -1831,14 +1761,16 @@ async def test_partial_ready_scope_does_not_reopen_new_group_admission(db, store
             "nodes": [],
         },
     )
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, True)
 
 
-async def test_committed_release_accepts_disappearing_manifest_without_rebinding(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, node, _ = await resource(store, hosts)
+async def test_committed_release_accepts_disappearing_manifest_without_rebinding(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, node, _ = await resource(host_pool_store, hosts)
     op = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=op["id"])
     pending = {"observed_state": "pending", "scope_complete": False, "nodes": []}
@@ -1856,7 +1788,7 @@ async def test_committed_release_accepts_disappearing_manifest_without_rebinding
     assert after["observed_state"] == "pending" and not after["scope_complete"]
     assert after["nodes"] == before["nodes"]
     assert after["expires_at"] == before["expires_at"]
-    async with db.acquire() as conn, conn.transaction():
+    async with host_pool_db.acquire() as conn, conn.transaction():
         await lock_compute_entry(conn)
         assert await host_compute_admission(conn, "machine") == (False, False)
     # A partial manifest never authorizes accepting a replacement instance,
@@ -1902,9 +1834,11 @@ async def test_committed_release_accepts_disappearing_manifest_without_rebinding
     assert terminal["nodes"] == before["nodes"]
 
 
-async def test_manual_allocation_rejects_an_autoscaling_reserved_profile(db, store):
-    repo = store.compute_resources
-    async with db.acquire() as conn:
+async def test_manual_allocation_rejects_an_autoscaling_reserved_profile(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
                (deployment_profile,profile_snapshot) VALUES ('reserved','{"id":"reserved"}')"""
@@ -1926,15 +1860,17 @@ async def test_manual_allocation_rejects_an_autoscaling_reserved_profile(db, sto
         )
 
 
-async def test_default_autoscaling_snapshot_preserves_array_shapes(store):
-    snapshot = await store.compute_resources.get_cloudlab_autoscaling()
+async def test_default_autoscaling_snapshot_preserves_array_shapes(host_pool_store):
+    snapshot = await host_pool_store.compute_resources.get_cloudlab_autoscaling()
 
     assert snapshot["runtime"]["slot_status"] == []
 
 
-async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_ready(db, store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, name="provider-ready-blocked-acquire")
+async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_ready(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, name="provider-ready-blocked-acquire")
     acquire = await operation(repo, allocation_id, "acquire")
     assert await repo.finish_operation(
         **fence(acquire),
@@ -1943,7 +1879,7 @@ async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_rea
         message="provider rejected the request",
         result={"external_pending": False},
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -1957,9 +1893,11 @@ async def test_autoscaling_snapshot_projects_blocked_acquire_before_provider_rea
     assert snapshot["members"][0]["latest_acquire_state"] == "blocked"
 
 
-async def test_autoscaling_snapshot_keeps_persisted_retiring_ahead_of_acquire_failure(db, store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, name="provider-ready-retiring")
+async def test_autoscaling_snapshot_keeps_persisted_retiring_ahead_of_acquire_failure(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, name="provider-ready-retiring")
     acquire = await operation(repo, allocation_id, "acquire")
     assert await repo.finish_operation(
         **fence(acquire),
@@ -1968,7 +1906,7 @@ async def test_autoscaling_snapshot_keeps_persisted_retiring_ahead_of_acquire_fa
         message="old acquisition failure",
         result={"external_pending": False},
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -1982,11 +1920,13 @@ async def test_autoscaling_snapshot_keeps_persisted_retiring_ahead_of_acquire_fa
     assert snapshot["members"][0]["latest_acquire_state"] == "failed"
 
 
-async def test_terminal_observation_releases_blocked_identified_autoscale_acquire(db, store):
-    repo = store.compute_resources
+async def test_terminal_observation_releases_blocked_identified_autoscale_acquire(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     allocation_id, acquire = await autoscale_acquisition(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         request_id="terminal-blocked-identified-acquire",
         result={
             "external_pending": False,
@@ -2015,13 +1955,13 @@ async def test_terminal_observation_releases_blocked_identified_autoscale_acquir
 
 @pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
 async def test_terminal_observation_releases_nonrunning_autoscale_retire_history(
-    db, store, hosts, operation_state
+    host_pool_db, host_pool_store, hosts, operation_state
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     name = f"terminal-retire-{operation_state}"
     profile = name + "-route"
-    allocation_id, _, _ = await resource(store, hosts, name=name)
-    async with db.acquire() as conn:
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name=name)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state) VALUES ($1,$2,'active')""",
@@ -2076,10 +2016,12 @@ async def test_terminal_observation_releases_nonrunning_autoscale_retire_history
         await repo.cancel_operation(claimed["id"])
 
 
-async def test_unknown_finish_after_terminal_observation_fences_autoscale_retire(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="terminal-retire-finish")
-    async with db.acquire() as conn:
+async def test_unknown_finish_after_terminal_observation_fences_autoscale_retire(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="terminal-retire-finish")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -2145,13 +2087,13 @@ async def test_unknown_finish_after_terminal_observation_fences_autoscale_retire
 
 
 async def test_natural_terminal_autoscale_observation_revokes_host_before_profile_reuse(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     name = "natural-terminal-autoscale"
     profile = name + "-route"
-    allocation_id, _, _ = await resource(store, hosts, name=name)
-    async with db.acquire() as conn:
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name=name)
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state) VALUES ($1,$2,'active')""",
@@ -2195,10 +2137,12 @@ async def test_natural_terminal_autoscale_observation_revokes_host_before_profil
     assert await repo.finish_operation(**fence(inspected), state="succeeded", step="observed")
 
 
-async def test_terminal_observation_fences_running_autoscale_extension(db, store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, name="terminal-autoscale-extend")
-    async with db.acquire() as conn:
+async def test_terminal_observation_fences_running_autoscale_extension(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, name="terminal-autoscale-extend")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -2231,7 +2175,7 @@ async def test_terminal_observation_fences_running_autoscale_extension(db, store
 
 @pytest.mark.parametrize("release", ["autoscaled_termination", "retirement_commit"])
 async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_rows(
-    db, store, hosts, release
+    host_pool_db, host_pool_store, hosts, release
 ):
     """Revoking a released server's Host waits for a turn ending there, holding nothing.
 
@@ -2242,10 +2186,10 @@ async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_row
     first and then brought the Host's attempt leases forward, so a turn the
     reaper was ending on that Host at the same moment deadlocked with them.
     """
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts)
     if release == "autoscaled_termination":
-        async with db.acquire() as conn:
+        async with host_pool_db.acquire() as conn:
             await conn.execute(
                 """INSERT INTO agent_cloudlab_autoscaling_members
                    (allocation_id,deployment_profile,state)
@@ -2258,8 +2202,8 @@ async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_row
                    VALUES ('terminal-release-route','{"id":"terminal-release-route"}',$1)""",
                 allocation_id,
             )
-    await _create_job(store)
-    claim = await _claim(store, worker_id="runner", lease_ttl_seconds=90, host="machine")
+    await _create_job(host_pool_store)
+    claim = await _claim(host_pool_store, worker_id="runner", lease_ttl_seconds=90, host="machine")
     assert claim is not None
     if release == "autoscaled_termination":
         releasing_call = repo.observe_allocation(
@@ -2279,7 +2223,7 @@ async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_row
         releasing_call = repo.commit_release(allocation_id=allocation_id, **fence(retire))
 
     releasing = None
-    async with db.acquire() as reaper:
+    async with host_pool_db.acquire() as reaper:
         try:
             async with reaper.transaction():
                 # The reaper ending this attempt: the attempt first.
@@ -2321,12 +2265,14 @@ async def test_a_terminal_release_takes_its_hosts_attempts_before_their_host_row
 
 @pytest.mark.parametrize("operation_state", ["blocked", "unknown"])
 async def test_terminal_observation_releases_nonrunning_autoscale_discard_history(
-    db, store, operation_state
+    host_pool_db, host_pool_store, operation_state
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     profile = f"terminal-discard-{operation_state}-route"
-    allocation_id, _, _ = await resource(store, name=f"terminal-discard-{operation_state}")
-    async with db.acquire() as conn:
+    allocation_id, _, _ = await resource(
+        host_pool_store, name=f"terminal-discard-{operation_state}"
+    )
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state) VALUES ($1,$2,'retiring')""",
@@ -2368,13 +2314,15 @@ async def test_terminal_observation_releases_nonrunning_autoscale_discard_histor
         await repo.cancel_operation(discard["id"])
 
 
-async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocations(db, store):
-    repo = store.compute_resources
-    first, _, _ = await resource(store, name="renew-owned-active")
-    second, _, _ = await resource(store, name="renew-owned-retiring")
-    manual, _, _ = await resource(store, name="renew-manual")
+async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocations(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    first, _, _ = await resource(host_pool_store, name="renew-owned-active")
+    second, _, _ = await resource(host_pool_store, name="renew-owned-retiring")
+    manual, _, _ = await resource(host_pool_store, name="renew-manual")
     old_policy = {"enabled": False, "reason": "allocation-specific"}
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_allocations
                SET policy='{"enabled":false,"reason":"allocation-specific"}'::jsonb
@@ -2434,10 +2382,12 @@ async def test_autoscaling_policy_propagates_renewal_only_to_live_owned_allocati
     assert (await repo.get_allocation(manual))["policy"] == old_policy
 
 
-async def test_terminal_owned_profile_removed_from_policy_returns_to_manual_pool(db, store):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, name="autoscaled")
-    async with db.acquire() as conn:
+async def test_terminal_owned_profile_removed_from_policy_returns_to_manual_pool(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, name="autoscaled")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_allocations
                SET deployment_profile='{"id":"released-route"}'::jsonb WHERE id=$1""",
@@ -2489,11 +2439,11 @@ async def test_terminal_owned_profile_removed_from_policy_returns_to_manual_pool
     ],
 )
 async def test_terminal_profile_stays_reserved_until_lifecycle_operation_finishes(
-    db, store, lifecycle_kind, finish_state
+    host_pool_db, host_pool_store, lifecycle_kind, finish_state
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, name="autoscaled-retiring")
-    async with db.acquire() as conn:
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, name="autoscaled-retiring")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_allocations
                SET deployment_profile='{"id":"retiring-route"}'::jsonb WHERE id=$1""",
@@ -2565,11 +2515,11 @@ async def test_terminal_profile_stays_reserved_until_lifecycle_operation_finishe
     assert replacement["allocation_id"] != allocation_id
 
 
-async def test_autoscale_retire_rechecks_busy_host_under_lock(db, store, hosts):
-    repo = store.compute_resources
-    first, _, _ = await resource(store, hosts, name="autoscale-one")
-    second, _, _ = await resource(store, hosts, name="autoscale-two")
-    async with db.acquire() as conn:
+async def test_autoscale_retire_rechecks_busy_host_under_lock(host_pool_db, host_pool_store, hosts):
+    repo = host_pool_store.compute_resources
+    first, _, _ = await resource(host_pool_store, hosts, name="autoscale-one")
+    second, _, _ = await resource(host_pool_store, hosts, name="autoscale-two")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_policy
                SET enabled=TRUE,min_hosts=1,max_hosts=2,scale_down_enabled=TRUE,
@@ -2606,9 +2556,11 @@ async def test_autoscale_retire_rechecks_busy_host_under_lock(db, store, hosts):
     assert await repo.list_operations(allocation_id=second, kinds=["retire"]) == []
 
 
-async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(db, store):
-    repo = store.compute_resources
-    async with db.acquire() as conn:
+async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_compute_connections
                (id,name,provider_id,secret_ciphertext,status)
@@ -2670,9 +2622,9 @@ async def test_unchanged_enabled_policy_can_pause_with_unverified_connections(db
 
 @pytest.mark.parametrize("degraded_connection", ["scale-cloudlab", "scale-ssh"])
 async def test_autoscale_create_rechecks_connection_health_after_enable(
-    db, store, degraded_connection
+    host_pool_db, host_pool_store, degraded_connection
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     for connection_id, provider_id in (
         ("scale-cloudlab", "cloudlab"),
         ("scale-ssh", "existing_ssh"),
@@ -2709,7 +2661,7 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
         requested_by="admin",
     )
     # Simulate a legacy/degraded row that predates the update fence.
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_connections SET status='unverified' WHERE id=$1",
             degraded_connection,
@@ -2734,8 +2686,10 @@ async def test_autoscale_create_rechecks_connection_health_after_enable(
     ] is None
 
 
-async def test_connection_rotation_requires_pause_and_blocked_acquire(db, store):
-    repo = store.compute_resources
+async def test_connection_rotation_requires_pause_and_blocked_acquire(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
     for connection_id, provider_id in (
         ("rotate-cloudlab", "cloudlab"),
         ("rotate-ssh", "existing_ssh"),
@@ -2835,9 +2789,11 @@ async def test_connection_rotation_requires_pause_and_blocked_acquire(db, store)
     assert repaired["status"] == "unverified"
 
 
-async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_create(db, store):
-    repo = store.compute_resources
-    old_allocation, _, _ = await resource(store, name="old-autoscaled")
+async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_create(
+    host_pool_db, host_pool_store
+):
+    repo = host_pool_store.compute_resources
+    old_allocation, _, _ = await resource(host_pool_store, name="old-autoscaled")
     failed_acquire = await operation(repo, old_allocation, "acquire")
     assert await repo.finish_operation(
         **fence(failed_acquire),
@@ -2849,7 +2805,7 @@ async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_crea
         allocation_id=old_allocation,
         observation={"observed_state": "terminated", "scope_complete": True},
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -2890,9 +2846,11 @@ async def test_terminal_failed_acquire_history_does_not_block_new_autoscale_crea
     assert created["operation"]["allocation_id"] != old_allocation
 
 
-async def test_terminal_blocked_operation_history_does_not_block_autoscale_retire(db, store, hosts):
-    repo = store.compute_resources
-    old_allocation, _, _ = await resource(store, name="old-blocked")
+async def test_terminal_blocked_operation_history_does_not_block_autoscale_retire(
+    host_pool_db, host_pool_store, hosts
+):
+    repo = host_pool_store.compute_resources
+    old_allocation, _, _ = await resource(host_pool_store, name="old-blocked")
     blocked_retire = await operation(repo, old_allocation, "retire")
     assert await repo.finish_operation(
         **fence(blocked_retire),
@@ -2904,8 +2862,8 @@ async def test_terminal_blocked_operation_history_does_not_block_autoscale_retir
         allocation_id=old_allocation,
         observation={"observed_state": "terminated", "scope_complete": True},
     )
-    candidate, _, _ = await resource(store, hosts, name="healthy-candidate")
-    async with db.acquire() as conn:
+    candidate, _, _ = await resource(host_pool_store, hosts, name="healthy-candidate")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -2941,12 +2899,12 @@ async def test_terminal_blocked_operation_history_does_not_block_autoscale_retir
     assert queued["operation"]["allocation_id"] == candidate
 
 
-async def test_manual_and_autoscale_retire_creation_serialize(db, store, hosts):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="retire-race")
+async def test_manual_and_autoscale_retire_creation_serialize(host_pool_db, host_pool_store, hosts):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="retire-race")
     allocation = await repo.get_allocation(allocation_id)
     assert allocation is not None
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -2986,7 +2944,7 @@ async def test_manual_and_autoscale_retire_creation_serialize(db, store, hosts):
     assert sum(not isinstance(outcome, Exception) for outcome in outcomes) == 1
     refused = next(outcome for outcome in outcomes if isinstance(outcome, Exception))
     assert str(refused) in {"operation_in_flight", "autoscaling_operation_in_flight"}
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 """SELECT count(*) FROM agent_compute_operations
@@ -2999,11 +2957,11 @@ async def test_manual_and_autoscale_retire_creation_serialize(db, store, hosts):
 
 
 async def test_live_blocked_extend_on_other_member_does_not_block_autoscale_retire(
-    db, store, hosts
+    host_pool_db, host_pool_store, hosts
 ):
-    repo = store.compute_resources
-    other, _, _ = await resource(store, name="live-blocked-extend")
-    candidate, _, _ = await resource(store, hosts, name="retire-candidate")
+    repo = host_pool_store.compute_resources
+    other, _, _ = await resource(host_pool_store, name="live-blocked-extend")
+    candidate, _, _ = await resource(host_pool_store, hosts, name="retire-candidate")
     blocked_extend = await operation(repo, other, "extend")
     assert await repo.finish_operation(
         **fence(blocked_extend),
@@ -3012,7 +2970,7 @@ async def test_live_blocked_extend_on_other_member_does_not_block_autoscale_reti
         message="extension is unavailable",
         result={"external_pending": False},
     )
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state)
@@ -3052,12 +3010,14 @@ async def test_live_blocked_extend_on_other_member_does_not_block_autoscale_reti
     ids=["ready-unbound", "provider-not-ready", "provider-terminated"],
 )
 async def test_cancel_autoscale_retire_restores_owned_member_capacity_state(
-    db, store, hosts, observed_state, unbind_host, expected_state, cancellable
+    host_pool_db, host_pool_store, hosts, observed_state, unbind_host, expected_state, cancellable
 ):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name=f"cancel-retire-{expected_state}")
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(
+        host_pool_store, hosts, name=f"cancel-retire-{expected_state}"
+    )
     profile = f"cancel-retire-{expected_state}-route"
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_members
                (allocation_id,deployment_profile,state) VALUES ($1,$2,'active')""",
@@ -3091,7 +3051,7 @@ async def test_cancel_autoscale_retire_restores_owned_member_capacity_state(
     )
     assert queued["operation"]["kind"] == "retire"
 
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET observed_state=$2 WHERE id=$1",
             allocation_id,
@@ -3123,7 +3083,7 @@ async def test_cancel_autoscale_retire_restores_owned_member_capacity_state(
     assert snapshot["members"][0]["state"] == expected_state
     reservation = snapshot["profile_reservations"][0]
     assert reservation["allocation_id"] == allocation_id
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         assert (
             await conn.fetchval(
                 "SELECT state FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
@@ -3135,12 +3095,12 @@ async def test_cancel_autoscale_retire_restores_owned_member_capacity_state(
 
 @pytest.mark.parametrize("operation_state", ["blocked", "waiting", "failed"])
 async def test_cancel_definite_pre_submit_autoscale_rejection_releases_profile(
-    db, store, operation_state
+    host_pool_db, host_pool_store, operation_state
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     allocation_id, operation_row = await autoscale_acquisition(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         request_id=f"cancel-definite-autoscale-{operation_state}",
         state=operation_state,
         result={"external_pending": False},
@@ -3191,18 +3151,18 @@ async def test_cancel_definite_pre_submit_autoscale_rejection_releases_profile(
     ids=["unknown", "external-pending", "receipt-identity", "allocation-identity"],
 )
 async def test_unsafe_autoscale_acquisitions_cannot_be_cancelled(
-    db, store, state, result, external_id, expected_error
+    host_pool_db, host_pool_store, state, result, external_id, expected_error
 ):
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     allocation_id, operation_row = await autoscale_acquisition(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         request_id=f"unsafe-cancel-{state}-{external_id or bool(result.get('resource_ref'))}",
         state=state,
         result=result,
     )
     if external_id is not None:
-        async with db.acquire() as conn:
+        async with host_pool_db.acquire() as conn:
             await conn.execute(
                 "UPDATE agent_compute_allocations SET external_id=$2 WHERE id=$1",
                 allocation_id,
@@ -3220,11 +3180,11 @@ async def test_unsafe_autoscale_acquisitions_cannot_be_cancelled(
     assert snapshot["profile_reservations"][0]["allocation_id"] == allocation_id
 
 
-async def test_running_autoscale_acquisition_cannot_be_cancelled(db, store):
-    repo = store.compute_resources
+async def test_running_autoscale_acquisition_cannot_be_cancelled(host_pool_db, host_pool_store):
+    repo = host_pool_store.compute_resources
     _allocation_id, operation_row = await autoscale_acquisition(
-        db,
-        store,
+        host_pool_db,
+        host_pool_store,
         request_id="cancel-running-autoscale-acquire",
         state=None,
         result={"external_pending": False},
@@ -3234,7 +3194,9 @@ async def test_running_autoscale_acquisition_cannot_be_cancelled(db, store):
         await repo.cancel_operation(operation_row["id"])
 
 
-async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(db, store):
+async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(
+    host_pool_db, host_pool_store
+):
     """An administrator retires an autoscaled server whose Host never heartbeat.
 
     Its acquisition waits between checks for the deployed Host, and the
@@ -3243,9 +3205,9 @@ async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(db,
     good, and the route it reserved stayed reserved with it: the autoscaler
     could not deploy another member there.
     """
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     allocation_id, acquire = await autoscale_acquisition(
-        db, store, request_id="retired-mid-acquisition", state=None
+        host_pool_db, host_pool_store, request_id="retired-mid-acquisition", state=None
     )
     await repo.observe_allocation(
         allocation_id=allocation_id,
@@ -3311,7 +3273,9 @@ async def test_retiring_an_autoscaled_server_mid_acquisition_frees_its_route(db,
     assert replacement["operation"]["allocation_id"] != allocation_id
 
 
-async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_release(db, store):
+async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_release(
+    host_pool_db, host_pool_store
+):
     """A release commit cancels the server's waiting upgrade, which nothing can run after it.
 
     Every control-plane release queues an upgrade for each managed Host, and a
@@ -3320,7 +3284,7 @@ async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_rel
     so that upgrade stayed waiting for good, and its deployment profile read as
     one being installed: no later release moved it.
     """
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     await repo.save_deployment_profile(
         profile_id="profile-shared",
         label="profile-shared",
@@ -3332,8 +3296,8 @@ async def test_a_server_released_while_its_upgrade_waits_holds_back_no_later_rel
     snapshot = _profile_snapshot(
         "profile-shared", OLD_SHA, OLD_DIGEST, "stored-profile:profile-shared:bundle"
     )
-    retired, _, _ = await resource(store, name="retired-mid-upgrade")
-    async with db.acquire() as conn:
+    retired, _, _ = await resource(host_pool_store, name="retired-mid-upgrade")
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_compute_allocations SET deployment_profile=$2::jsonb WHERE id=$1",
             retired,
@@ -3456,9 +3420,9 @@ async def _ready_allocation(repo, name: str, profile: dict, *, state: str = "rea
     return created["allocation_id"]
 
 
-async def test_host_release_moves_shared_profiles_and_live_snapshots(store):
+async def test_host_release_moves_shared_profiles_and_live_snapshots(host_pool_store):
     """One release moves together, including its spare, and leaves other work alone."""
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     profiles = {
         "profile-current": b"current-old",
         "profile-spare": b"spare-old",
@@ -3610,13 +3574,15 @@ async def test_host_release_moves_shared_profiles_and_live_snapshots(store):
     assert retried["result"] == {"kept": True}
 
 
-async def test_host_release_moves_reserved_routes_with_their_stored_profiles(db, store):
+async def test_host_release_moves_reserved_routes_with_their_stored_profiles(
+    host_pool_db, host_pool_store
+):
     """A new pool member is deployed from its route's snapshot, which names the stored bundle.
 
     The snapshot must keep pinning the bundle its stored profile holds, or the
     deployment refuses it after the experiment is created.
     """
-    repo = store.compute_resources
+    repo = host_pool_store.compute_resources
     for profile_id in ("pool-serving", "pool-installing", "pool-spare"):
         await repo.save_deployment_profile(
             profile_id=profile_id,
@@ -3635,7 +3601,7 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(db,
     )
     upgrade = await operation(repo, serving, "upgrade")
     assert upgrade["kind"] == "upgrade"
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_compute_connections
                (id,name,provider_id,secret_ciphertext,status)
@@ -3689,7 +3655,7 @@ async def test_host_release_moves_reserved_routes_with_their_stored_profiles(db,
 
     # The route being installed keeps its bundle, and its snapshot with it.
     assert (await repo.get_deployment_profile("pool-installing"))["source_sha256"] == OLD_DIGEST
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         snapshot = await conn.fetchrow(
             """SELECT profile_snapshot->>'deployment_sha' AS sha,
                       profile_snapshot->>'source_sha256' AS digest
@@ -3724,8 +3690,9 @@ _MOVE_OUT_ARCHIVES = {
     "multipart_threshold_bytes": 8 * 1024**2,
     "multipart_part_bytes": 8 * 1024**2,
 }
-_CAPTURES = ["sandbox-archive-settings-v1", "sandbox-checkpoints-v1"]
-_RESTORES = [*_CAPTURES, "sandbox-restore-v1"]
+#: What a leaving host and a restore target declare: a target must be shared-live.
+_CAPTURES: list[str] = []
+_RESTORES = ["shared-sandbox-v1"]
 
 
 async def _archives_on(hosts) -> None:
@@ -3757,56 +3724,55 @@ async def _move_out_holds(db) -> list[str]:
     return [row["host"] for row in rows]
 
 
-async def test_a_host_moves_out_only_where_another_host_would_restore_its_groups(store, hosts, db):
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="leaving")
+async def test_a_host_moves_out_only_where_another_host_would_restore_its_groups(
+    host_pool_store, hosts, host_pool_db
+):
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
     await _archives_on(hosts)
     await _applies(hosts, "leaving", _CAPTURES)
 
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
-    assert await _move_out_holds(db) == []
+    assert await _move_out_holds(host_pool_db) == []
 
     await _applies(hosts, "target", _RESTORES, register=True)
     assert await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
-    assert await _move_out_holds(db) == ["leaving"]
+    assert await _move_out_holds(host_pool_db) == ["leaving"]
 
     # A started move continues even if its target goes away.
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute("DELETE FROM agent_runner_hosts WHERE host='target'")
     assert await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
     # An extension ends it.
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=False)
-    assert await _move_out_holds(db) == []
+    assert await _move_out_holds(host_pool_db) == []
 
 
-async def test_a_host_without_working_checkpoints_never_stops_serving(store, hosts):
+async def test_a_host_without_working_checkpoints_never_stops_serving(host_pool_store, hosts):
     """Its stopped groups would have no checkpoint, so their chats would only wait."""
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="leaving")
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
     await _applies(hosts, "target", _RESTORES, register=True)
     await _applies(hosts, "leaving", _CAPTURES)
 
     # Archives off.
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
 
-    # Archives on, but the leaving Host does not capture checkpoints.
+    # Archives on, which is what checkpoints need.
     await _archives_on(hosts)
     await _applies(hosts, "target", _RESTORES)
-    await _applies(hosts, "leaving", ["sandbox-archive-settings-v1"])
-    assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
-
     await _applies(hosts, "leaving", _CAPTURES)
     assert await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
 
 
-async def test_a_target_that_takes_no_new_groups_is_no_target(store, hosts, db):
+async def test_a_target_that_takes_no_new_groups_is_no_target(host_pool_store, hosts, host_pool_db):
     """Restoring creates the group's container, which a new-groups hold forbids."""
-    repo = store.compute_resources
-    allocation_id, _, _ = await resource(store, hosts, name="leaving")
+    repo = host_pool_store.compute_resources
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="leaving")
     await _archives_on(hosts)
     await _applies(hosts, "leaving", _CAPTURES)
     await _applies(hosts, "target", _RESTORES, register=True)
-    async with db.acquire() as conn:
+    async with host_pool_db.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_host_admission_holds (host,allocation_id,purpose,source_id,scope) "
             "VALUES ('target',$1,'lease_deadline','target-deadline','new_groups')",
@@ -3816,11 +3782,13 @@ async def test_a_target_that_takes_no_new_groups_is_no_target(store, hosts, db):
     assert not await repo.set_move_out_hold(allocation_id=allocation_id, due=True)
 
 
-async def test_two_hosts_entering_their_windows_together_never_both_stop(store, hosts, db):
+async def test_two_hosts_entering_their_windows_together_never_both_stop(
+    host_pool_store, hosts, host_pool_db
+):
     """Each is the other's only target; at most one of them may move out."""
-    repo = store.compute_resources
-    first, _, _ = await resource(store, hosts, name="first")
-    second, _, _ = await resource(store, hosts, name="second")
+    repo = host_pool_store.compute_resources
+    first, _, _ = await resource(host_pool_store, hosts, name="first")
+    second, _, _ = await resource(host_pool_store, hosts, name="second")
     await _archives_on(hosts)
     for name in ("first", "second"):
         await _applies(hosts, name, _RESTORES)
@@ -3831,15 +3799,15 @@ async def test_two_hosts_entering_their_windows_together_never_both_stop(store, 
     )
 
     assert sorted(outcomes) == [False, True]
-    assert len(await _move_out_holds(db)) == 1
+    assert len(await _move_out_holds(host_pool_db)) == 1
 
 
 @pytest.mark.parametrize("gone", ["terminated", "absent"])
 async def test_a_release_blocked_by_what_its_host_held_resumes_once_the_machine_is_gone(
-    store, hosts, gone
+    host_pool_store, hosts, gone
 ):
-    repo = store.compute_resources
-    allocation_id, _node, _ = await resource(store, hosts)
+    repo = host_pool_store.compute_resources
+    allocation_id, _node, _ = await resource(host_pool_store, hosts)
     release = await operation(repo, allocation_id)
     await repo.begin_retirement(allocation_id=allocation_id, operation_id=release["id"])
     await repo.finish_operation(**fence(release), state="blocked", step="checking_retention")

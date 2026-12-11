@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolNeedsAttention, toolSummary } from './toolSummary';
+import { toolKind, toolNeedsAttention, toolSummary } from './toolSummary';
 import type { AgentEvent } from '../types';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -67,6 +67,74 @@ describe('recorded tool summaries', () => {
     expect(summary.startsWith('Write: src/')).toBe(true);
     expect(summary.endsWith('…')).toBe(true);
     expect(summary.length).toBeLessThanOrEqual(180);
+  });
+});
+
+describe('summaries of web and task-list calls', () => {
+  it('names the page a fetch read and the query a search ran', () => {
+    expect(
+      toolSummary(tool('WebFetch', { url: 'https://example.com/docs', prompt: 'Find it' })),
+    ).toBe('WebFetch: https://example.com/docs');
+    expect(toolSummary(tool('WebSearch', { query: 'next basePath' }))).toBe(
+      'WebSearch: next basePath',
+    );
+  });
+
+  it('names the task a list is working on, its only task, or how many of its tasks are done', () => {
+    const todos = (...statuses: string[]) => ({
+      todos: statuses.map((status, index) => ({ content: `Task ${index + 1}`, status })),
+    });
+    expect(toolSummary(tool('TodoWrite', todos('completed', 'in_progress', 'pending')))).toBe(
+      'TodoWrite: Task 2',
+    );
+    expect(toolSummary(tool('TodoWrite', todos('pending')))).toBe('TodoWrite: Task 1');
+    expect(toolSummary(tool('TodoWrite', todos('completed', 'completed', 'pending')))).toBe(
+      'TodoWrite: 2/3',
+    );
+    expect(toolSummary(tool('update_plan', { plan: [] }))).toBe('update_plan');
+  });
+
+  it("does not show a call's arguments written out as its subject", () => {
+    const detail = JSON.stringify({ title: 'Fix the chip key type', base: 'dev' });
+    expect(toolSummary(tool('mcp__github__create_pull_request', undefined, { detail }))).toBe(
+      'mcp__github__create_pull_request',
+    );
+    expect(toolSummary(tool('mcp__github__list', undefined, { detail: '["a", "b"]' }))).toBe(
+      'mcp__github__list',
+    );
+    expect(toolSummary(tool('Mystery', undefined, { detail: 'Inspect {the} config' }))).toBe(
+      'Mystery: Inspect {the} config',
+    );
+  });
+});
+
+describe('tool kinds', () => {
+  it.each([
+    ['Read', 'read'],
+    ['functions.view_file', 'read'],
+    ['Grep', 'search'],
+    ['Glob', 'search'],
+    ['Bash', 'command'],
+    ['functions.exec_command', 'command'],
+    ['Edit', 'edit'],
+    ['apply_patch', 'edit'],
+    ['WebFetch', 'web'],
+    ['web_search', 'web'],
+    ['NotebookEdit', 'edit'],
+    ['Mystery', 'other'],
+  ] as const)('reads %s as a %s call', (name, kind) => {
+    expect(toolKind(tool(name, {}))).toBe(kind);
+  });
+
+  it('reads delegation and task lists from their recorded activity, and MCP from its server', () => {
+    expect(toolKind(tool('Agent', { description: 'Review', prompt: 'Review.' }))).toBe('subagent');
+    expect(toolKind(tool('wait', { ids: ['thread_1'] }))).toBe('subagent');
+    expect(toolKind(tool('TodoWrite', { todos: [{ content: 'Plan', status: 'pending' }] }))).toBe(
+      'tasks',
+    );
+    // An MCP tool is one whatever it is named, even like a runtime's own tool.
+    expect(toolKind(tool('mcp__tracker__task', { description: 'File it' }))).toBe('mcp');
+    expect(toolKind(tool('read', { path: 'a' }, { mcpServer: 'files' }))).toBe('mcp');
   });
 });
 

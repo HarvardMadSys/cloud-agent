@@ -58,12 +58,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: The repository a release is built and published from, spelled exactly as
 #: GitHub spells `GITHUB_REPOSITORY`, from which the publication workflow builds
-#: `--publisher-run-url`. It was `HarvardMadSys/hybridInference-cloud-agent`
-#: until 2026-11-10 (one repository, GitHub id 1318346112), and the releases
-#: published before then carry that name. The schema accepts both names so those
-#: releases still validate; this generator writes, and accepts a run URL under,
-#: this one only. It is the trust anchor, so it is typed here rather than read
-#: from the environment.
+#: `--publisher-run-url`. This generator writes it and accepts a run URL under
+#: it only, as the schema does. It is the trust anchor, so it is typed here
+#: rather than read from the environment.
 SOURCE_REPOSITORY = "HarvardMadSys/cloud-agent"
 SCHEMA_VERSION = 1
 RECIPE_FORMAT_VERSION = 1
@@ -226,9 +223,8 @@ def validate_artifacts(raw: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]
 
     Four ways a build can produce something that looks complete and is not:
     a role missing, a role duplicated (two control planes, one of which the
-    manifest silently drops), a variant missing (a deployment that serves
-    `/agents` and gets the root build), and one image published under two
-    roles. Each is refused by name.
+    manifest silently drops), a web variant missing or built twice, and one
+    image published under two roles. Each is refused by name.
     """
     by_role: dict[str, list[dict[str, Any]]] = {}
     for entry in raw:

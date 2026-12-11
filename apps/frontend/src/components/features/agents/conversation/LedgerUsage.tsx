@@ -7,8 +7,10 @@ import {
   type AgentJobUsageApi,
   type AgentUsageTotalsApi,
 } from '@/lib/api/agents';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { usageSourceKey } from '../composer/providedModels';
 import {
@@ -67,26 +69,36 @@ function UsageSummary({
   label: string;
   className?: string;
 }) {
-  const values: Array<{ value: number; label: string }> = [];
+  const t = useT();
+  // Each count's words hold the count, so a language puts it where it reads.
+  const values: Array<{ value: number; key: TranslationKey }> = [];
   if (known(totals.calls)) {
-    values.push({ value: totals.calls, label: totals.calls === 1 ? 'model call' : 'model calls' });
+    values.push({
+      value: totals.calls,
+      key:
+        totals.calls === 1
+          ? 'conversationPage.modelCalls.one'
+          : 'conversationPage.modelCalls.other',
+    });
   }
-  if (known(totals.tokens_in)) values.push({ value: totals.tokens_in, label: 'input tokens' });
-  if (known(totals.tokens_out)) values.push({ value: totals.tokens_out, label: 'output tokens' });
+  if (known(totals.tokens_in))
+    values.push({ value: totals.tokens_in, key: 'conversationPage.inputTokens' });
+  if (known(totals.tokens_out))
+    values.push({ value: totals.tokens_out, key: 'conversationPage.outputTokens' });
   return values.length > 0 ? (
     <p aria-label={label} className={className}>
       {values.map((item, index) => (
-        <span key={item.label}>
+        <span key={item.key}>
           {index > 0 ? ' · ' : ''}
-          <span title={`${count(item.value)} ${item.label}`}>
-            {compactCount(item.value)} {item.label}
+          <span title={t(item.key, { count: count(item.value) })}>
+            {t(item.key, { count: compactCount(item.value) })}
           </span>
         </span>
       ))}
     </p>
   ) : (
     <p aria-label={label} className={className}>
-      Token totals are unavailable.
+      {t('conversationPage.usageUnavailable')}
     </p>
   );
 }
@@ -99,18 +111,9 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   const pushLive = useAgentPushLive();
 
   useEffect(() => {
-    let disposed = false;
-    let controller: AbortController | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let generation = 0;
     let failures = 0;
     const active = job.state === 'running' || job.state === 'queued';
     const pollMs = pushLive ? PUSH_FALLBACK_POLL_MS : POLL_INTERVAL_MS;
-
-    function schedule(delay: number) {
-      clearTimeout(timer);
-      timer = setTimeout(() => void load(), delay);
-    }
 
     function show(data: AgentJobUsageApi | null) {
       const cached = latest.current?.jobId === job.id ? latest.current.data : null;
@@ -120,12 +123,9 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       setLoaded({ jobId: job.id, data: kept, loading: false, failed: false });
     }
 
-    async function load() {
-      const requestGeneration = ++generation;
-      controller?.abort();
-      clearTimeout(timer);
-      controller = new AbortController();
-      const signal = controller.signal;
+    // One read at a time, and none while the page is hidden. A running turn
+    // is read again on the clock; a settled one when a push asks.
+    const poll = pollWhileVisible(async (signal) => {
       setLoaded((previous) => ({
         jobId: job.id,
         data: previous?.jobId === job.id ? previous.data : null,
@@ -134,12 +134,12 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
       }));
       try {
         const response = await getAgentJobUsage(job.id, signal);
-        if (disposed || signal.aborted || requestGeneration !== generation) return;
+        if (signal.aborted) return null;
         failures = 0;
         show(response);
-        if (response && active) schedule(pollMs);
+        return response && active ? pollMs : null;
       } catch {
-        if (disposed || signal.aborted || requestGeneration !== generation) return;
+        if (signal.aborted) return null;
         setLoaded((previous) => ({
           jobId: job.id,
           data: previous?.jobId === job.id ? previous.data : null,
@@ -149,23 +149,19 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         // Network errors may clear without user action. Retry reads with a
         // capped rate while the job is displayed, including for completed runs.
         failures = Math.min(failures + 1, 3);
-        schedule(Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS));
+        return Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS);
       }
-    }
-
-    void load();
+    });
     const unsubscribe = onAgentRecordsChanged((change) => {
       // A changed job (it may have ended) is read whole: its usage depends on it.
       const reread = change.resync || change.jobs.some((pushed) => pushed.id === job.id);
       const pushed = change.usageValues[job.id];
       if (pushed && !reread) show(pushed);
-      else if (reread || change.usage.includes(job.id)) void load();
+      else if (reread || change.usage.includes(job.id)) poll.now();
     });
     return () => {
-      disposed = true;
       unsubscribe();
-      clearTimeout(timer);
-      controller?.abort();
+      poll();
     };
   }, [job.id, job.state, pushLive]);
 
@@ -173,25 +169,26 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
   return loaded?.jobId === job.id ? loaded : null;
 }
 
-/** The runtime's counters, and who meters the turn: the owner's provider or this deployment. */
+/** The runtime's counters, and, for a turn on a provided model, that this deployment ran it. */
 export function LedgerUsage({ usage }: { usage: LoadedUsage | null }) {
   const t = useT();
   const totals = runtimeTotals(usage?.data?.runtime);
   const hasValues = totals && (known(totals.tokens_in) || known(totals.tokens_out));
+  const sourceKey = usageSourceKey(usage?.data);
   return (
     <section
-      aria-label="Usage"
+      aria-label={t('conversationPage.usage')}
       className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs leading-5 text-gray-500 dark:text-gray-400"
     >
       {totals && hasValues ? (
         <>
-          <UsageSummary totals={totals} label="Run usage" />
-          <span title="Only model calls the agent can tie to this turn are counted; Codex subagent work that continues after the turn is not.">
-            Reported by agent.
+          <UsageSummary totals={totals} label={t('conversationPage.runUsage')} />
+          <span title={t('conversationPage.reportedByAgentTitle')}>
+            {t('conversationPage.reportedByAgent')}
           </span>
         </>
       ) : null}
-      <span>{t(usageSourceKey(usage?.data))}</span>
+      {sourceKey ? <span>{t(sourceKey)}</span> : null}
     </section>
   );
 }

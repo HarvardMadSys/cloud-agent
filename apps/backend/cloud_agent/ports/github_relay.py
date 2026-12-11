@@ -46,7 +46,3 @@ class GitHubRelayRepository(Protocol):
         the same pull request reported twice, keeps the first record.
         """
         ...
-
-    async def list_pull_requests(self, *, thread_id: str, limit: int = 20) -> list[dict[str, Any]]:
-        """The conversation's recorded pull requests, newest first."""
-        ...

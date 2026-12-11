@@ -1,7 +1,6 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { config } from '@/config/env';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import type { PendingMessageApi, QueuePausedReason } from '../pendingMessages';
 import type { AgentJobApi } from './jobs';
 
 const API_BASE = config.apiBase;
@@ -31,17 +30,11 @@ export interface AgentThreadApi {
   repo?: string | null;
   messages: AgentThreadMessageApi[];
   jobs: AgentJobApi[];
-  history_version?: number;
   current_job_id?: string | null;
   next_cursor?: string | null;
   sync_cursor?: string | null;
-  pending_messages_complete?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
-  /** Messages written while a turn ran, in the order they will be sent. */
-  pending_messages?: PendingMessageApi[];
-  /** Why the queue is not moving by itself, until the owner continues it. */
-  queue_paused_reason?: QueuePausedReason | null;
 }
 
 /**
@@ -77,6 +70,9 @@ export interface AgentConversationApi {
   last_activity_at: string | null;
 }
 
+/** The longest `q` the conversation list accepts; a longer one is refused (422). */
+export const CONVERSATION_SEARCH_MAX_CHARS = 200;
+
 export async function listAgentConversations(
   options: {
     q?: string;
@@ -111,7 +107,10 @@ export interface AgentProjectApi {
   last_activity_at: string | null;
   pinned_count?: number;
   pinned_at?: string | null;
-  /** Opaque grouped-list invalidation token; absent on older deployments. */
+  /**
+   * Opaque grouped-list invalidation token. The server sends one for every
+   * project; a folder the sidebar adds for an empty workspace has none.
+   */
   refresh_token?: string | null;
   /** Changes to folder membership require a full read, not an activity merge. */
   membership_token?: string | null;

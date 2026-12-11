@@ -4,6 +4,12 @@ This is a real-wire test because the bug lives in Claude Code's own model
 selection, after our runtime has launched it.  The fake gateway forces one
 Agent call and records both the parent and child request models.
 
+Since Claude Code 2.1.251, ``CLAUDE_CODE_SUBAGENT_MODEL`` names only the
+default subagent model: an Agent call's own ``model`` and an agent
+definition's ``model:`` outrank it unless ``CLAUDE_CODE_SUBAGENT_MODEL_FORCE``
+is set too. The control reproduces that escape with the runtime's environment
+less FORCE.
+
 Run by hand with ``pytest -m external tests/external/test_subagent_model.py``
 after a Claude Code version bump.
 """
@@ -163,7 +169,7 @@ class _SubagentGateway:
                         response = _answer("msg_child", "inspected", model)
                     else:
                         response = _answer("msg_parent_done", "done", model)
-                # Enforce the same one-model boundary as an inference grant.
+                # Refuse any model but the turn's own.
                 if request.get("model") != model:
                     response = json.dumps(
                         {
@@ -200,19 +206,21 @@ def _needs_npx():
 @pytest.mark.parametrize(
     "model", ["deepseek-v4-flash", "glm-5.1", "claude-sonnet-private-deployment"]
 )
-@pytest.mark.parametrize("setting", ["unset", "inherit", "runtime"])
-def test_subagent_model_against_a_one_model_grant(tmp_path, monkeypatch, model, setting):
-    """The non-Claude controls must reproduce a rejected delegated request."""
-    _run_delegation(tmp_path, monkeypatch, model, setting)
+@pytest.mark.parametrize("tool_model", [None, "opus"])
+def test_subagent_model_against_a_one_model_grant(tmp_path, monkeypatch, model, tool_model):
+    """Whatever model the Agent call names, the subagent runs the granted one."""
+    _run_delegation(tmp_path, monkeypatch, model, "runtime", tool_model=tool_model)
 
 
-def test_concrete_override_also_beats_the_agent_tool_model(tmp_path, monkeypatch):
-    _run_delegation(tmp_path, monkeypatch, "deepseek-v4-flash", "runtime", tool_model="opus")
+@pytest.mark.parametrize("model", ["deepseek-v4-flash", "claude-sonnet-private-deployment"])
+def test_without_force_an_agent_calls_model_escapes_the_grant(tmp_path, monkeypatch, model):
+    """The control: without FORCE an Agent call's ``opus`` outranks the subagent model."""
+    _run_delegation(tmp_path, monkeypatch, model, "unforced", tool_model="opus")
 
 
 def _run_delegation(tmp_path, monkeypatch, model, setting, tool_model=None):
     for key in tuple(os.environ):
-        if key.startswith("ANTHROPIC_DEFAULT_") or key == "CLAUDE_CODE_SUBAGENT_MODEL":
+        if key.startswith(("ANTHROPIC_DEFAULT_", "CLAUDE_CODE_SUBAGENT_MODEL")):
             monkeypatch.delenv(key)
     gateway = _SubagentGateway(model, tool_model)
     workdir = tmp_path / "work"
@@ -225,10 +233,8 @@ def _run_delegation(tmp_path, monkeypatch, model, setting, tool_model=None):
         model_base_url=f"http://127.0.0.1:{gateway.port}",
         credential="one-model-grant",
     )
-    if setting == "unset":
-        runtime_env.pop("CLAUDE_CODE_SUBAGENT_MODEL", None)
-    elif setting == "inherit":
-        runtime_env["CLAUDE_CODE_SUBAGENT_MODEL"] = "inherit"
+    if setting == "unforced":
+        assert runtime_env.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE") == "1"
     cli = ClaudeCli(
         version=_pinned_cli_version(),
         workdir=workdir,
@@ -256,7 +262,7 @@ def _run_delegation(tmp_path, monkeypatch, model, setting, tool_model=None):
         if block.get("type") == "tool_result" and block.get("tool_use_id") == "toolu_delegate"
     ]
     assert returned, "the parent never received the delegated result"
-    if setting == "runtime" or model.startswith("claude-"):
+    if setting == "runtime":
         assert request_models == {model}
         assert "inspected" in json.dumps(returned)
         assert not result.get("is_error")

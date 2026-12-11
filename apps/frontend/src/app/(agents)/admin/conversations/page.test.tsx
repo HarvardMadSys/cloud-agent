@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -55,7 +54,6 @@ vi.mock('@/lib/api/adminRuns', async (importOriginal) => ({
 
 import List from './page';
 import Detail from './[threadId]/page';
-import PreviousEntry from '../runs/page';
 import ActivityList from '../activity/page';
 import SessionList from '../sessions/page';
 import SessionDetail from '../sessions/[threadId]/page';
@@ -106,7 +104,9 @@ function detail(): AdminConversationDetail {
       created_at: since,
       updated_at: until,
       hosts: [],
+      physical_hosts: [],
       tool_calls: number,
+      resource_summary: null,
       matches_filters: number !== 3,
       fork_source_job_id: null,
     })),
@@ -153,7 +153,6 @@ describe('session navigation', () => {
   it.each([
     ['/admin/activity', ActivityList],
     ['/admin/sessions', SessionList],
-    ['/admin/runs', PreviousEntry],
   ])('opens the session list at %s', async (_, Entry) => {
     render(<Entry />);
     expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument();

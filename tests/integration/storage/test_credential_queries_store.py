@@ -20,94 +20,32 @@ repository.
 
 from __future__ import annotations
 
-import os
+from typing import TYPE_CHECKING
 
 import pytest
-import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import (
-    _claim,
-    _create_job,
-    _expire_attempt,
-    _reserve_shared_chat,
-    _settled,
-    _shared_claim_attestation,
+from tests.support.agent_jobs import (
+    claim_job as _claim,
+    create_job as _create_job,
+    expire_attempt as _expire_attempt,
+    reserve_shared_chat as _reserve_shared_chat,
+    settled as _settled,
+    shared_claim_attestation as _shared_claim_attestation,
 )
-from tests.support.db import reset_agent_tables
+from tests.support.credential_queries import OWNER as _OWNER, live as _live
 from tests.support.follow_ups import append_follow_up
-from tests.support.migrations import apply_migrations
 
-from cloud_agent.storage.assembly import Storage
-from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
+    from cloud_agent.storage.repositories.credential_queries import PostgresCredentialQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
-_OWNER = "user-1"
-
-
-@pytest_asyncio.fixture
-async def db():
-    """A clean database over the shared test database."""
-    import asyncpg
-
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
-    try:
-        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
-    except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
-        return  # unreachable
-
-    apply_migrations(config)
-
-    async def _reset() -> None:
-        async with pool.acquire() as conn:
-            await reset_agent_tables(conn)
-
-    await _reset()
-    try:
-        yield pool
-    finally:
-        await _reset()
-        await pool.close()
-
-
-@pytest_asyncio.fixture
-async def store(db):
-    """Everything this test needs, to set a live claim up."""
-    return Storage(db)
-
-
-@pytest_asyncio.fixture
-async def credentials(db):
-    """The capability under test, on the repository that owns it."""
-    return PostgresCredentialQueries(db)
-
-
-async def _live(store: Storage, **overrides):
-    """A job with one live claim on it, and the claim."""
-    job = await _create_job(store, user_id=_OWNER, **overrides)
-    claim = await _claim(store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-    return job, claim
-
 
 async def test_a_live_attempt_resolves_its_owner_model_and_scope(
-    store: Storage, credentials: PostgresCredentialQueries
+    credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """All three travel together, which is the point of one fenced read."""
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
 
     resolved = await credentials.resolve_model_credential(
         job_id=job["id"],
@@ -124,10 +62,10 @@ async def test_a_live_attempt_resolves_its_owner_model_and_scope(
 
 
 async def test_a_superseded_generation_resolves_nothing(
-    store: Storage, credentials: PostgresCredentialQueries
+    credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """A generation that is not the attempt's is a stale worker asking."""
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
 
     assert (
         await credentials.resolve_model_credential(
@@ -140,7 +78,7 @@ async def test_a_superseded_generation_resolves_nothing(
 
 
 async def test_an_attempt_the_job_no_longer_points_at_resolves_nothing(
-    db, store: Storage, credentials: PostgresCredentialQueries
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """The job's own fence: a superseded attempt is not the current one.
 
@@ -149,7 +87,7 @@ async def test_an_attempt_the_job_no_longer_points_at_resolves_nothing(
     ``None`` here can only come from the job's own pointer -- which is what
     makes this a test of that predicate rather than of the read as a whole.
     """
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
 
     assert (
         await credentials.resolve_model_credential(
@@ -160,7 +98,7 @@ async def test_an_attempt_the_job_no_longer_points_at_resolves_nothing(
         is not None
     )
 
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1", job["id"]
         )
@@ -176,11 +114,11 @@ async def test_an_attempt_the_job_no_longer_points_at_resolves_nothing(
 
 
 async def test_an_expired_lease_resolves_nothing(
-    db, store: Storage, credentials: PostgresCredentialQueries
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """The lease is the clock, and the query reads it."""
-    job, claim = await _live(store)
-    await _expire_attempt(db, store, claim["attempt_id"])
+    job, claim = await _live(credential_store)
+    await _expire_attempt(credential_db, credential_store, claim["attempt_id"])
 
     assert (
         await credentials.resolve_model_credential(
@@ -193,7 +131,7 @@ async def test_an_expired_lease_resolves_nothing(
 
 
 async def test_a_settled_job_resolves_nothing(
-    db, store: Storage, credentials: PostgresCredentialQueries
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """Once the turn is over there is nothing left to authorize.
 
@@ -201,20 +139,22 @@ async def test_a_settled_job_resolves_nothing(
     transition -- the schema refuses a succeeded job without one -- and then
     the transition itself moves the state the read checks.
     """
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
-    await _settled(db, store, job["id"])
-    await store.attempt_commands.transition(**fence, from_states=("running",), to_state="succeeded")
+    await _settled(credential_db, credential_store, job["id"])
+    await credential_store.attempt_commands.transition(
+        **fence, from_states=("running",), to_state="succeeded"
+    )
 
     assert await credentials.resolve_model_credential(**fence) is None
 
 
 async def test_a_stopped_turn_resolves_nothing(
-    store: Storage, credentials: PostgresCredentialQueries
+    credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """Stop takes effect on the next tool call, not when the lease runs out.
 
@@ -223,7 +163,7 @@ async def test_a_stopped_turn_resolves_nothing(
     fence reads that flag, so a stopped turn calls no more of the owner's
     tools — including one parked waiting for an approval.
     """
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
@@ -231,20 +171,20 @@ async def test_a_stopped_turn_resolves_nothing(
     }
     assert await credentials.resolve_model_credential(**fence) is not None
 
-    assert await store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
+    assert await credential_store.attempt_commands.request_cancel(job_id=job["id"]) == "running"
 
     assert await credentials.resolve_model_credential(**fence) is None
 
 
 async def test_a_removed_hosts_attempt_resolves_nothing(
-    store: Storage, credentials: PostgresCredentialQueries
+    credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """The MCP token names an attempt, never a host; the fence asks about both.
 
     Disabling the machine changes neither the attempt nor the job, so only
     the host predicate can be what refuses here.
     """
-    job, claim = await _live(store)
+    job, claim = await _live(credential_store)
     fence = {
         "job_id": job["id"],
         "attempt_id": claim["attempt_id"],
@@ -252,7 +192,9 @@ async def test_a_removed_hosts_attempt_resolves_nothing(
     }
     assert await credentials.resolve_model_credential(**fence) is not None
 
-    assert await store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
+    assert (
+        await credential_store.host_pool.set_host_status(host="runner-a", status="disabled") == "ok"
+    )
 
     assert await credentials.resolve_model_credential(**fence) is None
 
@@ -292,10 +234,10 @@ async def _first_turn_settles(store: Storage, job: dict, claim: dict, sandbox: d
 
 
 async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
-    db, store: Storage, credentials: PostgresCredentialQueries
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
     """One process credential follows the chat from turn to turn, and idles with it."""
-    first, first_claim, sandbox = await _reserve_shared_chat(store)
+    first, first_claim, sandbox = await _reserve_shared_chat(credential_store)
     residency = sandbox["residency_generation"]
     thread_id = first["thread_id"]
 
@@ -315,7 +257,7 @@ async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
             is None
         )
 
-    await _first_turn_settles(store, first, first_claim, sandbox)
+    await _first_turn_settles(credential_store, first, first_claim, sandbox)
     # Between turns the process is idle: no turn, so no tools.
     assert (
         await credentials.resolve_residency_attempt(
@@ -325,10 +267,10 @@ async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
     )
 
     second = await append_follow_up(
-        db, parent_job_id=first["id"], user_id=first["user_id"], prompt="and the docs"
+        credential_db, parent_job_id=first["id"], user_id=first["user_id"], prompt="and the docs"
     )
     second_claim = await _claim(
-        store,
+        credential_store,
         worker_id="shared-worker-second",
         lease_ttl_seconds=60,
         host="shared-runner",
@@ -336,7 +278,7 @@ async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
         claim_attestation=_shared_claim_attestation(),
     )
     assert second_claim is not None and second_claim["id"] == second["id"]
-    assert await store.sandbox.reserve_thread_sandbox(
+    assert await credential_store.sandbox.reserve_thread_sandbox(
         thread_id=thread_id,
         attempt_id=second_claim["attempt_id"],
         lease_generation=second_claim["lease_generation"],
@@ -359,7 +301,7 @@ async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
     }
 
     # Stop is the attempt fence's to enforce, applied by the relay on top.
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", second["id"]
         )
@@ -367,16 +309,16 @@ async def test_a_residency_resolves_to_each_turn_it_serves_and_none_between(
 
 
 async def test_an_expired_or_deleted_residency_resolves_nothing(
-    db, store: Storage, credentials: PostgresCredentialQueries
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
-    job, _claim_row, sandbox = await _reserve_shared_chat(store)
+    job, _claim_row, sandbox = await _reserve_shared_chat(credential_store)
     lookup = {
         "thread_id": job["thread_id"],
         "residency_generation": sandbox["residency_generation"],
     }
     assert await credentials.resolve_residency_attempt(**lookup) is not None
 
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships "
             "SET residency_lease_expires_at = NOW() - INTERVAL '1 second' WHERE thread_id = $1",
@@ -384,7 +326,7 @@ async def test_an_expired_or_deleted_residency_resolves_nothing(
         )
     assert await credentials.resolve_residency_attempt(**lookup) is None
 
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute(
             "UPDATE agent_thread_sandbox_memberships "
             "SET residency_lease_expires_at = NOW() + INTERVAL '1 hour' WHERE thread_id = $1",
@@ -395,3 +337,129 @@ async def test_an_expired_or_deleted_residency_resolves_nothing(
             "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
         )
     assert await credentials.resolve_residency_attempt(**lookup) is None
+
+
+_SANDBOX_LAUNCH = {
+    "command": "npx",
+    "args": ["-y", "@playwright/mcp@0.0.83"],
+    "env": {},
+    "cwd": None,
+    "mounts": [],
+}
+
+
+async def _mcp_connection(store: Storage, label: str, *, location: str = "remote") -> dict:
+    remote = location == "remote"
+    return await store.mcp.create_mcp_connection(
+        user_id=_OWNER,
+        label=label,
+        transport="streamable-http" if remote else "stdio",
+        location=location,
+        url=f"https://{label}.example.com/mcp" if remote else None,
+        launch_spec=None if remote else dict(_SANDBOX_LAUNCH),
+        auth_kind="none",
+        auth_config={},
+    )
+
+
+async def _kept_by_its_own_read(
+    credentials: PostgresCredentialQueries, attempt: tuple[str, int, int]
+) -> set[int]:
+    """What the session reaper kept for one attempt, from that attempt's own read."""
+    job_id, attempt_id, lease_generation = attempt
+    identity = await credentials.resolve_model_credential(
+        job_id=job_id, attempt_id=attempt_id, lease_generation=lease_generation
+    )
+    if identity is None:
+        return set()
+    return {
+        row["connection_id"]
+        for row in identity["mcp_bindings"]
+        if row.get("enabled", True)
+        and row.get("deleted_at") is None
+        and row.get("owner_id") == identity["user_id"]
+        and row.get("connection_status") != "disabled"
+    }
+
+
+async def test_one_read_names_each_attempts_live_connections_as_its_own_read_did(
+    credential_db, credential_store: Storage, credentials: PostgresCredentialQueries
+) -> None:
+    """The session reaper's one read agrees, attempt by attempt, with the reads it replaced.
+
+    Each predicate of the fence refuses one attempt, and each binding check
+    drops one connection, while two attempts stay live with bindings of their
+    own: one read for all of them still answers each for itself.
+    """
+    turns = {}
+    for name in ("live", "narrowed", "stale", "superseded", "expired", "stopped", "settled"):
+        turns[name] = await _live(credential_store)
+    removed = await _create_job(credential_store, user_id=_OWNER)
+    turns["removed"] = (
+        removed,
+        await _claim(credential_store, worker_id="w2", lease_ttl_seconds=60, host="runner-b"),
+    )
+    assert turns["removed"][1] is not None
+    docs, wiki, gone, down, theirs, browser = [
+        await _mcp_connection(credential_store, label)
+        for label in ("docs", "wiki", "gone", "down", "theirs")
+    ] + [await _mcp_connection(credential_store, "browser", location="sandbox")]
+    for job, _claimed in turns.values():
+        # Binds each of the owner's connections to the conversation, as a turn does.
+        await credential_store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
+    async with credential_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_mcp_thread_bindings SET enabled = FALSE "
+            "WHERE thread_id = $1 AND connection_id = $2",
+            turns["narrowed"][0]["thread_id"],
+            wiki["id"],
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET deleted_at = NOW() WHERE id = $1", gone["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET status = 'disabled' WHERE id = $1", down["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_mcp_connections SET user_id = 'user-2' WHERE id = $1", theirs["id"]
+        )
+        await conn.execute(
+            "UPDATE agent_jobs SET current_attempt_id = NULL WHERE id = $1",
+            turns["superseded"][0]["id"],
+        )
+    await _expire_attempt(credential_db, credential_store, turns["expired"][1]["attempt_id"])
+    assert await credential_store.attempt_commands.request_cancel(
+        job_id=turns["stopped"][0]["id"]
+    ) == ("running")
+    settled, settled_claim = turns["settled"]
+    await _settled(credential_db, credential_store, settled["id"])
+    await credential_store.attempt_commands.transition(
+        job_id=settled["id"],
+        attempt_id=settled_claim["attempt_id"],
+        lease_generation=settled_claim["lease_generation"],
+        from_states=("running",),
+        to_state="succeeded",
+    )
+    assert (
+        await credential_store.host_pool.set_host_status(host="runner-b", status="disabled") == "ok"
+    )
+    attempts = {
+        name: (
+            job["id"],
+            claimed["attempt_id"],
+            claimed["lease_generation"] + (1 if name == "stale" else 0),
+        )
+        for name, (job, claimed) in turns.items()
+    }
+
+    kept = {
+        attempt: await _kept_by_its_own_read(credentials, attempt) for attempt in attempts.values()
+    }
+    assert kept[attempts["live"]] == {docs["id"], wiki["id"]}
+    assert kept[attempts["narrowed"]] == {docs["id"]}
+    assert not any(kept[attempts[name]] for name in attempts if name not in {"live", "narrowed"})
+    assert browser["id"] not in kept[attempts["live"]]
+
+    answered = await credentials.live_mcp_connections(set(attempts.values()))
+    assert answered == {attempt: ids for attempt, ids in kept.items() if ids}
+    assert await credentials.live_mcp_connections(set()) == {}

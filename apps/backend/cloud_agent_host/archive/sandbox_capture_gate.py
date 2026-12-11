@@ -31,7 +31,6 @@ class CaptureGate:
     def __init__(
         self, capacity: int = 1, *, max_overtaken: int = 2, spool_budget_bytes: int = 0
     ) -> None:
-        self._capacity = capacity
         self._free = capacity
         self._max_overtaken = max_overtaken
         self._spool_budget_bytes = spool_budget_bytes

@@ -26,6 +26,24 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
         409,
         "A deployment profile with this ID already exists.",
     ),
+    ConflictCode.DEPLOYMENT_PROFILE_HAS_SERVER: (
+        409,
+        "A server that has not ended, or is still being deployed, uses this setup; "
+        "release it first.",
+    ),
+    ConflictCode.DEPLOYMENT_PROFILE_PENDING: (
+        409,
+        "This setup is still being prepared; finish it, or start a new setup, first.",
+    ),
+    ConflictCode.DEPLOYMENT_PROFILE_REMOVED: (
+        409,
+        "This server setup was removed; choose another one.",
+    ),
+    ConflictCode.CONNECTION_IN_USE: (
+        409,
+        "A server or CloudLab autoscaling still uses this account; remove the server, "
+        "or choose another account for autoscaling, first.",
+    ),
     ConflictCode.RESOURCE_ALREADY_MANAGED: (
         409,
         "This resource already belongs to a managed allocation.",
@@ -63,6 +81,11 @@ _STORAGE_ERRORS: dict[ConflictCode, tuple[int, str]] = {
     ConflictCode.RESOURCE_RELEASE_REQUIRED: (
         409,
         "Release cloud resources or disable attached hosts before removing this server's records.",
+    ),
+    ConflictCode.HOST_STILL_REPORTING: (
+        409,
+        "A Host on this server reported in the last 10 minutes, so its machine is not gone. "
+        "Release the server instead, or stop its host agent and try again later.",
     ),
     ConflictCode.PLACEMENT_PINNED: (
         409,

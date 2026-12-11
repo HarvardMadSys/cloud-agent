@@ -1,8 +1,8 @@
 /**
  * What an OAuth return page says about an authorization that did not finish.
  *
- * `/integrations` and `/connected` are reached by redirects — from the control
- * plane's MCP callback, and from GitHub or GitLab — and the outcome arrives in
+ * `/settings/plugins` and `/connected` are reached by redirects — from the
+ * control plane's MCP callback, and from GitHub or GitLab — and the outcome arrives in
  * the query string. So does anything a crafted link puts there: the page looks
  * the same whoever wrote the URL. React escapes the text, so it cannot become
  * markup, but a sentence on a trusted page reads as the app speaking. So these
@@ -14,10 +14,13 @@
  * reads as what it is: something the link carried, not something the app says.
  */
 
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+
 /**
  * The authorization errors of RFC 6749 §4.1.2.1, plus the two GitHub adds.
  *
- * A fragment, so each page can frame it in its own sentence.
+ * A fragment, so the MCP section can frame it in its own sentence. `/connected`
+ * says each in a whole sentence of its own (`PROVIDER_ERRORS`).
  */
 const AUTHORIZATION_ERRORS = new Map<string, string>([
   ['access_denied', 'access was cancelled or denied'],
@@ -53,31 +56,49 @@ const MCP_CALLBACK_REASONS = new Set([
   'the connection changed during authorization',
 ]);
 
+/**
+ * The same errors as `/connected` says them, in the reader's language: a whole
+ * sentence each, since a fragment is not framed alike in every language.
+ */
+const PROVIDER_ERRORS = new Map<string, TranslationKey>([
+  ['access_denied', 'integrations.authError.accessDenied'],
+  ['invalid_request', 'integrations.authError.invalidRequest'],
+  ['unauthorized_client', 'integrations.authError.unauthorizedClient'],
+  ['unsupported_response_type', 'integrations.authError.unsupportedResponseType'],
+  ['invalid_scope', 'integrations.authError.invalidScope'],
+  ['server_error', 'integrations.authError.serverError'],
+  ['temporarily_unavailable', 'integrations.authError.temporarilyUnavailable'],
+  ['redirect_uri_mismatch', 'integrations.authError.redirectUriMismatch'],
+  ['application_suspended', 'integrations.authError.applicationSuspended'],
+]);
+
 /** Long enough for an error code or a status line, and no more. */
 const DETAIL_LIMIT = 120;
 
-function capitalized(fragment: string): string {
-  return fragment.charAt(0).toUpperCase() + fragment.slice(1);
-}
-
 /**
- * Query-string text after the app's own words, as a quotation of it.
+ * Query-string text made fit to quote after the app's own words, or '' when
+ * nothing is left of it.
  *
  * Control and formatting characters go first: a bidirectional override would
  * otherwise reorder what is on screen, and a line break would make the quote
  * look like a paragraph of its own.
  */
-function withDetail(summary: string, text: string): string {
+function quotable(text: string): string {
   const flat = text
     .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!flat) return summary;
   // By code point, so the cut never splits a surrogate pair.
   const characters = Array.from(flat);
-  const short =
-    characters.length > DETAIL_LIMIT ? `${characters.slice(0, DETAIL_LIMIT - 1).join('')}…` : flat;
-  return `${summary} Unverified detail from the redirect: “${short}”`;
+  return characters.length > DETAIL_LIMIT
+    ? `${characters.slice(0, DETAIL_LIMIT - 1).join('')}…`
+    : flat;
+}
+
+/** Query-string text after the app's own words, as a quotation of it. */
+function withDetail(summary: string, text: string): string {
+  const detail = quotable(text);
+  return detail ? `${summary} Unverified detail from the redirect: “${detail}”` : summary;
 }
 
 /** Why an MCP server's sign-in did not complete, from the callback's `mcp_message`. */
@@ -92,19 +113,22 @@ export function describeMcpAuthorizationFailure(message: string | null | undefin
 }
 
 /**
- * Why GitHub or GitLab sent the browser back without a code.
+ * Why GitHub or GitLab sent the browser back without a code, in the language
+ * `t` translates into.
  *
  * Read from the provider's `error` code; its `error_description` is free text,
  * so it is shown only when the code names nothing known, and only as detail.
  */
 export function describeProviderAuthorizationFailure(
+  t: Translator,
   providerName: string,
   error: string | null | undefined,
   description: string | null | undefined,
 ): string {
   const code = error?.trim() ?? '';
-  const known = AUTHORIZATION_ERRORS.get(code);
-  if (known) return `${capitalized(known)} (${code}).`;
-  const generic = `${providerName} did not complete the authorization.`;
-  return withDetail(generic, description?.trim() || code);
+  const known = PROVIDER_ERRORS.get(code);
+  if (known) return t(known, { code });
+  const generic = t('integrations.authError.incomplete', { name: providerName });
+  const detail = quotable(description?.trim() || code);
+  return detail ? t('integrations.authError.withDetail', { summary: generic, detail }) : generic;
 }

@@ -1,4 +1,6 @@
+import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
+import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
 
 export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
   return {
@@ -17,7 +19,7 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
         key: 'identity.registration_enabled',
         label: 'Registration enabled',
         description: 'Allow new users to register.',
-        category: 'Identity & access',
+        category: 'Accounts',
         kind: 'boolean',
         default: true,
         secret: false,
@@ -40,7 +42,6 @@ export function applicationSnapshot(over: Partial<AgentAdminSettings> = {}): Age
       'future.maximum': 10,
     },
     secret_configured: {},
-    bootstrap: [],
     ...over,
   };
 }
@@ -50,7 +51,7 @@ type AccountField = [
   label: string,
   kind: 'string' | 'boolean' | 'integer',
   value: string | number | boolean,
-  extra?: { secret?: true; choices?: string[] },
+  extra?: { secret?: true; choices?: string[]; sent_to?: string[] },
 ];
 
 // A slice of the server's account registry: both built-in mail transports, phone
@@ -60,7 +61,13 @@ const ACCOUNT_FIELDS: AccountField[] = [
   ['accounts.signup_enabled', 'Open sign-up', 'boolean', true],
   ['accounts.email_provider', 'Email provider', 'string', 'smtp'],
   ['accounts.smtp_host', 'SMTP host', 'string', ''],
-  ['accounts.smtp_password', 'SMTP password', 'string', '', { secret: true }],
+  [
+    'accounts.smtp_password',
+    'SMTP password',
+    'string',
+    '',
+    { secret: true, sent_to: ['accounts.smtp_host'] },
+  ],
   ['accounts.smtp_from', 'Sender address', 'string', ''],
   [
     'accounts.tencent_ses_region',
@@ -108,6 +115,7 @@ export function accountProviderSnapshot(
       default: value,
       secret: !!extra.secret,
       ...(extra.choices ? { choices: extra.choices } : {}),
+      ...(extra.sent_to ? { sent_to: extra.sent_to } : {}),
     })),
     values: {
       ...Object.fromEntries(
@@ -118,10 +126,33 @@ export function accountProviderSnapshot(
     secret_configured: Object.fromEntries(
       ACCOUNT_FIELDS.filter(([, , , , extra]) => extra?.secret).map(([key]) => [key, false]),
     ),
-    bootstrap: [],
     ...over,
   };
 }
 
-/** Every account field label, for asserting which ones a page shows. */
-export const ACCOUNT_FIELD_LABELS = ACCOUNT_FIELDS.map(([, label]) => label);
+/** Every agent's update state, with no server waiting on the agent package registry. */
+export function upgrades(runtimes: RuntimeUpgradeItem[]): RuntimeUpgrades {
+  return { runtimes, registry_waiting_on: [] };
+}
+
+/** Archive settings as the server answers before an administrator enables them. */
+export function sandboxArchiveSettings(
+  over: Partial<SandboxArchiveSettings> = {},
+): SandboxArchiveSettings {
+  return {
+    enabled: false,
+    s3_uri: 's3://archive-bucket/cloud-agent/sandbox',
+    region: 'us-east-1',
+    kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
+    expected_bucket_owner: '123456789012',
+    aws_access_key_id: '',
+    aws_secret_access_key_configured: false,
+    max_archive_bytes: 2_147_483_648,
+    multipart_threshold_bytes: 8_388_608,
+    multipart_part_bytes: 8_388_608,
+    revision: 1,
+    updated_at: null,
+    checkpoints_enabled: false,
+    ...over,
+  };
+}

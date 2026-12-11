@@ -8,6 +8,10 @@ const connection = {
   name: 'Fixture provider',
   models: ['fixture-model'],
   model_runtimes: { 'fixture-model': ['codex'] },
+  // Beside each model and agent: the provider declared no levels, so Auto alone.
+  model_efforts: {
+    'fixture-model': { codex: { status: 'unknown', levels: [], reason: 'not_read' } },
+  },
 };
 
 function job(id, prompt = id) {
@@ -17,6 +21,7 @@ function job(id, prompt = id) {
     task_prompt: prompt,
     repo: 'fixture/repository',
     thread_id: `thread-${id}`,
+    parent_job_id: null,
     turn_no: 1,
     runtime: 'codex',
     model: 'fixture-model',
@@ -31,8 +36,9 @@ function job(id, prompt = id) {
     resident_state: 'live',
     cancel_requested: false,
     current_attempt_id: null,
+    attempt_telemetry: [],
     base_sha: 'a'.repeat(40),
-    output_branch: null,
+    output_branch: `agent/thread-${id}`,
     published_pr_url: null,
     detail: null,
     metadata: {},
@@ -82,6 +88,8 @@ export function createFixture() {
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
+      // Each job's stored events, as `/thread/events` serves them; a spec sets them.
+      threadEvents: {},
       unknown: [],
     };
   }
@@ -152,16 +160,46 @@ export function createFixture() {
         agent_access: { allowed: true, permissions: ['agent.use'] },
       });
     else if (api === '/v1/agent/config')
+      // All of it: the control plane always sends every field.
       json(res, {
+        environment_limits: {},
+        skill_limits: {
+          max_selected: 16,
+          max_selection_bytes: 128 * 1024,
+          max_skill_bytes: 64 * 1024,
+          max_name_length: 80,
+          max_description_length: 1024,
+        },
+        goal_limits: { max_objective_chars: 4000 },
+        attachment_limits: {
+          max_files: 50,
+          max_file_bytes: 5 * 1024 * 1024,
+          max_total_bytes: 20 * 1024 * 1024,
+          max_path_length: 512,
+          max_thread_files: 200,
+          max_thread_bytes: 60 * 1024 * 1024,
+        },
         repos: ['fixture/repository'],
         runtimes: ['codex'],
+        mcp_runtimes: ['codex'],
+        plugin_runtimes: [],
+        runtime_reasoning_efforts: {},
+        mcp_connections: [],
         default_model: 'fixture-model',
         default_model_connection_id: connectionId,
         model_connections_enabled: true,
         model_connection_required: false,
+        disabled_model_connections: 0,
         model_connections: [connection],
+        provided_sources: [],
+        subscription_sources: [],
+        sign_in_only_runtimes: [],
+        kept_sign_in_runtimes: [],
+        model_sign_in: null,
+        kept_models: false,
         github_connected: true,
         github_install_url: null,
+        github_load_status: 'ready',
       });
     else if (api === '/v1/auth/account/locale' && req.method === 'PUT')
       // A local account's language: keep whatever the page chose.
@@ -181,9 +219,10 @@ export function createFixture() {
       json(res, { avatar: null, focus_areas: [], suggestions: [] });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
+    else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/agent/mcp/invocations')
-      json(res, { invocations: [], next_cursor: null, pending_count: 0 });
+      json(res, { invocations: [], has_more: false, next_before_id: null });
     else if (api === '/v1/agent/environments')
       json(res, { environments: [], globals: globalEnvironment, snapshots_enabled: false });
     else if (api === '/v1/agent/projects')
@@ -194,6 +233,9 @@ export function createFixture() {
             task_count: state.jobs.size,
             active_count: 0,
             last_activity_at: timestamp,
+            // Opaque to the page; they change when the project's tasks do.
+            refresh_token: [...state.jobs.keys()].join(' '),
+            membership_token: [...state.jobs.keys()].join(' '),
           },
         ],
       });
@@ -335,10 +377,14 @@ export function createFixture() {
             created_at: timestamp,
           },
         ],
-        pending_messages: [],
       });
-    } else if (/\/thread\/events$/.test(api)) json(res, { events: [], next_cursor: 0 });
-    else if (/\/thread\/environment$/.test(api))
+    } else if (/\/thread\/events$/.test(api)) {
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(
+        (event) => event.id > after,
+      );
+      json(res, { events, next_cursor: events.at(-1)?.id ?? after });
+    } else if (/\/thread\/environment$/.test(api))
       json(res, {
         environment_id: null,
         environment_name: null,
@@ -349,6 +395,8 @@ export function createFixture() {
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
+    // Asked for once a turn's stored events name an attempt.
+    else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
     else if (/\/terminals$/.test(api)) {
       if (req.method === 'POST')
         state.terminals.push({

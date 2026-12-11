@@ -9,9 +9,16 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
-from cloud_agent.domain.accounts import MAX_PURPOSE_CHARS, MAX_REASON_CHARS
+from cloud_agent.domain.accounts import (
+    MAX_PURPOSE_CHARS,
+    MAX_REASON_CHARS,
+    AdminAction,
+)
+from cloud_agent.schemas._datetimes import (
+    UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 
 #: Longer than any address RFC 5321 allows; the validator decides the rest.
 _EMAIL_MAX_CHARS = 320
@@ -38,6 +45,12 @@ class PhoneAuthConfig(BaseModel):
     allowed_prefixes: list[str] = Field(default_factory=list)
 
 
+class SignInProviderOffer(BaseModel):
+    """The identity provider the sign-in pages offer: the name its button shows."""
+
+    name: str
+
+
 class AuthConfigResponse(BaseModel):
     """Whether this deployment offers sign-up. Public; carries no secret."""
 
@@ -52,43 +65,33 @@ class AuthOptionsResponse(BaseModel):
     phone_signup_enabled: bool = False
     #: Whether account mail can be sent: password reset and email binding need it.
     email_delivery: bool = False
+    #: Whether verification mail shows a six-digit code, which
+    #: ``/v1/auth/verify-email/code`` takes in place of the link.
+    email_code: bool = False
     require_email_verification: bool = True
     phone: PhoneAuthConfig = Field(default_factory=lambda: PhoneAuthConfig(enabled=False))
     turnstile_site_key: str = ""
     terms_url: str = ""
     terms_text: str = ""
     #: The deployment's own Terms files by locale. When given, they replace
-    #: ``terms_url`` and the Admin text, and ``terms_text`` is the English one.
+    #: ``terms_url`` and the Admin text, which are then both empty.
     terms_by_locale: dict[str, str] = Field(default_factory=dict)
     #: True while the first administrator has not been created.
     setup_required: bool = False
     max_accounts_per_browser: int = 5
-
-
-class EmailPasswordRequest(_Request):
-    """Sign-in, and the original sign-up body."""
-
-    email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
-    password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    #: The identity provider people may sign in with (``/v1/auth/provider``),
+    #: when one is configured; ``None`` otherwise.
+    sign_in_provider: SignInProviderOffer | None = None
+    #: Sign-up through that provider: one is offered and sign-up is open. It
+    #: mails nothing, so unlike email sign-up it needs no mail transport.
+    provider_signup_enabled: bool = False
 
 
 class LoginRequest(_Request):
-    """Sign-in with an email or a login name. ``email`` is the older name of the field."""
+    """Sign-in with an email or a login name, which ``identifier`` holds."""
 
-    identifier: str | None = Field(default=None, min_length=1, max_length=_EMAIL_MAX_CHARS)
-    email: str | None = Field(default=None, min_length=1, max_length=_EMAIL_MAX_CHARS)
+    identifier: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
     password: str = Field(min_length=1, max_length=_PASSWORD_MAX_CHARS)
-
-    @model_validator(mode="after")
-    def _names_someone(self) -> LoginRequest:
-        if not (self.identifier or self.email):
-            raise ValueError("Give identifier (or email).")
-        return self
-
-    @property
-    def name(self) -> str:
-        """What the client signs in with."""
-        return self.identifier or self.email or ""
 
 
 class SignupRequest(_Request):
@@ -109,9 +112,28 @@ class EmailRequest(_Request):
 
 
 class TokenRequest(_Request):
-    """Verify an email from its link."""
+    """Follow a verification or address-binding link.
+
+    ``password`` is the account's, asked for when the browser neither signed
+    the account up nor is signed in to it: the link proves the mailbox, the
+    password that its follower is the account's own.
+    """
 
     token: str = Field(min_length=1, max_length=_TOKEN_MAX_CHARS)
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+
+
+class EmailCodeRequest(_Request):
+    """Verify an address with the code its verification mail showed.
+
+    ``password`` is asked for as with a link (:class:`TokenRequest`): the code
+    proves the mailbox, the password that whoever typed it is the account's
+    own.
+    """
+
+    email: str = Field(min_length=1, max_length=_EMAIL_MAX_CHARS)
+    code: str = Field(pattern=_CODE_PATTERN)
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class ResetPasswordRequest(_Request):
@@ -125,7 +147,17 @@ class PhoneCodeRequest(_Request):
     """Ask for a code for one purpose."""
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
-    purpose: Literal["signup", "login", "bind", "delete_account", "bind_email", "set_password"]
+    purpose: Literal[
+        "signup",
+        "login",
+        "bind",
+        "delete_account",
+        "bind_email",
+        "set_password",
+        "link_provider",
+        "unlink_provider",
+        "remove_phone",
+    ]
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 
@@ -141,6 +173,17 @@ class PhoneVerifyRequest(_Request):
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
     code: str = Field(pattern=_CODE_PATTERN)
+
+
+class BindPhoneRequest(PhoneVerifyRequest):
+    """Bind a number with the ``bind`` code sent to it, confirmed with the password.
+
+    The account has no number yet, so no code to it can confirm the change: an
+    account without a password confirms it by a recent sign-in with the
+    identity provider instead.
+    """
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
 
 
 class PhoneSignupRequest(PhoneVerifyRequest):
@@ -174,6 +217,46 @@ class BindEmailRequest(_Request):
     phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
 
 
+class ProviderStartRequest(_Request):
+    """Start signing in with the identity provider; continuing accepts the Terms."""
+
+    accepted_tos: bool = False
+
+
+class ProviderLinkRequest(_Request):
+    """Link the identity provider, confirmed with the password or a ``link_provider`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class UnlinkProviderRequest(_Request):
+    """Unlink the identity provider, confirmed with the password or an ``unlink_provider`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class RemovePhoneRequest(_Request):
+    """Remove the phone number, confirmed with the password or a ``remove_phone`` code."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=_PASSWORD_MAX_CHARS)
+    phone_code: str | None = Field(default=None, pattern=_CODE_PATTERN)
+
+
+class ProviderFinishRequest(_Request):
+    """What the provider sent back to the web app's callback page."""
+
+    code: str = Field(min_length=1, max_length=2048, repr=False)
+    state: str = Field(min_length=1, max_length=512, repr=False)
+
+
+class ProviderRedirectResponse(BaseModel):
+    """Where to send the browser: the provider's page, with this flow's challenge."""
+
+    authorization_url: str
+
+
 class BindEmailResponse(BaseModel):
     """Whether a link was sent, or the address is already the account's."""
 
@@ -203,6 +286,8 @@ class AccountIdentity(BaseModel):
     identity_verified: bool
     user_name: str | None
     label: str
+    #: Linked to the deployment's identity provider, so it signs in with it.
+    provider_linked: bool = False
 
 
 class BrowserAccountEntry(BaseModel):
@@ -315,17 +400,7 @@ class AdminAccountsResponse(BaseModel):
 class AccountActionRequest(_Request):
     """One administrator action, at the version the administrator read."""
 
-    action: Literal[
-        "approve",
-        "reject",
-        "revoke",
-        "suspend",
-        "restore",
-        "grant_admin",
-        "revoke_admin",
-        "delete",
-        "resume",
-    ]
+    action: AdminAction
     reason: str | None = Field(default=None, max_length=MAX_REASON_CHARS)
     expected_version: int = Field(ge=1, le=2**62)
 
@@ -413,7 +488,13 @@ class BroadcastPreviewResponse(BaseModel):
 class CreateBroadcastRequest(BroadcastPreviewRequest):
     """Send now, or at ``scheduled_at``."""
 
-    scheduled_at: datetime | None = None
+    scheduled_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When to send. Leave it out to send within the next pass. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class BroadcastEntry(BaseModel):
@@ -500,7 +581,14 @@ class LocaleRequest(_Request):
     """The interface language the owner chose, and when (a choice made signed out)."""
 
     locale: Literal["en", "zh-CN"]
-    chosen_at: datetime | None = None
+    chosen_at: UtcDatetime | None = Field(
+        default=None,
+        description=(
+            "When the language was chosen, for a choice made signed out: the latest choice "
+            "wins. Leave it out for now; a later time counts as now. A time without an "
+            "offset is read as UTC."
+        ),
+    )
 
 
 class LocaleResponse(BaseModel):
@@ -527,6 +615,7 @@ __all__ = [
     "AuthOptionsResponse",
     "BindEmailRequest",
     "BindEmailResponse",
+    "BindPhoneRequest",
     "BroadcastDetailResponse",
     "BroadcastEntry",
     "BroadcastPreviewRequest",
@@ -538,7 +627,7 @@ __all__ = [
     "ChangePasswordRequest",
     "CreateBroadcastRequest",
     "DeleteAccountRequest",
-    "EmailPasswordRequest",
+    "EmailCodeRequest",
     "EmailRequest",
     "EraseAccountRequest",
     "EraseAccountResponse",
@@ -556,10 +645,16 @@ __all__ = [
     "PhoneCodeResponse",
     "PhoneSignupRequest",
     "PhoneVerifyRequest",
+    "ProviderFinishRequest",
+    "ProviderLinkRequest",
+    "ProviderRedirectResponse",
+    "ProviderStartRequest",
     "PurgedResponse",
+    "RemovePhoneRequest",
     "ResetPasswordRequest",
     "ResetPasswordResponse",
     "SetupAdminRequest",
+    "SignInProviderOffer",
     "SignupDomainEntry",
     "SignupDomainRequest",
     "SignupDomainsResponse",
@@ -568,6 +663,7 @@ __all__ = [
     "SwitchAccountRequest",
     "TokenRequest",
     "TransferTeamRequest",
+    "UnlinkProviderRequest",
     "WaitlistEntry",
     "WaitlistSubmitRequest",
 ]

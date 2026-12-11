@@ -13,13 +13,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
-from tests.integration.storage.test_agent_job_store import _reserve_shared_chat
-from tests.integration.storage.test_credential_queries_store import (  # noqa: F401 — fixtures
-    db,
-    store,
-)
+from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
+from tests.support.model_connections import OTHER_OWNER_ID, OWNER_ID, admit_owner
 
-from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_connections import ModelConnectionConflict, model_paths
 from cloud_agent.domain.operator_models import ModelPrices
 from cloud_agent.storage.repositories.operator_models import PostgresOperatorModelRepository
 
@@ -35,9 +32,9 @@ _PRICES = ModelPrices(input=2_800_000, output=8_800_000, cache_read=800_000)
 
 
 @pytest_asyncio.fixture
-async def models(db):  # noqa: F811 — the imported fixture
+async def models(credential_db):
     """The capability under test."""
-    return PostgresOperatorModelRepository(db)
+    return PostgresOperatorModelRepository(credential_db)
 
 
 async def _create(
@@ -130,30 +127,6 @@ async def test_prices_are_stored_for_listed_models_and_removed_when_the_listing_
     }
 
 
-async def test_a_model_this_release_prices_reads_as_withheld_to_the_previous_one(
-    db,  # noqa: F811
-    models,
-) -> None:
-    """That release knows only a request limit, where no row and NULL mean different things."""
-    await _create(models)
-    await models.set_operator_prices(connection_id=_ID, prices={"m1": _PRICES})
-    async with db.acquire() as conn:
-        # A row that release wrote itself keeps the limit it was given.
-        await conn.execute(
-            "INSERT INTO agent_operator_model_limits "
-            "(operator_connection_id, model, user_daily_requests) VALUES ($1, 'm2', 250)",
-            _ID,
-        )
-    await models.set_operator_prices(connection_id=_ID, prices={"m2": _PRICES})
-    async with db.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT model, user_daily_requests, input_price FROM agent_operator_model_limits "
-            "WHERE operator_connection_id = $1 ORDER BY model",
-            _ID,
-        )
-    assert [tuple(row) for row in rows] == [("m1", 0, 2_800_000), ("m2", 250, 2_800_000)]
-
-
 async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are_bound_to(
     models,
 ) -> None:
@@ -199,21 +172,12 @@ async def test_only_disabling_and_a_new_base_url_move_the_revision_processes_are
     assert disabled is not None and disabled["credential_revision"] == 3
 
 
-async def test_a_removed_model_takes_its_facts_and_its_prices(db, models) -> None:  # noqa: F811
+async def test_a_removed_model_takes_its_facts_and_its_prices(models) -> None:
     await _enabled(models)
-    async with db.acquire() as conn:
-        # An account's answer an earlier release wrote goes with the model too.
-        await conn.execute(
-            "INSERT INTO agent_operator_model_user_access "
-            "(operator_connection_id, user_id, model, offered) VALUES ($1, 'user-1', 'm1', FALSE)",
-            _ID,
-        )
     row = await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2"]})
     assert row is not None
     assert row["models"] == ["m2"] and list(row["model_checks"]) == ["m2"]
     assert list((await models.operator_prices(connection_ids=[_ID]))[_ID]) == ["m2"]
-    async with db.acquire() as conn:
-        assert await conn.fetchval("SELECT count(*) FROM agent_operator_model_user_access") == 0
     # A list that adds a model needs a verification, so this path refuses it.
     assert (
         await models.update_operator_connection(connection_id=_ID, changes={"models": ["m2", "m3"]})
@@ -293,10 +257,10 @@ async def test_requests_that_end_together_are_all_recorded(models) -> None:
     assert (row["requests"], row["cost_microusd"]) == (40, 280)
 
 
-async def test_use_belongs_to_its_utc_day(db, models) -> None:  # noqa: F811
+async def test_use_belongs_to_its_utc_day(credential_db, models) -> None:
     await _enabled(models)
     await _record(models, cost=1_000)
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute("UPDATE agent_operator_model_usage SET day = day - 1")
     await _record(models, cost=400)
     today = datetime.now(UTC).date()
@@ -348,7 +312,7 @@ async def test_owners_are_offered_every_enabled_connection_oldest_first(models) 
 # -- residencies and the relay's fence ---------------------------------------------
 
 
-async def _turn_on_provided(db, store, models) -> tuple[dict, dict, dict]:  # noqa: F811
+async def _turn_on_provided(db, store, models) -> tuple[dict, dict, dict]:
     """A running shared-live turn whose job names the provided connection."""
     await _enabled(models)
     job, claim, sandbox = await _reserve_shared_chat(store)
@@ -359,7 +323,7 @@ async def _turn_on_provided(db, store, models) -> tuple[dict, dict, dict]:  # no
     return job, claim, sandbox
 
 
-async def _bind(store, job, sandbox, *, revision: int = 1) -> bool:  # noqa: F811
+async def _bind(store, job, sandbox, *, revision: int = 1) -> bool:
     return await store.model_connections.bind_operator_residency(
         user_id=job["user_id"],
         connection_id=_ID,
@@ -370,21 +334,21 @@ async def _bind(store, job, sandbox, *, revision: int = 1) -> bool:  # noqa: F81
 
 
 async def test_the_placeholder_resolves_only_for_the_residency_bound_to_the_connection(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     models,
 ) -> None:
-    job, claim, sandbox = await _turn_on_provided(db, store, models)
+    job, claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
     lookup = {
         "thread_id": job["thread_id"],
         "residency_generation": sandbox["residency_generation"],
     }
 
-    unbound = await models.resolve_model_relay_caller(**lookup, model="m1")
+    unbound = await models.resolve_model_relay_caller(**lookup)
     assert unbound is not None and unbound["bound_revision"] is None
 
-    assert await _bind(store, job, sandbox)
-    caller = await models.resolve_model_relay_caller(**lookup, model="m1")
+    assert await _bind(credential_store, job, sandbox)
+    caller = await models.resolve_model_relay_caller(**lookup)
     assert caller is not None
     assert (caller["job_id"], caller["attempt_id"], caller["user_id"]) == (
         job["id"],
@@ -392,61 +356,158 @@ async def test_the_placeholder_resolves_only_for_the_residency_bound_to_the_conn
         job["user_id"],
     )
     assert caller["connection"]["id"] == _ID and caller["bound_revision"] == 1
-    assert caller["prices"] == _PRICES
+    # Each model's verification, which decides the models the relay serves.
+    assert model_paths(caller["connection"], "m1") and model_paths(caller["connection"], "m2")
+    # Every model's prices: the relay asks before it reads which model a
+    # request names.
+    assert caller["prices"] == {"m1": _PRICES, "m2": _PRICES}
     assert "allowance" not in caller and "global_concurrency" not in caller
-    # A model listed without prices, and a request that names none.
+    # A model listed without prices has none to read.
     await models.set_operator_prices(connection_id=_ID, prices={"m2": None})
-    unpriced = await models.resolve_model_relay_caller(**lookup, model="m2")
-    assert unpriced is not None and unpriced["prices"] is None
-    listing = await models.resolve_model_relay_caller(**lookup, model=None)
-    assert listing is not None and listing["prices"] is None
+    unpriced = await models.resolve_model_relay_caller(**lookup)
+    assert unpriced is not None and unpriced["prices"] == {"m1": _PRICES}
 
     # Another residency generation, and Stop, buy nothing.
     assert (
         await models.resolve_model_relay_caller(
             thread_id=job["thread_id"],
             residency_generation=sandbox["residency_generation"] + 1,
-            model="m1",
         )
         is None
     )
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
-    assert await models.resolve_model_relay_caller(**lookup, model="m1") is None
+    assert await models.resolve_model_relay_caller(**lookup) is None
 
 
 async def test_a_turn_on_an_owner_connection_resolves_to_no_provided_connection(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     models,
 ) -> None:
     await _enabled(models)
-    job, _claim, sandbox = await _reserve_shared_chat(store)
+    job, _claim, sandbox = await _reserve_shared_chat(credential_store)
     caller = await models.resolve_model_relay_caller(
         thread_id=job["thread_id"],
         residency_generation=sandbox["residency_generation"],
-        model="m1",
     )
     # A live turn, so not a 401; but nothing of the deployment's to use.
     assert caller is not None and caller["connection"] is None
-    assert caller["prices"] is None
+    assert caller["prices"] == {}
+
+
+async def _owner_connection(store, *, owner: str) -> dict[str, Any]:
+    await admit_owner(store, owner)
+    return await store.model_connections.create_model_connection(
+        user_id=owner,
+        values={
+            "id": "mconn_" + ("1" if owner == OWNER_ID else "2") * 32,
+            "name": "Mine",
+            "base_url": "https://provider.example/v1",
+            "models": ["m1"],
+            "api_key_ciphertext": f"ciphertext-of-{owner}",
+            "model_checks": {"m1": _SUPPORTED},
+        },
+    )
+
+
+async def test_the_placeholder_of_a_relayed_owner_turn_resolves_to_that_owners_connection(
+    credential_db,
+    credential_store: Storage,
+    models,
+) -> None:
+    """While a secret keeps the key out of the sandbox, the relay serves the owner's own."""
+    await _enabled(models)
+    job, claim, sandbox = await _reserve_shared_chat(credential_store, user_id=OWNER_ID)
+    mine = await _owner_connection(credential_store, owner=job["user_id"])
+    async with credential_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET model_connection_id = $2 WHERE id = $1", job["id"], mine["id"]
+        )
+    lookup = {
+        "thread_id": job["thread_id"],
+        "residency_generation": sandbox["residency_generation"],
+    }
+
+    unbound = await models.resolve_model_relay_caller(**lookup)
+    assert unbound is not None and unbound["owned"] and unbound["bound_revision"] is None
+
+    assert await credential_store.model_connections.bind_residency(
+        user_id=job["user_id"],
+        connection_id=mine["id"],
+        revision=1,
+        thread_id=job["thread_id"],
+        generation=sandbox["residency_generation"],
+        scan_key_ciphertext=None,
+    )
+    caller = await models.resolve_model_relay_caller(**lookup)
+    assert caller is not None and caller["owned"]
+    assert (caller["job_id"], caller["attempt_id"], caller["user_id"]) == (
+        job["id"],
+        claim["attempt_id"],
+        job["user_id"],
+    )
+    connection = caller["connection"]
+    assert (connection["id"], connection["user_id"]) == (mine["id"], job["user_id"])
+    assert connection["api_key_ciphertext"] == f"ciphertext-of-{job['user_id']}"
+    assert connection["models"] == ["m1"] and connection["enabled"]
+    assert caller["bound_revision"] == connection["credential_revision"] == 1
+    # Each model's verification at the revision it tested, decoded: the
+    # relay serves only a model an agent can use on the connection.
+    assert connection["model_checks"]["m1"]["revision"] == connection["config_revision"]
+    assert set(model_paths(connection, "m1")) == {"claude-code", "codex", "kilo", "opencode", "pi"}
+    assert model_paths(connection, "m2") == {}
+    # The owner's provider bills the owner: no listed price is ever read.
+    assert caller["prices"] == {}
+
+    # A disabled connection is still read, so the relay can say why it refuses.
+    await credential_store.model_connections.update_model_connection(
+        user_id=job["user_id"], connection_id=mine["id"], changes={"enabled": False}
+    )
+    disabled = await models.resolve_model_relay_caller(**lookup)
+    assert disabled is not None and not disabled["connection"]["enabled"]
+
+    # Stop buys nothing, as on any connection.
+    async with credential_db.acquire() as conn:
+        await conn.execute("UPDATE agent_jobs SET cancel_requested = TRUE WHERE id = $1", job["id"])
+    assert await models.resolve_model_relay_caller(**lookup) is None
+
+
+async def test_a_turn_naming_somebody_elses_connection_resolves_to_none_of_it(
+    credential_db,
+    credential_store: Storage,
+    models,
+) -> None:
+    """The relay reads an owner connection as the turn's owner, and as nobody else."""
+    job, _claim, sandbox = await _reserve_shared_chat(credential_store)
+    theirs = await _owner_connection(credential_store, owner=OTHER_OWNER_ID)
+    async with credential_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET model_connection_id = $2 WHERE id = $1", job["id"], theirs["id"]
+        )
+    caller = await models.resolve_model_relay_caller(
+        thread_id=job["thread_id"],
+        residency_generation=sandbox["residency_generation"],
+    )
+    assert caller is not None and caller["owned"]
+    assert caller["connection"] is None and caller["bound_revision"] is None
 
 
 async def test_a_binding_and_a_change_cannot_both_win(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     models,
 ) -> None:
-    job, _claim, sandbox = await _turn_on_provided(db, store, models)
+    job, _claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
 
     # The change first: a binding at the old revision is refused.
     await models.update_operator_connection(connection_id=_ID, changes={"enabled": False})
-    assert not await _bind(store, job, sandbox)
+    assert not await _bind(credential_store, job, sandbox)
     await models.update_operator_connection(connection_id=_ID, changes={"enabled": True})
-    assert not await _bind(store, job, sandbox, revision=1)
+    assert not await _bind(credential_store, job, sandbox, revision=1)
 
     # The binding first: the change's release finds it.
-    assert await _bind(store, job, sandbox, revision=2)
+    assert await _bind(credential_store, job, sandbox, revision=2)
     assert await models.release_stale_operator_residencies(connection_id=_ID) == []
     await models.update_operator_connection(connection_id=_ID, changes={"enabled": False})
     [released] = await models.release_stale_operator_residencies(connection_id=_ID)
@@ -459,12 +520,12 @@ async def test_a_binding_and_a_change_cannot_both_win(
 
 
 async def test_a_rotated_key_leaves_bound_residencies_running(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     models,
 ) -> None:
-    job, _claim, sandbox = await _turn_on_provided(db, store, models)
-    assert await _bind(store, job, sandbox)
+    job, _claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
+    assert await _bind(credential_store, job, sandbox)
     row = await models.get_operator_connection(connection_id=_ID)
     assert row is not None
     await models.commit_verified_operator_update(
@@ -477,7 +538,6 @@ async def test_a_rotated_key_leaves_bound_residencies_running(
     caller = await models.resolve_model_relay_caller(
         thread_id=job["thread_id"],
         residency_generation=sandbox["residency_generation"],
-        model="m1",
     )
     assert caller is not None
     assert caller["bound_revision"] == caller["connection"]["credential_revision"] == 1
@@ -485,12 +545,12 @@ async def test_a_rotated_key_leaves_bound_residencies_running(
 
 
 async def test_another_owners_residency_cannot_be_bound(
-    db,  # noqa: F811
-    store: Storage,  # noqa: F811
+    credential_db,
+    credential_store: Storage,
     models,
 ) -> None:
-    job, _claim, sandbox = await _turn_on_provided(db, store, models)
-    assert not await store.model_connections.bind_operator_residency(
+    job, _claim, sandbox = await _turn_on_provided(credential_db, credential_store, models)
+    assert not await credential_store.model_connections.bind_operator_residency(
         user_id="somebody-else",
         connection_id=_ID,
         revision=1,
@@ -510,15 +570,15 @@ async def test_the_key_health_mark_keeps_when_it_started(models) -> None:
     assert (await models.get_operator_connection(connection_id=_ID))["key_refused_at"] is None
 
 
-async def test_hosts_that_reach_the_relay_are_counted(store: Storage, models) -> None:  # noqa: F811
+async def test_hosts_that_reach_the_relay_are_counted(credential_store: Storage, models) -> None:
     assert await models.model_relay_host_count() == 0
-    await store.host_pool.register_host(
+    await credential_store.host_pool.register_host(
         host="relay-host",
         credential_hash="hash",
         capabilities=["shared-sandbox-v1", "model-relay-v1"],
         slots_total=1,
     )
-    await store.host_pool.register_host(
+    await credential_store.host_pool.register_host(
         host="plain-host",
         credential_hash="hash-2",
         capabilities=["shared-sandbox-v1"],

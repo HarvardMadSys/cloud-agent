@@ -274,22 +274,6 @@ async def test_every_route_is_an_administrators(admin, method, path) -> None:
     assert admin.repository.rows == {} and admin.audit == [] and admin.listed == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("PUT", "/x/terms"),
-        ("GET", "/x/users"),
-        ("PUT", "/x/user-budgets"),
-        ("DELETE", "/x/user-budgets"),
-        ("PUT", "/x/user-access"),
-        ("DELETE", "/x/user-access"),
-    ],
-)
-async def test_nothing_is_set_per_model_or_per_account_any_more(admin, method, path) -> None:
-    response = await admin.call(method, path, json={})
-    assert response.status_code in (404, 405)
-
-
 # -- saving ------------------------------------------------------------------------
 
 
@@ -544,17 +528,60 @@ async def test_re_entering_the_stored_key_rotates_nothing(admin) -> None:
     assert admin.listed == [] and admin.verified == [] and admin.audit == []
 
 
-async def test_a_new_base_url_is_listed_with_the_stored_key_and_closes_processes(admin) -> None:
+@pytest.mark.parametrize("changes", [{}, {"name": "Moved"}, {"enabled": False}])
+async def test_a_new_base_url_without_the_key_calls_no_provider_and_saves_nothing(
+    admin, changes
+) -> None:
+    view = await _enabled(admin)
+    before = json.dumps(admin.repository.rows[view["id"]], default=str, sort_keys=True)
+    response = await admin.call(
+        "PATCH", f"/{view['id']}", json={"base_url": "https://other.example/v1", **changes}
+    )
+    assert response.status_code == 422
+    error = response.json()["detail"]["error"]
+    assert error["type"] == "operator_model_connection_key_required"
+    assert "API key" in error["message"]
+    # The stored key goes to no endpoint it was not saved with.
+    assert admin.listed == [] and admin.verified == []
+    assert json.dumps(admin.repository.rows[view["id"]], default=str, sort_keys=True) == before
+    assert admin.audit == [] and admin.repository.released == []
+
+
+async def test_a_new_base_url_with_the_key_entered_again_is_listed_and_closes_processes(
+    admin,
+) -> None:
     view = await _enabled(admin)
     response = await admin.call(
-        "PATCH", f"/{view['id']}", json={"base_url": "https://other.example/v1"}
+        "PATCH", f"/{view['id']}", json={"base_url": "https://other.example/v1", "api_key": _KEY}
     )
-    assert response.status_code == 200
+    assert response.status_code == 200, response.text
     assert admin.listed == [{"base_url": "https://other.example/v1", "api_key": _KEY}]
     assert admin.verified[0]["base_url"] == "https://other.example/v1"
     assert admin.verified[0]["api_key"] == _KEY
-    assert admin.repository.rows[view["id"]]["credential_revision"] == 2
+    row = admin.repository.rows[view["id"]]
+    assert row["base_url"] == "https://other.example/v1"
+    assert row["credential_revision"] == 2
     assert admin.repository.released == [view["id"]]
+    # The same key entered again moves the endpoint and rotates nothing.
+    assert "agent.operator_model_connection.rotate_key" not in admin.actions()
+
+
+async def test_a_new_base_url_with_a_new_key_sends_only_the_new_key(admin) -> None:
+    view = await _enabled(admin)
+    response = await admin.call(
+        "PATCH",
+        f"/{view['id']}",
+        json={"base_url": "https://other.example/v1", "api_key": "sk-other-deployment-key"},
+    )
+    assert response.status_code == 200, response.text
+    assert admin.listed == [
+        {"base_url": "https://other.example/v1", "api_key": "sk-other-deployment-key"}
+    ]
+    assert {call["api_key"] for call in admin.verified} == {"sk-other-deployment-key"}
+    row = admin.repository.rows[view["id"]]
+    assert (
+        operator_connection_cipher().decrypt(row["api_key_ciphertext"]) == "sk-other-deployment-key"
+    )
 
 
 async def test_a_key_whose_listing_cannot_be_read_changes_nothing(admin) -> None:

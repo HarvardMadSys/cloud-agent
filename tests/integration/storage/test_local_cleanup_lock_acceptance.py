@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING, Any
 import asyncpg
 import pytest
 import pytest_asyncio
-from tests.support.db import assert_pool_idle
-from tests.support.local_accounts import db_config
+from tests.support.db import assert_pool_idle, db_config
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.bootstrap.lifespan import _release_as_is

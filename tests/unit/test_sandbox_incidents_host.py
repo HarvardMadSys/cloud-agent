@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,8 +24,10 @@ from cloud_agent_host.observe.resources import Sample
 from cloud_agent_host.observe.sandbox_resources import DockerResourceReading
 from cloud_agent_host.sandbox_incidents import (
     BROWSER_JOURNAL,
+    DRAIN_REPLY_MAX_BYTES,
     DRAIN_SCRIPT,
     HOURLY_CAP,
+    MAX_DRAIN_BYTES,
     MAX_SEEN,
     OUTBOX_MAX,
     IncidentOutbox,
@@ -36,7 +38,9 @@ from cloud_agent_host.sandbox_incidents import (
 from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import INCIDENTS_ACCEPTED, parse_incidents
 
-REPO = Path(__file__).resolve().parents[2]
+if TYPE_CHECKING:
+    from pathlib import Path
+
 CONTAINER = "c" * 64
 
 
@@ -356,6 +360,25 @@ def test_an_unknown_or_malformed_journal_line_is_ignored() -> None:
     assert incidents.pending("sb") == []
 
 
+@pytest.mark.parametrize("ts", [1e12, 1e300, float("inf"), 1.0, True, "soon", None])
+def test_a_journal_time_far_from_the_hosts_is_replaced_by_the_hosts(ts) -> None:
+    """Sandbox programs write the journal; a made-up time must not reach a row."""
+    line = json.dumps(
+        {
+            "journal": "k",
+            "seq": 1,
+            "ts": ts,
+            "kind": "mcp_server_failed",
+            "member": A,
+            "alias": "docs",
+            "phase": "start",
+        }
+    )
+    incidents = _observer(lambda *_: json.dumps({slot_journal(0): [line]}).encode())
+    incidents.drain("sb")
+    assert [row["observed_at"] for row in incidents.pending("sb")] == [1_800_000_000.0]
+
+
 def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> None:
     browser, slot = tmp_path / "browser.jsonl", tmp_path / "slot.jsonl"
     browser.write_text("\n".join([_line("j", 1, "a"), _line("j", 2, "b"), "garbage"]) + "\n")
@@ -373,6 +396,34 @@ def test_the_drain_script_reads_only_lines_past_each_cursor(tmp_path: Path) -> N
     assert [json.loads(line)["seq"] for line in out[str(browser)]] == [2]
     assert [json.loads(line)["seq"] for line in out[str(slot)]] == [5]  # a new journal: all of it
     assert str(tmp_path / "x") not in out
+
+
+def test_a_drain_prints_no_more_than_its_budget_however_its_lines_escape(tmp_path: Path) -> None:
+    """A journal is the sandbox's to write: its lines' length is no bound on what they print.
+
+    Each of these characters is one in its line and twelve once printed.
+    """
+    slot = tmp_path / "slot.jsonl"
+    lines = [
+        json.dumps({"journal": "k", "seq": seq, "note": "\U0001f600" * 200}, ensure_ascii=False)
+        for seq in range(1, 3001)
+    ]
+    slot.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    request = {"journals": {str(slot): ["", 0]}, "budget": MAX_DRAIN_BYTES}
+
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", DRAIN_SCRIPT],
+        input=json.dumps(request).encode(),
+        capture_output=True,
+        check=True,
+    )
+
+    assert len(result.stdout) <= DRAIN_REPLY_MAX_BYTES
+    drained = [json.loads(line)["seq"] for line in json.loads(result.stdout)[str(slot)]]
+    # The oldest lines, in order, as many as the budget holds: the next drain
+    # starts after the last of them.
+    assert drained == list(range(1, len(drained) + 1))
+    assert len(drained) > 100
 
 
 def test_only_members_holding_a_slot_are_mapped() -> None:

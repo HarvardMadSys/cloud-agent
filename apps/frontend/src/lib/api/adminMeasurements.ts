@@ -183,8 +183,6 @@ export interface MeasurementRecord {
   outcome: string;
   duration_us: number;
   collection_complete: boolean;
-  /** The v2 name for the same judgement; not a second, stronger claim. */
-  measurement_complete?: boolean;
   boundary_frozen?: boolean;
   dropped_spans?: number;
   truncated?: boolean;
@@ -199,8 +197,6 @@ export interface MeasurementRecord {
   milestones?: MeasurementMilestone[];
   stages?: MeasurementStage[];
   facts?: Record<string, unknown>;
-  /** The runner's alias for `outcome`, written only for its own startup operation. */
-  startup_outcome?: string;
 }
 
 /** One measurement with the record it was frozen from. */
@@ -527,7 +523,7 @@ export interface StartMeasurementRequest {
   operations: string[];
   /** `null` means every host. */
   target: { host: string | null };
-  /** null collects until Disable; positive values support older timed clients. */
+  /** null collects until Disable; a positive value ends the run after that many seconds. */
   duration_seconds: number | null;
 }
 

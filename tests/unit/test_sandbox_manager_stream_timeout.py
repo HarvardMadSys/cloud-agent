@@ -17,6 +17,7 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerError,
 )
 from cloud_agent_host.turn import turn_stream
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 
 @pytest.fixture
@@ -88,7 +89,12 @@ def quiet_sandbox_manager():
 
 def _control(append_event):
     """A control plane that hands each event to ``append_event`` as it is reported."""
-    return SimpleNamespace(append_event=append_event, flush=lambda: None, lease_lost=False)
+    return SimpleNamespace(
+        append_event=append_event,
+        flush=lambda: None,
+        lease_lost=False,
+        redactor=SecretRedactor({}),
+    )
 
 
 def _run_turn(client, *, heart=None, control=None, timeout_s=5):

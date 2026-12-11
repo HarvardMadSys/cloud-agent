@@ -1,8 +1,8 @@
 """Postgres implementation of the conversation-reads port.
 
-Lifted verbatim from the single storage class this package replaced. The
-statements, their bound parameters and their transaction ownership are what
-they were; only the class holding them changed.
+Each owner's list read, and the read of what changed in their tabs, runs in a
+read-only transaction of its own, which plans it for that owner
+(``CUSTOM_PLANS_SQL``).
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from cloud_agent.storage._sql.jobs import (
     SESSION_DELETE_BLOCK_SQL,
     read_job,
 )
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.sessions import (
@@ -37,6 +38,21 @@ if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
+
+# Each owner's list reads below (projects, jobs, conversations, sessions and
+# read receipts) are planned for the owner they read, every time
+# (``CUSTOM_PLANS_SQL``). Owners differ by orders of magnitude, and after five
+# runs on one pooled connection Postgres may switch a prepared statement to a
+# generic plan, made without the owner's id and so for an owner of average
+# size. For these reads that plan was a nested loop that read the owner's
+# turns again for each of their conversations (or, for receipts, their
+# conversations for each receipt): with 10,000 conversations and 50,000 turns
+# the project list took 18 to 22 s instead of 0.3 s, and the session list 47
+# to 52 s instead of 0.4 s. Planning each read costs a millisecond or two.
+#
+# ``LOCAL``, in the read's own read-only transaction, so nothing is left on
+# the pooled connection (``bootstrap/lifespan._release_as_is``), as for the
+# insights reads (``context_queries``).
 
 
 class PostgresConversationQueries:
@@ -64,7 +80,8 @@ class PostgresConversationQueries:
             raise ValueError(
                 f"Read receipt page size must be between 1 and {READ_RECEIPT_BATCH_SIZE}"
             )
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 """
                 SELECT r.thread_id, r.job_id, r.turn_no, r.attempt_id, r.revision
@@ -164,13 +181,20 @@ class PostgresConversationQueries:
     ) -> dict[str, list[dict[str, Any]]]:
         """The current values an owner's tabs show for these jobs and threads.
 
-        ``jobs`` and ``threads``, each row with its ``revision``. Only rows the
-        owner holds are returned; an id that is missing was removed or is not
-        theirs, and the caller reports it as gone.
+        ``jobs`` and ``threads``, each row with its ``revision``; a thread also
+        with its goal's ``goal_revision``, which every goal write moves. Only
+        rows the owner holds are returned; an id that is missing was removed or
+        is not theirs, and the caller reports it as gone.
+
+        Planned for the owner every time, as the list reads are: each of the
+        owner's tabs runs this for every change it is sent, and the generic
+        plan looked for the rows among all of the owner's (with 10,000
+        conversations, 2 to 10 ms instead of 0.5 ms).
         """
         jobs: list[asyncpg.Record] = []
         threads: list[asyncpg.Record] = []
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             if job_ids:
                 jobs = await conn.fetch(
                     f"""
@@ -186,7 +210,7 @@ class PostgresConversationQueries:
                 threads = await conn.fetch(
                     """
                     SELECT id, revision, title, title_source, pinned_at, archived_at,
-                           deleted_at, updated_at
+                           deleted_at, updated_at, goal_revision
                     FROM agent_threads
                     WHERE user_id = $1 AND id = ANY($2::text[])
                     """,
@@ -282,7 +306,8 @@ class PostgresConversationQueries:
         pages a single project past the global newest-first window.
         ``temporary`` narrows it to the conversations without a repository.
         """
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 f"""
                 SELECT {QUALIFIED_JOB_SUMMARY_COLUMNS}, t.title, t.title_source, t.pinned_at, t.archived_at
@@ -336,20 +361,15 @@ class PostgresConversationQueries:
         q = q.strip()
         if not 1 <= limit <= 200 or len(q) > 200 or "\x00" in q:
             raise ValueError("Invalid conversation search parameters")
-        scope_filters: list[Any] = [user_id, q, repo, include_archived]
-        # Preserve issued cursors for searches that do not filter pin state.
-        if pinned is not None:
-            scope_filters.append(pinned)
-        # Likewise for the temporary-workspace filter, which older cursors lack.
-        if temporary:
-            scope_filters.append("temporary")
+        scope_filters: list[Any] = [user_id, q, repo, include_archived, pinned, temporary]
         scope = hashlib.sha256(json.dumps(scope_filters).encode()).hexdigest()
         boundary = (
             decode_conversation_cursor(cursor, scope)
             if cursor is not None
             else (None, None, None, None)
         )
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 f"""
                 WITH owned AS (
@@ -448,7 +468,8 @@ class PostgresConversationQueries:
         cannot safely reuse an activity-only first-page merge. Both are only
         invalidation hints, never authority or stable cursors.
         """
-        async with self._pool.acquire() as conn:
+        async with self._pool.acquire() as conn, conn.transaction(readonly=True):
+            await conn.execute(CUSTOM_PLANS_SQL)
             rows = await conn.fetch(
                 """
                 SELECT t.repo,
@@ -518,6 +539,7 @@ class PostgresConversationQueries:
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),
         ):
+            await conn.execute(CUSTOM_PLANS_SQL)
             projects = (
                 await conn.fetch(
                     session_query()

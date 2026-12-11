@@ -47,7 +47,7 @@ def test_the_bucket_is_a_setting_and_the_prefix_is_not() -> None:
     assert policy.s3_uri == uri
     # Stored, sent to hosts and written into markers, and read back the same.
     assert policy.as_storage_dict()["s3_uri"] == uri
-    assert policy.as_sandbox_manager_dict()["s3_uri"] == uri
+    assert policy.as_dict()["s3_uri"] == uri
     assert SandboxArchivePolicy.from_mapping(policy.as_dict()) == policy
     # A different bucket is a different policy, so a marker records which one.
     assert policy != SandboxArchivePolicy.from_mapping(_enabled())
@@ -134,7 +134,7 @@ _ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
 _SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 
 
-def test_access_key_replaces_bucket_owner_and_kms_and_stays_out_of_markers() -> None:
+def test_access_key_replaces_bucket_owner_and_kms_and_is_kept_only_where_it_is_stored() -> None:
     policy = SandboxArchivePolicy.from_mapping(
         {
             **_enabled(),
@@ -145,18 +145,21 @@ def test_access_key_replaces_bucket_owner_and_kms_and_stays_out_of_markers() -> 
         }
     )
 
-    assert policy.uses_access_key is True
+    assert policy.access_key_auth is True
+    # Hosts receive, and markers record, the policy without the key; only the
+    # control plane's stored form keeps it.
     assert "aws_access_key_id" not in policy.as_dict()
     assert "aws_secret_access_key" not in policy.as_dict()
-    assert policy.as_sandbox_manager_dict()["aws_access_key_id"] == _ACCESS_KEY_ID
-    assert policy.as_sandbox_manager_dict()["aws_secret_access_key"] == _SECRET_ACCESS_KEY
+    assert policy.as_storage_dict()["aws_access_key_id"] == _ACCESS_KEY_ID
     assert policy.as_storage_dict()["aws_secret_access_key"] == _SECRET_ACCESS_KEY
     restored = SandboxArchivePolicy.from_mapping(policy.as_dict())
     assert restored == policy
     assert restored.access_key_auth is True
     assert restored.aws_secret_access_key == ""
     assert not restored.equivalent(policy)
-    assert SandboxArchivePolicy.from_mapping(policy.as_sandbox_manager_dict()).equivalent(policy)
+    # The stored form, read back at its row's revision, is the same policy and key.
+    stored = {**policy.as_storage_dict(), "revision": policy.revision}
+    assert SandboxArchivePolicy.from_mapping(stored).equivalent(policy)
 
 
 def test_checkpoints_follow_archives_and_only_the_opt_out_is_written() -> None:
@@ -165,7 +168,7 @@ def test_checkpoints_follow_archives_and_only_the_opt_out_is_written() -> None:
     disabled = SandboxArchivePolicy.from_mapping({"enabled": False, "checkpoints_enabled": True})
 
     # Enabled archives checkpoint by default, and that default is written as
-    # nothing, so it matches policies and markers that predate checkpoints.
+    # nothing: the policy and the markers that record it carry only an opt-out.
     assert default.checkpoints_enabled is True
     assert "checkpoints_enabled" not in default.as_dict()
     assert "checkpoints_enabled" not in default.as_storage_dict()

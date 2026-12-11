@@ -23,7 +23,7 @@ from cloud_agent_shared.protocol_compat import (
 )
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME, SANDBOX_MCP_URL
 
-from .events import RAW, NormalizedEvent
+from .events import RAW, NormalizedEvent, raw_payload
 
 # Where the job token is handed to the agent CLI for its MCP calls. The
 # generated MCP config references this name rather than carrying the value,
@@ -125,6 +125,19 @@ class MessagesViaChatUrl(TranslatedBaseUrl):
     client_protocol = ANTHROPIC_MESSAGES
 
 
+class SubscriptionBaseUrl(ExactBaseUrl):
+    """A turn on its owner's own vendor sign-in: the URL names the vendor, and is never set.
+
+    The CLI reaches its vendor with the login it holds in the member's own
+    home (``cloud_agent_shared.subscriptions``). An adapter given one starts
+    its CLI with no key and no Base URL, and clears every variable that would
+    outrank that login; an adapter whose CLI has no vendor sign-in refuses it.
+    Never metered or relayed: nothing stands between the CLI and its vendor.
+    """
+
+    __slots__ = ()
+
+
 class RuntimeConnectionUnsupportedError(RuntimeError):
     """Raised when a runtime is asked to run on an owner connection it cannot speak to."""
 
@@ -134,28 +147,43 @@ COMPAT_LAUNCHER = ("/usr/bin/python3", "-I", "/usr/local/libexec/model-protocol-
 
 
 #: Provider hosts a CLI treats as its vendor's own, deciding features from the
-#: host name it is pointed at: Claude Code turns MCP tool search off by default
-#: for any other host. A direct plan to one is not metered, so the CLI never
-#: sees another host and does the same as it would without the meter.
+#: host name it is pointed at: Claude Code searched its tools only on one of
+#: these until 2.1.337, which searches behind any host, and its launch keeps
+#: that split (``ClaudeCodeRuntime.prepare_live``). A direct plan to one is
+#: not metered, so the CLI never sees another host and does the same as it
+#: would without the meter.
 FIRST_PARTY_HOSTS: dict[str, frozenset[str]] = {
     "claude-code": frozenset({"api.anthropic.com"}),
 }
 
 
+def first_party(runtime_id: str, base_url: str) -> bool:
+    """Whether ``base_url`` is on a host ``runtime_id``'s CLI treats as its vendor's own."""
+    host = (urlsplit(base_url).hostname or "").lower()
+    return host in FIRST_PARTY_HOSTS.get(runtime_id, frozenset())
+
+
 def meters_direct_plan(runtime_id: str, base_url: str) -> bool:
     """Whether a direct plan's CLI runs behind its member's request meter."""
-    host = (urlsplit(base_url).hostname or "").lower()
-    return host not in FIRST_PARTY_HOSTS.get(runtime_id, frozenset())
+    return not first_party(runtime_id, base_url)
 
 
 def connection_base_url(
-    base_url: str, protocol: str, client_protocol: str = "", *, metered: bool = False
+    base_url: str,
+    protocol: str,
+    client_protocol: str = "",
+    *,
+    metered: bool = False,
+    subscription: bool = False,
 ) -> ExactBaseUrl:
     """The launch-context form of an owner connection's URL, typed by its plan.
 
     ``metered`` puts a direct plan's CLI behind its member's request meter; a
-    translated plan's helper measures its requests anyway.
+    translated plan's helper measures its requests anyway. ``subscription``
+    is a turn on the owner's own vendor sign-in, which is neither.
     """
+    if subscription:
+        return SubscriptionBaseUrl(base_url)
     if client_protocol and client_protocol != protocol:
         translated = {RESPONSES: ResponsesViaChatUrl, ANTHROPIC_MESSAGES: MessagesViaChatUrl}
         return translated[client_protocol](base_url)
@@ -397,8 +425,8 @@ class AgentRuntime:
     Each adapter builds its CLI's resident live process (``prepare_live``,
     whose arguments differ between dialects) and describes what the CLI can
     do. ``reasoning_effort`` is ``None`` for "let the CLI and the model
-    decide", which is every turn that predates the control and every pair
-    that cannot offer it; any other value must be one the runtime declared
+    decide", which is Auto and every pair that cannot offer it; any other
+    value must be one the runtime declared
     (:meth:`_check_effort`).
     """
 
@@ -441,7 +469,7 @@ class AgentRuntime:
         return []
 
     @staticmethod
-    def relay_urls(config: RuntimeMCPConfig, *, model_base_url: str) -> dict[str, str]:
+    def relay_urls(config: RuntimeMCPConfig) -> dict[str, str]:
         """Resolve one run's MCP configuration into the sandbox-local relay URL.
 
         The agent is told this service's fixed MCP-only relay URL, and nothing
@@ -495,9 +523,7 @@ class AgentRuntime:
         return endpoints
 
     @classmethod
-    def _mcp_endpoints(
-        cls, config: RuntimeMCPConfig, *, model_base_url: str
-    ) -> dict[str, dict[str, Any]]:
+    def _mcp_endpoints(cls, config: RuntimeMCPConfig) -> dict[str, dict[str, Any]]:
         """The relay endpoint in Claude Code's own dialect and header syntax.
 
         **The token is referenced, not embedded.** ``${AGENT_MCP_TOKEN}`` is
@@ -517,7 +543,7 @@ class AgentRuntime:
                 "timeout": 1560000,
                 "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
             }
-            for server_id, url in cls.relay_urls(config, model_base_url=model_base_url).items()
+            for server_id, url in cls.relay_urls(config).items()
         }
 
     def parse_event(self, line: str) -> NormalizedEvent | None:
@@ -535,13 +561,7 @@ class AgentRuntime:
                 f"runtime {self.name!r} cannot use MCP servers until its isolated relay path is enabled"
             )
 
-    def _accept_mcp(
-        self,
-        config: RuntimeMCPConfig,
-        *,
-        model_base_url: str,
-        env: dict[str, str],
-    ) -> None:
+    def _accept_mcp(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Carry the relay endpoints into the run, or refuse to.
 
         The default refuses, and an adapter overrides this only when it can do
@@ -551,16 +571,10 @@ class AgentRuntime:
         with no MCP at all, so there is no override that supplies endpoints
         without a verified suppression.
         """
-        del model_base_url, env
+        del env
         self._require_empty_mcp_config(config)
 
-    def _wrapper_mcp_env(
-        self,
-        config: RuntimeMCPConfig,
-        *,
-        model_base_url: str,
-        env: dict[str, str],
-    ) -> None:
+    def _wrapper_mcp_env(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Publish the relay endpoint for an image-shipped wrapper to merge.
 
         Written even when the run has no servers. A key that appears only
@@ -568,7 +582,7 @@ class AgentRuntime:
         for itself on the turns where it is absent, which is the shape the
         suppression exists to prevent.
         """
-        endpoints = self.relay_urls(config, model_base_url=model_base_url)
+        endpoints = self.relay_urls(config)
         env[MCP_SERVERS_ENV] = json.dumps(endpoints, sort_keys=True)
         # The wrapper's config references this name; it has to resolve, to the
         # token or to the empty string when the run has no servers. Setting it
@@ -600,5 +614,9 @@ class AgentRuntime:
 
     @staticmethod
     def _raw(line: str, reason: str) -> NormalizedEvent:
-        """Wrap an unrecognized line so nothing is silently lost."""
-        return NormalizedEvent(RAW, {"text": line[:4000], "reason": reason})
+        """Wrap an unrecognized line so nothing is silently lost.
+
+        The runner cuts the line to ``RAW_TEXT_CHARS`` once it is masked
+        (:func:`~cloud_agent_host.runtimes.events.raw_payload`).
+        """
+        return NormalizedEvent(RAW, raw_payload(line, reason=reason))

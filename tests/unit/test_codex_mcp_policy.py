@@ -25,7 +25,7 @@ NEW = relay_endpoint("http://mcp.internal:18094")
 
 
 def _relay_policy(url: str) -> str:
-    """The policy text the script wrote for ``url`` before the sandbox gateway."""
+    """The relay entry of the policy the script writes for ``url``."""
     return "[mcp_servers.session]\nidentity = { url = " + json.dumps(url) + " }\n"
 
 
@@ -105,16 +105,6 @@ def test_the_current_policy_is_left_as_it_is(tmp_path):
     assert policy == current
 
 
-def test_the_gateway_is_added_to_the_same_relay_under_a_running_sibling(tmp_path):
-    """Adding the fixed gateway entry changes nothing a running member relies on."""
-    result, policy = _install(
-        tmp_path, _relay_policy(NEW), processes=(("codex", ("codex", "app-server")),)
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert tomllib.loads(policy) == ADMITTED
-
-
 def test_a_moved_relay_replaces_the_platforms_own_policy(tmp_path):
     """Retained Codex containers follow the deployment's relay when it moves.
 
@@ -148,6 +138,8 @@ def test_a_moved_relay_is_not_replaced_under_a_running_sibling(tmp_path, sibling
     "existing",
     [
         '[mcp_servers.other]\nidentity = { url = "http://elsewhere/v1/agent/mcp" }\n',
+        # The relay without the gateway, which the script never writes.
+        _relay_policy(NEW),
         _relay_policy(OLD) + '[mcp_servers.extra]\ncommand = "/bin/sh"\n',
         '[mcp_servers.session]\ncommand = "/bin/sh"\n',
         '[mcp_servers.session]\nidentity = { url = "http://x", headers = { a = "b" } }\n',

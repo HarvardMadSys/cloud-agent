@@ -17,6 +17,9 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
 
 ENVIRONMENT_UIDS = (30000, 30001, 30002)
+#: The identity each script phase runs as. An update script amends the
+#: installation, so it runs as the installer.
+PHASE_UIDS = {"setup": 30000, "update": 30000, "start": 30001, "verify": 30002}
 ACTION_UIDS = tuple(range(31000, 31064))
 
 # The attached helper outlives the foreground script while any service still
@@ -88,9 +91,8 @@ while True:
  os.write(1,os.read(fd,64))
  sys.exit(0)
 """
-#: How long one guest wait lasts, and its exit status when no receipt came.
+#: How long one guest wait lasts.
 _WAIT_S = 30
-_NOT_YET = 3
 #: The least time between the starts of two guest waits, so waits that keep
 #: ending at once, failing or not, cost at most an exec a second.
 _RETRY_S = 1.0
@@ -290,8 +292,7 @@ class EnvironmentProcess(SandboxProcess):
         self, backend: RetainedChatBackend, *, phase: str, script: str, env: dict[str, str]
     ) -> None:
         self.backend = backend
-        # An update script amends the installation, so it runs as the installer.
-        self.uid = {"setup": 30000, "update": 30000, "start": 30001, "verify": 30002}[phase]
+        self.uid = PHASE_UIDS[phase]
         directory, tool_home = prepare_operation(backend, self.uid)
         self.status_path = directory + "/status"
         values = {

@@ -39,7 +39,10 @@ from cloud_agent.domain.source_control import is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
-from cloud_agent.source_control.source_control import SourceControlCipher
+from cloud_agent.source_control.source_control import (
+    SourceControlCipher,
+    github_api_url_is_usable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -121,6 +124,14 @@ class GitHubAppError(Exception):
         super().__init__(message)
         self.status = status
         self.retry_after_s = retry_after_s
+
+
+class GitHubApiUrlUnusable(GitHubAppError):
+    """The configured GitHub API URL is not one the App's credentials may be sent to.
+
+    Settled until the setting is changed: every request there would carry a
+    credential, so the App is not loaded rather than sending one.
+    """
 
 
 class UserAuthorizationRevoked(GitHubAppError):
@@ -239,7 +250,9 @@ class AppConfig:
         """Build from environment, or None when the App is not configured.
 
         Returning None rather than raising is deliberate: a deployment without
-        the App should simply go without GitHub, not fail to boot.
+        the App should simply go without GitHub, not fail to boot. A
+        configured App raises when it cannot be used: a key file that cannot
+        be read, or an API URL its credentials may not be sent to.
         """
         app_id = (env.get("AGENT_GITHUB_APP_ID") or "").strip()
         key = env.get("AGENT_GITHUB_APP_PRIVATE_KEY") or ""
@@ -254,10 +267,18 @@ class AppConfig:
         key = key.replace("\\n", "\n").strip()
         if not app_id or not key:
             return None
+        api_base = (env.get("AGENT_GITHUB_API", GITHUB_API) or "").strip()
+        if not github_api_url_is_usable(api_base):
+            # The settings editor refuses such a value; this covers one saved
+            # before it did, and the environment read before settings load.
+            raise GitHubApiUrlUnusable(
+                "AGENT_GITHUB_API must be an https:// URL without a user name, password, "
+                "query or fragment"
+            )
         return cls(
             app_id=app_id,
             private_key=key,
-            api_base=env.get("AGENT_GITHUB_API", GITHUB_API),
+            api_base=api_base,
             client_id=(env.get("AGENT_GITHUB_APP_CLIENT_ID") or "").strip(),
             client_secret=(env.get("AGENT_GITHUB_APP_CLIENT_SECRET") or "").strip(),
         )
@@ -1078,48 +1099,6 @@ class GitHubAppCredentials:
                 page += 1
         return [item for item in out if isinstance(item["installation_id"], int)]
 
-    async def repositories_for_installation(self, installation_id: int) -> list[str]:
-        """List ``owner/name`` for every repository one installation covers.
-
-        Read with the installation's own token, so the answer is the App's
-        actual reach rather than anything the caller supplied.
-
-        **Not an entitlement.** It was one, and that was the hole: an
-        organization's installation covers repositories a given member or
-        collaborator was never given. What a user may work on is asked as the
-        user — :meth:`writable_repositories_for_user`.
-        """
-        token = await self._installation_token(installation_id)
-        repos: list[str] = []
-        page = 1
-        async with self._http() as client:
-            while page <= 10:  # bounded: 1000 repositories is plenty
-                response = await client.get(
-                    f"{self._config.api_base}/installation/repositories",
-                    params={"per_page": 100, "page": page},
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Accept": "application/vnd.github+json",
-                        "X-GitHub-Api-Version": "2022-11-28",
-                    },
-                )
-                if response.status_code >= 400:
-                    raise GitHubAppError(
-                        f"could not list repositories for installation {installation_id} "
-                        f"({response.status_code})"
-                    )
-                body = response.json()
-                names = [
-                    item.get("full_name")
-                    for item in body.get("repositories", [])
-                    if item.get("full_name")
-                ]
-                repos.extend(names)
-                if len(names) < 100:
-                    break
-                page += 1
-        return repos
-
     async def branches_for_repo(self, repo: str) -> dict[str, Any]:
         """Return ``{"default": name, "branches": [...]}`` for one repository.
 
@@ -1291,24 +1270,6 @@ class GitHubAppCredentials:
                 token=token,
                 max_response_bytes=max_response_bytes,
             )
-
-    async def _installation_token(self, installation_id: int) -> str:
-        """Return a plain installation token for a known installation id.
-
-        This is byte-for-byte the request :meth:`token_for` makes when it is
-        asked to narrow nothing, so it belongs in that same unnarrowed cache
-        slot — and it was not using it. When repository entitlement still
-        resolved through :meth:`repositories_for_installation`, which starts
-        here, on every workspace file read, file write and terminal
-        create/list/stream, the omission put a token mint on the interactive
-        path and kept it there.
-
-        Sharing the slot is correct rather than merely convenient: the scope
-        key is derived from the same values that shape the request, so an
-        unnarrowed token can only ever satisfy an unnarrowed caller.
-        """
-        token, _ = await self._token_in_scope(installation_id)
-        return token
 
     def forget(self, repo: str) -> None:
         """Drop cached state for a repo, e.g. after the App is uninstalled."""

@@ -12,7 +12,7 @@ command on one. What the platform does is here:
   effect at once instead of at the next turn, and again when a turn marks its
   group running, so a change made while the group started reaches that turn.
 
-See ``docs/agents/specs/2026-10-15-user-ssh-servers-design.zh-CN.md``.
+See "SSH servers" in ``docs/developer/operations.md``.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ import contextlib
 import ipaddress
 import json
 import os
-import re
 import socket
 import tempfile
 from pathlib import Path
@@ -37,10 +36,12 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipher,
     CredentialCipherError,
 )
+from cloud_agent.domain.ssh_servers import require_host_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_host
 from cloud_agent.settings import setting_env
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     HOST_KEY_ALGORITHMS,
     HOST_KEY_TYPES,
@@ -60,9 +61,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 SSH_SERVER_KEY_DOMAIN = b"hybridinference/ssh-server-key/v1"
-_HOSTNAME = re.compile(
-    r"(?=.{1,253}\Z)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*"
-)
 _CONNECT_TIMEOUT_S = 10
 _CHECK_TIMEOUT_S = 30
 #: What a check keeps of each output stream; a server sending more fails the check.
@@ -128,26 +126,20 @@ def install_command(public_key: str) -> str:
     )
 
 
-def _extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
-    """The deployment's own additions to the sandbox's protected space, if configured here."""
-    raw = os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS") or ""
-    networks = []
-    for item in re.split(r"[\s,]+", raw):
-        if not item:
-            continue
-        with contextlib.suppress(ValueError):
-            networks.append(ipaddress.IPv4Network(item, strict=False))
-    return tuple(networks)
-
-
 async def resolve_public_ipv4(address: str) -> str:
     """The one public IPv4 address a server is pinned to.
 
     Every address the name resolves to is checked: a name that resolves to
     anything private, reserved or protected is refused whole, rather than
     raced, and a name with no IPv4 address cannot be reached from a sandbox.
+    A name is resolved only if a save would accept it now, so one saved before
+    a name ending in a number was refused (``8.8``) is not.
     """
-    extra = _extra_protected()
+    try:
+        extra = protected_cidrs()
+    except SandboxNetworkError:
+        # A protected list nobody could read cannot say an address is public.
+        raise CheckFailed("failed") from None
     try:
         literal = ipaddress.ip_address(address)
     except ValueError:
@@ -160,8 +152,10 @@ async def resolve_public_ipv4(address: str) -> str:
         except SshAccessError:
             raise CheckFailed("not_public") from None
     name = address.lower().rstrip(".")
-    if not _HOSTNAME.fullmatch(name):
-        raise CheckFailed("unresolvable")
+    try:
+        require_host_name(name)
+    except ValueError:
+        raise CheckFailed("unresolvable") from None
     loop = asyncio.get_running_loop()
     try:
         infos = await asyncio.wait_for(

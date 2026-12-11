@@ -96,13 +96,6 @@ function snapshot(over: Partial<AgentAdminSettings> = {}): AgentAdminSettings {
       token: null,
     },
     secret_configured: { token: true },
-    bootstrap: [
-      {
-        key: 'DATABASE_URL',
-        label: 'Database connection',
-        description: 'Connection used to load the stored settings.',
-      },
-    ],
     ...over,
   };
 }
@@ -196,7 +189,6 @@ function organizedSnapshot(): AgentAdminSettings {
     definitions,
     values: Object.fromEntries(fields.map(([key, , , , value]) => [key, value])),
     secret_configured: {},
-    bootstrap: [],
   });
 }
 
@@ -419,34 +411,55 @@ describe('application settings', () => {
         })),
         values: Object.fromEntries(categoryFields.map(([key]) => [key, ''])),
         secret_configured: {},
-        bootstrap: [],
       }),
     );
     render(<ApplicationSettings />);
     const navigation = await screen.findByRole('navigation', {
       name: 'Application setting categories',
     });
+    // Categories follow the order administrators reach for them, not the registry's.
     expect(
       within(navigation)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Identity & access2', 'Source control2', 'Content3', 'Operations3', 'Compute2']);
+    ).toEqual([
+      'General1',
+      'Content3',
+      'Source control2',
+      'Sandbox1',
+      'CloudLab1',
+      'Security1',
+      'Operations3',
+    ]);
     expect(screen.getByRole('heading', { name: 'Sign-in', level: 4 })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
-    for (const [category, labels] of [
-      ['Identity & access', ['Sign-in authorization URL', 'Require HTTPS session cookies']],
-      ['Source control', ['GitHub App ID', 'Agent commit co-author']],
+    for (const [category, labels, advanced] of [
+      ['General', ['Sign-in authorization URL'], []],
+      ['Security', [], ['Require HTTPS session cookies']],
+      ['Source control', ['GitHub App ID', 'Agent commit co-author'], []],
       [
         'Content',
-        ['Maximum upload file count', 'Maximum selected skills', 'Maximum task title length'],
+        ['Maximum upload file count', 'Maximum selected skills'],
+        ['Maximum task title length'],
       ],
-      ['Operations', ['Alert webhook URL', 'Goal stall timeout']],
-      ['Compute', ['CloudLab API URL', 'New session isolation policy']],
+      ['Operations', ['Alert webhook URL', 'Private pgAdmin URL'], ['Goal stall timeout']],
+      ['Sandbox', ['New session isolation policy'], []],
+      ['CloudLab', ['CloudLab API URL'], []],
     ] as const) {
       selectCategory(category);
-      for (const label of labels) expect(screen.getByLabelText(label)).toBeVisible();
+      const region = screen.getByRole('region', { name: category });
+      for (const label of labels) {
+        expect(within(region).getByLabelText(label)).toBeVisible();
+      }
+      // Tuning is in the same category, collapsed under Advanced until opened.
+      for (const label of advanced) {
+        expect(within(region).getByLabelText(label)).not.toBeVisible();
+        fireEvent.click(within(region).getByText('Advanced'));
+        expect(within(region).getByLabelText(label)).toBeVisible();
+      }
     }
-    expect(screen.getByLabelText('Private pgAdmin URL')).toBeInTheDocument();
+    // An opened section stays open while its category is away.
+    selectCategory('Security');
+    expect(screen.getByRole('heading', { name: 'Session security', level: 4 })).toBeVisible();
   });
 
   it('shows related fields together and preserves drafts across category changes', async () => {
@@ -455,36 +468,40 @@ describe('application settings', () => {
     await loadedField('Application name');
     selectCategory('Source control');
     const appId = editField('GitHub App ID');
-    const timeout = editField('GitHub request timeout');
     expect(appId).toBeVisible();
     expect(editField('Agent commit co-author')).toBeVisible();
+    // The request timeout is tuning, in the same category under Advanced.
+    const region = screen.getByRole('region', { name: 'Source control' });
+    fireEvent.click(within(region).getByText('Advanced'));
+    const timeout = editField('GitHub request timeout');
     expect(timeout).toBeVisible();
     fireEvent.change(appId, { target: { value: '456' } });
     fireEvent.change(timeout, { target: { value: '180' } });
-    selectCategory('Appearance');
+    selectCategory('General');
     selectCategory('Source control');
     expect(editField('GitHub request timeout')).toBe(timeout);
+    expect(timeout).toBeVisible();
     expect(timeout).toHaveValue(180);
     expect(appId).toHaveValue('456');
     expect(write).not.toHaveBeenCalled();
   });
 
-  it('focuses an initially linked field from a merged original category without a disclosure', async () => {
+  it('opens Advanced to focus an initially linked tuning field in its category', async () => {
     read.mockResolvedValue(organizedSnapshot());
     window.history.replaceState(null, '', '#application-setting-trust_proxy_headers');
     render(<ApplicationSettings />);
     const input = await screen.findByLabelText('Trust forwarded client addresses');
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(input.closest('details')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Identity & access' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Identity & access' })).toHaveAttribute(
+    expect(input.closest('details')).toHaveAttribute('open');
+    expect(screen.getByRole('region', { name: 'Security' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Security' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
   });
 
-  it('focuses a missing setup field in its merged category without a disclosure', async () => {
+  it('opens Advanced to focus a missing setup field in its category', async () => {
     read.mockResolvedValue({
       ...organizedSnapshot(),
       setup: {
@@ -506,12 +523,15 @@ describe('application settings', () => {
     const link = await screen.findByRole('link', { name: 'Trust forwarded client addresses' });
     const input = screen.getByLabelText('Trust forwarded client addresses');
     expect(input).not.toBeVisible();
+    expect(input.closest('details')).not.toHaveAttribute('open');
     fireEvent.click(link);
     await waitFor(() => expect(input).toHaveFocus());
     expect(input).toBeVisible();
-    expect(input.closest('details')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Identity & access' })).toBeVisible();
-    expect(screen.getByLabelText('Sign-in authorization URL')).toBeVisible();
+    expect(input.closest('details')).toHaveAttribute('open');
+    const region = screen.getByRole('region', { name: 'Security' });
+    expect(region).toBeVisible();
+    expect(within(region).getByRole('heading', { name: 'Session security' })).toBeVisible();
+    expect(screen.getByText('Administrator setup required')).toBeVisible();
   });
 
   it('shows one category with accessible navigation and keeps other fields mounted', async () => {
@@ -828,9 +848,6 @@ describe('application settings', () => {
     editField('Service token');
     expect(editField('Service token')).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Review Connections changes' })).toBeDisabled();
-    expect(screen.queryByText('Deployment setup')).not.toBeInTheDocument();
-    expect(screen.queryByText('DATABASE_URL')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Database connection')).not.toBeInTheDocument();
   });
 
   it('writes false, fractional numbers, and strings without changing unrelated settings', async () => {
@@ -1012,6 +1029,104 @@ describe('application settings', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Back to editing' }));
     expect(editField('Product name')).toHaveValue('My draft');
+  });
+
+  it('keeps a refused save in its review, then at the field it names, through refreshes', async () => {
+    vi.useFakeTimers();
+    const refusal = 'Invalid value for Product name (title). Use at most 20 characters.';
+    write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'title' }));
+    render(<ApplicationSettings />);
+    await act(async () => {});
+    fireEvent.change(editField('Product name'), { target: { value: 'status page please' } });
+    fireEvent.click(reviewButton('Product name'));
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Apply changes' }));
+    });
+    // Said once, by the review, and nothing offers to read the settings again.
+    expect(screen.getAllByRole('alert')).toEqual([within(dialog).getByRole('alert')]);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    const field = editField('Product name');
+    expect(field).toHaveFocus();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal));
+    // The page reads the settings every 30 seconds, and a successful read keeps it.
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(refusal);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+    // A review opened and left does not answer it. For another field's reset, see
+    // ApplicationSettings.saveRefusal.test.tsx.
+    fireEvent.click(reviewButton('Product name'));
+    const again = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(within(again).queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.click(within(again).getByRole('button', { name: 'Back to editing' }));
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    // The next edit answers it.
+    fireEvent.change(field, { target: { value: 'Status' } });
+    expect(field).toHaveAttribute('aria-invalid', 'false');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says a refusal that names no field above its group, and offers Retry only for a failed read', async () => {
+    const refusal = 'Files per request cannot exceed Files per upload';
+    write.mockRejectedValue(new APIError('UNKNOWN_ERROR', refusal, 422));
+    render(<ApplicationSettings />);
+    await loadedField('Product name');
+    selectCategory('Limits');
+    fireEvent.change(editField('Files per request'), { target: { value: '70' } });
+    saveField('Files per request');
+    const dialog = screen.getByRole('dialog', { name: 'Review changes' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(refusal);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
+    const group = screen.getByRole('form', { name: 'Limits' });
+    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
+    expect(editField('Files per request')).toHaveAttribute('aria-invalid', 'false');
+    expect(
+      screen.queryByRole('button', { name: 'Retry application settings' }),
+    ).not.toBeInTheDocument();
+
+    // A read that fails is the page's to say, and only it offers to read again.
+    read.mockRejectedValueOnce(new Error('Settings temporarily unavailable'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    const retry = await screen.findByRole('button', { name: 'Retry application settings' });
+    expect(retry.closest('[role="alert"]')).toHaveTextContent('Settings temporarily unavailable');
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry).not.toBeInTheDocument());
+    expect(within(group).getByRole('alert')).toHaveTextContent(refusal);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it('lands a refused secret clear on the secret, which says why', async () => {
+    const refusal = 'Service token is required while the upstream service is on.';
+    write.mockRejectedValue(new APIError('invalid_setting', refusal, 422, { setting: 'token' }));
+    render(<ApplicationSettings />);
+    await screen.findByLabelText('Product name');
+    selectCategory('Connections');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Connections settings' }));
+    fireEvent.click(screen.getByLabelText('More actions for Service token'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear Service token' }));
+    const dialog = screen.getByRole('dialog', { name: 'Clear saved secret?' });
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Clear secret' }));
+    });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(refusal);
+    // The secret shows no input until it is replaced: Cancel lands on its value.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const secret = screen.getByLabelText('Service token');
+    expect(secret).toHaveTextContent('Configured');
+    expect(secret).toHaveFocus();
+    expect(secret).toHaveAccessibleDescription(expect.stringContaining(refusal));
   });
 
   it('hides fields and stops reading after admin access is revoked', async () => {

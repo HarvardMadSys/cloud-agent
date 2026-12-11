@@ -9,9 +9,6 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 
 from cloud_agent.domain.compute import ComputeRefusal
-from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-)
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import current_cloudlab_api_url
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
@@ -43,7 +40,12 @@ class ComputeProviderRegistration:
     available: Callable[[], bool] | None = None
 
     def configuration(
-        self, supplied: dict[str, Any], connection_id: str, ssh_connection_id: str | None
+        self,
+        supplied: dict[str, Any],
+        connection_id: str,
+        ssh_connection_id: str | None,
+        *,
+        mode: str,
     ) -> dict[str, Any]:
         """Inject credential references from authorized connection selections."""
         allowed = {field["key"] for field in self.fields}
@@ -60,23 +62,36 @@ class ComputeProviderRegistration:
             if ssh_connection_id:
                 private, known = self.ssh_credential_fields
                 result[private] = ssh_connection_id
-                host_key_source = supplied.get(
-                    "host_key_source", "none" if self.id == "cloudlab" else "known_hosts"
-                )
-                if self.id == "cloudlab":
-                    # Keep persisted configurations readable by the previous
-                    # release. Its resolver rejects this marker and therefore
-                    # fails closed instead of interpreting unchecked SSH.
-                    result["host_key_source"] = (
-                        "known_hosts" if host_key_source == "none" else host_key_source
-                    )
-                if self.id == "cloudlab" and host_key_source == "none":
-                    result[known] = UNCHECKED_CLOUDLAB_HOST_KEY_REF
-                elif host_key_source == "known_hosts":
+                result["host_key_source"] = self._host_key_source(supplied, mode)
+                if result["host_key_source"] == "known_hosts":
                     result[known] = f"{ssh_connection_id}:known_hosts"
         elif self.credential_kind == "ssh_key":
             result["known_hosts_ref"] = f"{connection_id}:known_hosts"
         return result
+
+    def _host_key_source(self, supplied: dict[str, Any], mode: str) -> str:
+        """How the deployment connection checks the node's SSH host key.
+
+        Setup sends the Host's enrollment token, Sandbox Manager token and
+        tunnel keys over this connection, so every choice checks the key:
+        against the verified keys saved on the SSH key, or against the key the
+        node registers at first boot. The form's default applies in the modes
+        the form offers the choice for; any other mode uses the saved keys.
+        """
+        default = "known_hosts"
+        for field in self.fields:
+            if field["key"] == "host_key_source" and mode in field.get("modes", (mode,)):
+                default = field.get("default", default)
+        source = supplied.get("host_key_source", default)
+        if source not in {"known_hosts", "registration"}:
+            raise ComputeRefusal(
+                "host_key_check_required",
+                "SSH host-key checking cannot be turned off, because setup sends the Host's "
+                "credentials over this connection. Choose Registered by the node at first "
+                "boot, or save the node's verified host keys on the SSH key.",
+                status=422,
+            )
+        return str(source)
 
     def catalog(self, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
         """Describe supported operations without code or credentials in the form."""
@@ -366,18 +381,20 @@ def build_registry(
                         "label": "SSH host-key checking",
                         "section": "access",
                         "type": "select",
-                        "default": "none",
+                        # Experiments this control plane creates register their
+                        # keys; an attached one is checked against the saved keys.
+                        "default": "registration",
                         "options": [
-                            {
-                                "value": "none",
-                                "label": "Do not verify the CloudLab host",
-                            },
                             {
                                 "value": "registration",
                                 "label": "Registered by the node at first boot",
                             },
+                            {
+                                "value": "known_hosts",
+                                "label": "Verified keys saved on the SSH key",
+                            },
                         ],
-                        "description": "Skipping verification permits automatic SSH but cannot detect an impersonated host. Registration needs the Cloud Agent profile (deploy/cloudlab/cloud-agent-node.py) and pins each new node's key.",
+                        "description": "Registration needs the Cloud Agent profile (deploy/cloudlab/cloud-agent-node.py) and a public HTTPS control-plane address, and pins each new node's key. Otherwise add each node's verified host key to the SSH key. Setup sends Host credentials over this connection, so the check cannot be turned off.",
                         "advanced": True,
                         "deployment_only": True,
                         "modes": ["provision"],

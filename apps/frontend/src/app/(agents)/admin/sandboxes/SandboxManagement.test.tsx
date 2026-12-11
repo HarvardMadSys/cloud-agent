@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SANDBOX_DEFAULTS } from '@/test/adminSandboxes';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -15,6 +16,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -31,6 +33,7 @@ function detail(overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
   return {
     observed_at: observedAt,
     sandbox: {
+      ...SANDBOX_DEFAULTS,
       id: 'sandbox-one',
       origin_thread_id: 'thread-one',
       title: 'Fix login',
@@ -73,6 +76,7 @@ function detail(overrides: Partial<AdminSandbox> = {}): AdminSandboxDetail {
         updated_at: observedAt,
       },
     ],
+    deletion_attempts: [],
   };
 }
 
@@ -133,16 +137,12 @@ describe('sandbox member visibility and control', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations'],
-    [{ snapshot_state: 'pending' }, 'Wait for the workspace snapshot'],
-    [{ snapshot_state: 'snapshotting' }, 'Wait for the workspace snapshot'],
-    [{ snapshot_state: 'importing' }, 'Wait for the workspace snapshot'],
     [{ terminal_count: 1 }, 'Close all open terminals'],
     [{ terminal_count: null }, 'Terminal activity is unavailable. Refresh details'],
     [
       { terminal_count_observed_at: '2026-10-10T09:57:00Z' },
       'Terminal activity is stale. Refresh details',
     ],
-    [{ generation: undefined }, 'container identity is unavailable'],
   ] as const)(
     'does not offer stopping when the reviewed snapshot is unsafe: %j',
     async (overrides, message) => {
@@ -186,7 +186,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
     [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-    [{ snapshot_state: 'pending' }, 'Wait for the workspace snapshot to finish.'],
   ] as const)(
     'keeps the current activity blocker visible ahead of sandbox manager errors: %j',
     async (overrides, message) => {
@@ -277,6 +276,19 @@ describe('sandbox member visibility and control', () => {
     expect(getAdminSandbox).toHaveBeenCalledTimes(3);
   });
 
+  it('skips detail polling while the page is hidden', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    mount();
+    await screen.findByRole('link', { name: 'Main session' });
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(getAdminSandbox).toHaveBeenCalledOnce();
+    hidden.mockReturnValue(false);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
+    hidden.mockRestore();
+  });
+
   it('keeps an outstanding detail read alive when auto refresh is paused', async () => {
     let resolve!: (value: AdminSandboxDetail) => void;
     vi.mocked(getAdminSandbox).mockReturnValue(
@@ -344,14 +356,9 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { state: 'running' },
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
-    { state: 'stopped', snapshot_state: 'pending' },
-    { state: 'stopped', snapshot_state: 'snapshotting' },
-    { state: 'stopped', snapshot_state: 'importing' },
-    { state: 'stopped', generation: undefined },
   ] as const)('refuses inventory removal for an unsafe reviewed state: %j', async (overrides) => {
     vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
     mount();
@@ -374,7 +381,6 @@ describe('sandbox member visibility and control', () => {
     { state: 'provisioning', host_last_heartbeat_at: null, container_id: null },
     { state: 'starting', host_last_heartbeat_at: null },
     { state: 'stopping', host_last_heartbeat_at: null },
-    { state: 'stopped_dirty', host_last_heartbeat_at: null },
     { state: 'lost', host_last_heartbeat_at: null, container_id: null },
   ] as const)(
     'removes an idle stale entry without requesting physical deletion: %j',
@@ -453,10 +459,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { active_attempt_count: 1 },
     { active_operation_count: 1 },
-    { snapshot_state: 'pending' },
-    { snapshot_state: 'snapshotting' },
-    { snapshot_state: 'importing' },
-    { generation: undefined },
     { deletion_state: 'pending' },
     { deletion_state: 'archived' },
   ] as const)(
@@ -778,14 +780,9 @@ describe('archive before physical sandbox deletion', () => {
 
   it.each([
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
-    { state: 'stopped', snapshot_state: 'pending' },
-    { state: 'stopped', snapshot_state: 'snapshotting' },
-    { state: 'stopped', snapshot_state: 'importing' },
-    { state: 'stopped', generation: undefined },
     { state: 'stopped', container_id: null },
     { state: 'stopped', deletion_state: 'pending' },
     { state: 'stopped', deletion_state: 'archived' },
@@ -908,6 +905,22 @@ describe('archive before physical sandbox deletion', () => {
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('href', archiveKey);
     }
+  });
+
+  it('says the archive size in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({
+        state: 'lost',
+        container_id: null,
+        deletion_state: 'deleted',
+        deletion_archive_key: 'sandbox-archives/sandbox-one.tar.gz',
+        deletion_size_bytes: 1_048_576,
+        deleted_at: observedAt,
+      }),
+    );
+    mount();
+    expect(await screen.findByText('Archive size: 1,048,576 bytes')).toBeInTheDocument();
   });
 
   it('hides a restored deleted record again while preserving its S3 receipt', async () => {

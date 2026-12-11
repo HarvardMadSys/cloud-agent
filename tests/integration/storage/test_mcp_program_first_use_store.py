@@ -8,11 +8,7 @@ on with ``use_defaults``. Real Postgres, because the binding's
 from __future__ import annotations
 
 import pytest
-from tests.integration.storage.test_mcp_connection_store import (
-    _OWNER,
-    pool as pool,
-    store as store,
-)
+from tests.support.mcp_connections import OWNER as _OWNER
 
 from cloud_agent.mcp.registry import resolve_for_thread
 from cloud_agent.mcp.sandbox_servers import split_bindings
@@ -20,7 +16,7 @@ from cloud_agent.mcp.sandbox_servers import split_bindings
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 
-async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(store):
+async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(mcp_store):
     """A new chat's program asks first for every tool, and its launch reaches the host.
 
     It lists its tools only once a chat has started it, so the composer turns
@@ -28,7 +24,7 @@ async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(s
     with no tool allowed and the chat never starts the program that would
     list them.
     """
-    program = await store.mcp.create_mcp_connection(
+    program = await mcp_store.mcp.create_mcp_connection(
         user_id=_OWNER,
         label="Fetch",
         template=None,
@@ -39,13 +35,14 @@ async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(s
         auth_kind="none",
         auth_config={},
     )
-    job = await store.conversation_commands.create_job(
+    job = await mcp_store.conversation_commands.create_job(
         user_id=_OWNER,
         repo="example-org/example-repo",
         task_prompt="fetch example.com",
         runtime="claude-code",
         model="glm-5.1",
         base_sha="deadbeef",
+        environment_selection={},
         mcp_bindings=[
             {
                 "connection_id": int(program["id"]),
@@ -60,7 +57,7 @@ async def test_a_program_turned_on_before_it_listed_tools_starts_with_the_chat(s
         ],
     )
 
-    (row,) = await store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
+    (row,) = await mcp_store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
     assert row["enabled"] and row["selection_pending"]
-    _, servers = split_bindings(await resolve_for_thread(store.mcp, thread_id=job["thread_id"]))
+    _, servers = split_bindings(await resolve_for_thread(mcp_store.mcp, thread_id=job["thread_id"]))
     assert [(server.alias, server.command) for server in servers] == [("fetch", "uvx")]

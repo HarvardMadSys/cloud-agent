@@ -85,10 +85,6 @@ class HostPoolRepository(Protocol):
         name therefore comes from the token an admin issued rather than from
         the machine presenting it. Because it is a predicate, a mismatch also
         does not *spend* the token: the typo is retried, not re-issued.
-
-        A row whose ``host`` is NULL — issued before the binding existed —
-        matches nothing, because ``NULL = $2`` is never true. That is the
-        fail-closed direction: such a token was redeemable under any name.
         """
         ...
 
@@ -203,7 +199,7 @@ class HostPoolRepository(Protocol):
         Args:
             host: The authenticated host name.
             credential_hash: Digest the request authenticated with. The
-                archive revision, capacity write, and legacy settings import
+                archive revision, capacity write, and local settings import
                 are refused unless the row still holds it.
             capacity: The validated, normalized capacity block to store.
             capacity_sample_age_ms: How old the observation was when sent.
@@ -221,7 +217,7 @@ class HostPoolRepository(Protocol):
             runtime_versions: Default CLI version per runtime.
             runtime_versions_available: Every CLI version its image holds.
             settings_applied: The runtime settings the host is applying now.
-            settings_local: Legacy environment observations, imported once as
+            settings_local: The host's own environment values, imported once as
                 per-host overrides. Either ``None`` leaves the report in place.
             sandbox_archive_settings_applied_revision: The archive-policy
                 revision the host's sandbox manager confirmed, ``None`` for none.
@@ -365,19 +361,18 @@ class HostPoolRepository(Protocol):
         """Mark enrolled hosts that stopped heartbeating as ``offline``.
 
         Only *enrolled* hosts — ones holding a credential — are candidates.
-        A host that joined by polling never promised to heartbeat, and marking
-        it offline would stop the claims of a machine that is working
-        perfectly, which is the whole pre-G deployment.
+        A compute node's placeholder row has none until its machine enrolls:
+        it is waiting for a machine, not missing heartbeats.
 
         ``COALESCE(last_heartbeat_at, first_seen_at)`` so a machine that
         registered and then never came up ages out of ``enrolling`` too,
         instead of sitting there looking like it is mid-setup forever.
 
-        **``draining`` is not a candidate, and that is the point.** It was, and
-        the result was that an operator's drain undid itself: this pass moved
-        ``draining → offline``, and the next heartbeat moved ``offline →
-        online``, because a machine returning from a partition is supposed to
-        come back without an operator. A drained host that goes quiet and
+        **``draining`` is not a candidate, and that is the point.** Were it
+        one, an operator's drain would undo itself: this pass would move
+        ``draining → offline``, and the next heartbeat ``offline → online``,
+        because a machine returning from a partition is supposed to come back
+        without an operator. A drained host that goes quiet and
         returns would silently rejoin the claim pool — quietly taking work the
         operator had just decided it must not take. Drain is an instruction,
         not an observation, so nothing here overwrites it; ``remove`` is what
@@ -388,12 +383,11 @@ class HostPoolRepository(Protocol):
         ...
 
     async def host_for_attempt(self, *, attempt_id: int) -> dict[str, Any] | None:
-        """The host row an attempt ran on, or ``None`` when it had none.
+        """The host row an attempt ran on, or ``None`` when it has none.
 
-        ``None`` covers both "this attempt predates host reporting" and "the
-        host it ran on was forgotten" — the FK is ``ON DELETE SET NULL``, so
-        both present as the same absence, and both mean the caller falls back
-        to the single-host configuration.
+        The enrolled host that claimed an attempt is named on it; ``None``
+        means that host has since been forgotten (the FK is ``ON DELETE SET
+        NULL``), and there is no sandbox manager left to reach for it.
         """
         ...
 
@@ -413,15 +407,16 @@ class HostPoolRepository(Protocol):
         One transaction because all three are shown side by side: read
         separately, a switch landing between them renders a page whose list and
         whose header name different hosts, which reads as a bug in the thing
-        the operator is using to fix a bug. The version selection joined that
-        for the same reason — a page offering a menu that no longer contains
-        the selection it displays is the same failure wearing a different hat.
+        the operator is using to fix a bug. The version selection is read with
+        them for the same reason — a page offering a menu that no longer
+        contains the selection it displays is the same failure wearing a
+        different hat.
 
         **Repeatable read, and read-only.** The pool is the page an operator
         reads while changing things, so a claim, a pin and a drain landing
-        between the policy read and the host read used to be able to produce a
-        list that never existed: slots already spent shown against a pin not
-        yet switched. One snapshot for all of it removes that class of answer,
+        between the policy read and the host read could produce a list that
+        never existed: slots already spent shown against a pin not yet
+        switched. One snapshot for all of it removes that class of answer,
         and ``observed_at`` is the database's own instant for the same
         snapshot, so the ages the page renders are measured from the moment the
         data was taken rather than from whenever the client's clock says.
@@ -443,13 +438,15 @@ class HostPoolRepository(Protocol):
         switch cannot make the snapshot describe two different placement
         policies, and any newly claimed group while this lock is held belongs
         to one of the placement hosts this snapshot already includes. Each host
-        row also carries ``release_follows_control_plane``: whether it belongs
-        to a managed compute allocation the new control plane rolls forward.
+        row also carries ``release_follows_control_plane``: whether this
+        control plane installed it (a compute allocation with a deployment
+        profile, managed or attached), so that the new control plane rolls it
+        forward.
         """
         ...
 
     async def list_runner_hosts(self) -> list[dict[str, Any]]:
-        """Return every host seen polling, most recent poll first."""
+        """Return every host in the pool, the one heard from most recently first."""
         ...
 
     async def set_runtime_version(self, *, runtime: str, version: str | None) -> bool:
@@ -548,16 +545,54 @@ class HostPoolRepository(Protocol):
         """
         ...
 
+    # -- What a host may reach in the archive bucket, read when it asks.
+
+    async def pin_archive_namespace(self, *, host: str, namespace_sha256: str) -> bool:
+        """Whether ``namespace_sha256`` is the lifecycle namespace of ``host``.
+
+        The first call for a host records the namespace it names; every later
+        one must name the same. Callers ask only once a request has passed
+        every other check, so a refused request records nothing.
+        Re-enrollment clears it.
+        """
+        ...
+
+    async def holds_sandbox(self, *, host: str, sandbox_sha256: str, generation: int) -> bool:
+        """Whether ``host`` holds the sandbox whose id hashes to ``sandbox_sha256``, at ``generation``."""
+        ...
+
+    async def restoring_checkpoint(self, *, host: str, key: str, version_id: str | None) -> bool:
+        """Whether ``host`` restores a group from the checkpoint stored at ``key``, under a live lease."""
+        ...
+
+    async def building_snapshot(self, *, host: str, owner_sha256: str, snapshot_id: str) -> bool:
+        """Whether ``host`` builds the environment snapshot ``snapshot_id`` under a live lease."""
+        ...
+
+    async def usable_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool:
+        """Whether a live attempt on ``host`` may start from the environment snapshot at ``key``."""
+        ...
+
+    async def deleting_snapshot(
+        self, *, host: str, snapshot_id: str, key: str, version_id: str | None
+    ) -> bool:
+        """Whether the deletion of the environment snapshot at ``key`` is leased to ``host``."""
+        ...
+
     async def set_active_runner_host(self, *, host: str | None) -> bool:
         """Pin new-chat placement to one host, or unpin with ``None``.
 
-        Returns ``False`` when ``host`` names a machine that has never polled —
-        pinning to one would park every chat without a sandbox on a host that
-        may not exist. Existing groups remain on their owning hosts.
+        Returns ``False`` when ``host`` names a machine the pool does not know,
+        or one compute admission does not admit — pinning to one would park
+        every chat without a sandbox on a host that may not exist. Existing
+        groups remain on their owning hosts.
 
-        Takes the policy row exclusively *first*, then the host row it is about
-        to point at. Every writer here uses that order, and the claim takes the
-        policy row shared, so the paths serialize with no cycle to deadlock on:
+        Takes the policy lock exclusively *first*, with the policy row, then the
+        host row it is about to point at. Every writer here uses that order, and
+        the claim holds the policy lock shared, so the paths serialize with no
+        cycle to deadlock on:
         a claim past its own read finishes before this commits, one that has
         not reached it waits and then sees this value, and a concurrent removal
         of the host being pinned cannot slip in between the check and the write.
@@ -565,7 +600,10 @@ class HostPoolRepository(Protocol):
         ...
 
     async def forget_runner_host(self, *, host: str) -> str:
-        """Drop a host from the pool. A runner still polling re-adds itself.
+        """Drop a host and its enrollment tokens from the pool.
+
+        The removed credential and old enrollment tokens cannot restore it;
+        registering it again requires a freshly issued admin enrollment token.
 
         Returns ``"deleted"`` or ``"unknown"``; refuses ``"active"``,
         ``"fenced"``,

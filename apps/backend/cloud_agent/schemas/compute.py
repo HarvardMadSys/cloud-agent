@@ -22,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES
+from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, normalize_user_public_key
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
 
@@ -60,7 +60,8 @@ class CloudLabDefaults(ComputeRequest):
     )
     ssh_public_key: str = Field(default="", max_length=8192)
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
-        default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES), max_length=20
+        default_factory=lambda: list(DEFAULT_CLOUDLAB_NODE_TYPES),
+        max_length=MAX_CLOUDLAB_NODE_TYPES,
     )
     node_type_binding: str = Field(default="phystype", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
@@ -104,7 +105,7 @@ class RenewalPolicy(ComputeRequest):
     max_node_age_seconds: int = Field(default=604800, ge=3600, le=2592000)
     # Hardware for a replacement node, tried in order (newest first).
     node_types: list[Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]] = Field(
-        default_factory=list, max_length=20
+        default_factory=list, max_length=MAX_CLOUDLAB_NODE_TYPES
     )
     # The profile parameter that selects a node's hardware type.
     node_type_binding: str = Field(default="phystype", pattern=r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
@@ -334,6 +335,26 @@ class AddServerRequest(ComputeRequest):
         return None if value is None else validate_sandbox_storage_path(value)
 
 
+class CheckServerRequest(ComputeRequest):
+    """Check an existing SSH machine against server setup before it is added.
+
+    The fields are those of the server it would add. Only a machine that
+    exists before it is added can be checked: CloudLab's nodes do not.
+    """
+
+    provider_id: Literal["existing_ssh"]
+    connection_id: str = Field(min_length=1, max_length=128)
+    configuration: dict[str, Any] = Field(default_factory=dict)
+    deployment_profile: str | None = Field(default=None, min_length=1, max_length=120)
+    sandbox_storage_path: str | None = Field(default=None, max_length=4096)
+
+    @field_validator("sandbox_storage_path")
+    @classmethod
+    def validate_storage_path(cls, value: str | None) -> str | None:
+        """An omitted value checks the selected deployment profile's storage."""
+        return None if value is None else validate_sandbox_storage_path(value)
+
+
 class ImportComputeRequest(ComputeRequest):
     """Observe an explicitly named existing cloud allocation without deploying."""
 
@@ -375,7 +396,7 @@ class RetireComputeRequest(ComputeRequest):
 
 
 class RemoveComputeRequest(ComputeRequest):
-    """Remove server inventory against the allocation the admin reviewed."""
+    """Remove a server's, account's or setup's records at the revision the admin reviewed."""
 
     expected_revision: int = Field(ge=0)
 

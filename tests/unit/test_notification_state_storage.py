@@ -69,7 +69,9 @@ async def test_initial_read_does_not_run_notification_maintenance(monkeypatch):
             raise AssertionError(query)
 
         async def execute(self, query):
-            assert query == "SET LOCAL statement_timeout = '5s'"
+            assert query == (
+                "SET LOCAL statement_timeout = '5s'; SET LOCAL plan_cache_mode = force_custom_plan"
+            )
             events.append("timeout")
 
         def transaction(self, *, isolation):

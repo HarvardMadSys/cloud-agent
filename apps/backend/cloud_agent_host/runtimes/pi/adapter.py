@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_shared.event_payloads import parsed_cli_line
 from cloud_agent_shared.runtime_catalog import PI
 
 from ..base import (
@@ -25,7 +26,8 @@ from ..events import (
     USAGE,
     NormalizedEvent,
     _payload_text,
-    _truncate,
+    cut_by_runner,
+    raw_payload,
     reported_compaction,
 )
 from ..preview import ReplyPreview
@@ -136,7 +138,7 @@ class PiRuntime(AgentRuntime):
         env = self._wrapper_env(model_base_url, credential)
         # The relay endpoints go to the bridge extension rather than the CLI:
         # pi is the one runtime whose MCP client is not the CLI.
-        self._accept_mcp(mcp_config, model_base_url=model_base_url, env=env)
+        self._accept_mcp(mcp_config, env=env)
         # models.json wants the model listed under the provider; the wrapper
         # cannot parse it back out of pi's argv without reimplementing pi's
         # option handling, so hand it over explicitly.
@@ -215,7 +217,7 @@ class PiRuntime(AgentRuntime):
         if not line:
             return []
         try:
-            event = json.loads(line)
+            event = parsed_cli_line(line)
         except json.JSONDecodeError:
             return [self._raw(line, "not json")]
         if not isinstance(event, dict):
@@ -255,13 +257,11 @@ class PiRuntime(AgentRuntime):
             # other trace once the retry succeeded.
             return NormalizedEvent(
                 RAW,
-                {
-                    "text": _truncate(
-                        f"pi retries ({event.get('attempt')} of {event.get('maxAttempts')}, "
-                        f"in {event.get('delayMs')} ms): {event.get('errorMessage')}"
-                    ),
-                    "reason": "retrying",
-                },
+                raw_payload(
+                    f"pi retries ({event.get('attempt')} of {event.get('maxAttempts')}, "
+                    f"in {event.get('delayMs')} ms): {event.get('errorMessage')}",
+                    reason="retrying",
+                ),
             )
         if kind in self._SILENT_KINDS:
             return None
@@ -285,19 +285,19 @@ class PiRuntime(AgentRuntime):
         released, self._held = self._held, []
         failure = self.agent_error(event)
         if failure is not None:
-            return [*released, NormalizedEvent(ERROR, {"text": failure})]
+            return [*released, NormalizedEvent(ERROR, cut_by_runner({"text": failure}, text=4000))]
         return [*released, NormalizedEvent(LIFECYCLE, {"phase": "result"})]
 
     @staticmethod
     def agent_error(event: dict[str, Any]) -> str | None:
-        """Read the final assistant outcome from Pi's native agent-end event."""
+        """Read the final assistant outcome from Pi's native agent-end event, whole."""
         messages = event.get("messages")
         if not isinstance(messages, list):
             return None
         for message in reversed(messages):
             if isinstance(message, dict) and message.get("role") == "assistant":
                 if message.get("stopReason") in {"error", "aborted"}:
-                    return _truncate(message.get("errorMessage") or "Pi agent turn failed")
+                    return _payload_text(message.get("errorMessage") or "Pi agent turn failed")
                 return None
         return None
 
@@ -334,7 +334,12 @@ class PiRuntime(AgentRuntime):
     ) -> NormalizedEvent:
         response = self._response_identity(event)
         if subtype == "thinking_end":
-            return NormalizedEvent(THINKING, {"text": _truncate(update.get("content")), **response})
+            return NormalizedEvent(
+                THINKING,
+                cut_by_runner(
+                    {"text": _payload_text(update.get("content")), **response}, text=4000
+                ),
+            )
         if subtype == "text_end":
             # The one event the owner is actually waiting for: `message` is
             # what the control plane copies into agent_thread_messages, which
@@ -433,15 +438,18 @@ class PiRuntime(AgentRuntime):
         if role == "toolResult":
             return NormalizedEvent(
                 TOOL_RESULT,
-                {
-                    "tool_use_id": message.get("toolCallId"),
-                    "name": message.get("toolName"),
-                    # The runner reads this to count failed calls, so a Tier 2
-                    # pi job had none. `isError` appears here and nowhere else in the
-                    # stream, which is why this is the authoritative copy.
-                    "is_error": bool(message.get("isError")),
-                    "content": _truncate(message.get("content")),
-                },
+                cut_by_runner(
+                    {
+                        "tool_use_id": message.get("toolCallId"),
+                        "name": message.get("toolName"),
+                        # The runner reads this to count failed calls, so a Tier 2
+                        # pi job had none. `isError` appears here and nowhere else in the
+                        # stream, which is why this is the authoritative copy.
+                        "is_error": bool(message.get("isError")),
+                        "content": _payload_text(message.get("content")),
+                    },
+                    content=4000,
+                ),
             )
         # role="user" is the prompt echoed back; the owner wrote it, and the
         # thread already has it. role="system" is pi's own system prompt,
@@ -455,14 +463,17 @@ class PiRuntime(AgentRuntime):
             text = _custom_text(message.get("content"))
             return NormalizedEvent(
                 LIFECYCLE,
-                {
-                    "phase": "context_injection",
-                    "source": "pi_custom_message",
-                    "label": str(message.get("customType") or "custom")[:120],
-                    "text": text[:SUMMARY_TEXT_CHARS],
-                    "chars": len(text),
-                    **({"truncated": True} if len(text) > SUMMARY_TEXT_CHARS else {}),
-                },
+                cut_by_runner(
+                    {
+                        "phase": "context_injection",
+                        "source": "pi_custom_message",
+                        "label": str(message.get("customType") or "custom")[:120],
+                        "text": text,
+                        "chars": len(text),
+                        **({"truncated": True} if len(text) > SUMMARY_TEXT_CHARS else {}),
+                    },
+                    text=SUMMARY_TEXT_CHARS,
+                ),
             )
         return self._raw(line, f"message_end with unknown role {role!r}")
 
@@ -484,9 +495,7 @@ class PiRuntime(AgentRuntime):
         self._check_effort(effort)
         return []
 
-    def _accept_mcp(
-        self, config: RuntimeMCPConfig, *, model_base_url: str, env: dict[str, str]
-    ) -> None:
+    def _accept_mcp(self, config: RuntimeMCPConfig, *, env: dict[str, str]) -> None:
         """Publish the relay endpoints for the image's own bridge to read.
 
         Both halves hold, and both were checked against the pinned binary
@@ -497,7 +506,7 @@ class PiRuntime(AgentRuntime):
         run with tools and one without, so an injected extension has nowhere to
         hide behind a turn that did not need one.
         """
-        self._wrapper_mcp_env(config, model_base_url=model_base_url, env=env)
+        self._wrapper_mcp_env(config, env=env)
 
     def capabilities(self) -> RuntimeCapabilities:
         """Take the platform's MCP relay, through the image's bridge, and an effort level.
@@ -536,12 +545,14 @@ def _compaction_event(event: dict[str, Any]) -> NormalizedEvent:
     summary = result.get("summary")
     if completed and isinstance(summary, str) and summary:
         # What the next request carries in place of the compacted history.
-        payload["summary_text"] = summary[:SUMMARY_TEXT_CHARS]
+        payload["summary_text"] = summary
         payload["summary_chars"] = len(summary)
     error = event.get("errorMessage")
     if isinstance(error, str) and error:
-        payload["text"] = _truncate(error, 500)
-    return NormalizedEvent(LIFECYCLE, payload)
+        payload["text"] = error
+    return NormalizedEvent(
+        LIFECYCLE, cut_by_runner(payload, summary_text=SUMMARY_TEXT_CHARS, text=500)
+    )
 
 
 #: Characters of a compaction summary kept on its event.

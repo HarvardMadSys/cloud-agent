@@ -3,8 +3,7 @@
 import json
 
 import pytest
-from tests.integration.storage.test_agent_job_store import _create_job
-from tests.integration.storage.test_conversation_queries_store import db as db, store as store
+from tests.support.agent_jobs import create_job as _create_job
 
 from cloud_agent.storage._sql.thread_history import _entries_query
 
@@ -16,9 +15,11 @@ def nodes(plan):
 
 
 @pytest.mark.parametrize("forward", [False, True])
-async def test_deep_message_cursor_is_an_index_bound_not_a_filter(store, db, forward):
-    job = await _create_job(store)
-    async with db.acquire() as conn:
+async def test_deep_message_cursor_is_an_index_bound_not_a_filter(
+    conversation_store, conversation_db, forward
+):
+    job = await _create_job(conversation_store)
+    async with conversation_db.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_thread_messages(thread_id,job_id,role,content) "
             "SELECT $1,$2,'assistant','reply '||n FROM generate_series(1,10000)n",

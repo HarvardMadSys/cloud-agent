@@ -8,7 +8,6 @@ vi.mock('@/lib/api/adminSettings', () => ({
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
     setup: { required: false, groups: [], bootstrap_missing: [] },
   }),
 }));
@@ -54,8 +53,6 @@ vi.mock('@/lib/api/admin', () => ({
   removeAgentRunnerHost: vi.fn(),
   setAgentRunnerHostSlots: vi.fn(),
   setAgentRunnerHostSettings: vi.fn(),
-  HOST_CONCURRENCY_CAPABILITY: 'host-concurrency-v1',
-  HOST_SETTINGS_CAPABILITY: 'host-settings-v1',
   MIN_HOST_SLOTS: 2,
   MAX_HOST_SLOTS: 128,
 }));
@@ -131,7 +128,6 @@ function inventory(over: Record<string, unknown> = {}) {
     stopped: 7,
     other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
     reason: null,
-    unscoped_legacy_containers: 0,
     duplicate_sandbox_id: false,
     ...over,
   };
@@ -177,17 +173,17 @@ function host(over: Partial<Record<string, unknown>> = {}) {
   return {
     host: 'runner-a',
     active: false,
-    last_worker_id: 'worker-1',
     first_seen_at: '2026-08-01T00:00:00Z',
     last_seen_at: '2026-08-05T00:00:00Z',
     seconds_since_seen: 12,
     status: 'online',
     enrolled: true,
     labels: {},
-    capabilities: ['kata', 'host-concurrency-v1'],
+    capabilities: ['kata'],
     slots_total: 4,
     slots_used: 0,
     slots_desired: null,
+    settings_desired: {},
     launch_error: '',
     runner_version: '1.2.3',
     sandbox_manager_url: 'http://runner-a:8092',
@@ -213,6 +209,8 @@ function pool(
     runtime_versions: runtimeVersions,
     execution_profile: 'untrusted-kata-v1',
     observed_at: '2026-09-11T12:34:31Z',
+    host_settings: {},
+    host_setting_definitions: [],
   };
 }
 
@@ -307,9 +305,9 @@ describe('AdminHostsPage', () => {
     const location = within(servers).getByLabelText('New sandbox location');
     expect(screen.queryByRole('heading', { name: 'Global settings' })).not.toBeInTheDocument();
     const server = await screen.findByRole('rowheader', { name: 'runner-a' });
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'sandbox defaults' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings?tab=sandbox',
     );
     expect(screen.queryByLabelText('Claude Code')).not.toBeInTheDocument();
     expect(screen.queryByText('Harness version')).not.toBeInTheDocument();
@@ -333,14 +331,12 @@ describe('AdminHostsPage', () => {
     expect(mocked.list).not.toHaveBeenCalled();
   });
 
-  it('renders the pool a host that joined by polling would produce', async () => {
-    // Every dynamic-pool field null/empty, which is exactly what a pre-Phase-G
-    // row looks like. This must render rather than 500 the page an operator
-    // opens to fix that host.
+  it('renders a host whose optional pool fields are all null or empty', async () => {
+    // Every optional pool field null or empty: the page must still render this host.
     mocked.list.mockResolvedValue(
       pool([
         host({
-          host: 'legacy-box',
+          host: 'bare-box',
           enrolled: false,
           capabilities: [],
           slots_total: null,
@@ -350,7 +346,7 @@ describe('AdminHostsPage', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('legacy-box')).toBeInTheDocument();
+    expect(await screen.findByText('bare-box')).toBeInTheDocument();
     // No ceiling declared: the quota says so instead of inventing a free count.
     expect(screen.getByText('Limit not set')).toBeInTheDocument();
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
@@ -668,6 +664,7 @@ describe('AdminHostsPage', () => {
     renderPage();
 
     expect(await screen.findByText(/may be unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/^runner-a last reported 1h ago\./)).toBeInTheDocument();
   });
 
   it('does not warn when an unpinned host is quiet — nothing depends on it', async () => {
@@ -733,11 +730,11 @@ describe('capacity columns', () => {
     expect(within(row).getByText('35% · 335 / 1000 GiB')).toBeInTheDocument();
     expect(within(row).getByText('650 GiB available')).toBeInTheDocument();
     expect(within(row).getByText('3 running · 7 stopped')).toBeInTheDocument();
-    // Sampling age and the poll-time column are both implementation details,
-    // not fleet facts that need a permanent column.
+    // Sampling age and heartbeat age are both implementation details, not
+    // fleet facts that need a permanent column.
     expect(within(row).queryByText('12s ago')).not.toBeInTheDocument();
     expect(screen.queryByText('Observed')).not.toBeInTheDocument();
-    expect(screen.queryByText('Last polled')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /heartbeat|reported|seen/i })).toBeNull();
     // Each load figure carries a bar on the chart's own 0-100 scale, so the
     // fleet is read down the column without reading the numbers. The bar is
     // the unrounded reading, which is why it is not 37.
@@ -771,25 +768,6 @@ describe('capacity columns', () => {
     // The expanded band is one cell across all eight columns.
     expect(document.querySelectorAll('td[colspan]')).toHaveLength(1);
     expect(document.querySelector('td[colspan]')).toHaveAttribute('colspan', '8');
-  });
-
-  it('reads a control plane older than the storage block as not measured', async () => {
-    // The page may ship before the collector does. An older control plane
-    // omits the storage keys entirely, and the column has to say so rather
-    // than print the 0% an undefined percentage would round to.
-    const legacy = capacity();
-    for (const key of Object.keys(legacy)) {
-      if (key.startsWith('storage_')) delete (legacy as Record<string, unknown>)[key];
-    }
-    mocked.list.mockResolvedValue(pool([host({ capacity: legacy })]));
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    // CPU and memory are still measured; only Storage is missing.
-    expect(within(row).getByText('33% · 42 / 128 GiB')).toBeInTheDocument();
-    expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(1);
-    expect(within(row).queryByText(/^0%/)).not.toBeInTheDocument();
-    expect(within(row).queryByText('0 GiB available')).not.toBeInTheDocument();
   });
 
   it('asks a host for a number of turns and shows it as applying until the host confirms', async () => {
@@ -877,23 +855,6 @@ describe('capacity columns', () => {
     expect(mocked.slots).not.toHaveBeenCalled();
   });
 
-  it('says when a saved number will never be applied', async () => {
-    mocked.list.mockResolvedValue(
-      pool([host({ capabilities: ['kata'], slots_total: 3, slots_desired: 6 })]),
-    );
-    renderPage();
-
-    const row = (await screen.findByRole('rowheader', { name: 'runner-a' })).closest('tr')!;
-    expect(within(row).getByText('0 / 3 in use')).toBeInTheDocument();
-    expect(within(row).getByText('3 free · redeploy to change')).toBeInTheDocument();
-    // The reason is a hover, not a paragraph under the field.
-    expect(within(row).queryByText(/predates remote limits/)).not.toBeInTheDocument();
-    expect(within(row).getByText('0 / 3 in use').closest('div')).toHaveAttribute(
-      'title',
-      expect.stringContaining('predates remote limits'),
-    );
-  });
-
   it('counts turns finishing above a limit that came down', async () => {
     mocked.list.mockResolvedValue(
       pool([host({ slots_total: 5, slots_used: 5, slots_desired: 2 })]),
@@ -927,8 +888,6 @@ describe('capacity columns', () => {
       pool([
         host({ host: 'unbounded', untrusted_without_disk_quota: true }),
         host({ host: 'bounded', untrusted_without_disk_quota: false }),
-        // A control plane older than the warning sends no field at all.
-        host({ host: 'older' }),
       ]),
     );
     renderPage();
@@ -937,10 +896,8 @@ describe('capacity columns', () => {
     const warning = within(unbounded).getByText('No container disk quota');
     expect(warning).toHaveAttribute('role', 'status');
     expect(warning.getAttribute('title')).toContain('Set Container disk above 0');
-    for (const name of ['bounded', 'older']) {
-      const row = screen.getByRole('rowheader', { name }).closest('tr')!;
-      expect(within(row).queryByText('No container disk quota')).not.toBeInTheDocument();
-    }
+    const bounded = screen.getByRole('rowheader', { name: 'bounded' }).closest('tr')!;
+    expect(within(bounded).queryByText('No container disk quota')).not.toBeInTheDocument();
   });
 
   it('names the reason a value is missing instead of printing zero', async () => {
@@ -985,7 +942,7 @@ describe('capacity columns', () => {
           capacity: capacity({ sample_age_seconds: 12, freshness: 'fresh', cpu_percent: 5 }),
         }),
         host({
-          host: 'gpu-box-legacy',
+          host: 'gpu-box-previous',
           labels: { physical_host: 'gpu-box' },
           sandbox_runtime: 'runc',
           capacity: capacity({
@@ -1011,22 +968,19 @@ describe('capacity columns', () => {
     expect(within(row).queryByText('11 running · 9 stopped')).not.toBeInTheDocument();
   });
 
-  it('renders a control plane that has never sent a capacity block', async () => {
-    // The UI half can ship before the collector does. An older control plane
-    // omits the keys entirely rather than sending nulls, and the page an
-    // operator uses to fix a bad host must not be the page that breaks on it.
-    const legacy = host({ host: 'legacy' });
-    delete (legacy as Record<string, unknown>).capacity;
-    delete (legacy as Record<string, unknown>).capacity_epoch;
+  it('renders a host that has never sent a capacity block', async () => {
+    // The page an operator uses to fix a bad host must not be the page that
+    // breaks on it.
+    const silent = host({ host: 'silent', capacity: null });
     mocked.list.mockResolvedValue({
-      hosts: [legacy],
+      hosts: [silent],
       active_host: null,
       runtime_versions: {},
       execution_profile: 'untrusted-kata-v1',
     });
     renderPage();
 
-    const row = (await screen.findByRole('rowheader', { name: 'legacy' })).closest('tr')!;
+    const row = (await screen.findByRole('rowheader', { name: 'silent' })).closest('tr')!;
     // Both load cells say they have nothing, and neither says zero.
     expect(within(row).getAllByText('Not measured').length).toBeGreaterThanOrEqual(2);
     expect(within(row).queryByText('0%')).not.toBeInTheDocument();
@@ -1741,8 +1695,6 @@ describe('runtime settings', () => {
 
   function settingsHost(over: Partial<Record<string, unknown>> = {}) {
     return host({
-      capabilities: ['kata', 'host-concurrency-v1', 'host-settings-v1'],
-      settings_desired: {},
       settings_applied: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
       settings_local: { agent_timeout_s: 3600, terminal_max_sessions: 64 },
       ...over,
@@ -1788,9 +1740,9 @@ describe('runtime settings', () => {
     await openPanel();
 
     const panel = screen.getByRole('region', { name: 'Sandbox settings for runner-a' });
-    expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
+    expect(within(panel).getByRole('link', { name: 'Settings › Sandbox' })).toHaveAttribute(
       'href',
-      '/admin/settings',
+      '/admin/settings?tab=sandbox',
     );
     expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
     const timeout = within(panel)
@@ -1891,19 +1843,5 @@ describe('runtime settings', () => {
       .closest('tr')!;
     expect(within(timeout).getByText('deployment default')).toBeInTheDocument();
     expect(within(timeout).queryByText(/applying/)).not.toBeInTheDocument();
-  });
-
-  it('says a server that predates settings needs a redeploy, and offers it no input', async () => {
-    mocked.list.mockResolvedValue(
-      settingsPool([
-        settingsHost({ capabilities: ['kata'], settings_applied: null, settings_local: null }),
-      ]),
-    );
-    renderPage();
-    await openPanel();
-
-    const panel = screen.getByRole('region', { name: 'Sandbox settings for runner-a' });
-    expect(within(panel).getByText(/Redeploy it to manage them here/)).toBeInTheDocument();
-    expect(within(panel).getByLabelText('Turn time limit for runner-a')).toBeDisabled();
   });
 });

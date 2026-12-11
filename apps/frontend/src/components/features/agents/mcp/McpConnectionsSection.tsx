@@ -14,6 +14,7 @@ import {
   type McpConnectionsApi,
 } from '@/lib/api/mcp';
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
+import { failureText } from '@/lib/utils/errors';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -21,7 +22,7 @@ interface CapabilityCounts {
   prompt_count: number;
 }
 
-export function capabilitySummary(counts: CapabilityCounts): string {
+function capabilitySummary(counts: CapabilityCounts): string {
   const parts: string[] = [];
   if (counts.tool_count)
     parts.push(`${counts.tool_count} ${counts.tool_count === 1 ? 'tool' : 'tools'}`);
@@ -35,7 +36,7 @@ export function capabilitySummary(counts: CapabilityCounts): string {
 }
 
 /** What kind of server this is, in the owner's words: never where it is placed. */
-export function connectionKind(location: string): string {
+function connectionKind(location: string): string {
   return location === 'remote' ? 'Online service' : 'Program';
 }
 
@@ -112,7 +113,7 @@ export function McpConnectionsSection({
           const outcome = results[index];
           if (outcome.status === 'rejected') {
             failures.push(
-              `${connections[index].label}: ${outcome.reason instanceof Error ? outcome.reason.message : 'Could not connect. Try again.'}`,
+              `${connections[index].label}: ${failureText(outcome.reason, 'Could not connect. Try again.')}`,
             );
           } else if (outcome.value.result.ok) {
             // A program starts with a chat, so only a chat can list its tools.
@@ -137,7 +138,7 @@ export function McpConnectionsSection({
         await load();
         return authorizationNeeded;
       } catch (cause: unknown) {
-        setError(cause instanceof Error ? cause.message : 'Could not refresh your servers.');
+        setError(failureText(cause, 'Could not refresh your servers.'));
       } finally {
         setBusy(new Set());
       }
@@ -161,8 +162,7 @@ export function McpConnectionsSection({
         if (connection) await check([connection]);
       })
       .catch((cause: unknown) => {
-        if (!cancelled)
-          setError(cause instanceof Error ? cause.message : 'Could not load your servers.');
+        if (!cancelled) setError(failureText(cause, 'Could not load your servers.'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -207,7 +207,7 @@ export function McpConnectionsSection({
       }
       await load();
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not start sign-in.');
+      setError(failureText(cause, 'Could not start sign-in.'));
       // A successful auth-kind update may precede a failed discovery request.
       // Refresh its revision so a retry does not use the stale config fence.
       await load().catch(() => undefined);
@@ -258,7 +258,7 @@ export function McpConnectionsSection({
       setNotice(`${connection.label} disconnected.`);
       await load();
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not disconnect the server.');
+      setError(failureText(cause, 'Could not disconnect the server.'));
     } finally {
       setBusy(new Set());
     }
@@ -278,7 +278,7 @@ export function McpConnectionsSection({
           : `${connection.label} is off in all conversations. Your connection is saved.`,
       );
     } catch (cause: unknown) {
-      setError(cause instanceof Error ? cause.message : 'Could not update this server.');
+      setError(failureText(cause, 'Could not update this server.'));
     } finally {
       setBusy(new Set());
     }
@@ -335,7 +335,7 @@ export function McpConnectionsSection({
             onClick={() => {
               setError(null);
               void load().catch((cause: unknown) =>
-                setError(cause instanceof Error ? cause.message : 'Could not load your servers.'),
+                setError(failureText(cause, 'Could not load your servers.')),
               );
             }}
             className="ui-button ui-focus-ring min-h-11 hover:bg-red-100 dark:hover:bg-red-500/10"
@@ -417,12 +417,19 @@ export function McpConnectionsSection({
                   </p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {/* This button and the switch are marked aria-disabled while a
+                      server is checked or switched, not disabled: a browser
+                      takes focus from a disabled control, and these are the
+                      ones the owner just pressed. */}
                   {enabled && connection.status !== 'disabled' ? (
                     <button
                       type="button"
-                      disabled={busy.size > 0}
-                      onClick={() => void (signIn ? authorize(connection) : check([connection]))}
-                      className={BUTTON}
+                      aria-disabled={busy.size > 0}
+                      onClick={() => {
+                        if (busy.size > 0) return;
+                        void (signIn ? authorize(connection) : check([connection]));
+                      }}
+                      className={`${BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
                     >
                       {working
                         ? 'Connecting…'
@@ -441,9 +448,11 @@ export function McpConnectionsSection({
                       role="switch"
                       aria-label={`Enable ${connection.label}`}
                       aria-checked={enabled}
-                      disabled={busy.size > 0}
-                      onClick={() => void toggle(connection)}
-                      className="ui-focus-ring relative h-11 w-12 shrink-0 rounded-lg disabled:cursor-not-allowed disabled:opacity-50"
+                      aria-disabled={busy.size > 0}
+                      onClick={() => {
+                        if (busy.size === 0) void toggle(connection);
+                      }}
+                      className="ui-focus-ring relative h-11 w-12 shrink-0 rounded-lg aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                     >
                       <span
                         aria-hidden="true"

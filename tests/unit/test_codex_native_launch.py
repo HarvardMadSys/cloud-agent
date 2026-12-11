@@ -53,6 +53,7 @@ _CLEARED = {
     "0.144.0": _MANAGED[:3],
     "0.153.0": _MANAGED,
     "0.166.0": _MANAGED,
+    "0.174.0": _MANAGED,
 }
 
 

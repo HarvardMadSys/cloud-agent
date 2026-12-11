@@ -8,7 +8,7 @@ that decides which refusal wins:
 2. the turn's repository is still entitled;
 3. the host can apply the chat's environment (and which snapshot it may start
    from);
-4. the host can apply the group's SSH access;
+4. the group's SSH access can be read;
 5. only then are the turn's credentials minted: the runner's control token,
    the owner's model connection and the read-only clone token;
 6. its MCP aliases are resolved and its prompt is assembled.
@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 import httpx
 
 from cloud_agent.application.claim_credentials import mint_clone_token
+from cloud_agent.application.kept_logins import claim_kept_login
 from cloud_agent.application.model_connections import claim_model_connection
 from cloud_agent.application.owner_access import (
     AGENT_ACCESS_WITHDRAWN,
@@ -60,16 +61,11 @@ from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     require_entitled_repo,
 )
-from cloud_agent.tokens import SCOPE_FULL, SCOPE_MCP, mint_worker_token
+from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_shared.environment import (
-    ENVIRONMENT_CAPABILITY,
-    ENVIRONMENT_INFERENCE_CAPABILITY,
     environment_payload,
-    uses_inference_names,
 )
-from cloud_agent_shared.environment_snapshots import ENVIRONMENT_SNAPSHOT_CAPABILITY
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
-from cloud_agent_shared.ssh_access import SSH_ACCESS_CAPABILITY
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -87,8 +83,10 @@ if TYPE_CHECKING:
     from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
     from cloud_agent.ports.environments import EnvironmentExecutionRepository
     from cloud_agent.ports.sandbox_incidents import SandboxIncidentRepository
+    from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
     from cloud_agent.schemas import WorkerClaimAttestation
     from cloud_agent_shared.environment import BoundEnvironment
+    from cloud_agent_shared.kept_logins import KeptLogin
     from cloud_agent_shared.model_connections import ModelConnectionAccess
     from cloud_agent_shared.sandbox_mcp import SandboxMcpServer
     from cloud_agent_shared.ssh_access import SshAccess
@@ -134,6 +132,7 @@ class ClaimStorage(Protocol):
     model_connections: ModelConnectionRepository
     sandbox_incidents: SandboxIncidentRepository
     source_control: SourceControlRepository
+    subscription_logins: SubscriptionLoginRepository
 
     @property
     def environments(self) -> EnvironmentExecutionRepository:
@@ -151,7 +150,7 @@ class _Credentials:
     worker_token: str
     model_connection: ModelConnectionAccess
     clone_token: str | None
-    mcp_token: str
+    kept_login: KeptLogin | None = None
 
 
 async def hand_over_claim(
@@ -202,10 +201,8 @@ async def _hand_over(
     await require_owner_agent_access(store, owners, claim)
     await require_entitled_repository(store, claim, app_credentials=app_credentials)
     capabilities = attestation.runner_capabilities if attestation else []
-    environment, environment_snapshot = await claim_environment(
-        store, claim, capabilities, attestation
-    )
-    ssh_state, ssh_access = await claim_ssh_access(store, claim, capabilities)
+    environment, environment_snapshot = await claim_environment(store, claim, attestation)
+    ssh_state, ssh_access = await claim_ssh_access(store, claim)
     credentials = await _mint_credentials(
         store, claim, fence, capabilities, app_credentials=app_credentials
     )
@@ -216,7 +213,7 @@ async def _hand_over(
     thread_attachment_count = await store.attachments.count_thread_attachments(
         thread_id=str(claim["thread_id"])
     )
-    task_prompt, context_injections = await _task_prompt(store, claim, ssh_state, capabilities)
+    task_prompt, context_injections = await _task_prompt(store, claim, ssh_state)
     return WorkerClaimResponse(
         thread_attachment_count=thread_attachment_count,
         turn_attachment_count=len(claim.get("attachments") or []),
@@ -231,12 +228,11 @@ async def _hand_over(
         task_prompt=task_prompt,
         context_injections=context_injections,
         setup_script=claim.get("setup_script"),
-        environment=(
-            environment_payload(environment, capabilities) if environment is not None else None
-        ),
+        environment=(environment_payload(environment) if environment is not None else None),
         environment_snapshot=environment_snapshot,
         ssh_access=ssh_access,
         model_connection=credentials.model_connection,
+        kept_login=credentials.kept_login,
         plugins=claim.get("plugins") or [],
         runtime=claim["runtime"],
         model=claim["model"],
@@ -245,8 +241,6 @@ async def _hand_over(
         runtime_version=claim.get("runtime_version"),
         thread_sandbox=claim.get("thread_sandbox"),
         worker_token=credentials.worker_token,
-        # COMPAT(remove-after=2026-11-30): as at its mint in ``_mint_credentials``.
-        mcp_token=credentials.mcp_token,
         clone_token=credentials.clone_token,
         # Aliases, because that is what the runtime config addresses: the relay
         # path segment is the binding alias, and the runner learns nothing about
@@ -299,8 +293,7 @@ def warn_on_unbounded_untrusted_group(
     Recommended, not required: such a group's writable layer holds its
     workspace, survives ``docker stop``, and shares one disk with every other
     group on the host. The claim still goes ahead; the admin hosts page shows
-    the same warning. A runner from before the report attests nothing and is
-    not named here.
+    the same warning.
     """
     if attestation is None or attestation.sandbox_disk_limit_mib != 0:
         return
@@ -414,7 +407,6 @@ async def require_entitled_repository(
 async def claim_environment(
     store: ClaimStorage,
     claim: dict[str, Any],
-    capabilities: Sequence[str],
     attestation: WorkerClaimAttestation | None,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
     """The chat's required environment and the snapshot it may start from.
@@ -435,7 +427,7 @@ async def claim_environment(
         )
         if not environment.required:
             return None, None
-        await _require_environment_host(store, claim, environment, capabilities)
+        await _require_environment_host(store, claim)
     except (SandboxManagerError, EnvironmentEncryptionError):
         raise await _hand_back(
             store,
@@ -452,42 +444,30 @@ async def claim_environment(
             event="agent_job_team_environment_revoked",
             error=Refused("forbidden", "team_environment_revoked", str(exc)),
         ) from exc
-    return environment, await _environment_snapshot(
-        store, claim, environment, capabilities, attestation
-    )
+    return environment, await _environment_snapshot(store, claim, environment, attestation)
 
 
-async def _require_environment_host(
-    store: ClaimStorage,
-    claim: dict[str, Any],
-    environment: BoundEnvironment,
-    capabilities: Sequence[str],
-) -> None:
-    """Require a runner and a sandbox manager that can both apply ``environment``.
+async def _require_environment_host(store: ClaimStorage, claim: dict[str, Any]) -> None:
+    """Require the claim's sandbox manager to answer before the turn gets its Secrets.
 
     Raises:
-        SandboxManagerError: when either of them cannot.
+        SandboxManagerError: when it cannot be reached or gives no answer.
     """
-    if ENVIRONMENT_CAPABILITY not in capabilities:
-        raise SandboxManagerError(503, "Host cannot execute environment configuration")
-    if uses_inference_names(environment) and ENVIRONMENT_INFERENCE_CAPABILITY not in capabilities:
-        raise SandboxManagerError(503, "Host cannot isolate inference variables")
     from cloud_agent.sandbox_manager.sandbox_manager_routing import sandbox_manager_for_job
 
     try:
         broker = await sandbox_manager_for_job(store.host_pool, claim["id"])
         if broker is None:
             raise SandboxManagerError(503, "Sandbox manager is unavailable")
-        await broker.require_environment_capability(environment)
+        await broker.require_reachable()
     except (SandboxManagerError, httpx.HTTPError):
-        raise SandboxManagerError(503, "Sandbox manager must be upgraded") from None
+        raise SandboxManagerError(503, "Sandbox manager is unavailable") from None
 
 
 async def _environment_snapshot(
     store: ClaimStorage,
     claim: dict[str, Any],
     environment: BoundEnvironment,
-    capabilities: Sequence[str],
     attestation: WorkerClaimAttestation | None,
 ) -> dict[str, Any] | None:
     """The installation snapshot a new workspace may start from, if any."""
@@ -496,7 +476,6 @@ async def _environment_snapshot(
         and environment.setup_fingerprint
         # Only a workspace this turn creates can start from a snapshot.
         and not claim.get("thread_sandbox")
-        and ENVIRONMENT_SNAPSHOT_CAPABILITY in capabilities
     ):
         return None
     return await store.environment_snapshots.snapshot_for_claim(
@@ -507,31 +486,27 @@ async def _environment_snapshot(
 
 
 async def claim_ssh_access(
-    store: ClaimStorage, claim: dict[str, Any], capabilities: Sequence[str]
+    store: ClaimStorage, claim: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, SshAccess | None]:
     """The group's SSH state and the access the host applies from it.
 
     The state is ``None`` when none of the group's chats ever selected a
     server, and then there is no access either. Settled before any credential
-    is minted, like the environment: a host that cannot apply it must not
-    start the turn at all.
+    is minted, like the environment: a turn whose keys cannot be read must not
+    start at all.
 
     Raises:
-        Unavailable: after releasing the claim when this host or deployment
-            cannot apply the access.
+        Unavailable: after releasing the claim when this deployment cannot
+            decrypt the keys.
     """
     ssh_state = await store.ssh_servers.ssh_group_state(thread_id=str(claim["thread_id"]))
     if ssh_state is None:
         return None, None
     try:
-        if SSH_ACCESS_CAPABILITY not in capabilities:
-            raise SandboxManagerError(503, "Host cannot apply SSH access")
         ssh_access = build_ssh_access(ssh_state, ssh_key_cipher())
-    except (SandboxManagerError, CredentialCipherError, ValueError):
+    except (CredentialCipherError, ValueError):
         raise await _hand_back(
-            store,
-            claim,
-            Unavailable(None, "Waiting for an SSH-capable host or available encryption"),
+            store, claim, Unavailable(None, "Waiting for available encryption")
         ) from None
     return ssh_state, ssh_access
 
@@ -558,20 +533,24 @@ async def _mint_credentials(
     worker_token = mint_worker_token(**fence, scope=SCOPE_FULL)
     # The owner's own connection is the turn's only inference source.
     model_connection = await claim_model_connection(store, claim, capabilities)
+    # On a subscription whose sign-in the deployment keeps, the owner's kept
+    # one, which the host puts in the chat before its CLI starts.
+    kept_login = (
+        await claim_kept_login(store, user_id=str(claim["user_id"]), runtime=claim["runtime"])
+        if model_connection.subscription
+        else None
+    )
     # Read-only, the runner's. The sandbox's GitHub placeholder comes with its residency.
     clone_token = await mint_clone_token(
         store.attempt_commands, claim, app_credentials=app_credentials
     )
-    # COMPAT(remove-after=2026-11-30): no host reads the claim's mcp_token, as
-    # none since #974 does: each member's CLI reaches the MCP relay with its
-    # residency's mcp_credential. Then this attempt-scoped token, its claim
-    # field and the relay's SCOPE_MCP branch go together.
-    mcp_token = mint_worker_token(**fence, scope=SCOPE_MCP)
+    # No MCP credential: each member's CLI reaches the MCP relay with its
+    # residency's, which the residency route hands over.
     return _Credentials(
         worker_token=worker_token,
         model_connection=model_connection,
         clone_token=clone_token,
-        mcp_token=mcp_token,
+        kept_login=kept_login,
     )
 
 
@@ -604,7 +583,6 @@ async def _task_prompt(
     store: ClaimStorage,
     claim: dict[str, Any],
     ssh_state: dict[str, Any] | None,
-    capabilities: Sequence[str],
 ) -> tuple[str, list[dict[str, Any]]]:
     """The task prompt the agent receives, and what each wrapper added to it.
 
@@ -618,7 +596,7 @@ async def _task_prompt(
         if claim["runtime"] in runtimes_supporting_mcp()
         else None
     )
-    notes = await sandbox_notes(store.sandbox_incidents, claim, capabilities)
+    notes = await sandbox_notes(store.sandbox_incidents, claim)
     return claim_prompt(
         claim["task_prompt"],
         attachments=claim.get("attachments"),

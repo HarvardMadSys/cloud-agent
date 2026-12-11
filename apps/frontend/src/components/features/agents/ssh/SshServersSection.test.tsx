@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { loadDictionary } from '@/lib/i18n/translate';
+import { LanguageMenu } from '@/test/locale';
 import {
   createSshServer,
   deleteSshServer,
@@ -123,7 +126,7 @@ describe('SshServersSection', () => {
       .mockRejectedValueOnce(new Error('The server refused the connection.'))
       .mockResolvedValue(failed);
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Check connection' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Check connection gpu' }));
     fireEvent.click(screen.getByRole('button', { name: 'Read host key' }));
 
     expect(await screen.findByText('The server refused the connection.')).toBeInTheDocument();
@@ -147,7 +150,7 @@ describe('SshServersSection', () => {
     vi.mocked(rotateSshServerKey).mockResolvedValue(rotating);
     vi.mocked(verifySshServer).mockResolvedValue({ ...ready, revision: 3 });
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'New key' }));
 
     expect(await screen.findByText(rotating.pending_install_command)).toBeInTheDocument();
@@ -161,6 +164,29 @@ describe('SshServersSection', () => {
     await waitFor(() => expect(verifySshServer).toHaveBeenCalledWith(rotating, FINGERPRINT));
   });
 
+  it('says a check failed, rather than that none was made', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({
+      configured: true,
+      servers: [
+        server(),
+        server({
+          id: 'srv-2',
+          name: 'db',
+          address: 'db.example.org',
+          last_check_at: '2026-10-15T01:00:00Z',
+          last_check_error: 'timeout',
+          last_check_message: 'The server did not answer in time.',
+        }),
+      ],
+    });
+    render(<SshServersSection />);
+    const failed = (await screen.findByText('The server did not answer in time.')).closest('li')!;
+    expect(within(failed).getByText('Check failed')).toBeInTheDocument();
+    expect(within(failed).queryByText('Not checked')).not.toBeInTheDocument();
+    const fresh = screen.getByText('gpu.example.org', { exact: false }).closest('li')!;
+    expect(within(fresh).getByText('Not checked')).toBeInTheDocument();
+  });
+
   it('opens its actions with the shared keyboard contract and closes on Escape', async () => {
     vi.mocked(listSshServers).mockResolvedValue({
       configured: true,
@@ -169,9 +195,9 @@ describe('SshServersSection', () => {
       ],
     });
     render(<SshServersSection />);
-    const trigger = await screen.findByRole('button', { name: 'Manage' });
+    const trigger = await screen.findByRole('button', { name: 'Manage gpu' });
     fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    const menu = screen.getByRole('menu', { name: 'Manage' });
+    const menu = screen.getByRole('menu', { name: 'Manage gpu' });
     expect(within(menu).getByRole('menuitem', { name: 'Edit' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'End' });
     expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
@@ -184,7 +210,7 @@ describe('SshServersSection', () => {
     vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
     vi.mocked(deleteSshServer).mockResolvedValue(undefined);
     render(<SshServersSection />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Manage' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(deleteSshServer).not.toHaveBeenCalled();
     expect(screen.getByText(/Delete gpu\? Chats lose access at once/)).toBeInTheDocument();
@@ -203,5 +229,116 @@ describe('SshServersSection', () => {
     render(<SshServersSection />);
     expect(await screen.findByText(/credential encryption key/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add server' })).toBeDisabled();
+  });
+
+  it("names each server's actions after the server, so they can be told apart", async () => {
+    vi.mocked(listSshServers).mockResolvedValue({
+      configured: true,
+      servers: [
+        server(),
+        server({
+          id: 'srv-2',
+          name: 'db',
+          address: 'db.example.org',
+          pending_public_key: 'ssh-ed25519 BBBBnew',
+        }),
+      ],
+    });
+    render(<SshServersSection />);
+    const db = await screen.findByRole('button', { name: 'Manage db' });
+    expect(screen.getByRole('button', { name: 'Manage gpu' })).toHaveTextContent('Manage');
+    expect(screen.getByRole('button', { name: 'Check connection gpu' })).toHaveTextContent(
+      'Check connection',
+    );
+    expect(screen.getByRole('button', { name: 'Test the new key db' })).toHaveTextContent(
+      'Test the new key',
+    );
+    fireEvent.click(db);
+    expect(screen.getByRole('menu', { name: 'Manage db' })).toBeInTheDocument();
+  });
+});
+
+// A change of language re-renders the section from what it holds. Reading the
+// servers again sent a second request, disabled Add server while it was on its
+// way, and cleared an error on screen.
+describe('SshServersSection through a change of language', () => {
+  // Chinese loads on demand, and these tests read it synchronously.
+  beforeAll(async () => {
+    await loadDictionary('zh-CN');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    // The language menu stores the choice, which the next test would open in.
+    localStorage.clear();
+  });
+
+  function renderSwitchable() {
+    return render(
+      <LocaleProvider>
+        <LanguageMenu />
+        <SshServersSection />
+      </LocaleProvider>,
+    );
+  }
+
+  it('changes language in place, without reading the servers again', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
+    renderSwitchable();
+    await screen.findByRole('button', { name: 'Manage gpu' });
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(listSshServers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '管理 gpu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '添加服务器' })).toBeEnabled();
+  });
+
+  it("keeps a failed read on screen through a change of language, in the service's words", async () => {
+    vi.mocked(listSshServers).mockRejectedValue(new Error('SSH servers are unavailable.'));
+    renderSwitchable();
+    expect(await screen.findByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(listSshServers).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('SSH servers are unavailable.');
+    expect(within(screen.getByRole('alert')).getByRole('button', { name: '重试' })).toBeVisible();
+  });
+
+  it.each<[string, unknown]>([
+    // getErrorMessage has only its generic English sentence for it.
+    ['not an Error', 'offline'],
+    // getErrorMessage keeps the message, which reads as nothing.
+    ['an Error of only spaces', new Error('   ')],
+  ])(
+    'says a failed read with no words of its own in its own sentence, in either language: %s',
+    async (_, cause) => {
+      vi.mocked(listSshServers).mockRejectedValue(cause);
+      renderSwitchable();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load SSH servers.');
+
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+      expect(listSshServers).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('alert')).toHaveTextContent('无法加载 SSH 服务器。');
+    },
+  );
+
+  it('says a deletion notice already on screen again in the new language', async () => {
+    vi.mocked(listSshServers).mockResolvedValue({ configured: true, servers: [server()] });
+    vi.mocked(deleteSshServer).mockResolvedValue(undefined);
+    renderSwitchable();
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage gpu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('gpu deleted.');
+
+    fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent('已删除 gpu。');
   });
 });

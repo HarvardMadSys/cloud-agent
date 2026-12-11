@@ -11,7 +11,14 @@ import { TeamPage } from './TeamPage';
 afterEach(cleanup);
 
 const saved = {
-  branding: { appName: 'Acme Agent', orgName: '', orgUrl: '', statusUrl: '' },
+  branding: {
+    appName: 'Acme Agent',
+    orgName: '',
+    orgUrl: '',
+    statusUrl: '',
+    docsUrl: '',
+    contactUrl: '',
+  },
   content: {
     sourceUrl: '',
     team: [

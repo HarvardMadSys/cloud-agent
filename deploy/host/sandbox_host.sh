@@ -77,7 +77,7 @@ case "$AGENT_DEPLOY_MODE" in
   *) die "AGENT_DEPLOY_MODE must be source or artifacts" ;;
 esac
 
-raw_env_or_dotenv() {
+env_or_dotenv() {
   # A value may come from the environment or from .env; compose reads both, so
   # the preflight has to look in both or it rejects working configurations.
   local name="$1"
@@ -103,30 +103,6 @@ raw_env_or_dotenv() {
   # the variable as missing.
   value="${value%\"}"; value="${value#\"}"
   value="${value%\'}"; value="${value#\'}"
-  printf '%s' "$value"
-}
-
-# Accept existing host .env files while examples and new deployments use the
-# Sandbox Manager names. The compose wrapper also supplies the normalized token.
-# COMPAT(remove-after=2026-12-31): no host's .env or environment sets a former
-# name; check each deploy root's .env. A fallback below warns, naming it.
-env_or_dotenv() {
-  local name="$1" value legacy
-  value="$(raw_env_or_dotenv "$name")"
-  if [[ -n "$value" ]]; then
-    printf '%s' "$value"
-    return 0
-  fi
-  case "$name" in
-    AGENT_SANDBOX_MANAGER_TOKEN) legacy=AGENT_WORKSPACE_BROKER_TOKEN ;;
-    AGENT_SANDBOX_MANAGER_URL) legacy=AGENT_WORKSPACE_BROKER_URL ;;
-    AGENT_SANDBOX_MANAGER_ADVERTISE_URL) legacy=AGENT_WORKSPACE_BROKER_ADVERTISE_URL ;;
-    AGENT_SANDBOX_MANAGER_*) legacy="AGENT_BROKER_${name#AGENT_SANDBOX_MANAGER_}" ;;
-    *) return 0 ;;
-  esac
-  value="$(raw_env_or_dotenv "$legacy")"
-  # The name only: the value may be the sandbox manager's credential.
-  [[ -z "$value" ]] || warn "${legacy} is a former name for ${name}; set that instead"
   printf '%s' "$value"
 }
 
@@ -194,15 +170,6 @@ fi
 # exotic one. A default would be a value somebody forgets to override exactly
 # once.
 COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
-# Configuration for the removed Gateway inference relay is refused rather than
-# ignored: a host that still names it expects a tunnel that no longer exists.
-for retired in AGENT_AUTH_MODE AGENT_GATEWAY_URL AGENT_GATEWAY_HOSTNAME \
-  AGENT_TUNNEL_SSH_DESTINATION AGENT_TUNNEL_SSH_PORT AGENT_TUNNEL_SSH_KEY \
-  AGENT_TUNNEL_SSH_KNOWN_HOSTS AGENT_TUNNEL_REMOTE_HOST AGENT_TUNNEL_REMOTE_PORT \
-  AGENT_TUNNEL_LISTEN_PORT; do
-  [[ -z "$(env_or_dotenv "$retired")" ]] \
-    || die "remove $retired from this host's environment and .env: hosts no longer use a Gateway inference relay or an account mode"
-done
 TUNNEL_PREFIXES=(AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL)
 # The model relay's tunnel is this host's only when it names the relay; its
 # service otherwise waits idle (deploy/host/agent-ssh-tunnel.sh).
@@ -218,12 +185,7 @@ fi
 # to answer "can this host isolate a sandbox" because of how the containers are
 # to be labelled.
 compose() {
-  # Nested :? fallbacks are evaluated eagerly by Compose. Normalize the legacy
-  # token here, then let the recipe require the canonical credential as before.
-  # COMPAT(remove-after=2026-12-31): as env_or_dotenv's; then Compose reads the
-  # token from .env itself, and this override goes.
-  local manager_token compose_file="$COMPOSE_FILE"
-  manager_token="$(env_or_dotenv AGENT_SANDBOX_MANAGER_TOKEN)"
+  local compose_file="$COMPOSE_FILE"
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     case "$1" in
       build) die "artifact deployments cannot build images" ;;
@@ -234,7 +196,6 @@ compose() {
   [[ -n "$COMPOSE_PROJECT" ]] || die \
     "COMPOSE_PROJECT is not set — export it or put it in .env (e.g. freeinference-cloud-agent-sandbox-staging). It is what keeps this stack apart from the other environment on this machine."
   if [[ -f .env ]]; then
-    AGENT_SANDBOX_MANAGER_TOKEN="$manager_token" \
     docker compose \
       -p "$COMPOSE_PROJECT" \
       -f "$compose_file" \
@@ -244,7 +205,6 @@ compose() {
     # pass a path that does not exist: env-only hosts are an explicitly supported
     # direct-operator path, even though the CD wrapper deliberately requires a
     # deploy-root .env so credentials survive non-interactive service restarts.
-    AGENT_SANDBOX_MANAGER_TOKEN="$manager_token" \
     docker compose \
       -p "$COMPOSE_PROJECT" \
       -f "$compose_file" "$@"
@@ -256,7 +216,8 @@ SANDBOX_IMAGE="${SANDBOX_IMAGE:-freeinference-cloud-agent-job:latest}"
 # A source deployment normally builds its sandbox image. With this set it
 # pulls AGENT_SANDBOX_IMAGE instead: the image published for this same commit,
 # whose registry digest every host can fetch, so a group created here can be
-# restored on another host from its checkpoint.
+# restored on another host from its checkpoint. Pulled by digest only; see
+# pull_published_sandbox_image.
 SANDBOX_IMAGE_PULL="$(env_or_dotenv AGENT_SANDBOX_IMAGE_PULL)"
 case "${SANDBOX_IMAGE_PULL:-false}" in
   true|false) ;;
@@ -323,7 +284,7 @@ require_env() {
       fi
     done
     if [[ ${#shared[@]} -gt 0 ]]; then
-      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; unset values and legacy shared defaults mix enrollment credentials across environments."
+      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; an unset value or the shared default mixes enrollment credentials across environments."
     fi
   fi
 
@@ -388,7 +349,7 @@ validate_retained_config() {
   # Admin -> Settings -> Agent versions; a new default changes both source pin
   # locations in one reviewed change.
   local default_pin configured_pin
-  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION; do
+  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION GROK_VERSION; do
     configured_pin="$(env_or_dotenv "$default_pin")"
     [[ -z "$configured_pin" ]] || die \
       "$default_pin is a source-level shared protocol pin, not a host override. Remove it from this host's configuration. To change the default, update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change; to run another version of an agent, update it from Admin -> Settings -> Agent versions."
@@ -413,9 +374,6 @@ validate_retained_config() {
   slots="${slots:-3}"
   [[ "$slots" =~ ^[0-9]+$ && "$slots" -ge 2 && "$slots" -le 128 ]] \
     || die "AGENT_HOST_SLOTS must be an integer from 2 through 128 (got '${slots:-unset}')"
-  if [[ -n "$(env_or_dotenv AGENT_RUNNER_REPLICAS)" ]]; then
-    warn "AGENT_RUNNER_REPLICAS is no longer read: this host takes its concurrency limit from the admin Servers page and AGENT_HOST_SLOTS is only the default it starts with. Remove it from .env."
-  fi
   resident_capacity="$(env_or_dotenv AGENT_SHARED_RESIDENT_CAPACITY)"
   resident_capacity="${resident_capacity:-8}"
   [[ "$resident_capacity" =~ ^[0-9]+$ \
@@ -733,29 +691,9 @@ check_shared_live_stack() {
     [[ -n "$first_id" ]] || first_id="$id"
     (
       attest_rc=0
-      # A runner image from before the host package split keeps host_capabilities
-      # and sandbox at the package's top level rather than in
-      # cloud_agent_host.service and cloud_agent_host.container, and one from
-      # before the host service split holds the probe in cloud_agent_host.runner;
-      # the fallbacks keep `check` working against both.
       docker exec "$id" python -c '
-try:
-    from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
-except ModuleNotFoundError as missing:  # COMPAT(remove-after=2026-12-31): every runner image ships cloud_agent_host.service
-    if missing.name != "cloud_agent_host.service":
-        raise
-    try:
-        from cloud_agent_host.host_capabilities import _shared_live_host_capabilities as capabilities
-    except ModuleNotFoundError as older:  # COMPAT(remove-after=2026-12-31): every runner image ships host_capabilities
-        if older.name != "cloud_agent_host.host_capabilities":
-            raise
-        from cloud_agent_host.runner import _shared_live_host_capabilities as capabilities
-try:
-    from cloud_agent_host.container.sandbox import build_backend_from_env
-except ModuleNotFoundError as missing:  # COMPAT(remove-after=2026-12-31): every runner image ships cloud_agent_host.container
-    if missing.name != "cloud_agent_host.container":
-        raise
-    from cloud_agent_host.sandbox import build_backend_from_env
+from cloud_agent_host.container.sandbox import build_backend_from_env
+from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
 backend = build_backend_from_env()
 backend.preflight()
 print(",".join(capabilities(backend, backend.version_stamp())))' \
@@ -787,10 +725,6 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
     case ",${capability}," in
       *,shared-sandbox-v1,*) ;;
       *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration") ;;
-    esac
-    case ",${capability}," in
-      *,native-fork-at-anchor-v1,*) ;;
-      *) verdicts+=("runner $id did not attest native-fork-at-anchor-v1 (reported '${capability:-no capability}'); historical Fork/Edit & rewind is not deployment-ready") ;;
     esac
   done
   if [[ "${#verdicts[@]}" -gt 0 ]]; then
@@ -890,17 +824,13 @@ print(",".join(capabilities(backend, backend.version_stamp())))' \
   verify_storage_probe "$ATTEST_DIR" "$runner_ids" "$deadline" "$fenced"
   cleanup_attest_dir
 
-  log "host-local shared-live ready: the runner attests shared-sandbox-v1 and native-fork-at-anchor-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
+  log "host-local shared-live ready: the runner attests shared-sandbox-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
 }
 
 # ── Isolation ─────────────────────────────────────────────────────────
 #
-# Ported at H4 from the gateway's own runner script, which was deleted with the
-# rest of its agent tooling. The gateway had two runner scripts and only this
-# one migrated; the check lived in the other. Without this port the split would
-# have left **no runner script anywhere that verifies its own isolation
-# boundary** — while the sandbox image, the compose file and the docs all still
-# say Kata. `git log` in the source repository has the original.
+# This script verifies its own isolation boundary, which the sandbox image, the
+# compose file and the docs all say is Kata.
 #
 # The default backend is a claim about what every job gets. These two checks
 # cover the ways that claim is false while everything still looks fine.
@@ -979,30 +909,6 @@ cmd_preflight() {
   kata_smoke_test
 }
 
-initialize_kata_epoch() {
-  local runner_image="$1" backend="$2" runtime_root state_dir image_id
-  [[ "$backend" == "kata" ]] || return 0
-  runtime_root="${KATA_EXTRACT_ROOT:-/}"
-  state_dir="${runtime_root%/}/var/lib/freeinference/kata-runtime"
-  # Existing hosts predate the epoch file. This check is verification-only;
-  # an installer racing it publishes its own generation under the same lock,
-  # which the initializer preserves rather than replacing with a stale verdict.
-  "$KATA_SETUP_SCRIPT" --check || die "cannot initialize Kata runtime epoch before host verification"
-  python3 "$SCRIPT_DIR/kata_runtime_epoch.py" verify-path --root "$runtime_root" \
-    || die "Kata runtime epoch path is not trusted"
-  image_id="$(docker image inspect --format '{{.Id}}' "$runner_image")"
-  [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || die "cannot resolve the trusted epoch initializer image"
-  log "initializing the host-wide Kata runtime epoch if absent"
-  # Docker creates only this dedicated directory when it is missing. The
-  # deploy user need not own /var/lib; root inside this networkless helper
-  # owns the marker. No Docker socket or runtime/config tree is mounted.
-  docker run --rm -i --pull never --runtime runc --network none \
-    --user 0:0 --cap-drop ALL --security-opt no-new-privileges --read-only \
-    -v "$state_dir:/run/agent-kata-runtime" --entrypoint python \
-    "$image_id" - initialize --mounted <"$SCRIPT_DIR/kata_runtime_epoch.py" \
-    || die "Kata epoch initialization failed; repair the runtime before deploying"
-}
-
 check_candidate() {
   # Compose resolves both the source-built name and artifact-mode digest.
   # Use a separate container with no live stack mounts or credentials. This
@@ -1037,7 +943,6 @@ check_candidate() {
     -e "AGENT_SANDBOX_MCP_URL=http://${MCP_HOSTNAME}:${MCP_TUNNEL_PORT}" \
     "$runner_image" python -c 'from cloud_agent_shared.egress import network_from_env; network_from_env()' \
     || die "the sandbox network settings were refused (see the error above); fix AGENT_EGRESS_CHAT_NETWORK_POOL, AGENT_EGRESS_DNS_SERVER or AGENT_EGRESS_PROTECTED_CIDRS before any runner is drained"
-  initialize_kata_epoch "$runner_image" "${backend:-kata}"
 }
 
 # This machine's name in the admin host switch. Resolved here because the
@@ -1064,6 +969,22 @@ resolve_host_identity() {
     log "this machine joins the host pool as '${AGENT_RUNNER_HOST}'" \
         "(set AGENT_RUNNER_HOST in .env to rename it)"
   fi
+}
+
+# A tag names whatever was last pushed to it, by anyone who can write to the
+# package, so a pulled sandbox is named by its digest: the control plane writes
+# one into .env only after the image's Sigstore attestation proved that this
+# repository's publish workflow built it from the commit being deployed
+# (cloud_agent/providers/compute/sandbox_provenance.py). A tag here was never
+# through that check (a hand-written .env, say), and this host cannot make it,
+# so it refuses rather than pulling whatever the tag names. Pulling by digest
+# makes Docker check the bytes it receives against it.
+pull_published_sandbox_image() {
+  if [[ ! "$SANDBOX_IMAGE" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    die "AGENT_SANDBOX_IMAGE_PULL=true pulls a sandbox image by digest (<repository>@sha256:<digest>), not '${SANDBOX_IMAGE}': a tag can be moved after the image it named was verified"
+  fi
+  log "pulling the published sandbox image (${SANDBOX_IMAGE})"
+  docker pull "$SANDBOX_IMAGE"
 }
 
 # Everything a rollout does while the generation it replaces is still serving.
@@ -1096,8 +1017,7 @@ cmd_prepare() {
     log "pulling sandbox image (${SANDBOX_IMAGE})"
     docker pull "$SANDBOX_IMAGE"
   elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
-    log "pulling the published sandbox image (${SANDBOX_IMAGE})"
-    docker pull "$SANDBOX_IMAGE"
+    pull_published_sandbox_image
   else
     # No build argument is passed: the image carries exactly the Dockerfile's
     # reviewed pins, which the runner and control plane attest as one protocol
@@ -1153,32 +1073,20 @@ cmd_prepare() {
 # archives every retained group from its lifespan finalizer; a Compose grace
 # period cannot safely represent that serial work.
 drain_runners_then_sandbox_manager() {
-  local runner_ids_text sandbox_manager_ids_text legacy_ids_text
+  local runner_ids_text sandbox_manager_ids_text
   local -a runner_ids=()
   local -a sandbox_manager_ids=()
-  local -a legacy_ids=()
   if ! runner_ids_text="$(compose ps -q runner)"; then
     die "could not resolve the existing runner containers; refusing to stop the stack"
   fi
   if ! sandbox_manager_ids_text="$(compose ps -q sandbox-manager)"; then
     die "could not resolve the existing sandbox-manager containers; refusing to stop the stack"
   fi
-  # The old service is absent from the new Compose file. Resolve it by exact
-  # project/service labels before starting another manager for the same groups.
-  if ! legacy_ids_text="$(docker ps -aq \
-    --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-    --filter 'label=com.docker.compose.service=workspace-broker')"; then
-    die "could not resolve the previous sandbox manager service; refusing to stop the stack"
-  fi
   if [[ -n "$runner_ids_text" ]]; then
     mapfile -t runner_ids <<< "$runner_ids_text"
   fi
   if [[ -n "$sandbox_manager_ids_text" ]]; then
     mapfile -t sandbox_manager_ids <<< "$sandbox_manager_ids_text"
-  fi
-  if [[ -n "$legacy_ids_text" ]]; then
-    mapfile -t legacy_ids <<< "$legacy_ids_text"
-    sandbox_manager_ids+=("${legacy_ids[@]}")
   fi
   if (( ${#runner_ids[@]} > 0 )); then
     # The runner treats SIGTERM as a drain: it stops claiming, waits for every
@@ -1194,9 +1102,6 @@ drain_runners_then_sandbox_manager() {
     # deadlines govern every retained group instead of Compose's fixed grace.
     log "draining the existing sandbox manager without a forced-kill deadline"
     docker stop --time=-1 "${sandbox_manager_ids[@]}"
-  fi
-  if (( ${#legacy_ids[@]} > 0 )); then
-    docker rm "${legacy_ids[@]}"
   fi
 }
 
@@ -1263,11 +1168,11 @@ cmd_activate() {
   log "done. 'deploy/host/sandbox_host.sh status' shows the live tail."
 }
 
-# Both halves, in order. What every caller before the split invoked, and what
-# `deploy/host/deploy.sh` still invokes when it is given no phase.
+# Both halves, in order: what `deploy/host/deploy.sh` invokes when it is given
+# no phase.
 cmd_up() {
   if [[ $# -gt 0 ]]; then
-    die "'up' no longer takes a replica count: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
+    die "'up' takes no arguments: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
   fi
   cmd_prepare
   cmd_activate
@@ -1303,7 +1208,7 @@ cmd_check() {
 cmd_status() {
   compose ps
   printf '\n'
-  local services=(mcp-tunnel control-plane-tunnel sandbox-manager runner)
+  local services=(mcp-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
   compose logs --tail 20 "${services[@]}"
 }
 

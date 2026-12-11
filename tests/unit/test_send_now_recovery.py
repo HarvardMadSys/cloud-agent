@@ -135,10 +135,6 @@ async def test_hung_handoff_recovery_does_not_delay_attempt_reaping(monkeypatch)
         attempt_commands=SimpleNamespace(
             reap_expired=reap_expired,
         ),
-        snapshot=SimpleNamespace(
-            reap_stalled_sandbox_snapshot_captures=AsyncMock(return_value=[]),
-            reap_stalled_snapshot_publishes=AsyncMock(return_value=[]),
-        ),
         session_fork=SimpleNamespace(reap_stalled_session_forks=AsyncMock(return_value=[])),
     )
     task = asyncio.create_task(

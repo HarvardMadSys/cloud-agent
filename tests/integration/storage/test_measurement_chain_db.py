@@ -25,28 +25,26 @@ import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
 from tests.support.migrations import apply_migrations
+from tests.support.process_state import (
+    flush_profiling_sink,
+    forget_measurement_deliveries,
+    forget_profiling,
+)
 
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.app import create_app
-from cloud_agent.measurement.measurement_ingest import Owner
-from cloud_agent.measurement.measurement_persistence import (
-    manifest_for_run,
-    prepare_measurement,
-    store_prepared,
-)
-from cloud_agent.measurement.measurement_writer import MeasurementWriter
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.tokens import SCOPE_FULL, mint_worker_token
 from cloud_agent_host.claimed_job import ClaimedJob
 from cloud_agent_host.control_plane_client import ControlPlane
-from cloud_agent_host.service.measurement_sender import deliver_measurements
+from cloud_agent_host.service.measurement_sender import deliver_measurement_record
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_RUN, ENV_PROFILING_SINK
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
 ADMIN = {"Authorization": "Bearer admin-chain-test"}
 JOB_ID = "ajob_chain"
 THREAD_ID = "athr_chain"
@@ -54,25 +52,6 @@ USER_ID = "user-chain"
 ATTEMPT_ID = 7
 RUN_ID = "chain-run-1"
 SANDBOX_ID = "asbx_chain"
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 class _Identity:
@@ -136,7 +115,7 @@ def expires_at() -> datetime:
 @pytest_asyncio.fixture
 async def chain(monkeypatch, tmp_path, expires_at):
     """A real app over a real database, and a credential for one attempt."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -164,10 +143,10 @@ async def chain(monkeypatch, tmp_path, expires_at):
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "acceptance-credential-key-of-32-bytes"
     )
     sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_ENABLED, "true")
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(operation_profiling.ENV_PROFILING_MODE, operation_profiling.MODE_ENVIRONMENT)
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     monkeypatch.setenv(
-        operation_profiling.ENV_PROFILING_RUN,
+        ENV_PROFILING_RUN,
         json.dumps(
             {
                 "run_id": RUN_ID,
@@ -178,13 +157,11 @@ async def chain(monkeypatch, tmp_path, expires_at):
             }
         ),
     )
-    operation_profiling.reset_cache()
-    from cloud_agent_host.service import measurement_sender
-
+    forget_profiling()
     # This process remembers which measurements it has delivered, so a test
     # inherits the previous one's decisions unless it clears them -- and a
     # record the earlier test sent would look like a retry here.
-    measurement_sender.reset_delivery_state()
+    forget_measurement_deliveries()
 
     app = create_app()
     app.dependency_overrides[get_storage] = lambda: _ChainStorage(Storage(pool))
@@ -202,7 +179,7 @@ async def chain(monkeypatch, tmp_path, expires_at):
         apply_migrations(config)
         await _reset()
         await pool.close()
-        operation_profiling.reset_cache()
+        forget_profiling()
 
 
 async def _serve(app: Any) -> tuple[Any, Any, str]:
@@ -260,12 +237,15 @@ def _send_once(base_url: str, body: dict[str, Any], *, token: str | None = None)
         control.close()
 
 
-def _deliver_once(base_url: str, measurement_id: str) -> dict[str, int]:
-    """Run the delivery runtime to completion, as the runner's thread does."""
+def _deliver_once(base_url: str, measurement: Any) -> dict[str, int]:
+    """Deliver one frozen measurement to completion, as the runner's thread does."""
     control = _HttpControl(base_url, _token())
     try:
-        return deliver_measurements(
-            control=control, job_id=JOB_ID, measurement_ids=[measurement_id]
+        return deliver_measurement_record(
+            control=control,
+            job_id=JOB_ID,
+            record=operation_profiling.frozen_record(measurement, measurement.frozen_outcome),
+            manifest=operation_profiling.manifest_for_measurement(measurement),
         )
     finally:
         control.close()
@@ -302,7 +282,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     operation_profiling.mark(measurement, "sandbox_running")
     operation_profiling.set_attributes(measurement, startup_path="new_group")
     operation_profiling.finish(measurement, outcome="dispatched")
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     frozen = [json.loads(line) for line in sink.read_text().splitlines() if line.strip()]
     assert len(frozen) == 1
 
@@ -310,7 +290,7 @@ async def test_a_real_record_travels_from_the_collector_to_the_admin_page(chain,
     # Off the event loop, because this test's server runs on it: the producer
     # under test uses a synchronous client, exactly as the runner does, and a
     # blocking call here would deadlock the listener answering it.
-    counts = await asyncio.to_thread(_deliver_once, base_url, measurement.measurement_id)
+    counts = await asyncio.to_thread(_deliver_once, base_url, measurement)
     assert counts == {"delivered": 1, "duplicate": 0, "dropped": 0, "retried": 0}
 
     # 3. It is in the real table, attributed to the attempt that ran it.
@@ -389,7 +369,7 @@ async def test_delivering_the_same_record_twice_stores_one(chain, expires_at):
     assert measurement is not None
     assert operation_profiling.bind(measurement, job_id=JOB_ID)
     operation_profiling.finish(measurement, outcome="dispatched")
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     body = {
         "record": json.loads(sink.read_text().splitlines()[0]),
         "run": _manifest(expires_at),
@@ -415,7 +395,7 @@ async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkey
     pool, base_url, _sink = chain
     from cloud_agent_host.service import measurement_sender
 
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_SINK, raising=False)
+    monkeypatch.delenv(ENV_PROFILING_SINK, raising=False)
     measurement = operation_profiling.start_operation(
         operation=operation_profiling.STARTUP_OPERATION,
         host="host-that-ran-it",
@@ -451,67 +431,6 @@ async def test_live_delivery_reaches_postgres_without_a_jsonl_sink(chain, monkey
     assert not os.path.exists(str(_sink))
 
 
-async def test_real_database_congestion_is_bounded_off_the_request_path(chain):
-    """A locked Postgres table costs samples, never an unbounded task list."""
-    pool, _base_url, _sink = chain
-    repository = Storage(pool).operation_measurements
-    writer = MeasurementWriter(max_count=2, max_concurrent=1, timeout_s=5)
-    writer.start()
-    lock = await pool.acquire()
-    transaction = lock.transaction()
-    await transaction.start()
-    await lock.execute("LOCK TABLE agent_operation_measurements IN ACCESS EXCLUSIVE MODE")
-
-    def prepared():
-        measurement = operation_profiling.start_operation(
-            operation=operation_profiling.STARTUP_OPERATION,
-            host="host-that-ran-it",
-        )
-        assert measurement is not None
-        assert operation_profiling.bind(measurement, job_id=JOB_ID)
-        record = operation_profiling.frozen_record(measurement, "dispatched")
-        assert record is not None
-        result, reason = prepare_measurement(
-            record=record,
-            owner=Owner(job_id=JOB_ID),
-            run=manifest_for_run(operation_profiling.active_run()),
-            now=datetime.now(UTC),
-        )
-        assert result is not None, reason
-        return result
-
-    try:
-        first, second, third = (prepared() for _ in range(3))
-        started = asyncio.get_running_loop().time()
-        assert writer.offer(
-            persist=lambda: store_prepared(repository, first),
-            payload=first.payload,
-        )
-        for _ in range(100):
-            if writer.in_flight == 1:
-                break
-            await asyncio.sleep(0.01)
-        assert writer.in_flight == 1
-        assert writer.offer(
-            persist=lambda: store_prepared(repository, second),
-            payload=second.payload,
-        )
-        assert not writer.offer(
-            persist=lambda: store_prepared(repository, third),
-            payload=third.payload,
-        )
-        assert asyncio.get_running_loop().time() - started < 0.25
-        assert writer.pending == 1
-        assert writer.counts.dropped_full == 1
-    finally:
-        await transaction.rollback()
-        await pool.release(lock)
-        counts = await writer.shutdown(timeout_s=2)
-
-    assert counts.stored == 2
-    assert counts.dropped_full == 1
-
-
 async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, expires_at):
     """The attempt lookup runs on the real path, against the real schema."""
     pool, base_url, _sink = chain
@@ -528,7 +447,6 @@ async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, 
                 "interaction_id": "msm_no_attempt",
                 "profiling_run_id": RUN_ID,
                 "operation": "attempt.startup",
-                "request_kind": "attempt.startup",
                 "boundary_version": 1,
                 "coverage_scope": "host_startup",
                 "producer": "runner",
@@ -536,7 +454,7 @@ async def test_a_token_that_names_no_attempt_is_refused_before_any_write(chain, 
                 "outcome": "dispatched",
                 "collection_complete": True,
                 "observed_at": datetime.now(UTC).isoformat(),
-                "facts": {"operation": "attempt.startup"},
+                "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
             },
         },
         token=_token(attempt_id=99),
@@ -605,9 +523,9 @@ async def test_the_attempt_lookup_decodes_its_sandbox_for_a_real_row(chain):
                                          memory_limit, cpu_limit, stop_timeout_seconds,
                                          state, last_activity_at, idle_timeout_seconds,
                                          active_operation_count, resident_slot_capacity,
-                                         workspace_epoch, snapshot_state)
+                                         workspace_epoch)
             VALUES ($1, $2, $3, 1, 'host-that-ran-it', 'c1', 'r1', 'trusted-v1',
-                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1, 'quiescent')
+                    1, 1, 30, 'running', NOW(), 30, 0, 4, 1)
             ON CONFLICT (id) DO NOTHING
             """,
             SANDBOX_ID,

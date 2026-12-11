@@ -25,7 +25,6 @@ dropped on the way: anything else is refused with what *is* offered.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -64,8 +63,10 @@ UnusableReason = Literal[
     "no_connection",
     "provided_unavailable",
     "provided_model_unavailable",
-    "allowance_none",
-    "allowance_exhausted",
+    "subscription_unavailable",
+    "subscription_model_unavailable",
+    "subscription_agent_mismatch",
+    "subscription_effort_auto",
 ]
 
 #: What the owner is told when a turn cannot run on its connection. Each names
@@ -90,7 +91,9 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     ),
     "effort_unknown": (
         "This model's provider has not declared which reasoning levels it accepts, so only "
-        "Auto can run. Refresh its reasoning levels in Settings, or leave reasoning on Auto."
+        "Auto can run. Leave reasoning on Auto. On a connection of your own, refresh its "
+        "reasoning levels in Settings; a model this deployment provides is refreshed by the "
+        "deployment administrator."
     ),
     "effort_level_unsupported": (
         "That reasoning level is not one this model's provider declares for this agent. "
@@ -116,16 +119,20 @@ UNUSABLE_MESSAGES: dict[str, str] = {
     "provided_model_unavailable": (
         "This deployment no longer provides that model for this agent. Choose another model."
     ),
-    # No longer raised: provided models have no per-account allowance. Kept
-    # for a turn or waiting message an earlier release refused with them.
-    "allowance_none": (
-        "That model is not provided to your account on this deployment. Choose another "
-        "model, or ask the deployment administrator."
+    # An agent on its owner's own vendor sign-in: whether it is offered, and
+    # which models, are the administrator's; the sign-in is the owner's.
+    "subscription_unavailable": (
+        "This deployment does not let this agent run on your own subscription. "
+        "Choose another model."
     ),
-    "allowance_exhausted": (
-        "You have used today's budget for the models this deployment provides. It "
-        "starts over at 00:00 UTC. Choose a model from a connection of your own, or "
-        "continue then."
+    "subscription_model_unavailable": (
+        "This deployment does not offer that model on your own subscription. Choose another model."
+    ),
+    "subscription_agent_mismatch": (
+        "A subscription runs only its own agent. Choose a model this agent offers."
+    ),
+    "subscription_effort_auto": (
+        "On your own subscription the agent chooses its reasoning level. Leave reasoning on Auto."
     ),
 }
 
@@ -247,14 +254,6 @@ def is_connection_id(value: object) -> bool:
     return isinstance(value, str) and CONNECTION_ID.fullmatch(value) is not None
 
 
-@dataclass(frozen=True)
-class TurnSource:
-    """Which model a turn runs, and on which of its owner's connections."""
-
-    model: str
-    connection_id: str | None = None
-
-
 #: A verification outcome for one native API: the round trip worked, the
 #: provider answered that it cannot, or it could not be determined.
 SUPPORTED = "supported"
@@ -288,11 +287,6 @@ def supported_protocols(result: dict[str, Any] | None) -> list[str]:
 def verified_protocols(connection: dict[str, Any], model: str) -> list[str]:
     """The native APIs ``model`` runs on: those its verification at this revision found."""
     return supported_protocols(current_check(connection, model))
-
-
-def usable_runtimes(result: dict[str, Any]) -> list[str]:
-    """The agents one verification result lets run its model; empty refuses the save."""
-    return sorted(runtime_plans(supported_protocols(result)))
 
 
 def model_paths(connection: dict[str, Any], model: str) -> dict[str, ProtocolPlan]:
@@ -374,7 +368,6 @@ __all__ = [
     "ModelConnectionConflict",
     "ModelConnectionInvalid",
     "ModelConnectionUnusable",
-    "TurnSource",
     "UnusableReason",
     "clean_base_url",
     "clean_models",
@@ -386,6 +379,5 @@ __all__ = [
     "require_usable",
     "supported_protocols",
     "taken_model",
-    "usable_runtimes",
     "verified_protocols",
 ]

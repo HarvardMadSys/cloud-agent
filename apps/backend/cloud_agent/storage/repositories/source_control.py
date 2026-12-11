@@ -10,7 +10,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
-from cloud_agent.storage._sql.advisory import finish_lock_cleanup, unlock_or_reset
+from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -40,11 +40,6 @@ class PostgresSourceControlRepository:
         async with self._pool.acquire() as conn:
             yield conn
 
-    @staticmethod
-    async def _unlock_or_reset(conn: asyncpg.Connection, lock_key: str) -> None:
-        """Never return a session-lock-holding connection to the pool."""
-        await unlock_or_reset(conn, lock_key)
-
     @classmethod
     async def _finish_lock_cleanup(cls, conn: asyncpg.Connection, lock_key: str) -> None:
         await finish_lock_cleanup(conn, lock_key)
@@ -63,6 +58,28 @@ class PostgresSourceControlRepository:
                 yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
             finally:
                 await self._finish_lock_cleanup(conn, lock_key)
+
+    @asynccontextmanager
+    async def _try_serialize_account(
+        self, *, provider: str, user_id: str
+    ) -> AsyncIterator[PostgresSourceControlRepository | None]:
+        lock_key = f"cloud-agent:{provider}-account:{user_id}"
+        async with self._pool.acquire() as conn:
+            known_free = False
+            try:
+                held = bool(
+                    await conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY_SQL})", lock_key)
+                )
+                known_free = not held
+                if held:
+                    yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
+                    return
+            finally:
+                if not known_free:
+                    await self._finish_lock_cleanup(conn, lock_key)
+        # Held elsewhere. The connection is back in the pool before the caller
+        # hears so, so a caller that waits for the holder waits without one.
+        yield None
 
     async def list_repo_grants(self, *, user_id: str) -> list[dict[str, Any]]:
         """Return the installations this user has connected."""
@@ -97,14 +114,30 @@ class PostgresSourceControlRepository:
         GitHub's revoke endpoint withdraws the complete user authorization, not
         merely one access token. The OAuth callback therefore takes this lock
         before exchanging its code, while disconnect holds it until the remote
-        revoke finishes. A session advisory lock is shared across every control-plane
-        process while each bound database mutation commits before its provider call.
+        revoke finishes. A token renewal takes it through
+        :meth:`try_serialize_github_account` and holds it across its refresh, so
+        disconnect never revokes with a token that refresh has just retired. A
+        session advisory lock is shared across every control-plane process while
+        each bound database mutation commits before its provider call.
 
         This orders live callers; it cannot make GitHub's external revoke
         atomic with the database across a process crash, so revocation retains
         the endpoint's documented best-effort failure semantics.
         """
         async with self._serialize_account(provider="github", user_id=user_id) as session:
+            yield session
+
+    @asynccontextmanager
+    async def try_serialize_github_account(
+        self, *, user_id: str
+    ) -> AsyncIterator[GitHubAccountSession | None]:
+        """Take the same lock as :meth:`serialize_github_account` only if it is free.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a renewal waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitHub call.
+        """
+        async with self._try_serialize_account(provider="github", user_id=user_id) as session:
             yield session
 
     @asynccontextmanager
@@ -115,9 +148,23 @@ class PostgresSourceControlRepository:
 
         The lock spans token exchange/revocation as well as the local mutation,
         so whichever operation enters first completes before the other starts.
-        Refresh rotation takes the same lock for claim, provider I/O and store.
+        Refresh rotation takes the same lock, through
+        :meth:`try_serialize_gitlab_account`, for claim, provider I/O and store.
         """
         async with self._serialize_account(provider="gitlab", user_id=user_id) as session:
+            yield session
+
+    @asynccontextmanager
+    async def try_serialize_gitlab_account(
+        self, *, user_id: str
+    ) -> AsyncIterator[GitLabAccountSession | None]:
+        """Take the same lock as :meth:`serialize_gitlab_account` only if it is free.
+
+        Yields ``None`` at once, holding no connection, while another session
+        holds it: a rotation waiting for the one in flight elsewhere must not
+        keep a pooled connection for that whole GitLab call.
+        """
+        async with self._try_serialize_account(provider="gitlab", user_id=user_id) as session:
             yield session
 
     async def connect_github_account(
@@ -351,6 +398,26 @@ class PostgresSourceControlRepository:
                 code_verifier_ciphertext,
                 expires_at,
             )
+
+    async def count_recent_oauth_states(self, *, user_id: str, provider: str, seconds: int) -> int:
+        """How many states the user was issued for ``provider`` in the last ``seconds``.
+
+        Read on the database's clock, which ``created_at`` was written with. A
+        state is kept a day past its expiry, so a window of up to a day sees
+        every one.
+        """
+        async with self._pool.acquire() as conn:
+            count = await conn.fetchval(
+                """
+                SELECT COUNT(*) FROM agent_oauth_states
+                WHERE user_id = $1 AND provider = $2
+                  AND created_at > clock_timestamp() - make_interval(secs => $3)
+                """,
+                user_id,
+                provider,
+                float(seconds),
+            )
+        return int(count or 0)
 
     async def consume_oauth_state(
         self, *, state_hash: str, user_id: str, provider: str

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, useT } from '@/components/providers';
 import {
@@ -11,6 +11,13 @@ import {
   type AgentNotificationStateApi,
 } from '@/lib/api/agents';
 import { useQuestionReads } from './AgentReadProvider';
+import {
+  type AccountLink,
+  type AccountMessage,
+  type AccountRole,
+  useAccountLink,
+  useAccountRole,
+} from './accountLeader';
 import { onAgentRecordsChanged, isAgentPushLive, PUSH_FALLBACK_POLL_MS } from './agentPush';
 import {
   NOTIFICATION_PERMISSION_EVENT,
@@ -48,7 +55,8 @@ const receiptStorageKey = (userId: string) =>
 
 /**
  * A title for a conversation the notice could not look up: its own, else its
- * repository, else — a temporary workspace has none — its first line.
+ * repository, else — a temporary workspace has none — its first line. Without
+ * any, it is empty, and the notification names it in the reader's language.
  */
 type WatchedJob = AgentJobApi | AgentNotificationJobApi;
 
@@ -56,7 +64,7 @@ function fallbackTitle(job: WatchedJob): string {
   return (
     job.title ||
     job.repo ||
-    ('task_prompt' in job ? job.task_prompt.split('\n')[0].slice(0, 80) : 'Agent task')
+    ('task_prompt' in job ? job.task_prompt.split('\n')[0].slice(0, 80) : '')
   );
 }
 
@@ -76,11 +84,29 @@ function readReceipts(userId: string): string[] {
   }
 }
 
+/**
+ * Where a watcher had read the owner's notification state to: the clock it
+ * compares completions with, and the cursor of its last complete reading.
+ */
+export interface NotificationSeed {
+  epoch: number;
+  cursor: string;
+}
+
+/** How the watcher of the tab leading an account hands over to the next one. */
+export interface NotificationHandover {
+  /** The previous leading tab's last reading, once, when this tab took over. */
+  takeOver(): NotificationSeed | undefined;
+  /** This watcher finished a reading, and every notice it found was claimed. */
+  progress(seed: NotificationSeed): void;
+}
+
 /** Watch the owner's chats even when their sidebar folders or detail pages are closed. */
 export function useAgentNotifications(
   userId: string | undefined,
   preferences: NotificationPreferences,
   notify: (notice: AgentNotice) => boolean,
+  handover?: NotificationHandover,
 ): void {
   const questionReads = useQuestionReads();
   const notifyRef = useRef(notify);
@@ -113,6 +139,15 @@ export function useAgentNotifications(
     let lastRefresh = 0;
     let changeCursor: string | undefined;
     let notificationEpoch: number | undefined;
+    /** Deliveries waiting for the receipts' lock. */
+    const delivering = new Set<Promise<void>>();
+    // A tab taking over from the account's previous leading tab compares
+    // completions with that tab's clock, and once it has read the live turns
+    // reads on from that tab's last reading: what finished while no tab was
+    // watching is then still notified, and what that tab notified has a receipt.
+    const seed = handover?.takeOver();
+    let catchUp = seed?.cursor;
+    if (seed) notificationEpoch = seed.epoch;
 
     function deliver(notice: AgentNotice): void {
       if (!current() || receipts.has(notice.key) || pendingNotices.has(notice.key)) return;
@@ -126,7 +161,6 @@ export function useAgentNotifications(
           (job.state !== 'running' ||
             job.cancel_requested ||
             unconfirmedChanges.has(job.id) ||
-            !job.thread_id ||
             latestForThread(job.thread_id)?.id !== job.id)
         )
           return;
@@ -153,7 +187,13 @@ export function useAgentNotifications(
       const sent = locks
         ? locks.request(receiptStorageKey(userId!), send)
         : Promise.resolve().then(send);
-      void sent.catch(() => {}).finally(() => pendingNotices.delete(notice.key));
+      const settled: Promise<void> = sent
+        .catch(() => {})
+        .finally(() => {
+          pendingNotices.delete(notice.key);
+          delivering.delete(settled);
+        });
+      delivering.add(settled);
     }
 
     function acceptTitle(threadId: string, title: string, revision?: number): void {
@@ -170,17 +210,15 @@ export function useAgentNotifications(
 
     function accept(job: WatchedJob): void {
       if (!current()) return;
-      if (deletedJobs.has(job.id) || (job.thread_id && deletedThreads.has(job.thread_id))) {
+      if (deletedJobs.has(job.id) || deletedThreads.has(job.thread_id)) {
         unconfirmedChanges.delete(job.id);
         return;
       }
       const pushedRevision = unconfirmedChanges.get(job.id);
-      if (pushedRevision !== undefined && (job.revision ?? -1) < pushedRevision) return;
+      if (pushedRevision !== undefined && job.revision < pushedRevision) return;
       const previous = jobs.get(job.id);
-      if (job.revision !== undefined) {
-        if (job.revision < (revisions.get(job.id) ?? -1)) return;
-        revisions.set(job.id, job.revision);
-      }
+      if (job.revision < (revisions.get(job.id) ?? -1)) return;
+      revisions.set(job.id, job.revision);
       jobs.set(job.id, {
         ...job,
         // Conversation lists omit this telemetry even after a detail read.
@@ -191,17 +229,8 @@ export function useAgentNotifications(
             : null),
       });
       unconfirmedChanges.delete(job.id);
-      if (job.thread_id && job.title)
-        acceptTitle(
-          job.thread_id,
-          job.title,
-          'thread_revision' in job ? job.thread_revision : undefined,
-        );
-      if (job.thread_id)
-        latestTurns.set(
-          job.thread_id,
-          Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no ?? 1),
-        );
+      if (job.title) acceptTitle(job.thread_id, job.title, job.thread_revision);
+      latestTurns.set(job.thread_id, Math.max(latestTurns.get(job.thread_id) ?? 0, job.turn_no));
       if (TERMINAL_STATES.has(job.state)) acceptTerminal(job, previous);
     }
 
@@ -233,7 +262,7 @@ export function useAgentNotifications(
         kind: job.state as AgentNotice['kind'],
         jobId: job.id,
         attemptId: job.current_attempt_id,
-        title: (job.thread_id && titles.get(job.thread_id)) || fallbackTitle(job),
+        title: titles.get(job.thread_id) || fallbackTitle(job),
       });
     }
 
@@ -326,7 +355,7 @@ export function useAgentNotifications(
       revisions.clear();
       for (const job of retained) {
         jobs.set(job.id, job);
-        if (job.revision !== undefined) revisions.set(job.id, job.revision);
+        revisions.set(job.id, job.revision);
         unconfirmedChanges.set(job.id, job.revision);
       }
     }
@@ -426,10 +455,9 @@ export function useAgentNotifications(
     function latestForThread(threadId: string): WatchedJob | undefined {
       let latest: WatchedJob | undefined;
       for (const job of jobs.values()) {
-        if (job.thread_id === threadId && (!latest || (job.turn_no ?? 1) > (latest.turn_no ?? 1)))
-          latest = job;
+        if (job.thread_id === threadId && (!latest || job.turn_no > latest.turn_no)) latest = job;
       }
-      return latest && (latest.turn_no ?? 1) === latestTurns.get(threadId) ? latest : undefined;
+      return latest && latest.turn_no === latestTurns.get(threadId) ? latest : undefined;
     }
 
     async function refresh(): Promise<void> {
@@ -480,6 +508,7 @@ export function useAgentNotifications(
           if (!current()) return;
           lastRefresh = Date.now();
           watchQuestions();
+          void publishProgress();
           break;
         }
       } catch {
@@ -491,6 +520,25 @@ export function useAgentNotifications(
           void refresh();
         }
       }
+    }
+
+    /** Read the state, and on taking over read on from the previous tab's cursor. */
+    async function read(): Promise<void> {
+      await refresh();
+      if (catchUp === undefined || changeCursor === undefined || refreshing || !current()) return;
+      changeCursor = catchUp;
+      catchUp = undefined;
+      await refresh();
+    }
+
+    /** Tell the account's next leading tab where this one has read to. */
+    async function publishProgress(): Promise<void> {
+      // The notices this reading found are claimed first, so a tab that takes
+      // over after it neither misses nor repeats them.
+      while (delivering.size) await Promise.all([...delivering]);
+      if (!handover || !current() || catchUp !== undefined) return;
+      if (changeCursor && notificationEpoch !== undefined)
+        handover.progress({ epoch: notificationEpoch, cursor: changeCursor });
     }
 
     const unsubscribe = onAgentRecordsChanged((change) => {
@@ -511,12 +559,12 @@ export function useAgentNotifications(
         }
       }
       watchQuestions();
-      if (change.resync) void refresh();
+      if (change.resync) void read();
     });
-    void refresh();
+    void read();
     const stateTimer = setInterval(() => {
       const interval = isAgentPushLive() ? PUSH_FALLBACK_POLL_MS : NOTIFICATION_STATE_POLL_MS;
-      if (Date.now() - lastRefresh >= interval) void refresh();
+      if (Date.now() - lastRefresh >= interval) void read();
     }, NOTIFICATION_STATE_POLL_MS);
     return () => {
       disposed = true;
@@ -526,13 +574,74 @@ export function useAgentNotifications(
       watchedQuestions.clear();
       clearInterval(stateTimer);
     };
-  }, [userId, preferences.enabled, preferences.questions, preferences.turns, questionReads]);
+  }, [
+    userId,
+    preferences.enabled,
+    preferences.questions,
+    preferences.turns,
+    questionReads,
+    handover,
+  ]);
+}
+
+/** A seed told by the tab leading an account to the account's other tabs. */
+interface SeedMessage extends AccountMessage {
+  type: 'notifications-seed';
+  seed: NotificationSeed;
+}
+
+/**
+ * Keep the leading tab's last reading while this tab follows it, and tell the
+ * followers this tab's own while it leads. A tab with notifications off keeps
+ * none, so turning them on again starts from then, as it does in one tab.
+ */
+function useNotificationHandover(
+  link: AccountLink | null,
+  role: AccountRole | null,
+  enabled: boolean,
+): NotificationHandover | undefined {
+  /** The leading tab's last reading, with the account link it came over. */
+  const theirs = useRef<{ link: AccountLink; seed: NotificationSeed } | undefined>(undefined);
+  const mine = useRef<NotificationSeed | undefined>(undefined);
+  useEffect(() => {
+    if (role !== 'leader') mine.current = undefined;
+    if (!link || !enabled) {
+      theirs.current = undefined;
+      return undefined;
+    }
+    const unlisten = link.listen((message) => {
+      if (message.type === 'notifications-seed' && role === 'follower')
+        theirs.current = { link, seed: (message as SeedMessage).seed };
+      else if (message.type === 'join' && role === 'leader' && mine.current)
+        link.post({ type: 'notifications-seed', seed: mine.current } satisfies SeedMessage);
+    });
+    if (role === 'follower') link.post({ type: 'join' });
+    return unlisten;
+  }, [link, role, enabled]);
+  return useMemo(() => {
+    if (!link || role !== 'leader') return undefined;
+    return {
+      takeOver: () => {
+        const held = theirs.current;
+        theirs.current = undefined;
+        return held?.link === link ? held.seed : undefined;
+      },
+      progress: (seed) => {
+        mine.current = seed;
+        link.post({ type: 'notifications-seed', seed } satisfies SeedMessage);
+      },
+    };
+  }, [link, role]);
 }
 
 export function AgentNotifications() {
   const { state } = useAuth();
   const [preferences] = useNotificationPreferences(state.user?.id);
   const [allowed, setAllowed] = useState(false);
+  // One tab per account watches and notifies (`accountLeader.ts`).
+  const link = useAccountLink(state.user?.id);
+  const role = useAccountRole(link);
+  const handover = useNotificationHandover(link, role, preferences.enabled && allowed);
   useEffect(() => {
     const sync = () =>
       setAllowed(typeof Notification === 'function' && Notification.permission === 'granted');
@@ -560,13 +669,16 @@ export function AgentNotifications() {
   }, [state.user?.id, preferences.enabled, allowed]);
   useAgentNotifications(
     state.user?.id,
-    { ...preferences, enabled: preferences.enabled && allowed },
+    {
+      ...preferences,
+      enabled: preferences.enabled && allowed && (role === 'leader' || role === 'solo'),
+    },
     (notice) => {
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted')
         return false;
       try {
         const notification = new Notification(t(`notifications.${notice.kind}`), {
-          body: notice.title,
+          body: notice.title || t('notifications.untitled'),
           tag: notice.key,
         });
         const recipient = state.user?.id;
@@ -588,6 +700,7 @@ export function AgentNotifications() {
         return false;
       }
     },
+    handover,
   );
   return null;
 }

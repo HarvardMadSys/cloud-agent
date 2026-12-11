@@ -30,6 +30,7 @@ def test_brief_control_outage_recovers_before_the_original_lease_expires(monkeyp
 
     class Control:
         job_id = "ajob_outage"
+        cancel_requested = False  # no event upload's answer carried a Stop
 
         def heartbeat(self, ttl):
             attempts.append(clock.now)
@@ -84,7 +85,7 @@ def test_heartbeat_recovery_restores_normal_cadence_and_logs_no_credentials(monk
     """Error diagnostics contain identity, type and status, never request secrets."""
     clock = SimpleNamespace(now=0.0)
     waits = []
-    control = Mock(job_id="ajob_redaction")
+    control = Mock(job_id="ajob_redaction", cancel_requested=False)
     request = httpx.Request("POST", "https://example.test/?token=PRIVATE_TOKEN")
     response = httpx.Response(503, request=request, text="PRIVATE_BODY")
     control.heartbeat.side_effect = [
@@ -120,7 +121,7 @@ def test_repeated_heartbeat_failures_record_the_detail_once(monkeypatch, caplog)
     """A sustained outage logs one exception detail, not one per retry."""
     clock = SimpleNamespace(now=0.0)
     waits = []
-    control = Mock(job_id="ajob_outage")
+    control = Mock(job_id="ajob_outage", cancel_requested=False)
     control.heartbeat.side_effect = [
         httpx.ReadTimeout("first"),
         httpx.ReadTimeout("second"),
@@ -151,7 +152,7 @@ def test_repeated_heartbeat_failures_record_the_detail_once(monkeypatch, caplog)
 
 def test_fenced_heartbeat_never_retries_or_claims_a_replacement(caplog):
     """A 409 terminates renewal even when fast retries are enabled."""
-    control = Mock(job_id="ajob_fenced")
+    control = Mock(job_id="ajob_fenced", cancel_requested=False)
     control.heartbeat.side_effect = claimed_job.LeaseLost("PRIVATE_RESPONSE")
     heart = attempt_lease.Heartbeater(control, ttl=120, interval=30)
     heart._stop = Mock()
@@ -173,7 +174,7 @@ def test_cancellation_keeps_the_lease_renewed_until_the_runner_stops():
     cancelled beat let a 120-second lease expire under either, and the reaper
     then marked the chat's context lost.
     """
-    control = Mock(job_id="ajob_cancelled")
+    control = Mock(job_id="ajob_cancelled", cancel_requested=False)
     control.heartbeat.return_value = {"cancel_requested": True}
     beats = []
 
@@ -210,6 +211,7 @@ def test_an_outage_longer_than_the_lease_stops_the_agent(monkeypatch, caplog):
 
     class Control:
         job_id = "ajob_partitioned"
+        cancel_requested = False  # no event upload's answer carried a Stop
 
         def heartbeat(self, ttl):
             attempts.append(clock.now)

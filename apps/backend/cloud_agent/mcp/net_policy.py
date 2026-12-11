@@ -3,8 +3,8 @@
 A user-supplied URL turns this service into a request forwarder, so every
 address it might reach is checked before anything is sent. The checks are
 deliberately in one module because the failure mode of scattering them is the
-one that matters: a redirect, an OAuth metadata document, a token endpoint and
-a legacy SSE ``message`` endpoint are four different places a URL can come from,
+one that matters: a connection's address, a redirect, an OAuth metadata
+document and a token endpoint are four different places a URL can come from,
 and a policy applied at three of them is a policy with a hole.
 
 Three rules shape the code:
@@ -19,17 +19,23 @@ redirect -- or a compromised metadata document -- from collecting it.
 
 **Private space is closed unless the operator opens it.** A deployment may
 allow private ranges, or specific hosts, by configuration, and nothing else.
-The default is public-only.
+The default is public-only. The blocks the deployment protects for its
+sandboxes (``AGENT_EGRESS_PROTECTED_CIDRS``), such as an institution's services
+on public addresses, are refused like the metadata service: nothing opens them.
 """
 
 from __future__ import annotations
 
 import ipaddress
-from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
+
+from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, protected_cidrs
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 #: The addresses each name was validated at in the current task, for the dial
 #: that follows the check. A context variable rather than a module-level map:
@@ -125,10 +131,7 @@ _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 #: the prefix but are the unspecified and loopback addresses, checked as such.
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
 
-#: Redirects are followed only to these schemes, and only this many times. A
-#: redirect chain is a way to spend our credential on somebody else's host, so
-#: the limit is a control rather than a robustness measure.
-MAX_REDIRECTS = 3
+#: The schemes a connection may dial.
 ALLOWED_SCHEMES = frozenset({"https"})
 #: Plain HTTP is refused for a remote server: the credential would travel in
 #: the clear. A deployment may allow it for servers on a private network,
@@ -169,12 +172,14 @@ class EgressPolicy:
     allow_plain_http: bool = False
     #: Extra hosts, exact matches only, that may resolve to private addresses.
     #: For a private server the operator has decided to trust. These remain
-    #: bounded by ALWAYS_BLOCKED_NETWORKS.
+    #: bounded by ALWAYS_BLOCKED_NETWORKS and ``protected``.
     allowed_hosts: frozenset[str] = frozenset()
-    max_redirects: int = MAX_REDIRECTS
-    #: Hosts a redirect may land on, on top of the request's own origin. Empty
-    #: means "the origin only".
-    allowed_redirect_hosts: frozenset[str] = frozenset()
+    #: The deployment's protected IPv4 blocks, refused as ALWAYS_BLOCKED_NETWORKS
+    #: are: neither ``allow_private`` nor ``allowed_hosts`` opens them.
+    protected: tuple[ipaddress.IPv4Network, ...] = ()
+    #: The protected blocks could not be read, so every address is refused:
+    #: a list nobody could read says nothing about which addresses are safe.
+    protection_unreadable: bool = False
 
     @property
     def schemes(self) -> frozenset[str]:
@@ -195,19 +200,6 @@ class NormalizedEndpoint:
     #: The addresses the name resolved to at validation time. Recorded so a
     #: caller can pin the connection to them and defeat a rebinding answer.
     addresses: tuple[str, ...] = field(default_factory=tuple)
-
-    def same_origin(self, other: str) -> bool:
-        """Whether ``other`` has this endpoint's scheme, host and port."""
-        try:
-            parts = urlsplit(other)
-        except ValueError:
-            return False
-        port = parts.port or _default_port(parts.scheme)
-        return (
-            parts.scheme == self.scheme
-            and (parts.hostname or "").lower() == self.host.lower()
-            and port == self.port
-        )
 
 
 def _default_port(scheme: str) -> int:
@@ -285,12 +277,18 @@ def _delivered_to(
 
 
 def _blocked_reason(
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_private: bool,
+    protected: tuple[ipaddress.IPv4Network, ...] = (),
 ) -> str | None:
     """Why one address is refused, or ``None`` when it may be dialled."""
     for network in ALWAYS_BLOCKED_NETWORKS:
         if address.version == network.version and address in network:
             return f"{address} is in a range this platform never dials ({network})"
+    for block in protected:
+        if address.version == block.version and address in block:
+            return f"{address} is in a range this deployment protects ({block})"
     if allow_private:
         return None
     for network in PRIVATE_NETWORKS:
@@ -324,6 +322,11 @@ def check_addresses(
     resolved = tuple(addresses)
     if not resolved:
         raise EndpointRejected(f"{host} did not resolve to any address", kind="unreachable")
+    if policy.protection_unreadable:
+        raise EndpointRejected(
+            f"this deployment's protected address ranges ({PROTECTED_CIDRS_ENV}) cannot be "
+            "read, so it dials nothing until its operator corrects them"
+        )
     for raw in resolved:
         try:
             address = ipaddress.ip_address(raw)
@@ -335,7 +338,9 @@ def check_addresses(
         # is checked alongside the IPv6 one.
         allow_private = policy.allow_private or host.lower() in policy.allowed_hosts
         for candidate in _delivered_to(address):
-            reason = _blocked_reason(candidate, allow_private=allow_private)
+            reason = _blocked_reason(
+                candidate, allow_private=allow_private, protected=policy.protected
+            )
             if reason is not None:
                 raise EndpointRejected(reason)
     _pin(host, resolved)
@@ -447,35 +452,6 @@ def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
     return endpoint
 
 
-def validate_redirect(
-    from_endpoint: NormalizedEndpoint,
-    location: str,
-    policy: EgressPolicy,
-    *,
-    hops: int,
-    credential_origin: str,
-) -> NormalizedEndpoint:
-    """Validate one redirect hop, and say whether the credential may follow.
-
-    A redirect that leaves the credential's origin is refused outright rather
-    than followed without the header: following it would make this service an
-    open request forwarder for anyone who can add a connection, and the honest
-    answer to "your server redirected me somewhere else" is a diagnosis.
-    """
-    if hops >= policy.max_redirects:
-        raise EndpointRejected(f"more than {policy.max_redirects} redirects")
-    target = validate_endpoint(location, policy)
-    permitted = {credential_origin} | set(policy.allowed_redirect_hosts)
-    if target.origin not in permitted:
-        raise EndpointRejected(
-            f"the server redirected to {target.origin}, which is not the origin this "
-            "connection's credential belongs to"
-        )
-    if target.origin != from_endpoint.origin and target.origin != credential_origin:
-        raise EndpointRejected(f"the server redirected to {target.origin}")
-    return target
-
-
 def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> dict[str, str]:
     """Strip headers a connection may not set, and bound what is left.
 
@@ -533,47 +509,47 @@ def resource_covers(resource: str | None, target: str) -> bool:
     return actual.path.startswith(declared.path.rstrip("/") + "/") or actual.path == declared.path
 
 
+def protected_policy(
+    *, allow_private: bool = False, allow_plain_http: bool = False
+) -> EgressPolicy:
+    """A policy that also refuses the deployment's protected blocks.
+
+    They are read with the hosts' own parser (``protected_cidrs``), so a
+    check here refuses what a sandbox could not reach. A value that does not
+    parse refuses every address rather than some.
+    """
+    try:
+        protected = protected_cidrs()
+    except SandboxNetworkError:
+        return EgressPolicy(
+            allow_private=allow_private,
+            allow_plain_http=allow_plain_http,
+            protection_unreadable=True,
+        )
+    return EgressPolicy(
+        allow_private=allow_private, allow_plain_http=allow_plain_http, protected=protected
+    )
+
+
 def policy_from_environment() -> EgressPolicy:
-    """Build the deployment's egress policy from its two switches.
+    """Build the deployment's MCP egress policy from its two switches and protected blocks.
 
     Read here rather than at each call site because there are now two of them --
     the connection API that tests a server and the relay host that dials one --
-    and a policy applied at one of two doors is not a policy. Both default off:
-    a private address may be this service itself, and plain HTTP would put the
-    credential on the wire in the clear.
+    and a policy applied at one of two doors is not a policy. Both switches
+    default off: a private address may be this service itself, and plain HTTP
+    would put the credential on the wire in the clear. Every request built from
+    this policy is checked against it: the server's own traffic, and the OAuth
+    metadata, registration and token endpoints it names.
     """
     from cloud_agent.settings import setting_env
 
-    return EgressPolicy(
+    return protected_policy(
         allow_private=(setting_env("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "") or "").lower()
         in ("1", "true", "yes"),
         allow_plain_http=(setting_env("AGENT_MCP_ALLOW_PLAIN_HTTP", "") or "").lower()
         in ("1", "true", "yes"),
     )
-
-
-def parse_header_pairs(raw: Any) -> dict[str, str]:
-    """Accept the several shapes a user's header list arrives in.
-
-    Imported configuration uses a JSON object; a hand-written form sometimes
-    sends ``[{"name": ..., "value": ...}]``. Both are accepted so that an
-    import failure never looks like an unsupported server.
-    """
-    if raw is None:
-        return {}
-    if isinstance(raw, Mapping):
-        return {str(key): str(value) for key, value in raw.items()}
-    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
-        pairs: dict[str, str] = {}
-        for item in raw:
-            if not isinstance(item, Mapping):
-                raise EndpointRejected("each header must be an object with a name and a value")
-            name = item.get("name")
-            if not name:
-                raise EndpointRejected("each header must have a name")
-            pairs[str(name)] = str(item.get("value", ""))
-        return pairs
-    raise EndpointRejected("headers must be an object or a list of name/value pairs")
 
 
 __all__ = [
@@ -582,7 +558,6 @@ __all__ = [
     "ALWAYS_BLOCKED_NETWORKS",
     "FORBIDDEN_HEADER_NAMES",
     "FORBIDDEN_HEADER_PREFIXES",
-    "MAX_REDIRECTS",
     "PRIVATE_NETWORKS",
     "EgressPolicy",
     "EndpointRejected",
@@ -593,11 +568,10 @@ __all__ = [
     "dial_host",
     "dial_spellings",
     "normalize_url",
-    "parse_header_pairs",
     "pinned_addresses",
     "policy_from_environment",
+    "protected_policy",
     "resource_covers",
     "sanitize_headers",
     "validate_endpoint",
-    "validate_redirect",
 ]

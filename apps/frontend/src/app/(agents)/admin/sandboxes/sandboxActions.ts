@@ -11,7 +11,7 @@ const TERMINAL_FRESHNESS_MS = 90_000;
 export const REVIEW_FRESHNESS_MS = 90_000;
 const HOST_FRESHNESS_MS = 90_000;
 /** A host silent this long is gone: the control plane's `SILENT_HOST_HANDOVER_SECONDS`. */
-export const HOST_GONE_MS = 30 * 60_000;
+const HOST_GONE_MS = 30 * 60_000;
 
 const CHECKPOINT_ONLY = 'Only its checkpoint in S3 holds this sandbox';
 
@@ -31,7 +31,7 @@ function heartbeatAge(sandbox: AdminSandbox, serverNow: number): number {
  * deletes the sandbox without that host: no longer registered, removed from the
  * pool (`disabled`), or silent for 30 minutes.
  */
-export function hostGone(sandbox: AdminSandbox, serverNow: number): boolean {
+function hostGone(sandbox: AdminSandbox, serverNow: number): boolean {
   return (
     sandbox.host_status === null ||
     sandbox.host_status === 'disabled' ||
@@ -137,17 +137,13 @@ export function sandboxActionState(
     ? 'Load the current sandbox details before changing it.'
     : nowMs - observedAtMs > REVIEW_FRESHNESS_MS
       ? 'Refresh details before changing this sandbox.'
-      : sandbox.generation == null
-        ? 'The current container identity is unavailable.'
-        : null;
+      : null;
   const idleBlocked = sandbox
     ? sandbox.active_attempt_count > 0
       ? 'Wait for all active turns to finish.'
-      : (sandbox.active_operation_count ?? 0) > 0
+      : sandbox.active_operation_count > 0
         ? 'Wait for active workspace operations to finish.'
-        : ['pending', 'snapshotting', 'importing'].includes(sandbox.snapshot_state ?? '')
-          ? 'Wait for the workspace snapshot to finish.'
-          : null
+        : null
     : null;
   const hostHeartbeat = Date.parse(sandbox?.host_last_heartbeat_at ?? '');
   const staleInventoryEntry =
@@ -239,7 +235,7 @@ export function applySandboxAction(
   staleInventoryEntry = false,
 ): Promise<AdminSandboxDetail> {
   const reviewed = {
-    generation: sandbox.generation!,
+    generation: sandbox.generation,
     container_id: sandbox.container_id,
     last_activity_at: sandbox.last_activity_at,
   };

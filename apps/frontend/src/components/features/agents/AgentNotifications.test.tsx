@@ -681,13 +681,13 @@ describe('owner-wide agent notifications', () => {
     );
   });
 
-  it('seeds history quietly and alerts once when an observed turn finishes, after publishing', async () => {
+  it('seeds history quietly and alerts once when an observed turn finishes', async () => {
     list.mockResolvedValue(
       page([job(), job({ id: 'old', thread_id: 'old-thread', state: 'succeeded' })]),
     );
     await mount();
     expect(notify).not.toHaveBeenCalled();
-    await changed(job({ state: 'publishing', revision: 2 }));
+    await changed(job({ state: 'running', revision: 2 }));
     expect(notify).not.toHaveBeenCalled();
     await changed(job({ state: 'succeeded', revision: 3 }));
     expect(notify).toHaveBeenCalledExactlyOnceWith(
@@ -1090,4 +1090,26 @@ it('opens the notified job on click without requesting permission automatically'
   constructed[0].onclick?.();
   expect(push).toHaveBeenCalledTimes(1);
   focus.mockRestore();
+});
+
+it('names a chat with no title or repository in the reader’s language', async () => {
+  const notification = vi.fn(
+    class {
+      close = vi.fn();
+    },
+  );
+  Object.assign(notification, { permission: 'granted' });
+  vi.stubGlobal('Notification', notification);
+  // A temporary workspace has no repository; this one has no title yet either.
+  const untitled = page([job({ repo: null })]);
+  untitled.jobs[0].title = '';
+  list.mockResolvedValue(untitled);
+  questions.mockResolvedValue(snapshot());
+  await act(async () => {
+    render(<AgentNotifications />);
+  });
+  expect(notification).toHaveBeenCalledWith(
+    'notifications.question',
+    expect.objectContaining({ body: 'notifications.untitled' }),
+  );
 });

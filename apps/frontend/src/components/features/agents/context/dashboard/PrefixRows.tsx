@@ -3,8 +3,8 @@
 // The Context Browser's system prompt and tool schemas rows: what the request
 // sent ahead of the conversation, as the member's request meter measured it
 // (`composition.prefix`). Sizes only, estimated from characters; the platform
-// stores neither text. Without a measurement (a turn from before the meter, or
-// a CLI on its vendor's own host) each row says it was not recorded.
+// stores neither text. Without a measurement (as for a CLI on its vendor's own
+// host) each row says it was not recorded.
 
 import { useState } from 'react';
 import { useLocale } from '@/components/providers';

@@ -16,7 +16,7 @@ class SettingsRepository(Protocol):
         ...
 
     async def seed_settings(self, values: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
-        """Initialize or import new fields once, preserving every saved value."""
+        """Create the settings once; a racing listener's values never replace saved ones."""
         ...
 
     async def update_settings(

@@ -2,7 +2,8 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { EnvironmentSteps } from './EnvironmentStatus';
+import { loadDictionary, translate } from '@/lib/i18n/translate';
+import { EnvironmentSteps, variableCount } from './EnvironmentStatus';
 vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
 afterEach(cleanup);
 
@@ -42,4 +43,14 @@ it('shows a phase and state it does not know as sent, even one named like a buil
   // handed React that object to draw.
   render(<EnvironmentSteps steps={[{ phase: '__proto__', state: '__proto__', output: '' }]} />);
   expect(screen.getAllByText('__proto__')).toHaveLength(2);
+});
+
+it('counts one variable in the singular, in English and Chinese', async () => {
+  await loadDictionary('zh-CN');
+  const english = (count: number) =>
+    variableCount((key, vars) => translate('en', key, vars), count);
+  expect(english(1)).toBe('1 variable');
+  expect(english(0)).toBe('0 variables');
+  expect(english(3)).toBe('3 variables');
+  expect(variableCount((key, vars) => translate('zh-CN', key, vars), 1)).toBe('1 个变量');
 });

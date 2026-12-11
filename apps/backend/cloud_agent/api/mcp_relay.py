@@ -2,29 +2,25 @@
 
 MCP belongs here. This service owns the registry, each upstream's credential,
 the job that requested a server and the attempt fence that says whether that
-job is still running — every input a tool-call decision needs. The gateway had
-the token and none of the state, which is why the ownership amendment moved
-this whole surface across.
+job is still running — every input a tool-call decision needs.
 
-**Two credentials, deliberately not interchangeable.** A sandbox carries an
-``agr`` grant for model calls, which the gateway mints and verifies, and an
-MCP credential for tools, which this service mints and verifies. A leaked
-grant buys no tools; a leaked MCP credential buys no inference, no event log,
-no patch and no terminal state.
+**Credentials deliberately not interchangeable.** A chat's resident process
+holds an MCP credential for tools, which this service mints and verifies, and
+any relay credential it has for model calls or GitHub is a separate one. The
+MCP credential parses only as itself: a leaked one buys no inference, no event
+log, no patch and no terminal state.
 
 **The MCP credential names a residency, not a turn.** A chat's process
 outlives the turn it was started for and serves the next ones, which are other
 jobs, so a per-attempt token would force a restart at every message. Its
 ``amr.`` credential names the chat's residency, and the fence resolves it on
 every call to the turn that residency is running; with none running it buys
-nothing. From there it is fenced exactly like a turn's own token.
+nothing. From there the attempt it resolved to must still be current, running
+and leased, as for any write of that turn.
 
-**The scope check is positive.** It covers an attempt's ``ajt`` token, which
-the claim still mints. ``parse_worker_token`` reads a token minted before
-scopes existed as ``full`` — the conservative reading for signing, and exactly
-the wrong one here: a check written as "not full" would admit every such
-token to the tool surface. So this requires ``scope == SCOPE_MCP`` and refuses
-everything else, ``full`` included. A runner has no business making tool calls.
+**Nothing else opens the relay.** An ``ajt`` worker token is the runner's
+control credential, and it is refused here whatever its scope: a runner has no
+business making tool calls.
 
 **The upstream credential never travels.** A server's URL and headers stay in
 this process; the sandbox addresses the relay, and the relay addresses the
@@ -65,7 +61,7 @@ from cloud_agent.api._mcp_relay_callers import (
     residency_fence,
     resolve_live_binding,
 )
-from cloud_agent.api.deps import get_http_client, get_storage
+from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol, sandbox_tools
@@ -221,7 +217,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 async def _host_session(authorized: Authorized, authorization: str | None) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
-    The member identity is the job and attempt the token names, and the owner
+    The member identity is the job and attempt the fence resolved, and the owner
     lease generation is part of the session key: a takeover produces a new key
     and leaves the superseded session to be reaped, rather than handing the new
     owner the old one's upstream state.
@@ -838,7 +834,7 @@ async def _host_call(
             identity=identity,
             store=store,
             stateless=stateless,
-            client=get_http_client(request) if request is not None else None,
+            client=app_http_client(request) if request is not None else None,
         )
     catalogue = await host_catalogue(protocol.presenting(identity, name), store)
     entry = catalogue.get(name)
@@ -867,7 +863,7 @@ async def _host_call(
     if held is not None:
         return held
 
-    # The member identity is the job and attempt the token names, and the owner
+    # The member identity is the job and attempt the fence resolved, and the owner
     # lease generation is part of the session key: a takeover produces a new key
     # and leaves the superseded session to be reaped, rather than handing the
     # new owner the old one's upstream state.

@@ -20,7 +20,7 @@ import pytest_asyncio
 import tests.integration.servers.test_pending_message_queue as queue
 from fastapi import HTTPException
 from tests.integration.servers.test_pending_message_queue import (
-    _claim_body as _queue_claim_body,
+    _claim_body,
     api as api,
     pool as pool,
 )
@@ -29,7 +29,6 @@ from tests.support.model_connections import (
     TEST_API_KEY,
     use_test_cipher,
     verified_connection,
-    with_connection_capability,
 )
 
 from cloud_agent.accounts import config
@@ -54,11 +53,6 @@ OWNER = "01J0000000000000000000WNER"
 MODEL = "provider-model"
 
 
-def _claim_body(worker_id: str) -> dict[str, Any]:
-    """The queue fixture's claim, from a host that runs members on owner connections."""
-    return with_connection_capability(_queue_claim_body(worker_id))
-
-
 class _Manager:
     """A sandbox manager that records what termination asks of it."""
 
@@ -75,7 +69,7 @@ class _Manager:
     async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
         self.calls.append(("residency_lost", thread_id))
 
-    async def suspend_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def suspend_terminals(self, workspace: str, *, job_id: str):
         if self.fail_suspend:
             raise ConnectionError("host away")
         self.calls.append(("suspend", workspace, job_id))
@@ -96,7 +90,7 @@ class _Manager:
             self.terminals.remove(terminal_id)
         return {"ok": True}
 
-    async def resume_terminals(self, workspace: str, *, lease_generation: int, job_id: str):
+    async def resume_terminals(self, workspace: str, *, job_id: str):
         self.calls.append(("resume", workspace, job_id))
         return {"ok": True}
 
@@ -109,7 +103,6 @@ async def _local_owner(api, monkeypatch):
     use_test_cipher(monkeypatch)
     # The fixture's owner override reads this name on every request.
     monkeypatch.setattr(queue, "_OWNER", OWNER)
-    monkeypatch.setattr(queue, "_claim_body", _claim_body)
     await make_account(api.store, "owner@example.org", admission="approved", account_id=OWNER)
     owners = LocalOwnerDirectory(api.store.local_accounts)
     api.app.dependency_overrides[get_owner_directory] = lambda: owners
@@ -240,7 +233,7 @@ async def test_a_resident_member_is_not_extended_once_access_ends(api):
     beat = await api.store.residency.heartbeat_residencies(
         residencies=[key], ttl_seconds=1800, host=queue._HOST
     )
-    assert beat == {}
+    assert beat == set()
 
 
 async def test_a_queued_turn_is_refused_at_claim_and_cancelled_by_the_pass(api):
@@ -412,7 +405,7 @@ async def test_revocation_closes_a_member_running_on_the_owner_connection(api):
         await api.store.residency.heartbeat_residencies(
             residencies=[key], ttl_seconds=1800, host=queue._HOST
         )
-        == {}
+        == set()
     )
 
     generation = revoked.account.version

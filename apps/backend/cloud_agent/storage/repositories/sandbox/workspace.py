@@ -24,7 +24,6 @@ from cloud_agent.storage._sql.sandbox import (
 from cloud_agent.storage._sql.sandbox_transitions import RECORD_TERMINAL_OBSERVATION_GROUP_SQL
 from cloud_agent.storage._sql.terminal_replay import (
     page as terminal_replay_page,
-    pending_ids as terminal_replay_ids,
 )
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 
@@ -85,11 +84,6 @@ class WorkspaceMixin(SandboxRepositoryBase):
                 lease_generation,
             )
         return result == "UPDATE 1"
-
-    async def list_terminal_resumes_pending(self, *, limit: int = 100) -> list[str]:
-        """List settled workspaces whose sandbox manager resume still needs confirmation."""
-        async with self._pool.acquire() as conn:
-            return await terminal_replay_ids(conn, limit=limit)
 
     async def terminal_resume_page(
         self, *, after: tuple[datetime, str] | None = None, limit: int = 100

@@ -75,13 +75,15 @@ export function BrowserAccounts() {
                 </p>
                 <p className="text-xs text-muted">
                   {account.user_name ? `${account.label} · ` : ''}
-                  {account.active
-                    ? t('accounts.active')
-                    : account.signed_in
-                      ? account.agent_access
+                  {/* Signed out first: the account in use stays the active one when its
+                      session ends elsewhere, and its row then offers Sign in. */}
+                  {!account.signed_in
+                    ? t('accounts.signedOut')
+                    : account.active
+                      ? t('accounts.active')
+                      : account.agent_access
                         ? t('accounts.ready')
-                        : t('accounts.noAccess')
-                      : t('accounts.signedOut')}
+                        : t('accounts.noAccess')}
                 </p>
               </div>
               <div className="flex gap-2">

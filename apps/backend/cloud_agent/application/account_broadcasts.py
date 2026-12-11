@@ -8,7 +8,7 @@ message in flight unrecorded: the pass that takes over resends only that
 one. Each claim has a token, held before every message: a sender that
 stalled until another took its claim over stops at its next message rather
 than finishing its batch beside the new holder. It closes the broadcast once none is pending, and runs in the process
-that owns background work, in local mode, every :data:`BROADCAST_INTERVAL_S`;
+that owns background work, every :data:`BROADCAST_INTERVAL_S`;
 see :mod:`cloud_agent.storage.repositories.account_broadcasts`.
 
 A message the selected transport refuses by shape (a Tencent SES template

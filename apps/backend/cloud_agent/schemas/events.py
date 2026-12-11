@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, bound_event_payload
+from cloud_agent_shared.event_payloads import MAX_EVENT_BATCH_EVENTS, encode_event_payload
 
 # Normalized event kinds (issue #1041) plus the control events the platform
 # appends. The pattern is the security-relevant part: an event type is
@@ -56,7 +56,7 @@ class AgentJobEventsResponse(BaseModel):
 
 
 class WorkerEventRequest(BaseModel):
-    """One normalized event reported by a worker."""
+    """One normalized event reported by a worker: its type and bounded payload."""
 
     event_type: str = Field(
         ...,
@@ -64,29 +64,15 @@ class WorkerEventRequest(BaseModel):
         description="thinking|message|tool_use|...|lifecycle",
     )
     payload: dict[str, Any] | None = None
-    event_seq: int | None = Field(
-        None,
-        ge=1,
-        description=(
-            "The worker's own monotonically increasing number for this upload "
-            "within its attempt. A replayed number is answered with the "
-            "already-stored event's id instead of a duplicate row, which is "
-            "what makes retrying a dropped response safe. Omitted by workers "
-            "that predate it; those keep today's at-least-once behaviour."
-        ),
-    )
 
     @field_validator("payload")
     @classmethod
     def bound_payload(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
-        """Keep stored events bounded even when an older worker uploads them."""
-        return bound_event_payload(value) if value is not None else None
+        """Keep stored events bounded, whatever the worker sent, and encode each once.
 
-
-class WorkerEventResponse(BaseModel):
-    """Accepted event id (the SSE cursor value)."""
-
-    event_id: int
+        The payload keeps the JSON its bound measured, which the store writes.
+        """
+        return encode_event_payload(value) if value is not None else None
 
 
 class WorkerBatchEvent(WorkerEventRequest):
@@ -122,6 +108,13 @@ class WorkerEventBatchRequest(BaseModel):
 
 
 class WorkerEventBatchResponse(BaseModel):
-    """The id of each event in the batch, in the order it was sent."""
+    """The id of each event in the batch, in the order it was sent, and whether to stop."""
 
     event_ids: list[int]
+    cancel_requested: bool = Field(
+        description=(
+            "Whether the job's owner has asked it to stop, as the append's own "
+            "transaction read it. The runner acts on it as on a heartbeat's answer, "
+            "so a Stop reaches a turn with its next upload instead of its next renewal."
+        )
+    )

@@ -29,12 +29,16 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
 async def _get(repo: str, suffix: str, credentials: Any) -> dict[str, Any]:
     from cloud_agent.settings import setting_env
     from cloud_agent.source_control.github_app import GITHUB_API
+    from cloud_agent.source_control.source_control import github_api_url_is_usable
 
     api_base = (
         getattr(getattr(credentials, "config", None), "api_base", None)
         or setting_env("AGENT_GITHUB_API", GITHUB_API)
         or GITHUB_API
     )
+    if not github_api_url_is_usable(api_base):
+        # Checked before a repository token is read for it; the App refuses this URL too.
+        raise HTTPException(503, "Repository metadata is unavailable; check the GitHub API URL")
     api_base = api_base.rstrip("/")
     headers = {"Accept": "application/vnd.github+json"}
     token = await read_repository_token(repo, credentials)

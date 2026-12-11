@@ -1,4 +1,5 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
+import type { ModelSignInOffer } from '../modelConnections';
 import { config } from '@/config/env';
 import type { GoalLimitsApi } from './goals';
 import type { SourceControlLoadStatus } from './integrations';
@@ -19,10 +20,9 @@ export interface ModelConnectionOptionApi {
   model_runtimes: Record<string, string[]>;
   /**
    * For each model in `model_runtimes`, per agent: the reasoning levels a task
-   * may pick besides Auto, and whether the provider declared them. Absent on a
-   * control plane that predates it, which offers Auto alone.
+   * may pick besides Auto, and whether the provider declared them.
    */
-  model_efforts?: Record<string, Record<string, ModelEffortOfferApi>>;
+  model_efforts: Record<string, Record<string, ModelEffortOfferApi>>;
 }
 
 /**
@@ -32,6 +32,16 @@ export interface ModelConnectionOptionApi {
  * them, and every owner is offered the same.
  */
 export type ProvidedModelSourceApi = ModelConnectionOptionApi;
+
+/**
+ * An agent this deployment lets the owner run on their own vendor subscription
+ * (`sub_<runtime>`), signed in inside each chat's sandbox: the same shape, plus
+ * the agent's name. `name` is the account the owner signs in with (Claude,
+ * ChatGPT). Every model runs that one agent, at Auto only.
+ */
+export interface SubscriptionModelSourceApi extends ModelConnectionOptionApi {
+  agent: string;
+}
 
 /**
  * What the model's provider declared for the API one agent's turn calls.
@@ -51,47 +61,73 @@ export interface ModelEffortOfferApi {
 }
 
 export interface AgentConfigApi {
-  environment_limits?: Record<string, unknown>;
-  skill_limits?: import('@/lib/skillLimits').SkillLimits;
-  goal_limits?: GoalLimitsApi;
-
-  /** Upload bounds. Absent on a control plane that predates attachments. */
-  attachment_limits?: import('@/lib/attachmentLimits').AttachmentLimits;
+  environment_limits: Record<string, unknown>;
+  skill_limits: import('@/lib/skillLimits').SkillLimits;
+  goal_limits: GoalLimitsApi;
+  /** Upload bounds, which the control plane enforces again. */
+  attachment_limits: import('@/lib/attachmentLimits').AttachmentLimits;
   repos: string[];
   runtimes: string[];
   /** Runtimes that can be given MCP servers; others refuse such a job. */
-  mcp_runtimes?: string[];
+  mcp_runtimes: string[];
   /** Runtimes that install task-selected plugins when a sandbox is initialized. */
-  plugin_runtimes?: string[];
+  plugin_runtimes: string[];
   /**
    * Effort levels each runtime can express, in its own vocabulary. A runtime
    * absent here cannot express one at all.
    */
-  runtime_reasoning_efforts?: Record<string, string[]>;
+  runtime_reasoning_efforts: Record<string, string[]>;
   /**
    * What a new task should start on: the model of this owner's newest turn,
    * while its connection still lists it. Null leaves the model control empty
    * until the owner chooses, rather than picking the first model in the list.
    */
-  default_model?: string | null;
+  default_model: string | null;
   /** The source `default_model` ran on: the owner's connection or a provided one. */
-  default_model_connection_id?: string | null;
-  /** This owner's enabled model connections. Absent before the feature. */
-  model_connections?: ModelConnectionOptionApi[];
+  default_model_connection_id: string | null;
+  /** This owner's enabled model connections. */
+  model_connections: ModelConnectionOptionApi[];
   /**
-   * Connections this deployment provides, each with this owner's daily budget
-   * on its models and what they spent of it today. A model chosen from one is
-   * submitted with the source's id as `model_connection_id`. Absent on a
-   * control plane that predates them.
+   * Connections this deployment provides to every admitted owner. A model
+   * chosen from one is submitted with the source's id as `model_connection_id`.
    */
-  provided_sources?: ProvidedModelSourceApi[];
+  provided_sources: ProvidedModelSourceApi[];
+  /**
+   * Agents the owner may run on their own vendor subscription. A model chosen
+   * from one is submitted with the source's id as `model_connection_id`.
+   */
+  subscription_sources: SubscriptionModelSourceApi[];
+  /**
+   * The agents among `runtimes` that run only on their owner's own vendor
+   * subscription (Grok Build): no connection can run them.
+   */
+  sign_in_only_runtimes: string[];
+  /**
+   * The agents among `subscription_sources` whose owner sign-in this
+   * deployment keeps across the owner's chats: signed in once, in any chat,
+   * the others start signed in.
+   */
+  kept_sign_in_runtimes: string[];
   /** Whether this deployment lets owners add and run on their own connections. */
-  model_connections_enabled?: boolean;
+  model_connections_enabled: boolean;
+  /**
+   * The model provider this owner can create or link an account at for a key
+   * of their own, saved as a new connection; null when none is offered.
+   */
+  model_sign_in: ModelSignInOffer | null;
+  /**
+   * Whether one of the owner's enabled connections is to the sign-in provider
+   * while the deployment's secret is set, so the provider may keep models for
+   * this service that it could add (`listKeptModels`). Asked only then.
+   */
+  kept_models: boolean;
   /**
    * Neither an enabled connection of the owner's nor a provided one can run
    * anything yet; setup is gated separately.
    */
-  model_connection_required?: boolean;
+  model_connection_required: boolean;
+  /** How many of the owner's disabled connections have a model they could run once enabled. */
+  disabled_model_connections: number;
   /**
    * Whether this user has done what the deployment asks before choosing a
    * repository: connected GitHub where users can, or been given a repository by
@@ -103,9 +139,8 @@ export interface AgentConfigApi {
   /**
    * Whether this deployment's GitHub App is working right now. `unavailable`
    * means configured but not loaded, and the service is retrying on its own.
-   * Absent on a control plane that predates it, which then reads as before.
    */
-  github_load_status?: SourceControlLoadStatus;
+  github_load_status: SourceControlLoadStatus;
 }
 
 /**

@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentProjectApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
 
 const mocks = vi.hoisted(() => ({
   listAgentJobs: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock('@/lib/api/agents/readReceipts', () => ({
 import { AgentsSidebar, SIDEBAR_WIDTH_STORAGE_KEY } from './AgentsSidebar';
 
 function apiJob(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
+  return jobRow({
     id: 'job-1',
     thread_id: 'thread-1',
     turn_no: 1,
@@ -61,7 +62,7 @@ function apiJob(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
     state: 'succeeded',
     created_at: '2026-07-29T10:00:00Z',
     ...overrides,
-  } as AgentJobApi;
+  });
 }
 
 function apiProject(overrides: Partial<AgentProjectApi> = {}): AgentProjectApi {

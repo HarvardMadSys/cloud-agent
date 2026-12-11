@@ -23,9 +23,11 @@ import type {
   EnvironmentTeam,
   VariableEdit,
 } from '@/lib/api/environments';
-import type { TranslationKey } from '@/lib/i18n/translate';
-import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
+import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { pollWhileVisible } from '@/lib/visiblePolling';
+import { ACTIVE_STATES, EnvironmentSteps, StateBadge, variableCount } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
+import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -47,26 +49,11 @@ const SCRIPTS = [
   ['verify_script', 'environment.verifyScript', 'environment.verifyHelp'],
 ] as const;
 
-const message = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
-
-function ArrowIcon({ up }: { up: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="h-4 w-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d={up ? 'm6 12 4-4 4 4' : 'm6 8 4 4 4-4'}
-      />
-    </svg>
-  );
-}
+/** A run read each second, one read at a time, while it works or still holds its host. */
+const runToWatch = (run: EnvironmentRun | null) =>
+  run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
+    ? run.id
+    : null;
 
 /** Whose a new environment or copy is: yours, or a team's you own or administer. */
 export function OwnerSelect({
@@ -137,7 +124,8 @@ export function EnvironmentDialog({
   );
   const [tab, setTab] = useState<Tab>('variables');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  // Said as it is shown: the effects that set it need no `t`.
+  const [error, setError] = useState<Message | null>(null);
   const [saved, setSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [confirmingClose, setConfirmingClose] = useState(false);
@@ -196,33 +184,24 @@ export function EnvironmentDialog({
         if (active) setHistory(result.versions);
       })
       .catch((cause) => {
-        if (active) setError(message(cause));
+        if (active) setError(failure(cause, 'common.failed'));
       });
     return () => {
       active = false;
     };
   }, [tab, history, value.id, global]);
+  const watchedRun = runToWatch(run);
   useEffect(() => {
-    if (
-      !run ||
-      (!ACTIVE_STATES.includes(run.state) && (run.cleanup_complete !== false || !run.host))
-    )
-      return;
-    let active = true;
-    const timer = setInterval(() => {
-      void getEnvironmentRun(run.id)
-        .then((next) => {
-          if (active) setRun(next);
-        })
-        .catch((cause) => {
-          if (active) setError(message(cause));
-        });
+    if (!watchedRun) return;
+    return pollWhileVisible(async (signal) => {
+      const next = await getEnvironmentRun(watchedRun, signal).catch((cause) => {
+        if (!signal.aborted) setError(failure(cause, 'common.failed'));
+        return null;
+      });
+      if (next && !signal.aborted) setRun(next);
+      return 1000;
     }, 1000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [run]);
+  }, [watchedRun]);
 
   function change(next: EnvironmentConfig) {
     setValue(next);
@@ -241,6 +220,11 @@ export function EnvironmentDialog({
     if (!global) {
       if (!value.name.trim()) throw new Error(t('environment.nameRequired'));
       if (!value.repo) throw new Error(t('environment.repositoryRequired'));
+      const problem = actionProblem(value.actions);
+      if (problem) {
+        setTab('actions');
+        throw new Error(t(problem.key, problem.vars));
+      }
     }
     const result = global
       ? await saveGlobalVariables(value.revision, variables)
@@ -253,12 +237,12 @@ export function EnvironmentDialog({
   const ensureSaved = async () => (dirty || !value.id ? save() : value);
   async function perform(action: () => Promise<unknown>) {
     setBusy(true);
-    setError('');
+    setError(null);
     setSaved(false);
     try {
       await action();
     } catch (cause) {
-      setError(message(cause));
+      setError(failure(cause, 'common.failed'));
     } finally {
       setBusy(false);
     }
@@ -276,12 +260,6 @@ export function EnvironmentDialog({
     (dirty ||
       (runVersion !== null &&
         (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
-
-  function moveAction(index: number, by: number) {
-    const actions = [...value.actions];
-    [actions[index], actions[index + by]] = [actions[index + by], actions[index]];
-    change({ ...value, actions });
-  }
 
   const tabPanels: Record<Tab, () => ReactNode> = {
     variables: () => (
@@ -408,7 +386,7 @@ export function EnvironmentDialog({
                       })
                     }
                   >
-                    {t('environment.confirmImport', { count: preview.length })}
+                    {variableCount(t, preview.length, 'import')}
                   </button>
                 ) : null}
               </div>
@@ -484,116 +462,10 @@ export function EnvironmentDialog({
       </div>
     ),
     actions: () => (
-      <div className="space-y-3">
-        <p className="text-sm text-muted">{t('environment.actionsHelp')}</p>
-        {value.actions.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
-            {t('environment.noActions')}
-          </p>
-        ) : (
-          <ol className="space-y-2">
-            {value.actions.map((action, index) => (
-              <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label={t('environment.actionName')}
-                    className="ui-input min-w-0 flex-1"
-                    placeholder={t('environment.actionName')}
-                    value={action.name}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, name: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveUp')}
-                    disabled={index === 0}
-                    onClick={() => moveAction(index, -1)}
-                  >
-                    <ArrowIcon up />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveDown')}
-                    disabled={index === value.actions.length - 1}
-                    onClick={() => moveAction(index, 1)}
-                  >
-                    <ArrowIcon up={false} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                    aria-label={t('environment.removeAction')}
-                    onClick={() =>
-                      change({
-                        ...value,
-                        actions: value.actions.filter((a) => a.id !== action.id),
-                      })
-                    }
-                  >
-                    <RemoveIcon />
-                  </button>
-                </div>
-                <textarea
-                  aria-label={t('environment.command')}
-                  className="ui-input min-h-16 w-full font-mono text-xs"
-                  placeholder="npm test"
-                  value={action.command}
-                  spellCheck={false}
-                  onChange={(e) =>
-                    change({
-                      ...value,
-                      actions: value.actions.map((a, i) =>
-                        i === index ? { ...a, command: e.target.value } : a,
-                      ),
-                    })
-                  }
-                />
-                <label className="flex items-center gap-2 text-xs text-muted">
-                  {t('environment.directory')}
-                  <input
-                    aria-label={t('environment.directory')}
-                    className="ui-input min-w-0 flex-1 font-mono text-xs"
-                    value={action.cwd}
-                    spellCheck={false}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, cwd: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </li>
-            ))}
-          </ol>
-        )}
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          onClick={() =>
-            change({
-              ...value,
-              actions: [
-                ...value.actions,
-                { id: crypto.randomUUID(), name: '', command: '', cwd: '.' },
-              ],
-            })
-          }
-        >
-          <span aria-hidden="true">+</span>
-          {t('environment.addAction')}
-        </button>
-      </div>
+      <EnvironmentActions
+        actions={value.actions}
+        onChange={(actions) => change({ ...value, actions })}
+      />
     ),
     test: () => (
       <div className="space-y-4">
@@ -657,7 +529,7 @@ export function EnvironmentDialog({
                     </span>
                   ) : null}
                   <span className="text-xs text-muted">
-                    {t('environment.variableCount', { count: version.variables.length })}
+                    {variableCount(t, version.variables.length)}
                   </span>
                   {version.created_at ? (
                     <time dateTime={version.created_at} className="ml-auto text-xs text-muted">
@@ -919,12 +791,13 @@ export function EnvironmentDialog({
                 role={error ? 'alert' : 'status'}
                 className={`mr-auto min-w-0 whitespace-pre-wrap text-sm ${error ? 'text-status-error' : 'text-muted'}`}
               >
-                {error ||
-                  (dirty
+                {error
+                  ? say(t, error)
+                  : dirty
                     ? t('environment.unsaved')
                     : saved
                       ? t(global ? 'environment.savedGlobal' : 'environment.savedForNew')
-                      : '')}
+                      : ''}
               </p>
               {global ? null : (
                 <button

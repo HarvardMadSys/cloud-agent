@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from cloud_agent.domain.sandbox_group import GroupState, sql_list
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
@@ -58,16 +58,22 @@ THREAD_CONFIG_COLUMNS = (
 
 # Probe the unfinished-turn index before the latest-turn index: a cancelled
 # queued follow-up must not hide work that is still running earlier in the chat.
+#
+# By the conversation alone. Every turn carries its conversation's owner
+# (``fk_agent_jobs_thread_owner``), so the owner adds no condition, but
+# Postgres does not know that: given the owner too, it combined each probe
+# with the owner's own index and so read the ids of all the owner's turns for
+# every conversation it reported (50,000 for a heavy owner), whatever the plan.
 CONVERSATION_STATE_SQL = """
 COALESCE(
     (SELECT active.state FROM agent_jobs active
-     WHERE active.thread_id = j.thread_id AND active.user_id = j.user_id
+     WHERE active.thread_id = j.thread_id
        AND active.state IN ('queued', 'running')
      ORDER BY CASE WHEN active.state = 'running' THEN 0 ELSE 1 END, active.turn_no DESC
      LIMIT 1),
     (SELECT CASE WHEN latest.state = 'failed' THEN 'failed' ELSE 'idle' END
      FROM agent_jobs latest
-     WHERE latest.thread_id = j.thread_id AND latest.user_id = j.user_id
+     WHERE latest.thread_id = j.thread_id
      ORDER BY latest.turn_no DESC LIMIT 1)
 )"""
 
@@ -262,41 +268,30 @@ async def fail_discontinuous_follow_ups(
 
     A chat whose sandbox is lost -- its own context, or the group it shares,
     as when the group's restores run out -- is never claimed again, whatever
-    the turn before it did. A successful parent also requires a shared
-    membership: the whole pending tail fails if it has none. Terminal
-    writers scope this cleanup to the parent they just changed; the
-    periodic sweep handles the rest, such as the turns a Fork sibling had
-    queued when a writer for another chat lost their group. Scheduling
-    itself only checks eligibility and never needs to promote a queued turn.
+    the turn before it did. Terminal writers scope this cleanup to the parent
+    they just changed; the periodic sweep handles the rest, such as the turns
+    a Fork sibling had queued when a writer for another chat lost their
+    group. Scheduling itself only checks eligibility and never needs to
+    promote a queued turn.
     """
     invalid = await conn.fetch(
         f"""
             WITH invalid_threads AS (
-                SELECT DISTINCT child.thread_id,
-                       COALESCE(
-                           m.context_status = 'lost' OR m.native_state = 'lost'
-                           OR g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)},
-                           FALSE
-                       ) AS sandbox_lost
+                SELECT DISTINCT child.thread_id
                 FROM agent_jobs child
                 JOIN agent_jobs parent ON parent.id = child.parent_job_id
-                LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
-                LEFT JOIN agent_sandboxes g ON g.id = m.sandbox_id
+                JOIN agent_thread_sandbox_memberships m ON m.thread_id = child.thread_id
+                JOIN agent_sandboxes g ON g.id = m.sandbox_id
                 WHERE child.state = 'queued'
                   AND ($1::text IS NULL OR parent.id = $1)
                   AND (
                         m.context_status = 'lost' OR m.native_state = 'lost'
-                        OR g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)}
-                        OR (parent.state = 'succeeded' AND m.thread_id IS NULL)
+                        OR g.state = {GroupState.LOST.sql}
                   )
             )
             UPDATE agent_jobs pending
             SET state = 'failed',
-                detail = CASE
-                    WHEN invalid.sandbox_lost
-                        THEN 'not run because the chat''s sandbox was lost'
-                    ELSE 'not run because its parent predates retained-session continuity'
-                END,
+                detail = 'not run because the chat''s sandbox was lost',
                 updated_at = NOW()
             FROM invalid_threads invalid
             WHERE pending.thread_id = invalid.thread_id

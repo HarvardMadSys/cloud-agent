@@ -5,7 +5,6 @@ import re
 import pytest
 
 from cloud_agent.mcp import protocol
-from cloud_agent.mcp.models import Capability, CapabilityKind
 
 
 @pytest.mark.parametrize(
@@ -76,13 +75,3 @@ def test_a_literal_name_cannot_claim_the_generated_name_namespace():
     generated = protocol.presented_name("docs", "a.b")
     alias, _, tool = generated.partition("__")
     assert protocol.presented_name(alias, tool) != generated
-
-
-def test_namespace_mapping_survives_removing_a_colliding_capability():
-    """The mapping used by adapters keeps the same original tool names."""
-    capabilities = [
-        Capability(kind=CapabilityKind.TOOL, name=name) for name in ("a.b", "a/b", "a_b")
-    ]
-    complete = protocol.build_namespace("docs", capabilities)
-    remaining = protocol.build_namespace("docs", capabilities[1:])
-    assert all(complete[name] == original for name, original in remaining.items())

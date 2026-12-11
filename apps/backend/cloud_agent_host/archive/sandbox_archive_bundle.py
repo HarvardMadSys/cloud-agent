@@ -11,7 +11,7 @@ Docker's stream, without coupling this primitive to Docker or the manager.
 
 Fetching and writing are separate steps. :func:`spool_sandbox_archive` fetches
 the inputs once, and its spool can then be written at more than one gzip
-level, so a caller can find the level an earlier bundle was written at
+level, so a caller whose bundle outgrew a limit at one level can try another
 without asking Docker for the same bytes again.
 :func:`build_sandbox_archive_bundle` does both for one level.
 """
@@ -37,11 +37,12 @@ ArchivePhase = Literal["initial", "final"]
 
 DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 8 * 1024 * 1024 * 1024
 DEFAULT_MAX_ARCHIVE_TOTAL_BYTES = 16 * 1024 * 1024 * 1024
-# The gzip level a new bundle is written at. On a tar of source, .git and
-# .venv, level 9 compressed 7.2 MB/s and level 6 32.5 MB/s, for an output
-# about 1% larger (#760). Every level is the same ``tar.gz`` format, but the
-# bytes differ: a bundle rebuilt to match an earlier digest must be written
-# at the level that earlier bundle used.
+# The gzip level :func:`build_sandbox_archive_bundle` writes when its caller
+# names none; the lifecycle service names its own for each phase. On a tar of
+# source, .git and .venv, level 9 compressed 7.2 MB/s and level 6 32.5 MB/s,
+# for an output about 1% larger (#760). Every level is the same ``tar.gz``
+# format, but the bytes differ: a bundle rebuilt to match an earlier digest
+# must be written at the level that earlier bundle used.
 DEFAULT_ARCHIVE_COMPRESSION_LEVEL = 6
 _FORMAT_NAME = "cloud-agent-stopped-sandbox"
 _FORMAT_VERSION = 1

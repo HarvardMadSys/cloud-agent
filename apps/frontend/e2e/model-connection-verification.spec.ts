@@ -1,9 +1,12 @@
 import { expect, test } from './network-change';
 
 import {
+  agentConfig,
   chatOnly,
+  connectionList,
   connectionView,
   messagesOnly,
+  offers,
   refusedStatus,
   verificationRefusal,
 } from './modelConnectionFixtures';
@@ -99,14 +102,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       });
       await page.route('**/api/v1/agent/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
-          return route.fulfill({
-            json: {
-              enabled: true,
-              configured: true,
-              max_models: 8,
-              connections: saved ? [saved] : [],
-            },
-          });
+          return route.fulfill({ json: connectionList(saved ? [saved] : [], { max_models: 8 }) });
         }
         const input = route.request().postDataJSON();
         created.push(input);
@@ -239,7 +235,7 @@ for (const locale of ['en', 'zh-CN'] as const) {
       const jobs: Record<string, unknown>[] = [];
       await page.route('**/api/v1/agent/config*', (route) =>
         route.fulfill({
-          json: {
+          json: agentConfig({
             repos: ['fixture/repository'],
             runtimes: ['claude-code', 'codex'],
             default_model: null,
@@ -251,13 +247,13 @@ for (const locale of ['en', 'zh-CN'] as const) {
                 id: connectionId,
                 name,
                 models: ['chat-model', 'claude-model'],
-                model_runtimes: {
+                ...offers({
                   'chat-model': ['claude-code', 'codex', 'kilo', 'opencode', 'pi'],
                   'claude-model': ['claude-code'],
-                },
+                }),
               },
             ],
-          },
+          }),
         }),
       );
       await page.route('**/api/v1/agent/jobs', async (route) => {
@@ -320,7 +316,6 @@ test.describe('verification without a protocol menu', () => {
           definitions: [],
           values: {},
           secret_configured: {},
-          bootstrap: [],
           setup: { required: false, groups: [], bootstrap_missing: [] },
         },
       }),
@@ -347,9 +342,7 @@ test.describe('verification without a protocol menu', () => {
       let saved: ReturnType<typeof connectionView> | null = null;
       await page.route('**/api/v1/agent/model-connections', async (route) => {
         if (route.request().method() === 'GET') {
-          return route.fulfill({
-            json: { enabled: true, configured: true, connections: saved ? [saved] : [] },
-          });
+          return route.fulfill({ json: connectionList(saved ? [saved] : []) });
         }
         posted.push(route.request().postDataJSON());
         // The server verifies before it answers; the form waits for it.

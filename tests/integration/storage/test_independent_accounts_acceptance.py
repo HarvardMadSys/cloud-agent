@@ -8,16 +8,15 @@ consulting the old service. These tests do not claim provider or sandbox E2E.
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
-from urllib.parse import parse_qs, urlsplit
 
 import asyncpg
 import httpx
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from tests.support.db import reset_agent_tables
+from tests.support.db import db_config, reset_agent_tables
+from tests.support.independent_accounts import ADMIN as _ADMIN, mail_token as _mail_token
 from tests.support.migrations import apply_migrations
 
 from cloud_agent.app import create_app
@@ -28,24 +27,11 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _EMAIL = "independent-owner@example.edu"
 _PASSWORD = "PrivateExample73!"
-_ADMIN = "test-only-independent-account-admin"
 
 
 @pytest_asyncio.fixture
 async def acceptance(monkeypatch):
-    database = os.environ.get("TEST_DB_NAME", "hybridinference_test_db")
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    if worker != "master":
-        database += f"_{worker}"
-    if "_test_" not in database:
-        pytest.fail("Account acceptance requires an explicitly named test database.")
-    config = {
-        "host": os.getenv("TEST_DB_HOST", "127.0.0.1"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": database,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
+    config = db_config()
     apply_migrations(config)
     pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     async with pool.acquire() as connection:
@@ -55,7 +41,7 @@ async def acceptance(monkeypatch):
         "AGENT_WEB_BASE_URL": "https://agents.example",
         "AGENT_LOCAL_SIGNUP_ENABLED": "true",
         "ADMIN_TOKEN": _ADMIN,
-        # Local mode stores owners' model connection keys under it.
+        # Owners' model connection keys are stored under it.
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": "independent-test-connection-key",
     }.items():
         monkeypatch.setenv(key, value)
@@ -84,17 +70,12 @@ async def acceptance(monkeypatch):
         await pool.close()
 
 
-def _mail_token(mail):
-    parsed = urlsplit(mail.link)
-    assert parsed.scheme == "https" and parsed.netloc == "agents.example"
-    assert not parsed.query
-    return parse_qs(parsed.fragment)["token"][0]
-
-
 async def _verified_login(state):
     client = state.client
-    credentials = {"email": _EMAIL, "password": _PASSWORD}
-    response = await client.post("/v1/auth/signup", json={**credentials, "accepted_tos": True})
+    credentials = {"identifier": _EMAIL, "password": _PASSWORD}
+    response = await client.post(
+        "/v1/auth/signup", json={"email": _EMAIL, "password": _PASSWORD, "accepted_tos": True}
+    )
     assert response.status_code == 200, response.text
     assert len(state.mails) == 1
     token = _mail_token(state.mails[-1])
@@ -167,7 +148,9 @@ async def test_signup_waitlist_review_revocation_and_restore_are_independent(acc
     suspended = await _admin_action(state, user["id"], "suspend", revoked["waitlist"]["version"])
     assert (await client.get("/v1/session/me")).status_code == 401
     await _admin_action(state, user["id"], "restore", suspended["waitlist"]["version"])
-    signed_in = await client.post("/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
+    signed_in = await client.post(
+        "/v1/auth/login", json={"identifier": _EMAIL, "password": _PASSWORD}
+    )
     assert signed_in.status_code == 200, signed_in.text
     assert signed_in.json()["agent_access"]["allowed"] is False
     assert signed_in.json()["waitlist"]["status"] == "revoked"
@@ -180,7 +163,7 @@ async def test_password_reset_ends_every_browser_session_and_cannot_be_replayed(
     await _verified_login(state)
     first_cookies = dict(client.cookies)
     client.cookies.clear()
-    second = await client.post("/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
+    second = await client.post("/v1/auth/login", json={"identifier": _EMAIL, "password": _PASSWORD})
     assert second.status_code == 200
     second_cookies = dict(client.cookies)
     assert first_cookies != second_cookies
@@ -201,10 +184,10 @@ async def test_password_reset_ends_every_browser_session_and_cannot_be_replayed(
         "/v1/auth/reset-password", json={"token": token, "password": "ThirdExample45!"}
     )
     assert replay.status_code == 400
-    failed = await client.post("/v1/auth/login", json={"email": _EMAIL, "password": _PASSWORD})
+    failed = await client.post("/v1/auth/login", json={"identifier": _EMAIL, "password": _PASSWORD})
     assert failed.status_code == 401
     signed_in = await client.post(
-        "/v1/auth/login", json={"email": _EMAIL, "password": new_password}
+        "/v1/auth/login", json={"identifier": _EMAIL, "password": new_password}
     )
     assert signed_in.status_code == 200, signed_in.text
     assert (await client.post("/v1/session/logout")).status_code == 200

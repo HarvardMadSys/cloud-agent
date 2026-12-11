@@ -1,15 +1,15 @@
-"""Production and test modules have separate shrink-only file-size budgets.
+"""Production and test modules have separate file-size budgets.
 
-The file-size half of the complexity ratchet (#771). A module listed below was
-over the limit when the limit arrived. Its entry is the most it may hold, so
-new code goes somewhere else, and shrinking it is how the list empties: lower
-the entry when a module shrinks, and remove it once the module is back under
-the limit, where the limit itself then holds it.
+The file-size half of the complexity ratchet (#771). No production module may
+exceed LIMIT lines: the last ones over it were split, and none is excepted.
 
 Tests have a deliberately wider 2,000-line limit: route and state-machine
 cases need readable arrange/assert blocks, but no test module needs unbounded
-growth. Their exact baseline is checked as well as enforced, so a split must
-lower or remove its entry instead of leaving spare room behind.
+growth. A test module listed below was over that limit when it arrived. Its
+entry is the most it may hold, so new code goes somewhere else, and shrinking
+it is how the list empties. The baseline is checked as well as enforced, so a
+shrink or split must lower or remove its entry instead of leaving spare room
+behind.
 """
 
 from __future__ import annotations
@@ -20,32 +20,26 @@ REPO = Path(__file__).resolve().parents[2]
 LIMIT = 1500
 TEST_LIMIT = 2000
 
-#: Line counts of the modules over the limit when it arrived. Empty since
-#: the last ones were split: no production module may exceed LIMIT again.
-BASELINE: dict[str, int] = {}
-
 #: Exact line counts of test modules over their calibrated limit after #894's
-#: first behavior-focused splits. Unlike the older production baseline, these
-#: entries become stale on any shrink so they can only move downward.
+#: first behavior-focused splits. These entries become stale on any shrink, so
+#: they can only move downward.
 TEST_BASELINE = {
-    "tests/integration/servers/test_pending_message_queue.py": 2122,
-    "tests/integration/storage/test_agent_job_store.py": 5275,
-    "tests/integration/storage/test_compute_resources.py": 3862,
-    "tests/integration/storage/test_goal_store.py": 2133,
-    "tests/integration/storage/test_host_pool_store.py": 3212,
-    "tests/integration/storage/test_mcp_connection_store.py": 2994,
-    "tests/servers/test_admin_compute.py": 2089,
-    "tests/servers/test_agent_jobs_api.py": 5992,
-    "tests/unit/test_agent_runner.py": 2318,
-    "tests/unit/test_agent_sandbox_manager.py": 3437,
-    "tests/unit/test_chat_sandbox.py": 3137,
-    "tests/unit/test_compute_providers.py": 2002,
-    "tests/unit/test_deploy_config.py": 2057,
-    "tests/unit/test_host_pool_api.py": 3352,
-    "tests/unit/test_mcp_connections_api.py": 2880,
-    "tests/unit/test_retained_deploy.py": 2220,
-    "tests/unit/test_runner_host_service.py": 2822,
-    "tests/unit/test_shared_session_supervisor.py": 5146,
+    "tests/integration/servers/test_pending_message_queue.py": 2078,
+    "tests/integration/storage/test_agent_job_store.py": 4995,
+    "tests/integration/storage/test_compute_resources.py": 3830,
+    "tests/integration/storage/test_goal_store.py": 2114,
+    "tests/integration/storage/test_host_pool_store.py": 3063,
+    "tests/integration/storage/test_mcp_connection_store.py": 2711,
+    "tests/servers/test_admin_compute.py": 2013,
+    "tests/servers/test_agent_jobs_api.py": 5760,
+    "tests/unit/test_agent_runner.py": 2227,
+    "tests/unit/test_agent_sandbox_manager.py": 3128,
+    "tests/unit/test_chat_sandbox.py": 2829,
+    "tests/unit/test_host_pool_api.py": 3197,
+    "tests/unit/test_mcp_connections_api.py": 2797,
+    "tests/unit/test_retained_deploy.py": 2054,
+    "tests/unit/test_runner_host_service.py": 2587,
+    "tests/unit/test_shared_session_supervisor.py": 4604,
 }
 
 
@@ -66,20 +60,10 @@ def _test_modules() -> dict[str, int]:
 
 
 def test_no_module_grows_past_its_budget() -> None:
-    over = {
-        name: (lines, BASELINE.get(name, LIMIT))
-        for name, lines in _modules().items()
-        if lines > BASELINE.get(name, LIMIT)
-    }
+    over = {name: (lines, LIMIT) for name, lines in _modules().items() if lines > LIMIT}
     assert not over, (
         f"over budget (lines, budget); move the new code to a module of its own: {over}"
     )
-
-
-def test_the_baseline_lists_only_modules_still_over_the_limit() -> None:
-    modules = _modules()
-    stale = {name: modules.get(name) for name in BASELINE if modules.get(name, 0) <= LIMIT}
-    assert not stale, f"back under the limit or gone; remove them from BASELINE: {stale}"
 
 
 def test_no_test_module_grows_past_its_budget() -> None:

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildActivityOverview, hasActivityOverview } from './activityOverview';
+import {
+  buildActivityOverview,
+  hasActivityOverview,
+  startsSubagent,
+  subagentLaunches,
+  subagentStatus,
+} from './activityOverview';
 import { EMPTY_TOOL_OUTPUT } from '../adapt/events';
 import type { AgentEvent } from '../types';
 
@@ -100,7 +106,7 @@ describe('task overview', () => {
     ).toMatchObject([{ id: '9', subject: 'Run checks', status: undefined }]);
   });
 
-  it('prefers the recorded structured result over a legacy text acknowledgement', () => {
+  it('prefers the recorded structured result over the text acknowledgement', () => {
     expect(
       buildActivityOverview([
         tool(
@@ -657,5 +663,104 @@ describe('overview visibility', () => {
 
     expect(overview.subagents).toHaveLength(1);
     expect(hasActivityOverview(overview)).toBe(true);
+  });
+});
+
+describe('startsSubagent', () => {
+  it('is true only for the runtime calls that start a subagent', () => {
+    for (const name of ['Agent', 'Task', 'spawn_agent', 'collab.spawn_agent']) {
+      expect(startsSubagent(tool(name, { description: 'Review', prompt: 'Review' }))).toBe(true);
+    }
+    for (const name of ['wait', 'send_input', 'list_agents', 'close_agent', 'Read', 'Bash']) {
+      expect(startsSubagent(tool(name, { ids: ['thread_1'] }))).toBe(false);
+    }
+  });
+
+  it('is false for an MCP tool named like a delegation tool', () => {
+    expect(startsSubagent(tool('mcp__tracker__task', { description: 'File it' }))).toBe(false);
+    expect(startsSubagent(tool('task', { description: 'File it' }, { mcpServer: 'tracker' }))).toBe(
+      false,
+    );
+  });
+});
+
+describe('subagentLaunches', () => {
+  /** What each launch owns, by index: the calls its subagent made after it. */
+  function owned(events: AgentEvent[]): Record<number, number[]> {
+    return Object.fromEntries([...subagentLaunches(events)].map(([at, { calls }]) => [at, calls]));
+  }
+
+  it('assigns a Claude subagent the calls that name the call that started it', () => {
+    const child = (parent: string, sourceEventId: number) =>
+      tool('Read', { file_path: `${parent}.ts` }, { parentToolUseId: parent, sourceEventId });
+    const events = [
+      tool('Agent', { description: 'Review the backend', prompt: 'Review.' }, { id: 'be' }),
+      tool('Agent', { description: 'Review the frontend', prompt: 'Review.' }, { id: 'fe' }),
+      // Both work at once, so their calls interleave in the record.
+      child('be', 3),
+      child('fe', 4),
+      child('be', 5),
+      tool('Bash', { command: 'npm test' }, { sourceEventId: 6 }),
+      child('fe', 7),
+    ];
+
+    expect(owned(events)).toEqual({ 0: [2, 4], 1: [3, 6] });
+    expect(subagentLaunches(events).get(0)?.agent?.activity.description).toBe('Review the backend');
+  });
+
+  it('assigns a Codex subagent the calls of the thread its start reported', () => {
+    const events = [
+      tool(
+        'spawn_agent',
+        { task_name: 'Review the API', prompt: 'Review.' },
+        {
+          id: 'call_1',
+          ...result({ agent_id: 'thread_1' }),
+        },
+      ),
+      tool('exec_command', { cmd: 'rg api' }, { parentToolUseId: 'thread_1' }),
+      tool('wait', { ids: ['thread_1'] }, result({ status: { thread_1: { completed: 'Done.' } } })),
+    ];
+
+    const launches = subagentLaunches(events);
+    expect(owned(events)).toEqual({ 0: [1] });
+    expect(subagentStatus(launches.get(0)!.agent!)).toBe('completed');
+  });
+
+  it('leaves a call where it was recorded unless its owner started earlier in its attempt', () => {
+    const launch = tool('Task', { description: 'Review', prompt: 'Review.' }, { id: 'task_1' });
+    const events = [
+      tool('Read', { file_path: 'early.ts' }, { parentToolUseId: 'task_1' }),
+      launch,
+      tool('Read', { file_path: 'other.ts' }, { parentToolUseId: 'task_1', attemptNo: 2 }),
+      tool('Read', { file_path: 'stranger.ts' }, { parentToolUseId: 'unknown' }),
+      tool('Read', { file_path: 'own.ts' }, { parentToolUseId: 'task_1' }),
+    ];
+
+    expect(owned(events)).toEqual({ 1: [4] });
+  });
+
+  it("starts nothing from a subagent's own start, an MCP tool or a call that waits", () => {
+    const events = [
+      tool('Agent', { description: 'Lead', prompt: 'Lead.' }, { id: 'lead' }),
+      tool(
+        'Agent',
+        { description: 'Helper', prompt: 'Help.' },
+        { id: 'helper', parentToolUseId: 'lead' },
+      ),
+      tool('Read', { file_path: 'a.ts' }, { parentToolUseId: 'helper' }),
+      tool('mcp__tracker__task', { description: 'File it' }, { id: 'mcp' }),
+      tool('Read', { file_path: 'b.ts' }, { parentToolUseId: 'mcp' }),
+      tool('wait', { ids: ['lead'] }, { id: 'wait' }),
+    ];
+
+    // The helper's start is the lead's call; the helper's own calls stay put.
+    expect(owned(events)).toEqual({ 0: [1] });
+  });
+
+  it('reads nothing when no call starts a subagent', () => {
+    expect(
+      subagentLaunches([tool('Read', { file_path: 'a.ts' }, { parentToolUseId: 'x' })]),
+    ).toEqual(new Map());
   });
 });

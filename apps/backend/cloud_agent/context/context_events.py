@@ -1,6 +1,6 @@
 """A conversation's context events: what entered, left or changed its context.
 
-Five kinds, each only where a record says so (design record, section 7.2):
+Five kinds, each only where a record says so:
 
 - **injection**: what the platform wrapped a turn's prompt in at claim
   (attachments, durable memory, skills, SSH servers, goal; plugins by name),

@@ -5,9 +5,9 @@
 ``docker exec`` inside one exact container: bounded captures, attached
 processes and member-to-member pipes, each environment value passed by name
 rather than in argv. It also owns what a member's processes leave behind: the
-PID/start-time receipts, the reaper that installs into older containers, the
-census and reap around each activation, the writer freeze around a capture,
-and the owner inference script each member's bash reads.
+PID/start-time receipts, the check for the image's reaper, the census and reap
+around each activation, the writer freeze around a capture, and the owner
+inference script each member's bash reads.
 """
 
 from __future__ import annotations
@@ -15,14 +15,19 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import secrets
 import subprocess
 import tempfile
 import threading
 import time
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.bounded_output import OutputPump, TextTail, protocol_lines, text_chunks
+from cloud_agent_host.bounded_output import (
+    OutputPump,
+    TextTail,
+    capture_bounded,
+    protocol_lines,
+    text_chunks,
+)
 from cloud_agent_host.container import chat_sandbox_writers as writers
 from cloud_agent_host.container.chat_sandbox_exec import spawn_target
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -42,7 +47,6 @@ from cloud_agent_host.container.sandbox import (
 )
 from cloud_agent_host.container.stream_input import interactive_input
 from cloud_agent_host.member_setup import member_preparation
-from cloud_agent_host.member_setup.install_locks import install_lock
 from cloud_agent_shared.environment import (
     DOCKER_CLIENT_ENV as _DOCKER_CLIENT_ENV,
     DOCKER_CLIENT_PREFIXES as _DOCKER_CLIENT_ENV_PREFIXES,
@@ -59,7 +63,10 @@ if TYPE_CHECKING:
 
 
 MEMBER_REAPER_TARGET = "/usr/local/bin/member-process-reaper"
-MEMBER_REAPER_SOURCE = "/usr/local/libexec/member-process-reaper"
+#: What one bounded exec holds of each output stream unless its caller asks
+#: for more stdout. Replies read this way are receipts, censuses and small
+#: JSON documents of a few kilobytes; stderr is only ever an error's excerpt.
+EXEC_CAPTURE_LIMIT_BYTES = 1024 * 1024
 _UNPRIVILEGED_EXEC = ("/usr/bin/setpriv", "--no-new-privs", "--")
 # A sandbox environment reaches ``docker exec`` by name (``--env KEY``), its
 # value through the Docker CLI's own environment, so a member's inference or
@@ -301,86 +308,34 @@ class MemberExecMixin(GuestRootExec):
         return path
 
     def ensure_member_process_reaper(self, spec: ChatSandboxSpec) -> None:
-        """Install the immutable helper into retained pre-upgrade containers.
+        """Check that the image's immutable, root-owned helper is in place.
 
-        Found or installed once per proven container (``ExactContainer.note_helper``),
-        then not probed again on each turn's census and reap.
+        Found once per proven container (``ExactContainer.note_helper``), then
+        not probed again on each turn's census and reap. A container without
+        it is refused rather than repaired: the sandbox image ships it.
         """
         proven = self.exact.proven_container(spec)
         if self.exact.holds_helper(proven, MEMBER_REAPER_TARGET):
             return
-        with install_lock(spec.container_name):
-            probe = self.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    'test "$(stat -c %u:%g:%a "$1" 2>/dev/null)" = 0:0:555',
-                    "sh",
-                    MEMBER_REAPER_TARGET,
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=0,
-                user_gid=0,
+        probe = self.exec_capture(
+            spec,
+            [
+                "/bin/sh",
+                "-c",
+                'test "$(stat -c %u:%g:%a "$1" 2>/dev/null)" = 0:0:555',
+                "sh",
+                MEMBER_REAPER_TARGET,
+            ],
+            workdir="/",
+            timeout_s=20,
+            user_uid=0,
+            user_gid=0,
+        )
+        if probe.returncode != 0:
+            raise SandboxError(
+                f"chat sandbox has no root-owned member-process-reaper at {MEMBER_REAPER_TARGET}"
             )
-            if probe.returncode == 0:
-                self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
-                return
-            current = self.exact.require(spec)
-            if not current.running:
-                raise SandboxError("chat sandbox must be started before helper installation")
-            source = os.environ.get("AGENT_MEMBER_PROCESS_REAPER_SOURCE", MEMBER_REAPER_SOURCE)
-            if not os.path.isfile(source):
-                raise SandboxError(
-                    "retained sandbox lacks member-process-reaper and the trusted "
-                    f"runner source {source!r} is unavailable"
-                )
-            temporary = f"{MEMBER_REAPER_TARGET}.install-{secrets.token_hex(8)}"
-            copied = self.exact.run(
-                [
-                    self.backend.docker_binary,
-                    "cp",
-                    source,
-                    f"{current.container_id}:{temporary}",
-                ],
-                timeout=30,
-            )
-            if copied.returncode != 0:
-                raise SandboxError(
-                    "member-process-reaper compatibility install failed: "
-                    + copied.stderr.strip()[:300]
-                )
-            installed = self.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    'chown 0:0 "$1" && chmod 0555 "$1" && mv -f "$1" "$2"',
-                    "sh",
-                    temporary,
-                    MEMBER_REAPER_TARGET,
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=0,
-                user_gid=0,
-            )
-            if installed.returncode != 0:
-                with contextlib.suppress(Exception):
-                    self.exec_capture(
-                        spec,
-                        ["/bin/rm", "-f", temporary],
-                        workdir="/",
-                        timeout_s=10,
-                        user_uid=0,
-                        user_gid=0,
-                    )
-                raise SandboxError(
-                    "member-process-reaper compatibility activation failed: "
-                    + installed.stderr.decode("utf-8", "replace")[:300]
-                )
-            self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
+        self.exact.note_helper(proven, MEMBER_REAPER_TARGET)
 
     def ensure_codex_mcp_policy(self, spec: ChatSandboxSpec, base_url: str) -> None:
         """Allow only this deployment's relay before starting a Codex member."""
@@ -405,6 +360,7 @@ class MemberExecMixin(GuestRootExec):
         slot_id: int,
         user_uid: int,
         user_gid: int,
+        login_dir: str,
         batch: MemberPreparation | None = None,
     ) -> None:
         """Kill unattached live CLI trees in exactly one private member slot.
@@ -412,19 +368,37 @@ class MemberExecMixin(GuestRootExec):
         Every launch reaps its slot first, which also drops the owner inference
         credentials an earlier launch left for its bash: a launch with them
         writes them again, and one whose owner removed them must not find them.
-        The reap and the removal after it run in one exec, or are queued on
-        ``batch`` with the rest of the member's preparation.
+        It drops the vendor logins of the chats the slot held before too, on
+        any source: ``login_dir`` is the launching chat's own
+        (:func:`cloud_agent_host.subscription_sign_in.member_login_dir`), the
+        only one the slot keeps. A slot freed by a deleted chat may next run
+        another's member, under the same UID, so its plugin installers and CLI
+        must not find that chat's login. The reap and the removals after it run
+        in one exec, or are queued on ``batch`` with the rest of the member's
+        preparation.
         """
         if not 0 <= slot_id < spec.resident_slot_capacity:
             raise ValueError("resident slot is outside this shared sandbox")
         if user_uid != MEMBER_UID_BASE + slot_id:
             raise ValueError("resident slot does not match its member uid")
+        if not re.fullmatch(
+            rf"{re.escape(MEMBER_TMPFS_ROOT)}/{slot_id}/logins/[0-9a-f]{{64}}", login_dir
+        ):
+            raise ValueError("the kept login is not one of this slot's")
         stale = member_preparation.MemberStep(
             (
                 "/bin/sh",
                 "-c",
+                "set -eu; "
                 f"rm -f -- {MEMBER_TMPFS_ROOT}/{slot_id}/resident-*.pid "
-                f"{member_inference_env_path(slot_id)}",
+                f"{member_inference_env_path(slot_id)}; "
+                'logins="${1%/*}"; '
+                'if test -L "$logins"; then rm -f -- "$logins"; fi; '
+                'if test -d "$logins"; then '
+                'find "$logins" -mindepth 1 -maxdepth 1 ! -name "${1##*/}" -exec rm -rf -- {} +; '
+                "fi",
+                "sh",
+                login_dir,
             ),
             timeout_s=20,
             failure=lambda stderr: SandboxError(
@@ -701,8 +675,18 @@ class MemberExecMixin(GuestRootExec):
         user_gid: int | None = None,
         observer: StageObserver | None = None,
         expected_container_id: str | None = None,
+        max_stdout_bytes: int = EXEC_CAPTURE_LIMIT_BYTES,
     ) -> subprocess.CompletedProcess[bytes]:
         """Run one bounded command and capture bytes without opening a host path.
+
+        The capture holds at most ``max_stdout_bytes`` of stdout and
+        :data:`EXEC_CAPTURE_LIMIT_BYTES` of stderr. What a command prints is
+        not its program's alone to bound: it may print files the sandbox
+        controls, and any process running as the exec's user can write to its
+        pipes. A command that passes a limit is killed, and
+        :class:`~cloud_agent_host.bounded_output.OutputLimitExceeded` reports
+        it with the stream's tail. A caller whose honest reply is larger
+        passes its own bound.
 
         ``observer`` times the exec as one stage covering the attach, the
         process start and the command's own run. That is a combination and is
@@ -728,14 +712,14 @@ class MemberExecMixin(GuestRootExec):
         )
         try:
             with substage(observer, "exec"):
-                result = subprocess.run(
+                result = capture_bounded(
                     command,
                     env=self.exec_client_env(env),
                     input=input_bytes,
                     stdin=stdin,
-                    capture_output=True,
                     timeout=timeout_s,
-                    check=False,
+                    max_stdout_bytes=max_stdout_bytes,
+                    max_stderr_bytes=EXEC_CAPTURE_LIMIT_BYTES,
                 )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
@@ -990,7 +974,7 @@ class _RetainedExecProcess(SandboxProcess):
 
 
 __all__ = [
-    "MEMBER_REAPER_SOURCE",
+    "EXEC_CAPTURE_LIMIT_BYTES",
     "MEMBER_REAPER_TARGET",
     "MemberExecMixin",
     "member_inference_env_path",

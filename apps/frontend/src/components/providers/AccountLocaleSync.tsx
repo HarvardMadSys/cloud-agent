@@ -55,7 +55,10 @@ function planSignIn(
 
 export function AccountLocaleSync() {
   const { state } = useAuth();
-  const { locale, setLocale } = useLocale();
+  // The language this browser asked for, not the one on screen: the two differ
+  // while a dictionary loads, and a sign-in then must neither miss the choice
+  // nor let the load land on top of the account's own language.
+  const { requestedLocale: locale, setLocale } = useLocale();
   const user = state.user;
   const applied = useRef<string | null>(null);
   const saved = useRef<string | null>(null);

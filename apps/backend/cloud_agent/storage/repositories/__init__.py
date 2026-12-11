@@ -14,6 +14,7 @@ from cloud_agent.storage.repositories.attachments import PostgresAttachmentRepos
 from cloud_agent.storage.repositories.attempt_commands import PostgresAttemptCommands
 from cloud_agent.storage.repositories.audit import PostgresAuditRepository
 from cloud_agent.storage.repositories.audit_log import PostgresAuditLogRepository
+from cloud_agent.storage.repositories.change_wakes import PostgresChangeWakes
 from cloud_agent.storage.repositories.command_execution_queries import (
     PostgresCommandExecutionQueries,
 )
@@ -59,6 +60,9 @@ from cloud_agent.storage.repositories.settings import PostgresSettingsRepository
 from cloud_agent.storage.repositories.skills import PostgresSkillRepository
 from cloud_agent.storage.repositories.source_control import PostgresSourceControlRepository
 from cloud_agent.storage.repositories.ssh_servers import PostgresSshServerRepository
+from cloud_agent.storage.repositories.subscription_logins import (
+    PostgresSubscriptionLoginRepository,
+)
 from cloud_agent.storage.repositories.team_admin import PostgresTeamAdminQueries
 from cloud_agent.storage.repositories.teams import PostgresTeamRepository
 from cloud_agent.storage.repositories.user_profile import PostgresUserProfileRepository
@@ -71,6 +75,7 @@ __all__ = [
     "PostgresAttemptCommands",
     "PostgresAuditLogRepository",
     "PostgresAuditRepository",
+    "PostgresChangeWakes",
     "PostgresCommandExecutionQueries",
     "PostgresComputeResourceRepository",
     "PostgresContextQueries",
@@ -105,6 +110,7 @@ __all__ = [
     "PostgresSkillRepository",
     "PostgresSourceControlRepository",
     "PostgresSshServerRepository",
+    "PostgresSubscriptionLoginRepository",
     "PostgresTeamAdminQueries",
     "PostgresTeamRepository",
     "PostgresUserProfileRepository",

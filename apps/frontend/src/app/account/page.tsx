@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { AccountSecurity } from '@/components/features/auth/AccountSecurity';
 import { LocalAccountGate } from '@/components/features/auth/LocalAccountGate';
 import { useAuth, useT } from '@/components/providers';
+import { accountSignInUrl } from '@/lib/auth/signin';
 
 export default function AccountPage() {
   const t = useT();
@@ -20,7 +21,8 @@ export default function AccountPage() {
         ) : state.user ? (
           <AccountSecurity isAdmin={state.user.is_local_admin === true} />
         ) : (
-          <Link className="text-accent underline" href="/login">
+          // Signed out, the page is still the reader's goal: sign-in comes back here.
+          <Link className="text-accent underline" href={accountSignInUrl('/account')}>
             {t('account.login')}
           </Link>
         )}

@@ -10,8 +10,8 @@ on. These tests hold the code to it:
   has exactly one entry; an entry nothing names any more is removed. A shell
   read whose variable the script computes is listed with its reason.
 * **Consistent.** The ``admin`` entries are exactly the environment names of
-  ``SETTINGS``, the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
-  host's slots), and the ``retired`` ones the former names still mapped.
+  ``SETTINGS``, and the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
+  host's slots).
 * **No bypass.** Backend code reads a registered setting through its resolver
   (``setting_env``, ``settings_environment``, ``get_setting``). A raw read of
   one is named in ``RAW_SETTING_READS`` with its reason; a host setting is read
@@ -19,8 +19,6 @@ on. These tests hold the code to it:
   whose variable the source does not name is a registry loop listed in
   ``REGISTRY_READS``; and backend code that hands its whole environment to a
   child says where.
-* **Imported.** A new registration with an environment name joins
-  ``MIGRATED_SETTINGS``, the only list an existing database imports from.
 * **Out of the template.** The managed host template
   (``deploy/control-plane/compute-host.env.example``) offers nothing Admin
   manages: such a line would only be an initial import, and the file is meant
@@ -59,10 +57,8 @@ from tests.support.env_scan import (
 )
 from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_sources
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
-from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
+from cloud_agent.settings import SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
-from cloud_agent_shared.sandbox_manager_compat import LEGACY_ENV_NAMES
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -85,11 +81,6 @@ EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {
 _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
-#: Retired names that are not former Sandbox Manager spellings: a warning in
-#: sandbox_host.sh, and the removed Gateway integration startup refuses.
-RETIRED_OUTSIDE_LEGACY = frozenset(
-    {"AGENT_RUNNER_REPLICAS", "AGENT_WEB_BASE_PATH", *RETIRED_GATEWAY_VARIABLES}
-)
 
 SETTING_ENVS = frozenset(setting.env for setting in SETTINGS if setting.env)
 HOST_SETTING_ENVS = frozenset(setting.env for setting in HOST_SETTINGS)
@@ -230,7 +221,7 @@ def table_problems(families: Iterable[inventory.Family] = inventory.FAMILIES) ->
 def stale_entries(
     scan: Scan, families: Iterable[inventory.Family] = inventory.FAMILIES
 ) -> list[str]:
-    named = set(_named(scan)) | SETTING_ENVS | HOST_SETTING_ENVS | set(LEGACY_ENV_NAMES.values())
+    named = set(_named(scan)) | SETTING_ENVS | HOST_SETTING_ENVS
     problems = []
     for family in families:
         problems += [f"{name} is named nowhere now" for name in family.names if name not in named]
@@ -254,11 +245,6 @@ def registry_mismatches(families: Iterable[inventory.Family] = inventory.FAMILIE
             HOST_SETTING_ENVS | HOST_ADMIN_OUTSIDE_REGISTRY,
             by.get("host_admin", set()),
         ),
-        (
-            "retired",
-            set(LEGACY_ENV_NAMES.values()) | RETIRED_OUTSIDE_LEGACY,
-            by.get("retired", set()),
-        ),
     ):
         problems += [
             f"{name} is registered but not classified {label}" for name in expected - actual
@@ -280,7 +266,7 @@ def resolver_bypasses(reads: Iterable[EnvRead]) -> list[str]:
             names = set(REGISTRIES[inventory.REGISTRY_READS[read.module, read.function]])
         where = f"{read.module}:{read.line} {read.function}"
         for name in sorted(names & SETTING_ENVS):
-            if read.via in ("raw", "compat") and (
+            if read.via == "raw" and (
                 (read.module, read.function, name) not in inventory.RAW_SETTING_READS
             ):
                 problems.append(
@@ -322,23 +308,6 @@ def unexplained_reads(reads: Iterable[EnvRead]) -> list[str]:
         ):
             problems.append(f"{read}: name the variable, or read it through a resolver")
     return problems
-
-
-def unmigrated_registrations(settings: Iterable[object], migrated: Iterable[object]) -> list[str]:
-    migrated_keys = {setting.key for setting in migrated}  # type: ignore[attr-defined]
-    outside = {
-        setting.env  # type: ignore[attr-defined]
-        for setting in settings
-        if setting.env and setting.key not in migrated_keys  # type: ignore[attr-defined]
-    }
-    return [
-        f"{name} is a new environment import outside MIGRATED_SETTINGS: an existing "
-        "database would never read it. Register it in MIGRATED_SETTINGS"
-        for name in sorted(outside - inventory.UNMIGRATED_ENV_SETTINGS)
-    ] + [
-        f"{name} left UNMIGRATED_ENV_SETTINGS; remove it from the frozen list"
-        for name in sorted(inventory.UNMIGRATED_ENV_SETTINGS - outside)
-    ]
 
 
 def unused_exceptions(reads: list[EnvRead]) -> list[str]:
@@ -554,10 +523,6 @@ def test_every_read_names_its_variable(scan: Scan) -> None:
     assert problems == [], "\n".join(problems)
 
 
-def test_new_environment_imports_are_migrated() -> None:
-    assert unmigrated_registrations(SETTINGS, MIGRATED_SETTINGS) == []
-
-
 def test_production_examples_offer_nothing_admin_manages() -> None:
     examples = {path: (REPO / path).read_text() for path in PRODUCTION_EXAMPLES}
     assert admin_names_offered(examples) == []
@@ -629,11 +594,11 @@ def test_a_mapping_read_must_be_classified() -> None:
 
 
 def test_a_duplicate_or_overlapping_entry_fails() -> None:
-    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_TUNNEL_Y"))
+    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_MCP_TUNNEL_Y"))
     second = inventory.Family("tooling", "two", names=("AGENT_X",), prefixes=("AGENT_",))
     problems = table_problems([first, second, inventory.Family("tooling", " ", names=("Z",))])
     assert "AGENT_X is classified 2 times" in problems
-    assert "AGENT_TUNNEL_Y is also covered by prefix AGENT_" in problems
+    assert "AGENT_MCP_TUNNEL_Y is also covered by prefix AGENT_" in problems
     assert "a tooling family has no reason" in problems
     assert table_problems([*inventory.FAMILIES, first]) != []
 
@@ -664,10 +629,9 @@ def test_a_raw_read_of_a_setting_fails_outside_its_exceptions() -> None:
     source = (
         "import os\n"
         "from cloud_agent.settings import setting_env\n"
-        "from cloud_agent_shared.sandbox_manager_compat import manager_env\n"
         "def f():\n"
         '    os.environ.get("AGENT_REPO_ALLOWLIST")\n'
-        '    manager_env("AGENT_SANDBOX_MANAGER_TOKEN")\n'
+        '    os.environ["AGENT_SANDBOX_MANAGER_TOKEN"]\n'
         '    setting_env("AGENT_REPO_ALLOWLIST")\n'
         '    os.environ.get("AGENT_DATABASE_URL")\n'
     )
@@ -725,34 +689,17 @@ def test_an_unnamed_read_or_copy_fails_outside_its_exceptions() -> None:
     )
 
 
-@dataclass(frozen=True)
-class _Setting:
-    key: str
-    env: str | None
-
-
-def test_a_new_environment_import_outside_migrated_settings_fails() -> None:
-    settings = [*SETTINGS, _Setting("example.new_import", "AGENT_EXAMPLE_NEW_IMPORT")]
-    assert unmigrated_registrations(settings, MIGRATED_SETTINGS) == [
-        "AGENT_EXAMPLE_NEW_IMPORT is a new environment import outside MIGRATED_SETTINGS: "
-        "an existing database would never read it. Register it in MIGRATED_SETTINGS"
-    ]
-    assert unmigrated_registrations(settings, [*MIGRATED_SETTINGS, settings[-1]]) == []
-    # A setting without an environment name imports nothing and may go anywhere.
-    assert unmigrated_registrations([*SETTINGS, _Setting("x", None)], MIGRATED_SETTINGS) == []
-
-
 def test_operator_templates_cannot_offer_internal_names() -> None:
     templates = [
         TemplateName("deploy/host/.env.example", "example", "AGENT_MCP_TOKEN"),
         TemplateName("deploy/control-plane/docker-compose.yml", "compose", "LOCAL_STACK_ID"),
         TemplateName("deploy/host/docker-compose.sandbox.yml", "container", "TUNNEL_SSH_PORT"),
     ]
-    reads = _reads('import os\nos.environ.get("TEST_DB_HOST")\n')
+    reads = _reads('import os\nos.environ.get("TEST_DB_LOCAL_PORT")\n')
     assert misplaced(Scan(reads, templates)) == [
         "deploy/host/.env.example lets an operator set AGENT_MCP_TOKEN, which this code sets",
         "deploy/control-plane/docker-compose.yml names the tooling variable LOCAL_STACK_ID",
-        "apps/backend/cloud_agent/new.py:2 reads the tooling variable TEST_DB_HOST",
+        "apps/backend/cloud_agent/new.py:2 reads the tooling variable TEST_DB_LOCAL_PORT",
     ]
 
 

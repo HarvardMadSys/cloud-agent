@@ -8,26 +8,19 @@ changes nothing.
 
 from __future__ import annotations
 
-# Imported pytest fixtures are intentionally named by test parameters.
-# ruff: noqa: F811
 import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from tests.integration.storage.test_agent_job_store import (
-    _waiting_on,
-    pool,  # noqa: F401 - pytest fixture
-    store,  # noqa: F401 - pytest fixture
-)
-from tests.integration.storage.test_lock_order import _settle
-from tests.integration.storage.test_sandbox_restore_store import (
-    _RESTORE_HOST,
-    _claim,
-    _covered,
-    _host,
-)
+from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_restores import (
+    RESTORE_HOST as _RESTORE_HOST,
+    claim_on_host as _claim,
+    covered as _covered,
+    enrol_host as _host,
+)
 
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.storage._sql.hosts import superseded_containers
@@ -40,7 +33,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _SANDBOX = "asbx_restore"
-_CHECKPOINT = "c" * 32
 
 
 async def _group(pool) -> dict[str, Any]:
@@ -171,36 +163,38 @@ async def _assert_deleted(pool, store: Storage, follow_up: dict[str, Any]) -> No
 
 @pytest.mark.parametrize("forgotten", [False, True])
 async def test_a_cold_sandbox_of_a_removed_host_is_deleted_at_once(
-    pool, store: Storage, forgotten: bool
+    job_pool, job_store: Storage, forgotten: bool
 ):
     """Its host was removed from the pool, or forgotten as well: nothing can be asked."""
-    follow_up = await _cold(pool, store)
+    follow_up = await _cold(job_pool, job_store)
     if forgotten:
-        assert await store.host_pool.forget_runner_host(host="runner-a") == "deleted"
-    group = await _group(pool)
+        assert await job_store.host_pool.forget_runner_host(host="runner-a") == "deleted"
+    group = await _group(job_pool)
 
-    assert await _delete(store, group) == "accepted"
-    await _assert_deleted(pool, store, follow_up)
+    assert await _delete(job_store, group) == "accepted"
+    await _assert_deleted(job_pool, job_store, follow_up)
     # The same review again changes nothing more.
-    assert await _delete(store, group) == "accepted"
-    assert await _deletion_requests(pool) == 1
+    assert await _delete(job_store, group) == "accepted"
+    assert await _deletion_requests(job_pool) == 1
     # No host can restore it any more.
-    assert await _claim(store, "runner-c", _RESTORE_HOST) is None
-    assert (await _group(pool))["state"] == "lost"
+    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
+    assert (await _group(job_pool))["state"] == "lost"
 
 
-async def test_a_cold_sandbox_has_nothing_to_archive(pool, store: Storage):
-    follow_up = await _cold(pool, store)
-    assert await _delete(store, await _group(pool), discard=False) == "checkpoint_only"
-    await _assert_untouched(pool, store, follow_up)
+async def test_a_cold_sandbox_has_nothing_to_archive(job_pool, job_store: Storage):
+    follow_up = await _cold(job_pool, job_store)
+    assert await _delete(job_store, await _group(job_pool), discard=False) == "checkpoint_only"
+    await _assert_untouched(job_pool, job_store, follow_up)
 
 
-async def test_a_changed_cold_sandbox_is_reviewed_again(pool, store: Storage):
-    follow_up = await _cold(pool, store)
-    reviewed = await _group(pool)
-    assert await _delete(store, reviewed | {"generation": reviewed["generation"] + 1}) == "stale"
-    assert await _delete(store, reviewed | {"container_id": None}) == "stale"
-    await _assert_untouched(pool, store, follow_up)
+async def test_a_changed_cold_sandbox_is_reviewed_again(job_pool, job_store: Storage):
+    follow_up = await _cold(job_pool, job_store)
+    reviewed = await _group(job_pool)
+    assert (
+        await _delete(job_store, reviewed | {"generation": reviewed["generation"] + 1}) == "stale"
+    )
+    assert await _delete(job_store, reviewed | {"container_id": None}) == "stale"
+    await _assert_untouched(job_pool, job_store, follow_up)
 
 
 async def _failed_restore(pool, store: Storage, follow_up: dict[str, Any]) -> None:
@@ -232,39 +226,39 @@ async def _silence(pool, host: str, seconds: float) -> None:
         )
 
 
-async def test_a_cold_sandbox_waits_while_its_host_may_still_report(pool, store: Storage):
+async def test_a_cold_sandbox_waits_while_its_host_may_still_report(job_pool, job_store: Storage):
     """A host still in the pool is gone only once it has been silent long enough.
 
     A failed restore leaves the group naming the host that tried it, with no
     container: the deletion names none either.
     """
-    follow_up = await _cold(pool, store)
-    await _failed_restore(pool, store, follow_up)
+    follow_up = await _cold(job_pool, job_store)
+    await _failed_restore(job_pool, job_store, follow_up)
 
-    assert await _delete(store, await _group(pool)) == "host_present"
-    await _silence(pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS - 60)
-    assert await _delete(store, await _group(pool)) == "host_present"
-    group = await _group(pool)
+    assert await _delete(job_store, await _group(job_pool)) == "host_present"
+    await _silence(job_pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS - 60)
+    assert await _delete(job_store, await _group(job_pool)) == "host_present"
+    group = await _group(job_pool)
     assert group["deletion_state"] == "none"
-    assert await _job_state(store, follow_up) == "queued"
+    assert await _job_state(job_store, follow_up) == "queued"
 
-    await _silence(pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS + 60)
-    assert await _delete(store, await _group(pool)) == "accepted"
-    await _assert_deleted(pool, store, follow_up)
+    await _silence(job_pool, "runner-c", SILENT_HOST_HANDOVER_SECONDS + 60)
+    assert await _delete(job_store, await _group(job_pool)) == "accepted"
+    await _assert_deleted(job_pool, job_store, follow_up)
 
 
-async def test_any_other_deletion_still_names_its_container(pool, store: Storage):
+async def test_any_other_deletion_still_names_its_container(job_pool, job_store: Storage):
     """Only a cold group may be deleted without naming a container."""
-    job, _ = await _covered(pool, store)
-    group = await _group(pool)
+    job, _ = await _covered(job_pool, job_store)
+    group = await _group(job_pool)
     assert group["state"] == "stopped"
-    assert await _delete(store, group | {"container_id": None}) == "no_container"
-    assert (await _group(pool))["deletion_state"] == "none"
-    assert (await _job_state(store, job)) == "succeeded"
+    assert await _delete(job_store, group | {"container_id": None}) == "no_container"
+    assert (await _group(job_pool))["deletion_state"] == "none"
+    assert (await _job_state(job_store, job)) == "succeeded"
 
 
 async def test_a_restore_claim_holding_a_queued_turn_wins_over_a_cold_deletion(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """The deletion takes the group first, but the claim already holds the turn.
 
@@ -273,22 +267,22 @@ async def test_a_restore_claim_holding_a_queued_turn_wins_over_a_cold_deletion(
     deletion takes the turns without waiting, finds one held, and gives way.
     The claim then restores the group as if no deletion had been asked for.
     """
-    follow_up = await _cold(pool, store)
-    reviewed = await _group(pool)
+    follow_up = await _cold(job_pool, job_store)
+    reviewed = await _group(job_pool)
     delete = claim = None
-    async with pool.acquire() as blocker:
+    async with job_pool.acquire() as blocker:
         try:
             async with blocker.transaction():
                 await blocker.execute(
                     "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", _SANDBOX
                 )
-                delete = asyncio.create_task(_delete(store, reviewed))
+                delete = asyncio.create_task(_delete(job_store, reviewed))
                 deleting = await _waiting_on(
-                    pool, await blocker.fetchval("SELECT pg_backend_pid()")
+                    job_pool, await blocker.fetchval("SELECT pg_backend_pid()")
                 )
                 # The claim holds the turn and queues for the group behind it.
-                claim = asyncio.create_task(_claim(store, "runner-c", _RESTORE_HOST))
-                await _waiting_on(pool, deleting)
+                claim = asyncio.create_task(_claim(job_store, "runner-c", _RESTORE_HOST))
+                await _waiting_on(job_pool, deleting)
             assert await asyncio.wait_for(delete, timeout=10) == "claimed"
             claimed = await asyncio.wait_for(claim, timeout=10)
         finally:
@@ -296,32 +290,32 @@ async def test_a_restore_claim_holding_a_queued_turn_wins_over_a_cold_deletion(
             await _settle(claim)
 
     assert claimed is not None and claimed["id"] == follow_up["id"]
-    group = await _group(pool)
+    group = await _group(job_pool)
     assert (group["state"], group["host"]) == ("restoring", "runner-c")
     assert group["generation"] == reviewed["generation"] + 1
-    await _assert_untouched(pool, store, follow_up)
-    assert await _job_state(store, follow_up) == "running"
+    await _assert_untouched(job_pool, job_store, follow_up)
+    assert await _job_state(job_store, follow_up) == "running"
 
 
 async def test_a_cold_deletion_waiting_behind_a_restore_claim_finds_it_restoring(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """The claim takes the group first and moves it on; the review is stale."""
-    follow_up = await _cold(pool, store)
-    reviewed = await _group(pool)
+    follow_up = await _cold(job_pool, job_store)
+    reviewed = await _group(job_pool)
     delete = claim = None
-    async with pool.acquire() as blocker:
+    async with job_pool.acquire() as blocker:
         try:
             async with blocker.transaction():
                 await blocker.execute(
                     "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", _SANDBOX
                 )
-                claim = asyncio.create_task(_claim(store, "runner-c", _RESTORE_HOST))
+                claim = asyncio.create_task(_claim(job_store, "runner-c", _RESTORE_HOST))
                 claiming = await _waiting_on(
-                    pool, await blocker.fetchval("SELECT pg_backend_pid()")
+                    job_pool, await blocker.fetchval("SELECT pg_backend_pid()")
                 )
-                delete = asyncio.create_task(_delete(store, reviewed))
-                await _waiting_on(pool, claiming)
+                delete = asyncio.create_task(_delete(job_store, reviewed))
+                await _waiting_on(job_pool, claiming)
             claimed = await asyncio.wait_for(claim, timeout=10)
             assert await asyncio.wait_for(delete, timeout=10) == "stale"
         finally:
@@ -329,12 +323,12 @@ async def test_a_cold_deletion_waiting_behind_a_restore_claim_finds_it_restoring
             await _settle(claim)
 
     assert claimed is not None and claimed["id"] == follow_up["id"]
-    assert (await _group(pool))["state"] == "restoring"
-    await _assert_untouched(pool, store, follow_up)
+    assert (await _group(job_pool))["state"] == "restoring"
+    await _assert_untouched(job_pool, job_store, follow_up)
 
 
 async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
-    pool, store: Storage, monkeypatch
+    job_pool, job_store: Storage, monkeypatch
 ):
     """A claim that comes while the deletion holds the turns skips them.
 
@@ -342,8 +336,8 @@ async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
     The claim finds no turn it can lock, hands nothing out, and changes
     nothing; once the deletion commits there is nothing left to restore.
     """
-    follow_up = await _cold(pool, store)
-    reviewed = await _group(pool)
+    follow_up = await _cold(job_pool, job_store)
+    reviewed = await _group(job_pool)
     held, release = asyncio.Event(), asyncio.Event()
     original = admin_deletion.fail_unrunnable_follow_ups
 
@@ -355,36 +349,36 @@ async def test_a_restore_claim_during_a_cold_deletion_takes_nothing(
     monkeypatch.setattr(admin_deletion, "fail_unrunnable_follow_ups", hold_after_the_turns)
     delete = None
     try:
-        delete = asyncio.create_task(_delete(store, reviewed))
+        delete = asyncio.create_task(_delete(job_store, reviewed))
         await asyncio.wait_for(held.wait(), timeout=10)
-        assert await asyncio.wait_for(_claim(store, "runner-c", _RESTORE_HOST), 10) is None
+        assert await asyncio.wait_for(_claim(job_store, "runner-c", _RESTORE_HOST), 10) is None
         release.set()
         assert await asyncio.wait_for(delete, timeout=10) == "accepted"
     finally:
         release.set()
         await _settle(delete)
 
-    await _assert_deleted(pool, store, follow_up)
-    assert await _claim(store, "runner-c", _RESTORE_HOST) is None
+    await _assert_deleted(job_pool, job_store, follow_up)
+    assert await _claim(job_store, "runner-c", _RESTORE_HOST) is None
 
 
 async def test_a_cold_deletion_leaves_a_returning_host_its_container_to_remove(
-    pool, store: Storage
+    job_pool, job_store: Storage
 ):
     """Should the removed host come back, the container it kept is superseded.
 
     A deleted group keeps nothing on any host, so the container the old host
     may still report is one it may remove.
     """
-    follow_up = await _cold(pool, store)
-    assert await _delete(store, await _group(pool)) == "accepted"
-    await _assert_deleted(pool, store, follow_up)
-    group = await _group(pool)
+    follow_up = await _cold(job_pool, job_store)
+    assert await _delete(job_store, await _group(job_pool)) == "accepted"
+    await _assert_deleted(job_pool, job_store, follow_up)
+    group = await _group(job_pool)
     reported = {
         "sandbox_id": _SANDBOX,
         "generation": group["generation"],
         "container_id": "container-aa",
         "origin_thread_id": group["origin_thread_id"],
     }
-    async with pool.acquire() as conn:
+    async with job_pool.acquire() as conn:
         assert await superseded_containers(conn, "runner-a", [reported]) == [reported]

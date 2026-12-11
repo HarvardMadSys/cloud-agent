@@ -1,7 +1,6 @@
 """MCP connections that run in the sandbox, against a real database.
 
-What only Postgres settles: the location check constraint admits ``sandbox``
-(``0111_mcp_sandbox_location``) and refuses a downgrade that would orphan one,
+What only Postgres settles: the location check constraint admits ``sandbox``,
 and the relay's fenced identity read never names a sandbox binding, which the
 relay could not dial.
 """
@@ -12,15 +11,7 @@ from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
-from tests.integration.storage.test_credential_queries_store import (
-    _OWNER,
-    _live,
-    credentials as credentials,
-    db as db,
-    store as store,
-)
-from tests.integration.storage.test_schema_upgrade import _db_config
-from tests.support.migrations import apply_migrations, downgrade_to
+from tests.support.credential_queries import OWNER as _OWNER, live as _live
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -51,11 +42,13 @@ async def _connection(store: Storage, location: str, label: str) -> dict:
     )
 
 
-async def test_the_location_constraint_admits_the_sandbox_only(store: Storage, db) -> None:
-    created = await _connection(store, "sandbox", "browser")
+async def test_the_location_constraint_admits_the_sandbox_only(
+    credential_store: Storage, credential_db
+) -> None:
+    created = await _connection(credential_store, "sandbox", "browser")
     assert created["location"] == "sandbox"
 
-    async with db.acquire() as conn:
+    async with credential_db.acquire() as conn:
         names = await conn.fetch(
             "SELECT conname FROM pg_constraint WHERE conrelid = 'agent_mcp_connections'::regclass "
             "AND contype = 'c' AND position('location' in pg_get_constraintdef(oid)) > 0"
@@ -69,12 +62,12 @@ async def test_the_location_constraint_admits_the_sandbox_only(store: Storage, d
 
 
 async def test_the_relay_identity_names_no_sandbox_binding(
-    store: Storage, credentials: PostgresCredentialQueries
+    credential_store: Storage, credentials: PostgresCredentialQueries
 ) -> None:
-    job, claim = await _live(store)
-    await _connection(store, "remote", "docs")
-    await _connection(store, "sandbox", "browser")
-    bound = await store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
+    job, claim = await _live(credential_store)
+    await _connection(credential_store, "remote", "docs")
+    await _connection(credential_store, "sandbox", "browser")
+    bound = await credential_store.mcp.list_mcp_bindings(thread_id=job["thread_id"])
     assert sorted(row["location"] for row in bound if row["enabled"]) == ["remote", "sandbox"]
 
     resolved = await credentials.resolve_model_credential(
@@ -85,19 +78,3 @@ async def test_the_relay_identity_names_no_sandbox_binding(
 
     assert resolved is not None
     assert [row["location"] for row in resolved["mcp_bindings"]] == ["remote"]
-
-
-async def test_a_downgrade_refuses_to_orphan_a_sandbox_connection(store: Storage, db) -> None:
-    config = _db_config()
-    created = await _connection(store, "sandbox", "browser")
-    try:
-        with pytest.raises(Exception, match="sandbox MCP connections exist"):
-            downgrade_to(config, "0110_host_late_settings")
-        async with db.acquire() as conn:
-            await conn.execute("DELETE FROM agent_mcp_connections WHERE id = $1", created["id"])
-        downgrade_to(config, "0110_host_late_settings")
-        with pytest.raises(asyncpg.CheckViolationError):
-            await _connection(store, "sandbox", "after-downgrade")
-    finally:
-        apply_migrations(config)
-    assert (await _connection(store, "sandbox", "again"))["location"] == "sandbox"

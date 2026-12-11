@@ -114,6 +114,14 @@ class AgentTerminalSessionCreateRequest(BaseModel):
 
     rows: int = Field(24, ge=2, le=200)
     cols: int = Field(80, ge=20, le=500)
+    sign_in: bool = Field(
+        False,
+        description=(
+            "Run the chat's agent CLI's own login command as the chat's agent, instead of a "
+            "shell, for a chat on its owner's own subscription. The login is stored where "
+            "that agent keeps its state in the sandbox; nothing else receives it."
+        ),
+    )
 
 
 class AgentTerminalSessionInputRequest(BaseModel):
@@ -165,11 +173,11 @@ class AgentTerminalSessionListResponse(BaseModel):
     """Interactive terminal sessions retained by one live workspace."""
 
     terminals: list[AgentTerminalSessionResponse] = Field(default_factory=list)
-    #: The owning sandbox manager's per-workspace terminal limit. Absent when the sandbox manager
-    #: predates advertising it; the browser then assumes its own default.
-    max_sessions: int | None = None
+    #: The owning sandbox manager's per-workspace terminal limit, which the
+    #: browser enforces before asking for another terminal.
+    max_sessions: int
     #: The most input bytes the owning sandbox manager accepts in one request.
-    max_input_bytes: int | None = None
+    max_input_bytes: int
     #: Present only on a measured list request; the instrumented handler adds
     #: it after serializing, so an unmeasured reply has no key at all.
     profiling: AgentOperationProfilingFragment | None = None

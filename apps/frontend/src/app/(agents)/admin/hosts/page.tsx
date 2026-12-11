@@ -5,7 +5,7 @@
 // Runners pull work, so nothing here moves a sandbox to a machine. The pin
 // chooses where chats without a sandbox may be materialized; an existing
 // retained chat remains claimable only by its Docker-owning host. "Pinned",
-// not "assigned"; "last polled", not "online".
+// not "assigned".
 //
 // ── Capacity ──────────────────────────────────────────────────────────
 //
@@ -60,7 +60,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
-import { ServerSettingsPanel } from './HostSettings';
+import { ServerDefaultsNote, ServerSettingsPanel } from './HostSettings';
 import hostStyles from './host-controls.module.css';
 import {
   type CapacityCell,
@@ -88,12 +88,12 @@ import {
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
 
-// A runner polls only between jobs, so silence can mean "busy for an hour" as
-// easily as "gone".
-const RECENT_POLL_SECONDS = 300;
+// A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
+// mean it has gone quiet, not that it is busy.
+const QUIET_HOST_SECONDS = 300;
 
-// Well under the staleness threshold, so a host that stops polling is reported
-// as stale within a poll or two of actually becoming so.
+// Well under the staleness threshold, so a host that stops heartbeating is
+// reported as stale within a poll or two of actually becoming so.
 const REFRESH_MS = 30_000;
 
 // Re-evaluate staleness once a second so a reading crosses the freshness
@@ -219,35 +219,6 @@ function RowToggle({
   );
 }
 
-/**
- * Fill in what a control plane older than this page does not send.
- *
- * The two halves deploy separately on purpose, and the UI may ship first: a
- * control plane without the collector omits `capacity`, `capacity_epoch` and
- * `observed_at` entirely rather than sending nulls. Absent is not the same
- * value as null to the helpers below — `capacity === null` is false for
- * `undefined`, so the type guard that decides "this host was measured" would
- * say yes and then read a field off nothing. Normalizing once, at the funnel
- * every pool response passes through, is what keeps that a single rule instead
- * of a second spelling of "no observation" in every reader.
- */
-function normalizeHosts(hosts: AgentRunnerHost[]): AgentRunnerHost[] {
-  return hosts.map((host) => ({
-    ...host,
-    capacity: host.capacity ?? null,
-    capacity_epoch: host.capacity_epoch ?? null,
-    // The requested executor count arrived later still, and "never sent"
-    // must read as "not set" rather than leave the cell and its control to
-    // disagree.
-    slots_desired: host.slots_desired ?? null,
-    // Runtime settings arrived last of all. Nothing set and nothing reported
-    // are the honest readings of a control plane that sends neither.
-    settings_desired: host.settings_desired ?? {},
-    settings_applied: host.settings_applied ?? null,
-    settings_local: host.settings_local ?? null,
-  }));
-}
-
 export default function AdminHostsPage() {
   const { state } = useAuth();
   // Keyed on the account: switching users remounts the view, which aborts
@@ -274,7 +245,7 @@ interface PoolSnapshot {
   activeHost: string | null;
   /** Runtime settings set for every server. */
   hostSettings: HostSettingValues;
-  /** Every runtime setting an admin may set; empty from an older control plane. */
+  /** Every runtime setting an admin may set. */
   hostSettingDefinitions: HostSettingDefinition[];
   observedAt: string | null;
   /** A monotonic reading taken when this snapshot was applied. */
@@ -374,14 +345,14 @@ function HostsView() {
   }, []);
 
   const applyPool = useCallback((next: AgentRunnerHostPool) => {
-    const hosts = normalizeHosts(next.hosts);
+    const hosts = next.hosts;
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
     setPool({
       hosts,
-      executionProfile: next.execution_profile ?? DEFAULT_EXECUTION_PROFILE,
+      executionProfile: next.execution_profile,
       activeHost: next.active_host,
-      hostSettings: next.host_settings ?? {},
-      hostSettingDefinitions: next.host_setting_definitions ?? [],
+      hostSettings: next.host_settings,
+      hostSettingDefinitions: next.host_setting_definitions,
       observedAt: next.observed_at,
       appliedAtMs: monotonicNow(),
     });
@@ -499,7 +470,7 @@ function HostsView() {
     return () => clearInterval(timer);
   }, [load]);
 
-  // Everything here is time-relative — poll ages, and the warning that fires
+  // Everything here is time-relative — heartbeat ages, and the warning that fires
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
   // they were when the tab was opened and the warning can never appear for a
   // machine that dies afterwards, which is exactly when an operator is looking.
@@ -893,9 +864,8 @@ function HostsView() {
                                 Saving is not applying, and the cell's own note
                                 says which happened — "applying 8" until the
                                 host confirms, "not applied" for an offline
-                                host, "redeploy to change" for a runner that
-                                predates remote limits — with the longer reason
-                                on hover. Nothing else is written under the
+                                host — with the longer reason on hover.
+                                Nothing else is written under the
                                 field: the number is the host's number, and an
                                 operator who wants a different one types it. */}
                           {autoscalingManaged ? (
@@ -975,7 +945,7 @@ function HostsView() {
                           {/* A recommendation, not a refusal: this host takes
                                 untrusted work and gives each new sandbox an
                                 unbounded writable layer on the disk above. */}
-                          {host.untrusted_without_disk_quota === true && (
+                          {host.untrusted_without_disk_quota && (
                             <span
                               role="status"
                               title="This server runs untrusted sandboxes with no container disk quota, so one sandbox can fill the disk the others write to. Set Container disk above 0 (needs Docker overlay2 on XFS with project quotas)."
@@ -1142,7 +1112,7 @@ function HostsView() {
 
   // Silence blocks new-chat placement on the selected host. Existing retained
   // chats have the same host-local dependency on each of their own owners.
-  const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > RECENT_POLL_SECONDS);
+  const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > QUIET_HOST_SECONDS);
 
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
@@ -1152,7 +1122,7 @@ function HostsView() {
           description="Manage compute resources, server capacity, and sandbox placement."
         />
         <AdminNavigation current="servers" />
-
+        <ServerDefaultsNote />
         {error && (
           <div className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 dark:border-red-500/25 bg-red-50 dark:bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
             <span>{error}</span>
@@ -1177,7 +1147,7 @@ function HostsView() {
 
         {staleActive && (
           <div className="mt-6 rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
-            {staleActive.host} last polled{' '}
+            {staleActive.host} last reported{' '}
             {formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs))}. New chats may be
             unavailable. Existing retained chats stay on their owning server.
           </div>

@@ -10,7 +10,9 @@ import {
   listRepoBranches,
   type AgentConfigApi,
 } from '@/lib/api/agents';
+import { APIError } from '@/lib/utils/errors';
 import { AddWorkspace } from './AddWorkspace';
+import { agentConfig } from '@/test/connectionConfig';
 
 /** Another popup that opens while the workspace panel is still open. */
 function OtherPopup() {
@@ -35,12 +37,13 @@ vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   return { useT: () => (key: Parameters<typeof translate>[1]) => translate('en', key) };
 });
-const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi => ({
-  repos,
-  github_connected: true,
-  github_install_url: null,
-  runtimes: [],
-});
+const config = (repos = ['owner/repo', 'owner/empty']): AgentConfigApi =>
+  agentConfig({
+    repos,
+    github_connected: true,
+    github_install_url: null,
+    runtimes: [],
+  });
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -142,6 +145,33 @@ describe('add workspace picker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
+
+  it('closes when Tab leaves its last control or Shift+Tab its first, resuming from its button', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config());
+    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: 'Add workspace' });
+    fireEvent.click(trigger);
+    const last = await screen.findByRole('button', { name: 'Create repository' });
+    // Between its own controls, Tab is the browser's and the panel stays.
+    const input = screen.getByRole('textbox', { name: 'Search repositories…' });
+    expect(fireEvent.keyDown(input, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'Tab', shiftKey: true })).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Add workspace' })).toBeInTheDocument();
+
+    // Past the last one, the panel closes and Tab goes on from its button.
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: 'Tab' })).toBe(true);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Backwards past the first one, it closes onto the button itself.
+    fireEvent.click(trigger);
+    const first = await screen.findByRole('button', { name: 'Close workspace picker' });
+    first.focus();
+    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
   it('retries errors and directs disconnected accounts to repository integrations', async () => {
     vi.mocked(getAgentConfig)
       .mockRejectedValueOnce(new Error('Unavailable'))
@@ -156,6 +186,20 @@ describe('add workspace picker', () => {
     );
     expect(screen.queryByTitle('owner/repo')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create repository' })).not.toBeInTheDocument();
+  });
+  it("says its own words for an error with none, or with only the client's", async () => {
+    // A message of only spaces was shown as nothing, and an edge's HTML error
+    // page as the status line the client wrote for it.
+    vi.mocked(getAgentConfig)
+      .mockRejectedValueOnce(new Error('  '))
+      .mockRejectedValueOnce(new APIError('SERVICE_UNAVAILABLE', 'HTTP 502: ', 502));
+    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add workspace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not load config');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(getAgentConfig).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not load config');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('HTTP 502');
   });
   it("hides another owner's pending response and disables anonymous additions", async () => {
     let finish!: (value: AgentConfigApi) => void;

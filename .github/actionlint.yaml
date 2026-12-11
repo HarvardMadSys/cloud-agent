@@ -1,5 +1,4 @@
 self-hosted-runner:
   labels:
-    - ci-general
+    - chameleon
     - image-verify-arm64
-    - image-verify-x64

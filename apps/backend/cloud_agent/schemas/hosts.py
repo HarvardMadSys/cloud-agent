@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, StrictInt, ValidationError, model_validator
+from pydantic import BaseModel, Field, StrictInt, ValidationError, model_validator
 
 from cloud_agent.domain.host_pool import ENROLL_TOKEN_TTL_S
 from cloud_agent.schemas._host_reports import (
@@ -20,9 +20,6 @@ from cloud_agent.schemas.archive_settings import (
     HostSandboxArchiveSettings,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
 from cloud_agent.schemas.capacity_protocol import HostCapacityReport, parse_capacity_block
-from cloud_agent.schemas.workers import (
-    WorkerSandboxMember,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent_shared.host_settings import MAX_SETTINGS_KEYS
 
 #: The configuration reports a host may make about itself on the heartbeat.
@@ -30,6 +27,9 @@ HOST_CONFIG_REPORT_NAMES = frozenset({"runtime_registry_url"})
 from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import read_reports
 from cloud_agent_shared.sandbox_incidents import SandboxIncident, parse_incidents
+from cloud_agent_shared.sandbox_manager_wire import (
+    HeartbeatMember,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 from cloud_agent_shared.sandbox_resources import (
     SandboxResourceSample,
     parse_sandbox_resource_sample,
@@ -38,7 +38,10 @@ from cloud_agent_shared.sandbox_restore import (
     SandboxCheckpointMember as SandboxCheckpointMember,
     SandboxCheckpointReceipt,
 )
-from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
+from cloud_agent_shared.shared_protocol import (
+    HEARTBEAT_RETAINED_MAX_ITEMS,
+    HOST_LAUNCH_ERROR_MAX_CHARS,
+)
 
 # The host name is charset-checked in the same shape and for the same reason
 # as ``WorkerClaimRequest.host``: it is a primary key an operator reads off a
@@ -127,9 +130,6 @@ class HostRegisterRequest(BaseModel):
     )
     sandbox_manager_url: str = Field(
         ...,
-        # COMPAT(remove-after=2026-11-30): every host sends sandbox_manager_url;
-        # hosts since #974 do.
-        validation_alias=AliasChoices("sandbox_manager_url", "broker_url"),
         max_length=2048,
         description=(
             "Where this host's sandbox manager listens, as the control plane "
@@ -205,13 +205,19 @@ class RetainedSandboxBeat(BaseModel):
             "Null is unknown or currently active, not an immediate deadline."
         ),
     )
-    shared_live: Literal[True] = True
-    members: list[WorkerSandboxMember] = Field(default_factory=list, max_length=128)
+    members: list[HeartbeatMember] = Field(default_factory=list, max_length=128)
     resource_usage: SandboxResourceSample | None = None
     terminal_count: StrictInt | None = Field(None, ge=0, le=4096)
-    checkpoint: SandboxCheckpointBeat | None = None
+    checkpoint: SandboxCheckpointBeat | None = Field(
+        None,
+        description=(
+            "The group's latest checkpoint receipt. Null when the host has none, "
+            "or leaves out one an answer named in `checkpoints_held`, until its "
+            "next full beat. Null is never read as the receipt being gone or changed."
+        ),
+    )
     #: What went wrong in this sandbox since the host's rows were last confirmed
-    #: (``cloud_agent_shared.sandbox_incidents``). An older host sends none.
+    #: (``cloud_agent_shared.sandbox_incidents``).
     incidents: list[SandboxIncident] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -247,7 +253,6 @@ class RetainedSandboxStop(BaseModel):
     # idle stops carry the origin member's positive activation generation.
     activation_generation: int = Field(..., ge=0)
     reason: Literal["idle", "orphaned_attempt", "lost"] = "idle"
-    shared_live: Literal[True] = True
     member_activation_generations: (
         dict[Annotated[str, Field(min_length=1, max_length=256)], Annotated[int, Field(ge=0)]]
         | None
@@ -291,13 +296,7 @@ class HostHeartbeatRequest(BaseModel):
         ),
     )
     runner_version: str | None = Field(None, max_length=128)
-    sandbox_manager_url: str | None = Field(
-        None,
-        max_length=2048,
-        # COMPAT(remove-after=2026-11-30): every host sends sandbox_manager_url;
-        # hosts since #974 do.
-        validation_alias=AliasChoices("sandbox_manager_url", "broker_url"),
-    )
+    sandbox_manager_url: str | None = Field(None, max_length=2048)
     capabilities: list[_HostCapability] | None = Field(None, max_length=64)
     sandbox_runtime: str | None = Field(
         None,
@@ -351,11 +350,13 @@ class HostHeartbeatRequest(BaseModel):
     )
     retained_sandboxes: list[RetainedSandboxBeat] | None = Field(
         None,
-        max_length=4096,
+        max_length=HEARTBEAT_RETAINED_MAX_ITEMS,
         description=(
             "Exact Docker observations for restartable chat containers. The "
             "control plane reconciles only matching host/sandbox/container "
-            "generations and never treats an omitted row as deletion."
+            "generations and never treats an omitted row as deletion. A host "
+            "whose groups do not all fit in one beat, by count or within the "
+            "host request body limit, lists the rest on the beats that follow."
         ),
     )
     settings_applied: dict[str, int | float] | None = Field(
@@ -380,8 +381,7 @@ class HostHeartbeatRequest(BaseModel):
         ge=0,
         description=(
             "The archive-policy revision the authenticated sandbox manager confirmed. "
-            "Explicit null clears a stale confirmation after restart; omitting the field "
-            "keeps the last observation for compatibility with older runners."
+            "Null, or a beat without the field, clears a stale confirmation after a restart."
         ),
     )
     config_reports: dict[str, str] | None = Field(
@@ -425,9 +425,8 @@ class HostHeartbeatRequest(BaseModel):
     def _drop_unusable_runtime_downloads(cls, data: Any) -> Any:
         """Keep only download reports this control plane can read.
 
-        Optional in the same way as capacity: a host from another release may
-        report a runtime or a shape unknown here, and that must cost it the
-        entry, never the heartbeat.
+        Optional in the same way as capacity: a report this control plane
+        cannot read costs the host that entry, never the heartbeat.
         """
         if not isinstance(data, dict) or data.get("runtime_downloads") is None:
             return data
@@ -443,12 +442,12 @@ class HostHeartbeatRequest(BaseModel):
     def _drop_unusable_capacity(cls, data: Any) -> Any:
         """Turn an unusable capacity block into an absent one.
 
-        The block is optional, and its absence is a first-class answer: an
-        older runner sends none, and a newer one may send a version or a shape
-        this control plane does not know. Refusing the whole heartbeat over it
-        would trade a gap in a graph for a host that reads as dead — so the
-        block is dropped here, before validation, and the liveness fields are
-        validated exactly as strictly as they were.
+        The block is optional, and its absence is a first-class answer: a host
+        sends none until its collector has a sample. A block this control plane
+        cannot read is a diagnostic gone wrong, and refusing the whole heartbeat
+        over it would trade a gap in a graph for a host that reads as dead — so
+        the block is dropped here, before validation, and the liveness fields
+        are validated exactly as strictly as they were.
         """
         if (
             isinstance(data, dict)
@@ -530,24 +529,18 @@ class HostHeartbeatResponse(BaseModel):
         description=(
             "The complete runtime settings for this host: per-host overrides, "
             "then global admin values, then built-in defaults. Clearing an "
-            "override returns the next level's value, never a legacy environment value."
+            "override returns the next level's value, never the host's environment value."
         ),
     )
-    sandbox_archive_settings: HostSandboxArchiveSettings | None = Field(
+    sandbox_archive_settings: HostSandboxArchiveSettings = Field(
+        ..., description="The archive policy this host should apply."
+    )
+    runtime_registry_url: str = Field(
         ...,
-        description=(
-            "The archive policy this host should apply. Null for a host that cannot "
-            "apply it: an enabled policy with a bucket other than the default goes "
-            "only to a host advertising sandbox-archive-destination-v1."
-        ),
-    )
-    runtime_registry_url: str | None = Field(
-        None,
         max_length=2048,
         description=(
             "The npm registry this deployment downloads agent versions from; empty is "
-            "the public registry. Absent from a control plane that does not manage it, "
-            "in which case the host keeps its own environment value."
+            "the public registry."
         ),
     )
     runtime_downloads: list[dict[str, str]] = Field(
@@ -596,7 +589,24 @@ class HostHeartbeatResponse(BaseModel):
         None,
         description=(
             "`accepted` when every sandbox incident this beat carried is stored: "
-            "the host forgets those rows only then. Absent from a control plane "
-            "that does not store incidents, or when one could not be stored."
+            "the host forgets those rows only then. Null when one could not be stored."
+        ),
+    )
+    checkpoints_held: list[str] = Field(
+        default_factory=list,
+        max_length=HEARTBEAT_RETAINED_MAX_ITEMS,
+        description=(
+            "The ids of the checkpoint receipts this beat carried that are recorded "
+            "from this host. The host leaves a held receipt out of its beats until "
+            "its next full beat, which carries every receipt again."
+        ),
+    )
+    control_plane_instance: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description=(
+            "Names the control-plane process that answered. When it changes, the "
+            "host's next beat is full."
         ),
     )

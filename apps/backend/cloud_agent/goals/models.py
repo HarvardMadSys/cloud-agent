@@ -22,9 +22,9 @@ no default budget and no maximum; a goal is not a subscription that expires, and
 
 ``max_rounds`` survives for one reason only: an owner may still state a bound
 explicitly, and a goal that already carries one must not silently lose it. When
-it is set it is enforced, and it is *distinguishable* from the absence of one —
-:data:`UNLIMITED_ROUNDS` is ``None``, never a sentinel integer. ``rounds_used``
-is a statistic the owner reads, not a stop condition.
+it is set it is enforced, and it is *distinguishable* from the absence of one:
+no limit is ``None``, never a sentinel integer. ``rounds_used`` is a statistic
+the owner reads, not a stop condition.
 
 ``revision`` is the thread-level control version: it moves on every accepted
 goal write, including ``clear``, and never resets. ``goal_id`` is the *identity*
@@ -41,7 +41,6 @@ from typing import Literal
 from pydantic import BaseModel
 
 from cloud_agent.domain.goals import GoalPauseReason  # noqa: TC001 - Pydantic model field.
-from cloud_agent_shared.shared_protocol import GOAL_REPORT_CAPABILITY
 
 #: An objective is a paragraph, not a document. It is carried verbatim in every
 #: turn's prompt, so this bound is also what keeps that prefix bounded.
@@ -49,16 +48,6 @@ MAX_OBJECTIVE_CHARS = 4000
 #: One line of evidence, or what still remains. Truncated rather than refused:
 #: a model that wrote three paragraphs is not wrong about *what* to say.
 MAX_REASON_CHARS = 2000
-#: The report protocol a host must be able to deliver for a goal round to be
-#: admitted to it. A runtime that cannot identify its final message reliably
-#: enough to extract the block cannot run automatic rounds at all — it would be
-#: a loop that never reads an answer.
-#:
-#: The literal lives in the shared contracts module, because the *host* is what
-#: advertises it and the two images must agree on the string. Importing it here
-#: rather than restating it is what stops the declaration and the check from
-#: drifting apart in a rolling deploy.
-GOAL_REPORT_PROTOCOL = GOAL_REPORT_CAPABILITY
 #: The runtimes whose final message the platform can attribute well enough to
 #: read a report out of it. Verified per pinned version, not assumed from the
 #: runtime's name: a runtime missing from this set does not silently loop, it
@@ -71,14 +60,6 @@ GOAL_REPORT_RUNTIMES = frozenset({"claude-code", "codex", "kilo", "opencode", "p
 #: told which format was wrong. Adding a name here is a claim that has to be
 #: earned against a real pinned version, and the design says so.
 REPORT_REPAIR_RUNTIMES: frozenset[str] = frozenset()
-#: What "no round limit" is spelled as, everywhere: the absence of a value.
-#:
-#: Deliberately not a large integer. A sentinel is indistinguishable from a real
-#: bound in the column, in an API response and in a bug report, and it forces
-#: every reader to know the magic number — after which "raise the cap" and
-#: "remove the cap" look like the same operation. ``None`` says what it means and
-#: cannot be confused with a number an owner chose.
-UNLIMITED_ROUNDS: None = None
 #: A turn whose report block is present but malformed gets one bounded chance to
 #: restate it. Only when the runtime can be pinned to tool-free execution, and
 #: only once: a second failure pauses.
@@ -94,12 +75,6 @@ GoalRoundKind = Literal["work", "repair"]
 #: report, on a turn that ended workably. The platform does not claim to have
 #: independently verified the objective, and the name says so.
 CompletionBasis = Literal["model_reported"]
-
-#: What triggers a scheduling obligation. ``owner`` covers create, edit and
-#: resume — anything an owner did that should make the goal advance. ``finish``
-#: is a turn reaching a terminal state.
-GoalWakeupTrigger = Literal["owner", "finish"]
-GoalWakeupState = Literal["pending", "processed"]
 
 
 class GoalLimits(BaseModel):
@@ -145,13 +120,11 @@ class GoalView(BaseModel):
 
 
 __all__ = [
-    "GOAL_REPORT_PROTOCOL",
     "GOAL_REPORT_RUNTIMES",
     "MAX_OBJECTIVE_CHARS",
     "MAX_REASON_CHARS",
     "MAX_REPORT_REPAIRS",
     "REPORT_REPAIR_RUNTIMES",
-    "UNLIMITED_ROUNDS",
     "CompletionBasis",
     "GoalConflict",
     "GoalError",
@@ -159,6 +132,4 @@ __all__ = [
     "GoalRoundKind",
     "GoalState",
     "GoalView",
-    "GoalWakeupState",
-    "GoalWakeupTrigger",
 ]

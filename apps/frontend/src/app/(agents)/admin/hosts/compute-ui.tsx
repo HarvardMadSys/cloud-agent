@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type Ref, type SyntheticEvent } from 'react';
 
 import type {
   BlockedReason,
@@ -16,6 +16,19 @@ export const buttonClass = 'ui-button ui-button-secondary min-h-11';
 export const primaryClass = 'ui-button ui-button-primary min-h-11';
 export const dangerClass =
   'ui-button min-h-11 border border-status-error/25 bg-status-error/10 text-status-error hover:bg-status-error/20';
+
+/**
+ * A form's `onInvalid`: open each collapsed section around a control the
+ * browser refuses. A control inside a closed `<details>` cannot be focused, so
+ * the browser would show no message and the submit would silently do nothing.
+ */
+export function revealInvalidControl(event: SyntheticEvent<HTMLFormElement>) {
+  let section = event.target instanceof Element ? event.target.closest('details') : null;
+  while (section) {
+    section.open = true;
+    section = section.parentElement?.closest('details') ?? null;
+  }
+}
 
 export function Panel({
   title,
@@ -36,9 +49,17 @@ export function Panel({
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (typeof element.showModal === 'function') element.showModal();
     else element.setAttribute('open', '');
-    return () => element.close?.();
+    return () => {
+      element.close?.();
+      // React has already taken the dialog off the page when this runs, so the
+      // browser restores no focus and a keyboard user is left on <body>. Put
+      // it back on what opened the panel, unless something else took it.
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost && opener?.isConnected) opener.focus();
+    };
   }, []);
   return (
     <dialog
@@ -276,7 +297,8 @@ export function absoluteTime(value: string | null | undefined): string {
   if (!value) return 'Not observed';
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return 'Unknown';
-  return date.toLocaleString(undefined, { timeZoneName: 'short' });
+  // In the console's English, not the browser's language: the page around it is English.
+  return date.toLocaleString('en-US', { timeZoneName: 'short' });
 }
 
 /** An absent provider resource that never existed: no identity or node was ever recorded. */

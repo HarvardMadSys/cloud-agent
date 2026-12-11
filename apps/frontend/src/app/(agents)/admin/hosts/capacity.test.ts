@@ -44,6 +44,7 @@ import {
   summarizeSandboxes,
   svgXFromClientX,
 } from './capacity';
+import { runnerHost } from '@/test/runnerHost';
 
 const GIB = 1024 ** 3;
 const TIB = 1024 ** 4;
@@ -56,20 +57,17 @@ function inventory(over: Partial<AgentHostCapacityInventory> = {}): AgentHostCap
     stopped: 7,
     other_states: { created: 0, paused: 0, restarting: 0, removing: 0, dead: 0 },
     reason: null,
-    unscoped_legacy_containers: 0,
     duplicate_sandbox_id: false,
     ...over,
   };
 }
 
 /**
- * An observation with no storage block, because that is what most of these
+ * An observation with no storage reading, because that is what most of these
  * tests are about.
  *
- * The storage fields are left off rather than set to null on purpose: it is
- * the shape a control plane older than this client sends, and every caller
- * that does not care about storage is then also asserting that its absence
- * does not disturb CPU, memory or the sandbox counts.
+ * Every caller that does not care about storage is then also asserting that
+ * its absence does not disturb CPU, memory or the sandbox counts.
  */
 function capacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapacity {
   return {
@@ -86,6 +84,14 @@ function capacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapacity {
     memory_used_bytes: 42 * GIB,
     memory_used_percent: 32.8,
     memory_missing_reason: null,
+    storage_total_bytes: null,
+    storage_free_bytes: null,
+    storage_available_bytes: null,
+    storage_used_bytes: null,
+    storage_used_percent: null,
+    storage_source: null,
+    storage_target: null,
+    storage_missing_reason: 'not_reported',
     inventory: inventory(),
     received_at: '2026-09-11T12:34:31Z',
     sampled_at: '2026-09-11T12:34:01Z',
@@ -118,31 +124,16 @@ function storageCapacity(over: Partial<AgentHostCapacity> = {}): AgentHostCapaci
 }
 
 function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
-  return {
-    drain_fence_epoch: '00000000-0000-0000-0000-000000000001',
-    host: 'runner-a',
-    active: false,
-    last_worker_id: null,
+  return runnerHost({
     first_seen_at: '2026-08-01T00:00:00Z',
     last_seen_at: '2026-09-11T12:34:31Z',
     seconds_since_seen: 12,
-    status: 'online',
-    enrolled: true,
-    labels: {},
-    capabilities: [],
-    slots_total: 3,
     slots_used: 2,
-    runner_version: null,
-    sandbox_manager_url: null,
-    last_heartbeat_at: null,
     sandbox_runtime: 'io.containerd.kata.v2',
-    sandbox_image_digest: null,
-    runtime_versions: null,
-    runtime_versions_available: null,
     capacity_epoch: 'epoch-1',
     capacity: capacity(),
     ...over,
-  };
+  });
 }
 
 const AT = (minute: number, second = 0): string =>
@@ -229,7 +220,7 @@ describe('number formatting', () => {
 
 describe('cells', () => {
   it('states the concurrency quota without inventing a ceiling', () => {
-    const plain = { capabilities: ['host-concurrency-v1'], status: 'online' as const };
+    const plain = { status: 'online' as const, slots_desired: null, launch_error: null };
     expect(executionSlotsCell({ ...plain, slots_used: 2, slots_total: 3 })).toMatchObject({
       text: '2 / 3 in use',
       note: '1 free',
@@ -249,7 +240,7 @@ describe('cells', () => {
   });
 
   it('counts against what is enforced, never against what was merely saved', () => {
-    const host = { capabilities: ['kata', 'host-concurrency-v1'], status: 'online' as const };
+    const host = { status: 'online' as const, launch_error: null };
     // Saved below what the host reports: the lower number is the denominator
     // at once, before the host has even heard about it.
     expect(
@@ -273,34 +264,20 @@ describe('cells', () => {
     ).toMatchObject({ text: '1 / 3 in use', note: '2 free · applying 3' });
   });
 
-  it('separates a number a host will apply from one it never will', () => {
-    // An offline host cannot confirm anything until it reports in.
+  it('says an offline host cannot apply a saved number until it reports in', () => {
     const offline = executionSlotsCell({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'offline',
       slots_used: 0,
       slots_total: 3,
       slots_desired: 6,
+      launch_error: null,
     });
     expect(offline.note).toBe('3 free · 6 not applied');
     expect(offline.title).toContain('offline');
-
-    // A runner that predates remote limits never will, and says so instead of
-    // looking like a host that is merely slow to confirm.
-    const legacy = executionSlotsCell({
-      capabilities: ['kata'],
-      status: 'online',
-      slots_used: 0,
-      slots_total: 3,
-      slots_desired: 6,
-    });
-    expect(legacy.note).toBe('3 free · redeploy to change');
-    expect(legacy.title).toContain('redeployed');
   });
 
   it('says when a host with room is claiming nothing, and why', () => {
     const stuck = executionSlotsCell({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'online',
       slots_used: 0,
       slots_total: 3,
@@ -316,7 +293,6 @@ describe('cells', () => {
 
   it('reports the facts behind the cell separately', () => {
     const facts = concurrencyFacts({
-      capabilities: ['kata', 'host-concurrency-v1'],
       status: 'online',
       slots_used: 5,
       slots_total: 5,
@@ -416,32 +392,18 @@ describe('storage cell', () => {
     // memory's `42 / 128 GiB` does.
     expect(empty.text).toBe('0% · 0 / 500 GiB');
     expect(empty.note).toBe('500 GiB available');
-    // The absence of a measurement is not that reading. This is the case an
-    // older control plane produces, and `0%` here would be an empty disk
-    // reported for a machine nobody asked about.
+    // The absence of a measurement is not that reading: `0%` here would be an
+    // empty disk reported for a machine nobody asked about.
     const missing = storageCell(capacity({ storage_missing_reason: 'not_reported' }));
     expect(missing.text).toBe('Not measured');
     expect(missing.note).toBeNull();
     expect(missing.text).not.toBe('0%');
   });
 
-  it('reads a control plane that predates the storage block as not measured', () => {
-    // The UI ships independently of the collector: an older control plane
-    // omits the keys entirely rather than sending nulls, so `undefined` has to
-    // land on the same branch as null. A `0%` here would invent a full answer
-    // from a field that was never sent.
-    const legacy = capacity();
-    expect(legacy.storage_used_percent).toBeUndefined();
-    const cell = storageCell(legacy);
-    expect(cell.text).toBe('Not measured');
-    expect(cell.note).toBeNull();
-    expect(cell.title).toBe('Storage is not measured: reason not reported.');
-    // Half a payload is still not a reading: a percentage whose bytes did not
-    // arrive renders as the percentage alone, as memory does.
-    expect(storageCell(storageCapacity({ storage_used_bytes: undefined })).text).toBe('35%');
-    expect(storageCell(storageCapacity({ storage_total_bytes: undefined })).note).toBe(
-      '650 GiB available',
-    );
+  it('reads a percentage without its bytes as the percentage alone', () => {
+    // Half a payload is still not a reading: a percentage whose bytes are null
+    // renders as the percentage alone, as memory does.
+    expect(storageCell(storageCapacity({ storage_used_bytes: null })).text).toBe('35%');
   });
 
   it('names every missing reason rather than printing a zero', () => {
@@ -535,7 +497,6 @@ describe('storage cell', () => {
     // the tenth once, so 1.2499 TiB is `1.2` and not `1.3`.
     expect(formatStorageSize(1.2499 * TIB)).toBe('1.2 TiB');
     expect(formatStorageSize(null)).toBeNull();
-    expect(formatStorageSize(undefined)).toBeNull();
     expect(formatStorageSize(Number.NaN)).toBeNull();
   });
 
@@ -548,9 +509,9 @@ describe('storage cell', () => {
     // never printed on a scale its total is not on.
     expect(formatStoragePair(0.5 * TIB, TIB)).toBe('0.5 / 1 TiB');
     expect(formatStoragePair(512 * GIB, 2 * TIB)).toBe('0.5 / 2 TiB');
-    // Half an answer is not an answer, and neither is half a payload.
+    // Half an answer is not an answer, whichever half is missing.
     expect(formatStoragePair(null, TIB)).toBeNull();
-    expect(formatStoragePair(335 * GIB, undefined)).toBeNull();
+    expect(formatStoragePair(335 * GIB, null)).toBeNull();
   });
 
   it('explains the metric, the denominator and the filesystem it came from', () => {
@@ -747,8 +708,9 @@ describe('retained sandboxes', () => {
   });
 
   it('bounds the total from below when an enrollment reported nothing', () => {
-    // An older runner on the same machine holds containers this server cannot
-    // see, so the machines that did report are not the whole machine.
+    // A runner on the same machine that has sent no observation yet holds
+    // containers this server cannot see, so the machines that did report are
+    // not the whole machine.
     const summary = summarizeSandboxes([
       host({ host: 'runner-a', capacity: capacity({ inventory: inventory() }) }),
       host({ host: 'runner-b', capacity: null }),
@@ -761,9 +723,9 @@ describe('retained sandboxes', () => {
   it('does not count a record that is neither reporting nor reporting anything', () => {
     // The row a rename leaves behind: the machine's previous identity, offline
     // since it stopped answering under that name, and never having sent an
-    // observation because it ran code older than the collector. It is not a
-    // source this page can be short of — its containers, if it has any, are on
-    // this same Docker host under the name that is still reporting.
+    // observation. It is not a source this page can be short of — its
+    // containers, if it has any, are on this same Docker host under the name
+    // that is still reporting.
     const summary = summarizeSandboxes([
       host({
         host: 'rtx6000b-kata',
@@ -778,11 +740,11 @@ describe('retained sandboxes', () => {
     expect(summary.reasons).toEqual([]);
   });
 
-  it('still bounds the total when a *reporting* enrollment sent no inventory', () => {
-    // The case the lower bound exists for: a runner alive on this machine,
-    // running code older than the collector, holding containers the page
-    // cannot see. Silence from a machine that is answering is a gap; silence
-    // from a record that is not answering is not.
+  it('still bounds the total when a *reporting* enrollment sent no observation', () => {
+    // The case the lower bound exists for: a runner alive on this machine whose
+    // first observation has not arrived, holding containers the page cannot
+    // see. Silence from a machine that is answering is a gap; silence from a
+    // record that is not answering is not.
     const summary = summarizeSandboxes([
       host({ host: 'runner-a', status: 'online', capacity: capacity({ inventory: inventory() }) }),
       host({ host: 'runner-b', status: 'online', capacity: null }),
@@ -791,22 +753,6 @@ describe('retained sandboxes', () => {
 
     expect(summary.text).toBe('≥10 observed · Partial');
     expect(summary.reasons).toEqual(['inventory_not_reported']);
-  });
-
-  it('carries the legacy-unscoped warning into the total', () => {
-    const summary = summarizeSandboxes([
-      host({
-        capacity: capacity({
-          inventory: inventory({
-            unscoped_legacy_containers: 2,
-            reason: 'unscoped_legacy_containers',
-          }),
-        }),
-      }),
-    ]);
-    expect(summary.partial).toBe(true);
-    expect(summary.text).toBe('≥10 observed · Partial');
-    expect(summary.reasons).toContain('unscoped_legacy_containers');
   });
 });
 

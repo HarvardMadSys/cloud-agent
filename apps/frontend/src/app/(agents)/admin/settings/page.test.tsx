@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSyncExternalStore } from 'react';
 
 import type { AgentRunnerHost, AgentRunnerHostPool, HostSettingDefinition } from '@/lib/api/admin';
-import type { SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import type { RuntimeUpgradeItem } from '@/lib/api/adminRuntimeUpgrades';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import type { AgentAccessApi } from '@/lib/api/session';
@@ -44,7 +43,6 @@ vi.mock('@/lib/api/admin', () => ({
   getAgentRunnerHosts: vi.fn(),
   setAgentHostSettings: vi.fn(),
   setAgentRuntimeVersion: vi.fn(),
-  HOST_SETTINGS_CAPABILITY: 'host-settings-v1',
 }));
 vi.mock('@/lib/api/adminSettings', () => ({
   getAgentAdminSettings: vi.fn(),
@@ -55,7 +53,7 @@ vi.mock('@/lib/api/compute', () => ({
   saveCloudLabDefaults: vi.fn(),
 }));
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
-  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [] })),
+  getRuntimeUpgrades: vi.fn(async () => ({ runtimes: [], registry_waiting_on: [] })),
   getRuntimeVersions: vi.fn(),
   requestRuntimeUpgrade: vi.fn(),
 }));
@@ -80,7 +78,7 @@ import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabId } from './ApplicationSettings';
 import AdminSettingsPage from './page';
-import { applicationSnapshot } from './settingsTestFixtures';
+import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 
 const list = vi.mocked(getAgentRunnerHosts);
@@ -100,20 +98,7 @@ const cloudLabDefaults = {
 const getArchiveSettings = vi.mocked(getSandboxArchiveSettings);
 const updateArchiveSettings = vi.mocked(updateSandboxArchiveSettings);
 
-const archiveSettings: SandboxArchiveSettings = {
-  enabled: false,
-  s3_uri: 's3://freeinference/cloud-agent/sandbox',
-  region: 'us-east-1',
-  kms_key_arn: 'arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000',
-  expected_bucket_owner: '123456789012',
-  aws_access_key_id: '',
-  aws_secret_access_key_configured: false,
-  max_archive_bytes: 2_147_483_648,
-  multipart_threshold_bytes: 8_388_608,
-  multipart_part_bytes: 8_388_608,
-  revision: 1,
-  updated_at: null,
-};
+const archiveSettings = sandboxArchiveSettings();
 
 function organizedApplicationSnapshot(): AgentAdminSettings {
   const fields = [
@@ -140,7 +125,15 @@ function organizedApplicationSnapshot(): AgentAdminSettings {
 
 function expectVisibleSetting(field: HTMLElement) {
   expect(field).toBeVisible();
-  expect(field.closest('details')).toBeNull();
+  expect(field.closest('details:not([open])')).toBeNull();
+}
+
+/** A field that starts collapsed under Advanced, after opening that section from its summary. */
+async function advancedField(label: string) {
+  const field = await screen.findByLabelText(label);
+  expect(field).not.toBeVisible();
+  fireEvent.click(within(field.closest('details')!).getByText('Advanced'));
+  return field;
 }
 
 function deferred<T>() {
@@ -277,7 +270,7 @@ function host(over: Partial<AgentRunnerHost> = {}): AgentRunnerHost {
     active: false,
     sandbox_runtime: 'io.containerd.kata.v2',
     labels: {},
-    capabilities: ['host-settings-v1', 'sandbox-archive-settings-v1'],
+    capabilities: [],
     runtime_versions: { 'claude-code': '2.1.220' },
     runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'] },
     settings_desired: {},
@@ -357,7 +350,7 @@ beforeEach(() => {
   vi.mocked(saveCloudLabDefaults).mockReset();
   getArchiveSettings.mockReset().mockResolvedValue(archiveSettings);
   updateArchiveSettings.mockReset();
-  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue({ runtimes: [] });
+  vi.mocked(getRuntimeUpgrades).mockReset().mockResolvedValue(upgrades([]));
   vi.mocked(getRuntimeVersions)
     .mockReset()
     .mockImplementation(async (runtime) => ({
@@ -372,7 +365,6 @@ beforeEach(() => {
     definitions: [],
     values: {},
     secret_configured: {},
-    bootstrap: [],
   });
   vi.mocked(setAgentAdminSettings).mockReset();
   vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
@@ -419,8 +411,8 @@ describe('admin Settings', () => {
   it('exposes one selected tab and its related panel at a time', async () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
-    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
-    const names: SettingsTab[] = ['Application', 'Agent versions', 'Sandbox', 'CloudLab'];
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
+    const names: SettingsTab[] = ['Application', 'Sandbox', 'Agent versions', 'CloudLab'];
     expect(within(tablist).getAllByRole('tab')).toHaveLength(names.length + 1);
     expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
 
@@ -454,11 +446,11 @@ describe('admin Settings', () => {
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('tabpanel', { name })).toBeVisible();
     };
-    move('ArrowRight', 'Agent versions');
     move('End', 'CloudLab');
+    move('ArrowUp', 'Agent versions');
+    move('ArrowDown', 'CloudLab');
     move('ArrowRight', 'Application');
     move('ArrowLeft', 'CloudLab');
-    move('Home', 'Application');
   });
 
   it('opens CloudLab from a deep link and keeps it out of the main Admin navigation', async () => {
@@ -543,7 +535,6 @@ describe('admin Settings', () => {
       ],
       values: { 'site.app_name': 'Cloud Agent' },
       secret_configured: {},
-      bootstrap: [],
     });
     renderSettings();
     fireEvent.change(await loadedField('Application name'), {
@@ -556,7 +547,7 @@ describe('admin Settings', () => {
       target: { value: '2' },
     });
 
-    selectSettingsTab('Appearance');
+    selectSettingsTab('General');
     expect(screen.getByLabelText('Application name')).toHaveValue('My agent');
     expect(screen.getByRole('button', { name: 'Review Branding changes' })).toBeEnabled();
     selectSettingsTab('Agent versions');
@@ -603,33 +594,29 @@ describe('application category tabs', () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(applicationSnapshot());
   });
 
-  it.each([
-    ['Sign-in', 'Identity & access', 'Sign-in authorization URL'],
-    ['Security', 'Identity & access', 'Trust forwarded client addresses'],
-  ])(
-    'resolves an existing %s category URL to %s after definitions load',
-    async (legacy, merged, label) => {
-      const pending = deferred<AgentAdminSettings>();
-      vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-      window.history.replaceState(
-        null,
-        '',
-        `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId(legacy))}`,
-      );
-      const query = window.location.search;
-      renderSettings();
-      expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
-      await act(async () => pending.resolve(organizedApplicationSnapshot()));
-      expect(screen.getByRole('tab', { name: merged })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tabpanel', { name: merged })).toBeVisible();
-      expect(screen.getByLabelText(label)).toBeVisible();
-      expect(screen.queryByRole('tab', { name: legacy })).not.toBeInTheDocument();
-      expect(window.location.search).toBe(query);
-    },
-  );
+  it('resolves a category URL after definitions load', async () => {
+    const pending = deferred<AgentAdminSettings>();
+    vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
+    window.history.replaceState(
+      null,
+      '',
+      `/admin/settings?context=keep&tab=${encodeURIComponent(categoryTabId('Source control'))}`,
+    );
+    const query = window.location.search;
+    renderSettings();
+    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await act(async () => pending.resolve(organizedApplicationSnapshot()));
+    expect(screen.getByRole('tab', { name: 'Source control' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tabpanel', { name: 'Source control' })).toBeVisible();
+    expect(screen.getByLabelText('GitHub App ID')).toBeVisible();
+    expect(window.location.search).toBe(query);
+  });
 
   it('focuses a linked Source control field beside the other GitHub settings', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(organizedApplicationSnapshot());
@@ -649,56 +636,24 @@ describe('application category tabs', () => {
     );
   });
 
-  it('focuses a missing Security field beside the merged Sign-in settings', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue({
-      ...organizedApplicationSnapshot(),
-      setup: {
-        required: true,
-        groups: [
-          {
-            key: 'security',
-            label: 'Session security',
-            required: true,
-            configured: false,
-            needs_setup: true,
-            missing: [{ key: 'trust_proxy_headers', label: 'Trust forwarded client addresses' }],
-          },
-        ],
-        bootstrap_missing: [],
-      },
-    });
+  it('groups every API category with the other settings tabs, with one visible panel', async () => {
     renderSettings();
-    const link = await screen.findByRole('link', { name: 'Trust forwarded client addresses' });
-    const input = screen.getByLabelText('Trust forwarded client addresses');
-    expect(input).not.toBeVisible();
-    fireEvent.click(link);
-    await waitFor(() => expect(input).toHaveFocus());
-    expectVisibleSetting(input);
-    expect(screen.getByRole('tabpanel', { name: 'Identity & access' })).toBeVisible();
-    expect(screen.getByLabelText('Sign-in authorization URL')).toBeVisible();
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe(
-      categoryTabId('Identity & access'),
-    );
-  });
-
-  it('places every API category beside the other settings tabs with one visible panel', async () => {
-    renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
-    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    await screen.findByRole('tab', { name: 'General' });
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
     const names = [
-      'Appearance',
-      'Identity & access',
-      'Future / category ✓',
-      'Agent versions',
+      'General',
+      'Accounts',
       'Sandbox',
+      'Agent versions',
       'CloudLab',
+      'Future / category ✓',
     ];
     expect(
       within(tablist)
         .getAllByRole('tab')
         .map((tab) => tab.textContent),
-    ).toEqual([...names.slice(0, -1), 'Models', ...names.slice(-1)]);
-    expect(screen.getAllByRole('tablist')).toEqual([tablist]);
+    ).toEqual([...names.slice(0, 2), 'Models', ...names.slice(2)]);
+    expect(screen.getAllByRole('tablist')).toHaveLength(4);
     expect(screen.queryByRole('tab', { name: 'Application' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Application setting categories' }),
@@ -707,8 +662,8 @@ describe('application category tabs', () => {
     expect(screen.getAllByRole('button', { name: 'Refresh settings', hidden: true })).toHaveLength(
       1,
     );
-    expect(screen.getByRole('heading', { name: 'Appearance', level: 2 })).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'Appearance', level: 3 })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'General', level: 2 })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'General', level: 3 })).not.toBeInTheDocument();
 
     for (const name of names) {
       selectSettingsTab(name);
@@ -730,6 +685,7 @@ describe('application category tabs', () => {
     expect(screen.getByLabelText('Application name')).toBeInTheDocument();
     expect(screen.getByLabelText('Registration enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Future limit')).toBeInTheDocument();
+    selectSettingsTab('CloudLab');
     expect(
       screen.getByRole('button', { name: 'Refresh settings', hidden: true }),
     ).not.toBeVisible();
@@ -738,7 +694,7 @@ describe('application category tabs', () => {
 
   it('navigates across the dynamic categories and fixed tabs with Arrow, Home, and End keys', async () => {
     renderSettings();
-    const first = await screen.findByRole('tab', { name: 'Appearance' });
+    const first = await screen.findByRole('tab', { name: 'General' });
     first.focus();
     const move = (key: string, name: string) => {
       fireEvent.keyDown(document.activeElement!, { key });
@@ -747,13 +703,12 @@ describe('application category tabs', () => {
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('tabpanel', { name })).toBeVisible();
     };
-    move('ArrowRight', 'Identity & access');
-    move('ArrowRight', 'Future / category ✓');
-    move('ArrowRight', 'Agent versions');
-    move('End', 'CloudLab');
-    move('ArrowRight', 'Appearance');
+    move('ArrowRight', 'Accounts');
+    move('End', 'Future / category ✓');
+    move('ArrowRight', 'General');
+    move('ArrowUp', 'Future / category ✓');
     move('ArrowLeft', 'CloudLab');
-    move('Home', 'Appearance');
+    move('Home', 'General');
   });
 
   it('retains a direct category URL while loading and resolves it after definitions arrive', async () => {
@@ -800,8 +755,8 @@ describe('application category tabs', () => {
     expect(loadingTab).not.toBeInTheDocument();
     expect(category).toHaveAttribute('aria-selected', 'true');
     expect(category).toHaveFocus();
-    fireEvent.keyDown(category, { key: 'ArrowRight' });
-    expect(screen.getByRole('tab', { name: 'Agent versions' })).toHaveFocus();
+    fireEvent.keyDown(category, { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveFocus();
   });
 
   it('keeps focus outside the tabs when the application categories finish loading', async () => {
@@ -812,17 +767,14 @@ describe('application category tabs', () => {
     const settingsLink = screen.getByRole('link', { name: 'Settings' });
     settingsLink.focus();
     await act(async () => pending.resolve(applicationSnapshot()));
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
     expect(settingsLink).toHaveFocus();
   });
 
   it('moves focus to the first remaining category when polling removes the focused tab', async () => {
     vi.useFakeTimers();
     renderSettings();
-    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Appearance' })).toBeVisible());
+    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'General' })).toBeVisible());
     selectSettingsTab('Future / category ✓');
     const removedTab = screen.getByRole('tab', { name: 'Future / category ✓' });
     removedTab.focus();
@@ -834,21 +786,21 @@ describe('application category tabs', () => {
     });
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     expect(removedTab).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Appearance' })).toHaveFocus();
-    expect(screen.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'General' })).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'General' })).toBeVisible();
     expect(getAgentAdminSettings).toHaveBeenCalledTimes(2);
   });
 
   it.each(['', '?tab=application', '?tab=unknown', '?tab=application-missing'])(
-    'opens the first API category for the default or legacy URL %s',
+    'opens the first API category for the default or an unknown URL %s',
     async (query) => {
       window.history.replaceState(null, '', `/admin/settings${query}`);
       renderSettings();
-      expect(await screen.findByRole('tab', { name: 'Appearance' })).toHaveAttribute(
+      expect(await screen.findByRole('tab', { name: 'General' })).toHaveAttribute(
         'aria-selected',
         'true',
       );
-      expect(screen.getByRole('tabpanel', { name: 'Appearance' })).toBeVisible();
+      expect(screen.getByRole('tabpanel', { name: 'General' })).toBeVisible();
       expect(getCloudLabDefaults).not.toHaveBeenCalled();
     },
   );
@@ -868,10 +820,10 @@ describe('application category tabs', () => {
       window.history.replaceState(
         null,
         '',
-        `/admin/settings?tab=${encodeURIComponent(categoryTabId('Identity & access'))}`,
+        `/admin/settings?tab=${encodeURIComponent(categoryTabId('Accounts'))}`,
       ),
     );
-    expect(screen.getByRole('tabpanel', { name: 'Identity & access' })).toBeVisible();
+    expect(screen.getByRole('tabpanel', { name: 'Accounts' })).toBeVisible();
     act(() =>
       window.history.replaceState(
         null,
@@ -958,7 +910,7 @@ describe('application category tabs', () => {
     });
     selectSettingsTab('Future / category ✓');
     fireEvent.change(editField('Future limit'), { target: { value: '25' } });
-    selectSettingsTab('Identity & access');
+    selectSettingsTab('Accounts');
     const registration = editField('Registration enabled');
     chooseOption(registration, 'Disabled');
     const current = applicationSnapshot();
@@ -969,7 +921,7 @@ describe('application category tabs', () => {
     });
     submit(registration);
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('Identity & access settings saved.'),
+      expect(screen.getByRole('status')).toHaveTextContent('Accounts settings saved.'),
     );
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(setAgentAdminSettings).toHaveBeenNthCalledWith(
@@ -978,14 +930,14 @@ describe('application category tabs', () => {
       1,
       expect.any(AbortSignal),
     );
-    selectSettingsTab('Appearance');
+    selectSettingsTab('General');
     expect(screen.getByRole('textbox', { name: 'Application name' })).toHaveValue(
       'Draft application',
     );
     expect(screen.getByRole('button', { name: 'Review Branding changes' })).toBeEnabled();
     selectSettingsTab('Future / category ✓');
     expect(screen.getByLabelText('Future limit')).toHaveValue(25);
-    selectSettingsTab('Identity & access');
+    selectSettingsTab('Accounts');
     vi.mocked(setAgentAdminSettings).mockResolvedValueOnce({ ...current, revision: 3 });
     editField('Registration enabled');
     fireEvent.click(screen.getByLabelText('More actions for Registration enabled'));
@@ -1007,7 +959,7 @@ describe('application category tabs', () => {
     expect(screen.getByRole('combobox', { name: 'Registration enabled' })).toHaveTextContent(
       'Enabled',
     );
-    selectSettingsTab('Appearance');
+    selectSettingsTab('General');
     expect(screen.getByRole('textbox', { name: 'Application name' })).toHaveValue(
       'Draft application',
     );
@@ -1023,17 +975,17 @@ describe('application category tabs', () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(setAgentAdminSettings).mockReturnValueOnce(pending.promise);
     renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
-    selectSettingsTab('Identity & access');
+    await screen.findByRole('tab', { name: 'General' });
+    selectSettingsTab('Accounts');
     chooseOption(editField('Registration enabled'), 'Disabled');
-    selectSettingsTab('Appearance');
+    selectSettingsTab('General');
     const name = editField('Application name');
     fireEvent.change(name, { target: { value: 'Saved application' } });
     submit(name);
-    selectSettingsTab('Identity & access');
+    selectSettingsTab('Accounts');
     expect(screen.getByLabelText('Registration enabled')).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Review Identity & access changes', hidden: true }),
+      screen.getByRole('button', { name: 'Review Accounts changes', hidden: true }),
     ).toBeDisabled();
     // The action menu is closed and its trigger is the locked control.
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
@@ -1051,12 +1003,12 @@ describe('application category tabs', () => {
     expect(screen.getByRole('combobox', { name: 'Registration enabled' })).toHaveTextContent(
       'Disabled',
     );
-    expect(screen.getByRole('button', { name: 'Review Identity & access changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Review Accounts changes' })).toBeEnabled();
   });
 
   it('removes every settings panel when the application API revokes access', async () => {
     renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
+    await screen.findByRole('tab', { name: 'General' });
     vi.mocked(getAgentAdminSettings).mockRejectedValueOnce(
       new APIError('FORBIDDEN', 'Forbidden', 403),
     );
@@ -1324,23 +1276,9 @@ describe('global limits', () => {
     list.mockResolvedValue(pool({ host_settings: { terminal_max_sessions: 16 } }));
     setLimit.mockResolvedValue(pool());
     renderSettings('Sandbox');
-    expect(await screen.findByLabelText('Terminals per server for all servers')).toBeVisible();
+    expect(await advancedField('Terminals per server for all servers')).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: 'Use deployment default' }));
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ terminal_max_sessions: null }));
-  });
-
-  it('reports unsupported servers for each setting', async () => {
-    list.mockResolvedValue(
-      pool({
-        hosts: [host({ capabilities: [], settings_applied: null })],
-        host_setting_definitions: [definitions[0], definitions[6]],
-      }),
-    );
-    renderSettings('Sandbox');
-    await screen.findByLabelText('Turn time limit for all servers');
-    expect(screen.getByLabelText('Terminals per server for all servers')).toBeVisible();
-    const sandboxCard = screen.getByRole('heading', { name: 'Sandbox' }).parentElement!;
-    expect(within(sandboxCard).getAllByText(/runner-a needs a redeploy/)).toHaveLength(2);
   });
 
   it('retains a draft after a rejected save so it can be retried', async () => {
@@ -1370,7 +1308,7 @@ describe('global limits', () => {
 
   it('warns before a shorter terminal lifetime closes open terminals', async () => {
     renderSettings('Sandbox');
-    const input = await screen.findByLabelText('Terminal max lifetime for all servers');
+    const input = await advancedField('Terminal max lifetime for all servers');
     expect(input).toBeVisible();
     fireEvent.change(input, { target: { value: '4' } });
     expect(screen.getByText('Open terminals older than 4 h will close.')).toBeInTheDocument();
@@ -1383,12 +1321,17 @@ describe('global limits', () => {
       pool({ hosts: [host({ settings_desired: { terminal_max_sessions: 128 } })] }),
     );
     renderSettings('Sandbox');
-    expect(await screen.findByLabelText('Terminals per server for all servers')).toBeVisible();
+    expect(await advancedField('Terminals per server for all servers')).toBeVisible();
     expect(await screen.findByText(/runner-a sets its own \(128\)/)).toBeInTheDocument();
   });
 
   it('saves archive policy atomically and waits for sandbox manager rollout', async () => {
-    updateArchiveSettings.mockResolvedValue({ ...archiveSettings, enabled: true, revision: 2 });
+    updateArchiveSettings.mockResolvedValue({
+      ...archiveSettings,
+      enabled: true,
+      checkpoints_enabled: true,
+      revision: 2,
+    });
     renderSettings('Sandbox');
 
     fireEvent.click(await screen.findByLabelText('Enable sandbox archives'));
@@ -1434,7 +1377,7 @@ describe('global limits', () => {
       revision: 2,
     });
     renderSettings('Sandbox');
-    const maximum = await screen.findByLabelText('Maximum archive bytes');
+    const maximum = await advancedField('Maximum archive bytes');
     expect(maximum).toBeVisible();
     fireEvent.change(maximum, { target: { value: '1073741824' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
@@ -1446,7 +1389,7 @@ describe('global limits', () => {
     updateArchiveSettings.mockResolvedValue(archiveSettings);
     renderSettings('Sandbox');
 
-    const maximum = await screen.findByLabelText('Maximum archive bytes');
+    const maximum = await advancedField('Maximum archive bytes');
     expect(maximum).toBeVisible();
     fireEvent.change(maximum, { target: { value: '02147483648' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save archive settings' }));
@@ -1509,26 +1452,24 @@ describe('settings search', () => {
   it('opens a related application result in its merged category and clears the query', async () => {
     vi.mocked(getAgentAdminSettings).mockResolvedValue(organizedApplicationSnapshot());
     renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
+    await screen.findByRole('tab', { name: 'General' });
     const input = screen.getByLabelText('Trust forwarded client addresses');
     // The field is always rendered; its tab is inactive until search selects it.
     expect(input).not.toBeVisible();
-    expect(input.closest('details')).toBeNull();
+    expect(input.closest('details')).not.toHaveAttribute('open');
 
     const results = searchFor('SECURITY forwarded');
     expect(within(results).getAllByRole('button')).toHaveLength(1);
     fireEvent.click(
       within(results).getByRole('button', {
-        name: 'Open Trust forwarded client addresses in Identity & access',
+        name: 'Open Trust forwarded client addresses in Security · Advanced',
       }),
     );
 
     await waitFor(() => expect(input).toHaveFocus());
     expectVisibleSetting(input);
-    expect(screen.getByRole('tabpanel', { name: 'Identity & access' })).toBeVisible();
-    expect(new URLSearchParams(window.location.search).get('tab')).toBe(
-      categoryTabId('Identity & access'),
-    );
+    expect(screen.getByRole('tabpanel', { name: 'Security' })).toBeVisible();
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe(categoryTabId('Security'));
     expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveValue('');
     expect(
       screen.queryByRole('region', { name: 'Settings search results' }),
@@ -1558,7 +1499,7 @@ describe('settings search', () => {
 
     fireEvent.click(
       within(searchFor('application name')).getByRole('button', {
-        name: 'Open Application name in Appearance',
+        name: 'Open Application name in General',
       }),
     );
     await waitFor(() => expect(applicationName).toHaveFocus());
@@ -1573,11 +1514,11 @@ describe('settings search', () => {
     const input = await screen.findByLabelText('Terminals per server for all servers');
     // The field is always rendered; its tab is inactive until search selects it.
     expect(input).not.toBeVisible();
-    expect(input.closest('details')).toBeNull();
+    expect(input.closest('details')).not.toHaveAttribute('open');
 
     fireEvent.click(
       within(searchFor('AGENT_TERMINAL_MAX_SESSIONS')).getByRole('button', {
-        name: 'Open Terminals per server in Sandbox',
+        name: 'Open Terminals per server in Sandbox · Advanced',
       }),
     );
 
@@ -1596,7 +1537,7 @@ describe('settings search', () => {
 
     fireEvent.click(
       within(searchFor('Terminals per server')).getByRole('button', {
-        name: 'Open Terminals per server in Sandbox',
+        name: 'Open Terminals per server in Sandbox · Advanced',
       }),
     );
     await waitFor(() => expect(input).toHaveFocus());
@@ -1691,7 +1632,7 @@ describe('settings search', () => {
     await screen.findByLabelText('Maximum archive bytes');
     fireEvent.click(
       within(searchFor('max_archive_bytes')).getByRole('button', {
-        name: 'Open Maximum archive bytes in Sandbox archives',
+        name: 'Open Maximum archive bytes in Sandbox archives · Advanced',
       }),
     );
 
@@ -1701,29 +1642,6 @@ describe('settings search', () => {
     expect(screen.getByRole('tabpanel', { name: 'Sandbox' })).toBeVisible();
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('sandbox');
     expect(updateArchiveSettings).not.toHaveBeenCalled();
-  });
-
-  it('does not offer deployment notes as search results or a settings section', async () => {
-    vi.mocked(getAgentAdminSettings).mockResolvedValue(
-      applicationSnapshot({
-        bootstrap: [
-          {
-            key: 'AGENT_DATABASE_URL',
-            label: 'Database connection',
-            description: 'Database connection supplied before the service starts.',
-          },
-        ],
-      }),
-    );
-    renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
-    const results = searchFor('agent_database_url');
-    await waitFor(() =>
-      expect(within(results).getByRole('status')).toHaveTextContent('No settings found.'),
-    );
-    expect(within(results).queryAllByRole('button')).toHaveLength(0);
-    expect(screen.queryByRole('tab', { name: 'Deployment' })).not.toBeInTheDocument();
-    expect(screen.queryByText('AGENT_DATABASE_URL')).not.toBeInTheDocument();
   });
 
   it('focuses the current value when an application result is read-only', async () => {
@@ -1736,7 +1654,7 @@ describe('settings search', () => {
       })),
     });
     renderSettings();
-    await screen.findByRole('tab', { name: 'Appearance' });
+    await screen.findByRole('tab', { name: 'General' });
     fireEvent.click(
       within(searchFor('future limit')).getByRole('button', {
         name: 'Open Future limit in Future / category ✓',
@@ -1921,11 +1839,11 @@ describe('agent updates', () => {
     });
 
   it('offers the latest release and shows the dinosaur while every server downloads it', async () => {
-    listUpdates.mockResolvedValue({ runtimes: [update()] });
-    startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+    listUpdates.mockResolvedValue(upgrades([update()]));
+    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
     renderSettings('Agent versions');
     const button = await screen.findByRole('button', { name: 'Update to 2.1.300' });
-    listUpdates.mockResolvedValue({ runtimes: [downloading(5)] });
+    listUpdates.mockResolvedValue(upgrades([downloading(5)]));
     fireEvent.click(button);
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
     const bar = await screen.findByRole('progressbar', {
@@ -1937,12 +1855,12 @@ describe('agent updates', () => {
 
   it('reads progress while downloading, then shows the update and refreshes the menu', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    listUpdates.mockResolvedValue({ runtimes: [downloading(40)] });
+    listUpdates.mockResolvedValue(upgrades([downloading(40)]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
     const reads = list.mock.calls.length;
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.300',
           update_available: false,
@@ -1953,8 +1871,8 @@ describe('agent updates', () => {
             activated_at: 'x',
           },
         }),
-      ],
-    });
+      ]),
+    );
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_100);
     });
@@ -1969,8 +1887,8 @@ describe('agent updates', () => {
   });
 
   it('rolls an update back to the version new chats used before', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.300',
           update_available: false,
@@ -1982,8 +1900,8 @@ describe('agent updates', () => {
             activated_at: '2026-10-15T00:05:00Z',
           },
         }),
-      ],
-    });
+      ]),
+    );
     setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     renderSettings('Agent versions');
     fireEvent.click(await screen.findByRole('button', { name: 'Roll back to 2.1.235' }));
@@ -1994,8 +1912,8 @@ describe('agent updates', () => {
   });
 
   it('says which server failed and retries the same version', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           update_available: false,
           upgrade: {
@@ -2004,9 +1922,9 @@ describe('agent updates', () => {
             error: 'runner-a: npm could not download claude-code 2.1.300',
           },
         }),
-      ],
-    });
-    startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+      ]),
+    );
+    startUpdate.mockResolvedValue(upgrades([downloading(5)]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Updating to 2.1.300 failed; new chats still use 2.1.220. runner-a: npm could not download',
@@ -2019,8 +1937,8 @@ describe('agent updates', () => {
   });
 
   it('says when a server could not download a chosen version, and retries it', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({
           current_version: '2.1.235',
           upgrade: {
@@ -2032,9 +1950,9 @@ describe('agent updates', () => {
             kind: 'selection',
           },
         }),
-      ],
-    });
-    startUpdate.mockResolvedValue({ runtimes: [update({ current_version: '2.1.235' })] });
+      ]),
+    );
+    startUpdate.mockResolvedValue(upgrades([update({ current_version: '2.1.235' })]));
     renderSettings('Agent versions');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Some servers could not download 2.1.235; they start new chats on their own default. ' +
@@ -2057,9 +1975,9 @@ describe('agent updates', () => {
       }));
 
     it('lists releases the servers lack, and downloads one before switching to it', async () => {
-      listUpdates.mockResolvedValue({ runtimes: [update()] });
+      listUpdates.mockResolvedValue(upgrades([update()]));
       npm(['2.1.300', '2.1.250', '2.1.235', '2.1.220']);
-      startUpdate.mockResolvedValue({ runtimes: [downloading(5)] });
+      startUpdate.mockResolvedValue(upgrades([downloading(5)]));
       renderSettings('Agent versions');
 
       const menu = await screen.findByLabelText('Claude Code');
@@ -2092,7 +2010,7 @@ describe('agent updates', () => {
     });
 
     it('saves a release every server already has, as before', async () => {
-      listUpdates.mockResolvedValue({ runtimes: [update()] });
+      listUpdates.mockResolvedValue(upgrades([update()]));
       npm(['2.1.300', '2.1.235', '2.1.220']);
       setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
       renderSettings('Agent versions');
@@ -2107,12 +2025,12 @@ describe('agent updates', () => {
     });
 
     it('says when npm deprecates the whole package, and when it cannot list releases', async () => {
-      listUpdates.mockResolvedValue({
-        runtimes: [
+      listUpdates.mockResolvedValue(
+        upgrades([
           update({ runtime: 'pi', current_version: '0.73.1', latest_version: '0.73.1' }),
           update({ runtime: 'codex', current_version: '0.145.0', latest_version: '0.162.1' }),
-        ],
-      });
+        ]),
+      );
       const moved = {
         runtime: 'pi',
         versions: ['0.73.1', '0.72.1'],
@@ -2152,8 +2070,8 @@ describe('agent updates', () => {
   });
 
   it('says when the agent is current, and why it could not check', async () => {
-    listUpdates.mockResolvedValue({
-      runtimes: [
+    listUpdates.mockResolvedValue(
+      upgrades([
         update({ latest_version: '2.1.220', update_available: false }),
         update({
           runtime: 'codex',
@@ -2162,8 +2080,8 @@ describe('agent updates', () => {
           latest_error: 'could not reach the npm registry: ConnectError',
           update_available: false,
         }),
-      ],
-    });
+      ]),
+    );
     list.mockResolvedValue(
       pool({
         hosts: [

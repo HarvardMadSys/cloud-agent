@@ -204,25 +204,6 @@ export function ChevronIcon({ className = BASE }: { className?: string }) {
   );
 }
 
-export function HomeIcon({ className = BASE }: { className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      aria-hidden="true"
-    >
-      <path
-        d="M3.5 10.5 12 3.5l8.5 7M5.5 9v10.5h5v-5.5h3v5.5h5V9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
 /** Appearance: a circle half light, half dark. */
 export function ContrastIcon({ className = BASE }: { className?: string }) {
   return (

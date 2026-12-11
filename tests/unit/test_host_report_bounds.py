@@ -28,7 +28,6 @@ from cloud_agent.schemas import (
 )
 from cloud_agent_host.runner import default_worker_id
 from cloud_agent_shared.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
     SHARED_SANDBOX_RUNTIME_PINS,
@@ -37,7 +36,6 @@ from cloud_agent_shared.shared_protocol import (
 
 _REAL_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
     shared_deployment_capability("0123456789abcdef0123456789abcdef01234567"),
 ]
 
@@ -71,6 +69,17 @@ def test_a_real_runners_reports_are_accepted() -> None:
     )
     _register()
     WorkerClaimRequest(worker_id=f"{default_worker_id()}-12")
+
+
+def test_a_registration_names_where_its_sandbox_manager_serves() -> None:
+    registered = _register(sandbox_manager_url="https://node.example:8092")
+    assert registered.sandbox_manager_url == "https://node.example:8092"
+
+
+def test_a_registration_without_a_sandbox_manager_address_is_refused() -> None:
+    body = {"enroll_token": "token", "name": "runner-a", "slots_total": 4}
+    with pytest.raises(ValidationError, match="sandbox_manager_url"):
+        HostRegisterRequest.model_validate(body)
 
 
 def test_an_oversized_capability_is_refused_everywhere_a_host_declares_one() -> None:

@@ -280,11 +280,11 @@ async def cancel_agent_job(
     """Request cancellation of one of the caller's agent jobs.
 
     Queued jobs cancel immediately; a running job is flagged and the worker
-    performs the fenced terminal transition when it next heartbeats. Messages
-    the owner has waiting are paused by the same commit — Stop does not start
-    the next one — and stay until the owner continues. Stop answers whether or
-    not the GitHub App can be loaded right now (issue #47), and whether or not
-    the workspace's host can be reached.
+    performs the fenced terminal transition once its next event upload or
+    heartbeat tells it. Messages the owner has waiting are paused by the same
+    commit — Stop does not start the next one — and stay until the owner
+    continues. Stop answers whether or not the GitHub App can be loaded right
+    now (issue #47), and whether or not the workspace's host can be reached.
     """
     job_store = _require_store(store)
     owned = await _owned_job(job_store.conversation_queries, job_id, user)

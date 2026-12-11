@@ -6,7 +6,7 @@ keeps what is stored, and generates what is missing only while the bundled
 database volume holds no database. `cloud_agent.deployment.key_files`, run
 when any control-plane process imports `cloud_agent`, reads the files back.
 
-See docs/agents/specs/2026-11-09-no-env-file.zh-CN.md.
+See "Deployment keys" in ENVIRONMENT.md.
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ _URL = "AGENT_DATABASE_URL"
 _PASSWORD = "AGENT_POSTGRES_PASSWORD"
 _SESSION = "AGENT_LOCAL_SESSION_SECRET"
 _ROOT = "AGENT_SETTINGS_ENCRYPTION_KEY"
-_LEGACY = "AGENT_SESSION_SECRET"
 _GENERATED = (_PASSWORD, _URL, _SESSION, _ROOT)
 
 
@@ -135,11 +134,11 @@ def test_the_environment_wins_over_a_stored_value(volumes: tuple[Path, Path]) ->
     assert _stored(keys)[_SESSION] == "a-key-the-operator-set-on-purpose-0123"
 
 
-@pytest.mark.parametrize("root", [_ROOT, _LEGACY])
 def test_a_different_settings_root_is_refused_not_stored_over_the_kept_one(
-    volumes: tuple[Path, Path], root: str
+    volumes: tuple[Path, Path],
 ) -> None:
     """With the .env lines gone the stored root may be the only copy of the key."""
+    root = _ROOT
     keys, database = volumes
     _existing_database(database)
     environment = {
@@ -163,25 +162,6 @@ def test_a_different_settings_root_is_refused_not_stored_over_the_kept_one(
     # The same root, or none, starts as before.
     assert prepare({root: environment[root]}, keys, database).stored == []
     assert prepare({}, keys, database).stored == []
-
-
-@pytest.mark.parametrize("new", [True, False])
-def test_a_legacy_session_secret_root_is_never_given_a_new_settings_key(
-    volumes: tuple[Path, Path], new: bool
-) -> None:
-    """An older deployment's settings were encrypted under AGENT_SESSION_SECRET."""
-    keys, database = volumes
-    environment = {_LEGACY: "legacy-root-of-every-saved-setting-0123"}
-    if not new:
-        _existing_database(database)
-        environment |= {_URL: "postgresql://u:p@postgres/db", _SESSION: "s" * 40}
-
-    outcome = prepare(environment, keys, database)
-
-    assert _ROOT not in _stored(keys)
-    assert _stored(keys)[_LEGACY] == environment[_LEGACY]
-    assert _ROOT not in outcome.generated
-    assert outcome.warnings == []
 
 
 @pytest.mark.parametrize(
@@ -466,7 +446,6 @@ def test_an_export_restored_through_compose_is_the_same_bytes(
         _URL: "postgresql://cloudagent:p%24ss@postgres:5432/cloudagent",
         _SESSION: "session $HOME ${PATH} key with  spaces ",
         _ROOT: ' $$ root ${UNSET:-default} `tick` \\ "quote" ',
-        _LEGACY: "legacy#not-a-comment",
     }
     prepare(original, keys, database)
     backup = tmp_path / "keys.env"
@@ -511,7 +490,7 @@ def test_a_process_fills_only_what_the_environment_leaves_unset(tmp_path: Path) 
     (keys / _URL).write_text("postgresql://stored@postgres/db")
     (keys / _ROOT).write_text("  stored root  ")
     (keys / _PASSWORD).write_text("the database user's alone")
-    environment = {_URL: "", _SESSION: "set-by-the-environment", _LEGACY: "   "}
+    environment = {_URL: "", _SESSION: "set-by-the-environment"}
 
     filled = fill_environment(environment, keys)
 
@@ -520,7 +499,6 @@ def test_a_process_fills_only_what_the_environment_leaves_unset(tmp_path: Path) 
         _URL: "postgresql://stored@postgres/db",
         _SESSION: "set-by-the-environment",
         _ROOT: "  stored root  ",
-        _LEGACY: "   ",
     }
     # Only the control plane's own keys; the database password is Postgres's.
     assert _PASSWORD not in environment
@@ -534,15 +512,6 @@ def test_a_process_without_the_volume_or_its_files_changes_nothing(tmp_path: Pat
     (unreadable / _URL).mkdir()  # reading it fails, as a file of another user would
     assert fill_environment(environment, unreadable) == []
     assert environment == {_URL: ""}
-
-
-def test_every_control_plane_process_fills_its_keys_on_import() -> None:
-    """`compose exec` and healthchecks skip an image entrypoint; an import does not."""
-    import cloud_agent
-
-    source = Path(cloud_agent.__file__).read_text()
-    assert "_fill_environment(_os.environ)" in source
-    assert "ENTRYPOINT" not in (REPO / "deploy/control-plane/Dockerfile").read_text()
 
 
 def test_the_control_plane_deploys_without_a_dotenv(tmp_path: Path) -> None:

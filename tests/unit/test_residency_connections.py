@@ -146,6 +146,7 @@ _FORK = {
     "resident_slot_capacity": 8,
     "memory_limit": "4g",
     "cpu_limit": "2",
+    "disk_limit_mib": 0,
     "stop_timeout_seconds": 10,
     "source_native_session_id": "native-source",
     "source_native_turn_no": 1,

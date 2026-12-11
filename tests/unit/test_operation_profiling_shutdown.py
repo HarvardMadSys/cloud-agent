@@ -10,6 +10,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from cloud_agent_shared import operation_profiling as profiling
+from cloud_agent_shared.profiling.schema import (
+    ENV_PROFILING_RUN,
+    ENV_PROFILING_SINK,
+    SCHEMA_VERSION,
+)
 
 _CHILD_SCRIPT = """
 import atexit
@@ -97,9 +102,8 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
             )
         ),
         profiling.ENV_PROFILING_MODE: profiling.MODE_ENVIRONMENT,
-        profiling.ENV_PROFILING_ENABLED: "true",
-        profiling.ENV_PROFILING_RUN: json.dumps(descriptor),
-        profiling.ENV_PROFILING_SINK: str(sink),
+        ENV_PROFILING_RUN: json.dumps(descriptor),
+        ENV_PROFILING_SINK: str(sink),
     }
 
     completed = subprocess.run(
@@ -118,9 +122,9 @@ def test_interpreter_exit_drains_a_record_still_waiting_to_publish(tmp_path):
     record = records[0]
     assert record["measurement_id"] == completed.stdout.strip()
     assert record["profiling_run_id"] == run_id
-    assert record["schema_version"] == profiling.SCHEMA_VERSION
+    assert record["schema_version"] == SCHEMA_VERSION
     assert record["operation"] == profiling.STARTUP_OPERATION
-    assert record["startup_outcome"] == "dispatched"
+    assert record["outcome"] == "dispatched"
     assert record["collection_complete"] is True
     assert record["boundary_frozen"] is True
     assert record["facts"]["job_id"] == "ajob_shutdown"
