@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -158,8 +159,14 @@ def executable(path: Path, source: str) -> None:
     path.chmod(0o755)
 
 
+@functools.cache
+def recipe_archive() -> bytes:
+    """The recipe is the same bytes for every test; each one extracts its own copy."""
+    return build_recipe.build(REPO)
+
+
 def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tuple[Path, dict]:
-    with tarfile.open(fileobj=io.BytesIO(build_recipe.build(REPO)), mode="r:gz") as archive:
+    with tarfile.open(fileobj=io.BytesIO(recipe_archive()), mode="r:gz") as archive:
         archive.extractall(tmp_path / "unpacked", filter="data")
     recipe = tmp_path / "unpacked/recipe"
     assert not (recipe / ".git").exists()
@@ -265,23 +272,16 @@ def run(script: Path, env: dict, *arguments: str) -> tuple[subprocess.CompletedP
     return result, calls
 
 
-@pytest.mark.parametrize("custom_definitions", [False, True])
-def test_pgadmin_definitions_resolve_from_recipe_or_operator_override(
-    tmp_path: Path, custom_definitions: bool
-):
-    """The generated Compose file runs outside the extracted recipe directory."""
+def test_pgadmin_definitions_follow_an_operator_override(tmp_path: Path):
+    """The recipe's own definitions are asserted by the packaged deployment test."""
     script, env = deployment(tmp_path, "control-plane")
-    definitions = script.parent / "pgadmin-servers.json"
-    entrypoint = script.parent / "pgadmin-entrypoint.py"
-    if custom_definitions:
-        definitions = tmp_path / "custom-servers.json"
-        definitions.write_text('{"Servers": {}}\n')
-        with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
-            config.write(f"AGENT_PGADMIN_SERVERS_FILE={definitions}\n")
-        entrypoint = tmp_path / "custom-pgadmin-entrypoint.py"
-        entrypoint.write_text("# custom pgAdmin entrypoint\n")
-        with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
-            config.write(f"AGENT_PGADMIN_ENTRYPOINT_FILE={entrypoint}\n")
+    definitions = tmp_path / "custom-servers.json"
+    definitions.write_text('{"Servers": {}}\n')
+    entrypoint = tmp_path / "custom-pgadmin-entrypoint.py"
+    entrypoint.write_text("# custom pgAdmin entrypoint\n")
+    with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
+        config.write(f"AGENT_PGADMIN_SERVERS_FILE={definitions}\n")
+        config.write(f"AGENT_PGADMIN_ENTRYPOINT_FILE={entrypoint}\n")
     result, calls = run(script, env)
     assert result.returncode == 0, result.stdout + result.stderr
     activation = next(call for call in calls if "--remove-orphans" in call["args"])
@@ -321,6 +321,18 @@ def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path
             == subprocess.check_output(["hostname", "-f"], text=True).strip()
         )
         assert activation["deployed_at"] == deployed_at
+        # The generated Compose file runs outside the extracted recipe
+        # directory, and still resolves the recipe's pgAdmin files.
+        for variable, name in (
+            ("pgadmin_servers", "pgadmin-servers.json"),
+            ("pgadmin_entrypoint", "pgadmin-entrypoint.py"),
+        ):
+            assert activation[variable] == str(script.parent / name)
+            assert (script.parent / name).is_file()
+        # The root web variant controls both the image and the health path.
+        root = next(a for a in manifest()["artifacts"] if a.get("variant") == "root")
+        assert services["web"]["image"] == root["image"]
+        assert "/agents" not in Path(env["TEST_CURL_LOG"]).read_text()
         preserved = "2026-08-07T12:00:00Z"
         (state / ".deployed-at").write_text(preserved + "\n")
         repeated, repeated_calls = run(script, env)
@@ -527,18 +539,6 @@ def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path,
         assert document["volumes"]["agent-postgres"]["name"] == "artifact-test_agent-postgres"
 
 
-def test_root_web_variant_controls_both_image_and_health_path(tmp_path: Path):
-    script, env = deployment(tmp_path, "control-plane")
-    result, _ = run(script, env)
-    assert result.returncode == 0, result.stdout + result.stderr
-    generated = next((Path(env["DEPLOY_ROOT"]) / "deploy/control-plane").glob(".release-*.yml"))
-    root = next(a for a in manifest()["artifacts"] if a.get("variant") == "root")
-    assert yaml.safe_load(generated.read_text())["services"]["web"]["image"] == root["image"]
-    probes = Path(env["TEST_CURL_LOG"]).read_text()
-    assert "http://127.0.0.1:3002/" in probes
-    assert "/agents" not in probes
-
-
 def test_a_web_variant_that_is_not_built_is_refused_before_anything_starts(tmp_path: Path):
     """Only the root web image is built; another variant is named, not ignored."""
     script, env = deployment(tmp_path, "control-plane")
@@ -603,7 +603,12 @@ def replaces_something(call: dict) -> bool:
 
 
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
-def test_preparing_replaces_nothing_that_is_serving(tmp_path: Path, stack: str):
+def test_each_phase_does_its_part_and_together_they_do_what_one_invocation_does(
+    tmp_path: Path, stack: str
+):
+    """`prepare` replaces nothing, the database phase migrates and stops there,
+    and the split has to be a split, not a rewrite: running the phases in order
+    has to end where the single entry point ends."""
     script, env = deployment(tmp_path, stack)
     state = Path(env["DEPLOY_ROOT"])
 
@@ -619,45 +624,37 @@ def test_preparing_replaces_nothing_that_is_serving(tmp_path: Path, stack: str):
     assert (state / ".deployed-sha").read_text().strip() == "previous-generation"
     assert (state / ".shared-live-ready").read_text().strip() == "previous-generation"
 
+    if stack == "control-plane":
+        # The phase the design puts between the two hosts' preparation and the
+        # host's replacement. A warm machine (the ordinary rolling deploy) keeps
+        # the old API and relay serving, so it bootstraps nothing.
+        result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
 
-def test_the_control_planes_database_phase_migrates_and_stops_there(tmp_path: Path):
-    """The phase the design puts between the two hosts' preparation and the
-    host's replacement, which had no name a deployer could call."""
-    script, env = deployment(tmp_path, "control-plane")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert any("migrate" in c["args"] for c in calls)
+        assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
+            "the fence belongs to activation"
+        )
+        assert not any("--remove-orphans" in c["args"] for c in calls)
+        assert not any("--no-deps" in c["args"] and "up" in c["args"] for c in calls)
+        assert not (state / ".bootstrapped-services").exists()
+        assert (state / ".deployed-sha").read_text().strip() == "previous-generation"
 
-    result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
+    result, calls = run(script, env, "--phase", "activate", COMMIT)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert any("migrate" in c["args"] for c in calls)
-    assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
-        "the fence belongs to activation"
-    )
-    assert not any("--remove-orphans" in c["args"] for c in calls)
-    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == "previous-generation"
-
-
-@pytest.mark.parametrize("stack", ["control-plane", "host"])
-def test_the_phases_together_do_what_one_invocation_does(tmp_path: Path, stack: str):
-    """The split has to be a split, not a rewrite: running the phases in order
-    has to end where the single entry point ends."""
-    phases = (
-        ["prepare", "prepare-database", "activate"]
-        if stack == "control-plane"
-        else [
-            "prepare",
-            "activate",
-        ]
-    )
-    script, env = deployment(tmp_path, stack)
-    state = Path(env["DEPLOY_ROOT"])
-
-    for phase in phases:
-        result, _ = run(script, env, "--phase", phase, COMMIT)
-        assert result.returncode == 0, f"{phase}: {result.stdout}{result.stderr}"
-
     assert (state / ".deployed-sha").read_text().strip() == COMMIT
     if stack == "host":
         assert (state / ".shared-live-ready").read_text().strip() == COMMIT
+        # `up` resolved the physical host and the runner host in the middle of
+        # the rollout. Split into two processes, activation would have started
+        # the runners with no name for their machine, and the admin inventory
+        # identifies a server by exactly that.
+        replacement = next(
+            call for call in calls if "up" in call["args"] and "--remove-orphans" in call["args"]
+        )
+        assert replacement["physical_host"], replacement
+        assert replacement["runner_host"], replacement
 
 
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
@@ -671,29 +668,9 @@ def test_an_unknown_phase_is_refused_before_anything_runs(tmp_path: Path, stack:
     assert calls == []
 
 
-def test_activating_on_its_own_still_names_this_machine(tmp_path: Path):
-    """The state that has to survive the boundary.
-
-    `up` resolved the physical host and the runner host in the middle of the
-    rollout and exported them for the `compose up` that followed. Split into two
-    processes, the second one would have started the runners with no name for
-    their machine — and the admin inventory identifies a server by exactly that.
-    """
-    script, env = deployment(tmp_path, "host")
-
-    prepared, _ = run(script, env, "--phase", "prepare", COMMIT)
-    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
-    activated, calls = run(script, env, "--phase", "activate", COMMIT)
-    assert activated.returncode == 0, activated.stdout + activated.stderr
-
-    replacement = next(
-        call for call in calls if "up" in call["args"] and "--remove-orphans" in call["args"]
-    )
-    assert replacement["physical_host"], replacement
-    assert replacement["runner_host"], replacement
-
-
-def test_a_cold_machine_has_its_listeners_before_the_host_activates(tmp_path: Path):
+def test_a_cold_machine_gets_listeners_that_a_failed_activation_stops_and_a_retry_restores(
+    tmp_path: Path,
+):
     """The deadlock the phase split introduced, and the design's constraint 6.
 
     With the host activating before the control plane, a cold machine had its
@@ -704,40 +681,21 @@ def test_a_cold_machine_has_its_listeners_before_the_host_activates(tmp_path: Pa
     """
     script, env = deployment(tmp_path, "control-plane")
     env["TEST_RUNNING"] = "0"
+    state = Path(env["DEPLOY_ROOT"])
+    record = state / ".bootstrapped-services"
 
     result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
 
     assert result.returncode == 0, result.stdout + result.stderr
     started = next(call for call in calls if "up" in call["args"] and "--no-deps" in call["args"])
     assert "control-plane" in started["args"] and "mcp-relay" in started["args"]
-    assert (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").read_text().split() == [
-        "control-plane",
-        "mcp-relay",
-    ]
+    assert record.read_text().split() == ["control-plane", "mcp-relay"]
     assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence is still activation's"
     )
 
-
-def test_a_warm_machine_bootstraps_nothing(tmp_path: Path):
-    """The ordinary rolling deploy keeps the old API and relay serving."""
-    script, env = deployment(tmp_path, "control-plane")
-
-    result, calls = run(script, env, "--phase", "prepare-database", COMMIT)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not any("--no-deps" in c["args"] and "up" in c["args"] for c in calls)
-    assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
-
-
-def test_a_failed_activation_stops_only_what_the_database_phase_started(tmp_path: Path):
-    """The two phases are two processes, so the list of services this
-    deployment started has to reach the one that may have to undo them."""
-    script, env = deployment(tmp_path, "control-plane")
-    env["TEST_RUNNING"] = "0"
-    prepared, _ = run(script, env, "--phase", "prepare-database", COMMIT)
-    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
-
+    # The two phases are two processes, so the list of services this
+    # deployment started has to reach the one that may have to undo them.
     env["TEST_READINESS_EXIT"] = "9"
     failed, calls = run(script, env, "--phase", "activate", COMMIT)
 
@@ -745,55 +703,27 @@ def test_a_failed_activation_stops_only_what_the_database_phase_started(tmp_path
     stopped = next(call for call in calls if "stop" in call["args"])
     assert "control-plane" in stopped["args"] and "mcp-relay" in stopped["args"]
     assert not any("--remove-orphans" in c["args"] for c in calls), "nothing was replaced"
-    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == "previous-generation"
+    assert not record.exists()
+    assert (state / ".deployed-sha").read_text().strip() == "previous-generation"
 
-
-def test_a_successful_activation_stops_adopting_them(tmp_path: Path):
-    """Past the gate they are the target stack, not temporary readiness aids."""
-    script, env = deployment(tmp_path, "control-plane")
-    env["TEST_RUNNING"] = "0"
-    run(script, env, "--phase", "prepare-database", COMMIT)
-
-    result, _ = run(script, env, "--phase", "activate", COMMIT)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
-
-
-def test_retrying_a_failed_activation_restores_what_its_cleanup_stopped(tmp_path: Path):
-    """The retry path the phases make reachable, and the one review found dead.
-
-    A failed fence leaves the trap stopping the listeners this deployment
-    started. Going straight back to the fence then waits for a heartbeat newer
-    than the check, with no API running to accept one: the transient failure is
-    gone and the retry still times out.
-    """
-    script, env = deployment(tmp_path, "control-plane")
-    env["TEST_RUNNING"] = "0"
-    run(script, env, "--phase", "prepare-database", COMMIT)
-
-    env["TEST_READINESS_EXIT"] = "9"
-    failed, first = run(script, env, "--phase", "activate", COMMIT)
-    assert failed.returncode != 0
-    assert any("stop" in call["args"] for call in first)
-    assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
-
+    # The retry the phases make reachable, and the one review found dead: going
+    # straight back to the fence waited for a heartbeat newer than the check,
+    # with no API running to accept one. The recorded boundary appends across
+    # invocations; what follows is about the retry alone.
     del env["TEST_READINESS_EXIT"]
-    retried, second = run(script, env, "--phase", "activate", COMMIT)
+    Path(env["TEST_COMMAND_LOG"]).unlink()
+    retried, calls = run(script, env, "--phase", "activate", COMMIT)
 
     assert retried.returncode == 0, retried.stdout + retried.stderr
-    restarted = next(
-        call for call in second if "up" in call["args"] and "--no-deps" in call["args"]
-    )
-    assert "control-plane" in restarted["args"] and "mcp-relay" in restarted["args"]
+    started = next(i for i, c in enumerate(calls) if "up" in c["args"] and "--no-deps" in c["args"])
+    assert "control-plane" in calls[started]["args"] and "mcp-relay" in calls[started]["args"]
     fence = next(
-        i for i, c in enumerate(second) if "cloud_agent.deployment.deploy_readiness" in c["args"]
-    )
-    started = next(
-        i for i, c in enumerate(second) if "up" in c["args"] and "--no-deps" in c["args"]
+        i for i, c in enumerate(calls) if "cloud_agent.deployment.deploy_readiness" in c["args"]
     )
     assert started < fence, "the API has to be accepting heartbeats before the fence waits for one"
-    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == COMMIT
+    # Past the gate they are the target stack, not temporary readiness aids.
+    assert not record.exists()
+    assert (state / ".deployed-sha").read_text().strip() == COMMIT
 
 
 def test_repeating_the_database_phase_keeps_this_deployments_bootstrap_record(
@@ -823,17 +753,23 @@ def test_repeating_the_database_phase_keeps_this_deployments_bootstrap_record(
     assert "control-plane" in stopped["args"] and "mcp-relay" in stopped["args"]
 
 
-def test_a_warm_machine_never_records_the_generation_that_is_serving(tmp_path: Path):
-    """The other direction, and the one that matters more: a failure must not
-    stop an API this deployment found already serving."""
+def test_a_warm_machine_keeps_serving_through_a_failed_and_abandoned_rollout(tmp_path: Path):
+    """A failure must not stop an API this deployment found already serving, and
+    undoing a rollout must not take down the one it failed to replace."""
     script, env = deployment(tmp_path, "control-plane")
-    run(script, env, "--phase", "prepare-database", COMMIT)
+    prepared, _ = run(script, env, "--phase", "prepare-database", COMMIT)
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
     assert not (Path(env["DEPLOY_ROOT"]) / ".bootstrapped-services").exists()
 
     env["TEST_READINESS_EXIT"] = "9"
     failed, calls = run(script, env, "--phase", "activate", COMMIT)
 
     assert failed.returncode != 0
+    assert not any("stop" in call["args"] for call in calls), [c["args"] for c in calls]
+
+    abandoned, calls = run(script, env, "--phase", "abandon", COMMIT)
+
+    assert abandoned.returncode == 0, abandoned.stdout + abandoned.stderr
     assert not any("stop" in call["args"] for call in calls), [c["args"] for c in calls]
 
 
@@ -855,33 +791,13 @@ def test_abandoning_stops_what_this_deployment_started_and_nothing_else(tmp_path
     assert not any("--remove-orphans" in c["args"] for c in calls), "it deploys nothing"
     assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == "previous-generation"
 
-
-def test_abandoning_a_warm_machine_touches_nothing(tmp_path: Path):
-    """A service that was already serving when this deployment began is not
-    this deployment's to stop. Undoing a rollout must not take down the one it
-    failed to replace."""
-    script, env = deployment(tmp_path, "control-plane")
-    run(script, env, "--phase", "prepare-database", COMMIT)
-
-    result, calls = run(script, env, "--phase", "abandon", COMMIT)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not any("stop" in call["args"] for call in calls), [c["args"] for c in calls]
-
-
-def test_abandoning_twice_is_not_an_error(tmp_path: Path):
-    """A cleanup a workflow runs on failure will sometimes run with nothing to
-    do, and that is not a failure of its own."""
-    script, env = deployment(tmp_path, "control-plane")
-    env["TEST_RUNNING"] = "0"
-    run(script, env, "--phase", "prepare-database", COMMIT)
-    first, _ = run(script, env, "--phase", "abandon", COMMIT)
-    # The recorded boundary appends across invocations; this assertion is about
-    # the second one alone.
+    # A cleanup a workflow runs on failure will sometimes run with nothing to
+    # do, and that is not a failure of its own. The recorded boundary appends
+    # across invocations; this assertion is about the second one alone.
     Path(env["TEST_COMMAND_LOG"]).unlink()
     second, calls = run(script, env, "--phase", "abandon", COMMIT)
 
-    assert first.returncode == 0 and second.returncode == 0
+    assert second.returncode == 0, second.stdout + second.stderr
     assert not any("stop" in call["args"] for call in calls), [c["args"] for c in calls]
 
 

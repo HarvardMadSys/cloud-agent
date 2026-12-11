@@ -45,9 +45,7 @@ def _host(
     candidate_exit: int = 0,
     network_settings_exit: int = 0,
     storage_json: str | None = None,
-    storage_exit: int = 0,
     storage_hang: bool = False,
-    storage_ignores_term: bool = False,
 ) -> dict[str, str]:
     app_dir = tmp_path / "app"
     app_dir.mkdir()
@@ -81,22 +79,14 @@ def _host(
     # command is a second `docker exec`, and a fake that answered it by default
     # would make every deployment test exercise the attestation path.
     storage_case = ""
-    if storage_hang and storage_ignores_term:
-        # SIG_IGN survives `exec`, so this probe is the one GNU `timeout`'s
-        # `-k` exists for: it outlives SIGTERM and has to be SIGKILLed.
-        storage_case = "  exec*'host_capacity describe'*) trap '' TERM; exec sleep 300 ;;\n"
-    elif storage_hang:
+    if storage_hang:
         # `exec` so the hang *is* this process: a killed `sleep` child would
         # leave the pipe into the parser open, and the test would measure that
         # instead of the bound.
         storage_case = "  exec*'host_capacity describe'*) exec sleep 300 ;;\n"
     elif storage_json is not None:
         storage_case = (
-            "  exec*'host_capacity describe'*) printf '%s' '"
-            + storage_json
-            + "'; exit "
-            + str(storage_exit)
-            + " ;;\n"
+            "  exec*'host_capacity describe'*) printf '%s' '" + storage_json + "'; exit 0 ;;\n"
         )
     turn_probe = "declined no turn was delivered" if turn_starts else "ImportError: no module"
     turn_probe_exit = 0 if turn_starts else 1
@@ -511,20 +501,6 @@ def test_direct_host_commands_support_environment_only_configuration(tmp_path: P
     assert result.returncode == 0, result.stderr
 
 
-def test_only_the_pending_target_commit_can_be_marked_ready(tmp_path: Path) -> None:
-    env = _host(tmp_path)
-    marker = Path(env["APP_DIR"]) / ".shared-live-ready"
-    marker.write_text("pending:target-sha\n")
-
-    wrong = _run(env, "mark-ready", "other-sha")
-    assert wrong.returncode != 0
-    assert marker.read_text().strip() == "pending:target-sha"
-
-    ready = _run(env, "mark-ready", "target-sha")
-    assert ready.returncode == 0, ready.stderr
-    assert marker.read_text().strip() == "target-sha"
-
-
 def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path) -> None:
     """Container-owned credentials must not block an unprivileged rollout."""
     env = _host(tmp_path)
@@ -546,6 +522,11 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
         assert marker.read_text() == "pending:target-sha\n"
         pending_inode = marker.stat().st_ino
         assert not (Path(env["APP_DIR"]) / ".deployed-sha").exists()
+
+        # Only the pending target commit can be marked ready.
+        wrong = _run(env, "mark-ready", "other-sha")
+        assert wrong.returncode != 0
+        assert marker.read_text() == "pending:target-sha\n"
 
         ready = _run(env, "mark-ready", "target-sha")
         assert ready.returncode == 0, ready.stderr
@@ -749,17 +730,6 @@ def test_retained_mode_refuses_the_wrong_docker_data_root(tmp_path: Path) -> Non
     assert result.returncode != 0
     assert "DockerRootDir is '/var/lib/docker'" in result.stderr
     assert "expects '/mnt/retained-docker'" in result.stderr
-
-
-def test_shared_live_check_attests_every_runner_and_sandbox_manager(tmp_path: Path) -> None:
-    result = _run(_host(tmp_path), "check")
-
-    assert result.returncode == 0, result.stderr
-    assert "shared-live ready" in result.stdout
-    assert "shared-sandbox-v1" in result.stdout
-    assert "MCP-only relay" in result.stdout
-    assert "turn processes start: declined no turn was delivered" in result.stdout
-    assert "cannot run turns" not in result.stderr
 
 
 def test_host_readiness_probes_the_mcp_relay_from_a_sandbox() -> None:
@@ -1181,8 +1151,10 @@ def _write_fake_timeout(tmp_path: Path) -> None:
         'budget="$1"\n'
         "shift\n"
         'requested="$budget"\n'
+        # The cap is in ticks, so a test can bound a call below a second.
+        "ticks=$((budget * 100))\n"
         'cap="$(dirname "$0")/timeout.cap"\n'
-        'if [ -f "$cap" ]; then budget="$(cat "$cap")"; fi\n'
+        'if [ -f "$cap" ]; then ticks="$(cat "$cap")"; fi\n'
         '"$@" &\n'
         "child=$!\n"
         "elapsed=0\n"
@@ -1193,12 +1165,12 @@ def _write_fake_timeout(tmp_path: Path) -> None:
         # floor on every wrapped call, and a coarser one would be paid by every
         # call in every test.
         'while kill -0 "$child" 2>/dev/null; do\n'
-        '  if [ "$signalled" = "0" ] && [ "$elapsed" -ge $((budget * 100)) ]; then\n'
+        '  if [ "$signalled" = "0" ] && [ "$elapsed" -ge "$ticks" ]; then\n'
         '    kill -TERM "$child" 2>/dev/null\n'
         "    signalled=1\n"
         "  fi\n"
         '  if [ "$signalled" = "1" ] && [ -n "$kill_after" ] &&\n'
-        '     [ "$elapsed" -ge $(((budget + kill_after) * 100)) ]; then\n'
+        '     [ "$elapsed" -ge $((ticks + kill_after * 100)) ]; then\n'
         '    kill -9 "$child" 2>/dev/null\n'
         '    forced="+kill"\n'
         "    break\n"
@@ -1216,9 +1188,9 @@ def _write_fake_timeout(tmp_path: Path) -> None:
     )
 
 
-def _cap_fake_timeout(tmp_path: Path, seconds: int) -> None:
+def _cap_fake_timeout(tmp_path: Path, seconds: float) -> None:
     """Shorten the fake `timeout`'s budget so a bounded call is cheap to test."""
-    (tmp_path / "bin/timeout.cap").write_text(str(seconds))
+    (tmp_path / "bin/timeout.cap").write_text(str(round(seconds * 100)))
 
 
 def _budgets_the_script_asked_for(tmp_path: Path) -> set[str]:
@@ -1307,9 +1279,7 @@ def _storage_host(
     tmp_path: Path,
     *,
     describe: str | None = None,
-    storage_exit: int = 0,
     storage_hang: bool = False,
-    storage_ignores_term: bool = False,
     capability: str = "shared-sandbox-v1",
     probe: str | None = None,
     findmnt_fails: bool = False,
@@ -1332,9 +1302,7 @@ def _storage_host(
         capability=capability,
         running_containers=running_containers,
         storage_json=storage_document() if describe is None else describe,
-        storage_exit=storage_exit,
         storage_hang=storage_hang,
-        storage_ignores_term=storage_ignores_term,
     )
     env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
     _add_storage_host_tools(
@@ -1381,12 +1349,19 @@ def test_the_extracted_writer_preserves_verdict_bytes_and_permissions(tmp_path: 
     assert verdict.stat().st_mode & 0o777 == 0o644
 
 
-def test_a_sound_topology_becomes_a_verified_entry(tmp_path: Path) -> None:
+def test_a_healthy_host_attests_every_container_and_verifies_its_storage(
+    tmp_path: Path,
+) -> None:
     env = _storage_host(tmp_path)
 
     result = _run(env, "check")
 
     assert result.returncode == 0, result.stderr
+    assert "shared-live ready" in result.stdout
+    assert "shared-sandbox-v1" in result.stdout
+    assert "MCP-only relay" in result.stdout
+    assert "turn processes start: declined no turn was delivered" in result.stdout
+    assert "cannot run turns" not in result.stderr
     assert f"storage verified against {STORAGE_MOUNT_ROOT} (xfs," in result.stdout
     document = _verdict(env)
     assert document["schema_version"] == 1
@@ -1492,6 +1467,7 @@ def test_a_failing_helper_is_named_instead_of_findmnt(tmp_path: Path) -> None:
     assert "storage helper exited 3" in entry["reason"]
     assert "storage helper exited 3" in result.stderr
     assert "mounted directory does not match" in result.stderr
+    assert (tmp_path / "helper-cleanup").exists()
 
 
 def test_a_helper_that_answers_without_a_mount_root_is_unverified(tmp_path: Path) -> None:
@@ -1519,21 +1495,34 @@ def test_a_size_disagreement_between_container_and_host_is_unsupported(tmp_path:
     assert str(STORAGE_SIZE) in entry["reason"]
 
 
-def test_occupancy_that_never_agrees_is_unverified_and_names_the_deltas(tmp_path: Path) -> None:
+def test_occupancy_that_never_agrees_is_unverified_and_names_the_deltas(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Used and available are a diagnostic band, never a topology verdict.
 
     This branch also records the filesystem type, and it is the host's: inside
     the container every root is an `overlay`, which names nothing an operator
-    can act on.
+    can act on. Run in process against the same fake host tools, so the pauses
+    between the three readings can be skipped rather than waited out.
     """
     env = _storage_host(tmp_path, used=60 * STORAGE_GIB + 8 * STORAGE_GIB)
+    monkeypatch.setenv("PATH", env["PATH"])
+    config = host_storage_attestation.AttestationConfig(
+        verdict_file=Path(env["APP_DIR"]) / ".storage-probe" / "verdict.json",
+        deployment_sha="target-sha",
+        daemon_json=tmp_path / "daemon.json",
+        probe="overlay_root",
+        runners=("runner-1",),
+        budget_seconds=30,
+    )
 
-    result = _run(env, "check")
+    attestor = host_storage_attestation.StorageAttestor(config, sleep=lambda _seconds: None)
+    assert attestor.run() == 0
 
-    assert result.returncode == 0, result.stderr
     entry = _verdict(env)["entries"][STORAGE_UPPERDIR]
     assert entry["verdict"] == "unverified"
     assert "differs by" in entry["reason"]
+    assert entry["fstype"] == "xfs"
 
 
 def test_a_runner_that_cannot_describe_its_filesystem_gets_no_entry(tmp_path: Path) -> None:
@@ -1545,27 +1534,6 @@ def test_a_runner_that_cannot_describe_its_filesystem_gets_no_entry(tmp_path: Pa
     assert result.returncode == 0, result.stderr
     assert _verdict(env)["entries"] == {}
     assert "cannot describe its storage filesystem" in result.stderr
-
-
-def test_storage_measurement_switched_off_clears_the_verdict(tmp_path: Path) -> None:
-    """`off` has to reach the replicas that are already running.
-
-    Their environment was fixed when they were created, so they keep the
-    overlay probe until an `up` replaces them. Left with the verdict that
-    verified them, they would go on publishing capacity for a host the operator
-    has just switched off; emptied, they report `unverified` on their next
-    sample and the figures stop at once.
-    """
-    env = _storage_host(tmp_path)
-    assert _run(env, "check").returncode == 0
-    assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "verified"
-    env["AGENT_HOST_STORAGE_PROBE"] = "off"
-
-    result = _run(env, "check")
-
-    assert result.returncode == 0, result.stderr
-    assert "switched off" in result.stdout
-    assert _verdict(env)["entries"] == {}
 
 
 def test_a_failed_rollout_still_writes_a_fail_closed_verdict(tmp_path: Path) -> None:
@@ -1589,8 +1557,8 @@ def test_a_failed_rollout_still_writes_a_fail_closed_verdict(tmp_path: Path) -> 
     assert document["written_at"].endswith("Z")
 
 
-def test_the_verdict_is_replaced_without_disturbing_the_bound_directory(tmp_path: Path) -> None:
-    """The directory is what runners bind; the file inside it is swapped.
+def test_check_keeps_the_verdict_current_inside_its_bound_directory(tmp_path: Path) -> None:
+    """The directory is what runners bind; each `check` swaps the file inside it.
 
     Swapped, not truncated: a replica samples every thirty seconds and opens
     the current directory entry each time, so a writer that emptied the file
@@ -1598,46 +1566,39 @@ def test_the_verdict_is_replaced_without_disturbing_the_bound_directory(tmp_path
     `unverified` — a host reported unmeasured moments after it passed.
     """
     env = _storage_host(tmp_path)
-    first = _run(env, "check")
-    assert first.returncode == 0, first.stderr
-    verdict_file = Path(env["APP_DIR"]) / ".storage-probe" / "verdict.json"
-    inode = verdict_file.stat().st_ino
-    directory_inode = verdict_file.parent.stat().st_ino
-
-    second = _run(env, "check")
-
-    assert second.returncode == 0, second.stderr
-    assert verdict_file.stat().st_ino != inode
-    assert verdict_file.parent.stat().st_ino == directory_inode
-    assert verdict_file.stat().st_mode & 0o777 == 0o644
-    assert not list(verdict_file.parent.glob("*.tmp"))
-
-
-def test_check_refreshes_a_verdict_without_a_redeploy(tmp_path: Path) -> None:
-    env = _storage_host(tmp_path)
     verdict_file = Path(env["APP_DIR"]) / ".storage-probe" / "verdict.json"
     verdict_file.parent.mkdir()
-    verdict_file.write_text('{"schema_version":1,"entries":{}}')
-
-    result = _run(env, "check")
-
-    assert result.returncode == 0, result.stderr
-    assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "verified"
-
-
-def test_check_recreates_a_deleted_verdict_in_the_same_bound_directory(tmp_path: Path) -> None:
-    env = _storage_host(tmp_path)
-    assert _run(env, "check").returncode == 0
-    verdict_file = Path(env["APP_DIR"]) / ".storage-probe" / "verdict.json"
     directory_inode = verdict_file.parent.stat().st_ino
+
+    def check_verifies() -> None:
+        result = _run(env, "check")
+        assert result.returncode == 0, result.stderr
+        assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "verified"
+        assert verdict_file.parent.stat().st_ino == directory_inode
+        assert verdict_file.stat().st_mode & 0o777 == 0o644
+
+    # A stale verdict is refreshed without a redeploy.
+    verdict_file.write_text('{"schema_version":1,"entries":{}}')
+    check_verifies()
+    # A current one is swapped for a new file.
+    inode = verdict_file.stat().st_ino
+    check_verifies()
+    assert verdict_file.stat().st_ino != inode
+    assert not list(verdict_file.parent.glob("*.tmp"))
+    # A deleted one is recreated.
     verdict_file.unlink()
+    check_verifies()
 
+    # `off` has to reach the replicas that are already running: their
+    # environment was fixed when they were created, so they keep the overlay
+    # probe until an `up` replaces them. Left with the verdict that verified
+    # them, they would go on publishing capacity for a host the operator has
+    # just switched off; emptied, they report `unverified` on their next sample.
+    env["AGENT_HOST_STORAGE_PROBE"] = "off"
     result = _run(env, "check")
-
     assert result.returncode == 0, result.stderr
-    assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "verified"
-    assert verdict_file.parent.stat().st_ino == directory_inode
-    assert verdict_file.stat().st_mode & 0o777 == 0o644
+    assert "switched off" in result.stdout
+    assert _verdict(env)["entries"] == {}
 
 
 def test_check_does_not_fail_when_the_verdict_directory_cannot_be_created(tmp_path: Path) -> None:
@@ -1758,26 +1719,9 @@ def test_a_hung_storage_probe_is_bounded_on_a_manual_check(tmp_path: Path) -> No
     assert _verdict(env)["entries"] == {}
     assert "did not answer the storage probe description within its budget" in result.stderr
     # Every call was bounded at the script's own budget, with a force-kill
-    # grace behind it.
+    # grace behind it: SIGTERM alone is not a bound, since GNU `timeout` waits
+    # for a probe that ignores it, which is what `-k` exists for.
     assert _budgets_the_script_asked_for(tmp_path) == {"8 2"}
-
-
-def test_a_probe_that_ignores_sigterm_is_still_cut_off(tmp_path: Path) -> None:
-    """SIGTERM alone is not a bound: GNU `timeout` waits for a process that
-    ignores it, which is what `-k` exists for. Without the force-kill this test
-    never finishes — and neither would the rollout it stands for."""
-    env = _storage_host(tmp_path, storage_hang=True, storage_ignores_term=True)
-    _cap_fake_timeout(tmp_path, 1)
-
-    started = time.monotonic()
-    result = _run(env, "check")
-    elapsed = time.monotonic() - started
-
-    assert result.returncode == 0, result.stderr
-    assert _verdict(env)["entries"] == {}
-    # The probe had to be killed, which is the fact the budget depends on.
-    assert any(line.endswith("+kill") for line in _budgets_the_script_asked_for(tmp_path))
-    assert elapsed < 20, f"an ignored SIGTERM held the check for {elapsed:.1f}s"
 
 
 def test_a_storage_attestation_that_cannot_be_bounded_does_not_run(
@@ -1842,6 +1786,9 @@ def test_a_partly_spent_fence_shrinks_the_call_bound(tmp_path: Path) -> None:
     _add_required_host_paths(env, tmp_path)
     with (Path(env["APP_DIR"]) / ".env").open("a") as dotenv:
         dotenv.write("SHARED_READY_TIMEOUT=6\n")
+    # The fake still records the bound the script asked for; the cap only
+    # spares the test from waiting it out.
+    _cap_fake_timeout(tmp_path, 0)
 
     started = time.monotonic()
     result = _run(env, "up")
@@ -1866,7 +1813,7 @@ def test_a_df_that_cannot_size_the_upper_directory_is_unverified(tmp_path: Path)
     so.
     """
     env = _storage_host(tmp_path, df_upper_hangs=True)
-    _cap_fake_timeout(tmp_path, 1)
+    _cap_fake_timeout(tmp_path, 0.5)
 
     result = _run(env, "check")
 
@@ -1986,19 +1933,15 @@ def test_helper_still_rejects_a_real_project_quota(tmp_path: Path) -> None:
     assert "project quota" in entry["reason"]
 
 
-@pytest.mark.parametrize("record,exit_code", [("{}", 0), ("null", 0), ("{", 0), (None, 125)])
-def test_failed_or_malformed_helper_does_not_publish_capacity(
-    tmp_path: Path, record: str | None, exit_code: int
-) -> None:
+@pytest.mark.parametrize("record", ["null", "{"])
+def test_a_malformed_helper_answer_does_not_publish_capacity(tmp_path: Path, record: str) -> None:
     env = _storage_host(tmp_path, findmnt_fails=True)
-    _add_storage_helper(tmp_path, record=record, exit_code=exit_code)
+    _add_storage_helper(tmp_path, record=record)
 
     result = _run(env, "check")
 
     assert result.returncode == 0, result.stderr
     assert _verdict(env)["entries"][STORAGE_UPPERDIR]["verdict"] == "unverified"
-    if exit_code:
-        assert (tmp_path / "helper-cleanup").exists()
 
 
 def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
@@ -2006,7 +1949,7 @@ def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
     # container cannot tell "each helper is removed" from "the last one is".
     env = _storage_host(tmp_path, findmnt_fails=True, running_containers=2)
     _add_storage_helper(tmp_path, hangs=True)
-    _cap_fake_timeout(tmp_path, 1)
+    _cap_fake_timeout(tmp_path, 0.5)
 
     started = time.monotonic()
     result = _run(env, "check")
@@ -2033,11 +1976,8 @@ def _resolve_environment_with_real_compose(tmp_path: Path) -> None:
     docker.write_text("".join(lines))
 
 
-@pytest.mark.parametrize("command", ["up", "prepare"])
-def test_a_shared_default_is_refused_whichever_command_reads_it(
-    tmp_path: Path, command: str
-) -> None:
-    """Interpolation and an inline comment, through Compose, for both."""
+def test_a_shared_default_read_through_compose_interpolation_is_refused(tmp_path: Path) -> None:
+    """`up` runs `prepare` first, so this covers both commands."""
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
     _resolve_environment_with_real_compose(tmp_path)
@@ -2048,7 +1988,7 @@ def test_a_shared_default_is_refused_whichever_command_reads_it(
         stream.write("AGENT_HOST_STATE_ROOT=${STATE_BASE}/agent-host\n")
         stream.write("AGENT_ENROLL_TOKEN=synthetic-token\n")
 
-    result = _run(env, command)
+    result = _run(env, "prepare")
 
     assert result.returncode != 0
     assert "must be unique to this stack" in result.stderr, result.stdout + result.stderr

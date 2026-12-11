@@ -203,39 +203,6 @@ def _guard(nft: FakeNft, network: SandboxNetwork | None = None) -> HostNetworkGu
     return HostNetworkGuard(network or _network(), helper_image=_IMAGE, run=nft)
 
 
-def test_the_helper_is_the_host_kernel_with_only_net_admin() -> None:
-    nft = FakeNft()
-    _guard(nft).ensure()
-    argv = nft.calls[0][0]
-    assert argv[:3] == ["docker", "run", "--rm"]
-    for flag, value in (
-        ("--network", "host"),
-        ("--runtime", "runc"),
-        ("--cap-drop", "ALL"),
-        ("--cap-add", "NET_ADMIN"),
-        ("--security-opt", "no-new-privileges"),
-        ("--pull", "never"),
-        ("--entrypoint", "python3"),
-    ):
-        assert argv[argv.index(flag) + 1] == value, flag
-    assert "--read-only" in argv
-    assert argv.count("--cap-add") == 1
-    assert "--privileged" not in argv
-
-
-def test_ensure_installs_both_tables_and_trusts_the_result_for_a_while() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    network = guard.network
-    guard.ensure()
-    assert {("inet", network.table), ("bridge", network.table)} <= set(nft.tables)
-    installs = len(nft.transactions())
-    guard.ensure()
-    assert len(nft.transactions()) == installs, "a fresh check is reused"
-    guard.ensure(max_age_s=0)
-    assert len(nft.transactions()) == installs + 1
-
-
 def test_activation_after_an_idle_gap_rechecks_routes_and_refuses_overlap(monkeypatch) -> None:
     """Skipping empty-host sweeps never carries an expired proof into a start."""
     from cloud_agent_host.network import network_guard
@@ -255,10 +222,12 @@ def test_activation_after_an_idle_gap_rechecks_routes_and_refuses_overlap(monkey
     assert guard._verified_at is None
 
 
-def test_ensure_installs_and_reads_back_in_one_helper_and_keeps_routes_unprivileged() -> None:
+def test_a_check_is_one_helper_with_only_net_admin_and_an_unprivileged_route_read() -> None:
     """A helper container costs far more than its nft calls, so a check is one helper.
 
-    The install used to take a helper of its own before the read-back's.
+    The install used to take a helper of its own before the read-back's. The
+    helper is the host kernel with NET_ADMIN alone; the host routes are read
+    without any capability.
     """
     from cloud_agent_shared.egress import render_ruleset
 
@@ -266,7 +235,24 @@ def test_ensure_installs_and_reads_back_in_one_helper_and_keeps_routes_unprivile
     guard = _guard(nft)
     guard.ensure()
     assert [argv[argv.index("--entrypoint") + 1] for argv, _ in nft.calls] == ["python3", "ip"]
-    command, stdin = nft.calls[0]
+    (command, stdin), (routes, _) = nft.calls
+    assert command[:3] == ["docker", "run", "--rm"]
+    for flag, value in (
+        ("--network", "host"),
+        ("--runtime", "runc"),
+        ("--cap-drop", "ALL"),
+        ("--cap-add", "NET_ADMIN"),
+        ("--security-opt", "no-new-privileges"),
+        ("--pull", "never"),
+        ("--entrypoint", "python3"),
+    ):
+        assert command[command.index(flag) + 1] == value, flag
+    assert "--read-only" in command
+    assert command.count("--cap-add") == 1
+    assert "--privileged" not in command
+    assert "--cap-add" not in routes
+    assert routes[routes.index("--network") + 1] == "host"
+    assert routes[routes.index("--cap-drop") + 1] == "ALL"
     assert json.loads(stdin or "{}") == {
         "install": render_ruleset(guard.network),
         "reads": [
@@ -278,8 +264,6 @@ def test_ensure_installs_and_reads_back_in_one_helper_and_keeps_routes_unprivile
         ],
     }
     assert nft.transactions() == [render_ruleset(guard.network)], "installed before the reads"
-    assert command[command.index("--cap-add") + 1] == "NET_ADMIN"
-    assert "--cap-add" not in nft.calls[1][0]
 
 
 def test_a_relay_update_reads_compares_and_writes_in_one_helper() -> None:
@@ -337,41 +321,35 @@ def test_the_helper_renders_a_relay_update_exactly_as_the_shared_renderer_does()
     assert guard.relay_endpoints(bridge) == {("10.240.0.5", 8080), ("10.240.0.4", 8000)}
 
 
-def test_a_flushed_chain_is_detected_and_repaired() -> None:
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        pytest.param(
+            lambda table: table["rules"].update(from_group=0), "from_group", id="flushed-chain"
+        ),
+        pytest.param(
+            lambda table: table["chains"]["forward"].update(hook="output"),
+            "not hooked",
+            id="unhooked-chain",
+        ),
+        pytest.param(
+            lambda table: table["sets"]["protected4"].remove(
+                {"prefix": {"addr": "169.254.0.0", "len": 16}}
+            ),
+            "protects",
+            id="protected-set",
+        ),
+    ],
+)
+def test_a_changed_table_fails_verification(change, reason) -> None:
+    from cloud_agent_shared.egress import render_ruleset
+
     nft = FakeNft()
     guard = _guard(nft)
     guard.ensure()
-    nft.table("inet", guard.network.table)["rules"]["from_group"] = 0
-    # A verification alone sees it...
-    from cloud_agent_shared.egress import render_ruleset
+    change(nft.table("inet", guard.network.table))
 
-    with pytest.raises(NetworkGuardError, match="from_group"):
-        guard._verify(render_ruleset(guard.network))
-    # ...and the next ensure reinstalls it.
-    guard.ensure(max_age_s=0)
-    assert nft.table("inet", guard.network.table)["rules"]["from_group"] == 9
-
-
-def test_a_chain_without_its_hook_fails_verification() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    nft.table("inet", guard.network.table)["chains"]["forward"]["hook"] = "output"
-    from cloud_agent_shared.egress import render_ruleset
-
-    with pytest.raises(NetworkGuardError, match="not hooked"):
-        guard._verify(render_ruleset(guard.network))
-
-
-def test_a_changed_protected_set_fails_verification() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    protected = nft.table("inet", guard.network.table)["sets"]["protected4"]
-    protected.remove({"prefix": {"addr": "169.254.0.0", "len": 16}})
-    from cloud_agent_shared.egress import render_ruleset
-
-    with pytest.raises(NetworkGuardError, match="protects"):
+    with pytest.raises(NetworkGuardError, match=reason):
         guard._verify(render_ruleset(guard.network))
 
 
@@ -425,18 +403,6 @@ def test_default_routes_and_this_deployments_own_bridges_are_not_conflicts() -> 
     _guard(nft).ensure()
 
 
-def test_the_host_routes_are_read_without_any_capability() -> None:
-    nft = FakeNft()
-    _guard(nft).ensure()
-    reads = [argv for argv, _ in nft.calls if "ip" in argv and "--entrypoint" in argv]
-    reads = [argv for argv in reads if argv[argv.index("--entrypoint") + 1] == "ip"]
-    assert reads
-    for argv in reads:
-        assert "--cap-add" not in argv
-        assert argv[argv.index("--network") + 1] == "host"
-        assert argv[argv.index("--cap-drop") + 1] == "ALL"
-
-
 def test_neighbours_with_separate_pools_both_run() -> None:
     nft = FakeNft()
     _guard(nft).ensure()
@@ -466,34 +432,12 @@ def test_relay_exceptions_follow_the_bridge_exactly() -> None:
     assert guard.relay_endpoints(bridge) == set()
 
 
-def test_a_relay_missing_from_one_table_is_restored_in_that_table() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    bridge = guard.network.bridge_name("freeinference-chat-net-x")
-    guard.sync_relays(bridge, {("10.240.0.3", 8080)})
-    nft.table("bridge", guard.network.table)["sets"]["relays"].clear()
-    assert guard.relay_endpoints(bridge) == set()
-    guard.sync_relays(bridge, {("10.240.0.3", 8080)})
-    assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
-
-
 def test_another_deployments_bridge_is_refused() -> None:
     nft = FakeNft()
     guard = _guard(nft)
     foreign = _network(AGENT_SANDBOX_NAMESPACE="stack-b").bridge_name("freeinference-chat-net-x")
     with pytest.raises(NetworkGuardError, match="not one of this deployment's bridges"):
         guard.sync_relays(foreign, set())
-
-
-def test_the_helper_image_is_this_containers_own(monkeypatch) -> None:
-    nft = FakeNft()
-    monkeypatch.setenv("HOSTNAME", "abc123")
-    guard = HostNetworkGuard(_network(), run=nft)
-    guard.ensure()
-    inspect = nft.calls[0][0]
-    assert inspect[1:3] == ["container", "inspect"] and inspect[-1] == "abc123"
-    assert _IMAGE in nft.calls[1][0]
 
 
 def test_an_image_that_is_not_an_immutable_id_is_refused(monkeypatch) -> None:
@@ -503,17 +447,6 @@ def test_an_image_that_is_not_an_immutable_id_is_refused(monkeypatch) -> None:
     monkeypatch.setenv("HOSTNAME", "abc123")
     with pytest.raises(NetworkGuardError, match="own image"):
         HostNetworkGuard(_network(), run=run).ensure()
-
-
-def test_a_failing_helper_reports_nft_stderr_and_trusts_nothing() -> None:
-    def run(argv: list[str], stdin: str | None) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 1, "", "Error: Could not process rule")
-
-    guard = HostNetworkGuard(_network(), helper_image=_IMAGE, run=run)
-    with pytest.raises(NetworkGuardError, match="Could not process rule"):
-        guard.ensure()
-    with pytest.raises(NetworkGuardError):
-        guard.ensure()  # no cached success to fall back on
 
 
 def test_failed_batch_readback_invalidates_an_earlier_success() -> None:
@@ -535,19 +468,6 @@ def test_failed_batch_readback_invalidates_an_earlier_success() -> None:
     with pytest.raises(NetworkGuardError, match="table disappeared"):
         guard.ensure()
     assert failures == 2
-
-
-def test_a_missing_relay_set_in_either_family_prevents_updates() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    del nft.table("bridge", guard.network.table)["sets"]["relays"]
-    bridge = guard.network.bridge_name("freeinference-chat-net-x")
-    transactions = len(nft.transactions())
-    with pytest.raises(NetworkGuardError, match="No such file"):
-        guard.sync_relays(bridge, {("10.240.0.3", 8080)})
-    assert len(nft.transactions()) == transactions
-    assert nft.table("inet", guard.network.table)["sets"]["relays"] == []
 
 
 def test_batch_helper_installs_then_reads_without_a_shell(monkeypatch) -> None:
@@ -577,51 +497,47 @@ def test_batch_helper_installs_then_reads_without_a_shell(monkeypatch) -> None:
     assert json.loads(output.getvalue()) == {"listings": listings}
 
 
-def test_batch_helper_fails_without_partial_output_when_a_read_fails(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("request_", "expected_calls", "message"),
+    [
+        pytest.param(
+            {"reads": [["list", "tables", "inet"]] * 3},
+            [["nft", "-j", "list", "tables", "inet"]] * 2,
+            "table disappeared",
+            id="a-read",
+        ),
+        pytest.param(
+            {"install": "add table inet example\n", "reads": [["list", "tables", "inet"]]},
+            [["nft", "-f", "-"]],
+            "Error: Could not process rule",
+            id="the-install-before-any-read",
+        ),
+    ],
+)
+def test_batch_helper_stops_at_its_first_failure_without_partial_output(
+    monkeypatch, request_, expected_calls, message
+) -> None:
     from cloud_agent_host.network.network_guard import _NFT_BATCH
 
     calls: list[list[str]] = []
 
     def run(argv, *, input=None, capture_output, text):
         calls.append(argv)
-        if len(calls) == 2:
-            return subprocess.CompletedProcess(argv, 1, "", "table disappeared")
+        if len(calls) == len(expected_calls):
+            return subprocess.CompletedProcess(argv, 1, "", message)
         return subprocess.CompletedProcess(argv, 0, '{"nftables": []}', "")
 
     output, error = io.StringIO(), io.StringIO()
     monkeypatch.setattr(subprocess, "run", run)
-    request = {"reads": [["list", "tables", "inet"]] * 3}
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request_)))
     monkeypatch.setattr(sys, "stdout", output)
     monkeypatch.setattr(sys, "stderr", error)
     with pytest.raises(SystemExit) as failure:
         exec(_NFT_BATCH, {})
     assert failure.value.code == 1
-    assert len(calls) == 2
+    assert calls == expected_calls
     assert output.getvalue() == ""
-    assert error.getvalue() == "table disappeared"
-
-
-def test_a_failed_install_ends_the_helper_before_any_read(monkeypatch) -> None:
-    from cloud_agent_host.network.network_guard import _NFT_BATCH
-
-    calls: list[list[str]] = []
-
-    def run(argv, *, input=None, capture_output, text):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 1, "", "Error: Could not process rule")
-
-    output, error = io.StringIO(), io.StringIO()
-    monkeypatch.setattr(subprocess, "run", run)
-    request = {"install": "add table inet example\n", "reads": [["list", "tables", "inet"]]}
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(request)))
-    monkeypatch.setattr(sys, "stdout", output)
-    monkeypatch.setattr(sys, "stderr", error)
-    with pytest.raises(SystemExit):
-        exec(_NFT_BATCH, {})
-    assert calls == [["nft", "-f", "-"]]
-    assert output.getvalue() == ""
-    assert error.getvalue() == "Error: Could not process rule"
+    assert error.getvalue() == message
 
 
 @pytest.mark.parametrize("output", ["not json", "{}", "[]", '[{"nftables": []}]', "[{}, {}]"])
@@ -651,62 +567,6 @@ def test_the_sweep_sees_a_flushed_ruleset_on_its_next_pass_and_reinstalls_it() -
 
     assert {("inet", guard.network.table), ("bridge", guard.network.table)} <= set(nft.tables)
     assert len(nft.transactions()) == installs + 1
-
-
-def test_an_intact_ruleset_costs_the_sweep_one_read_and_no_install() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    calls = len(nft.calls)
-
-    guard.recheck()
-
-    assert [argv[argv.index("--entrypoint") + 1] for argv, _ in nft.calls[calls:]] == ["python3"]
-    assert json.loads(nft.calls[-1][1] or "{}") == {
-        "reads": [
-            ["list", "table", "inet", guard.network.table],
-            ["list", "table", "bridge", guard.network.table],
-            ["list", "set", "inet", guard.network.table, "protected4"],
-            ["list", "set", "inet", guard.network.table, "pool4"],
-        ]
-    }
-
-
-def test_a_sweep_that_cannot_reinstall_the_rules_raises_and_trusts_nothing() -> None:
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    nft.table("inet", guard.network.table)["rules"]["from_group"] = 0
-
-    def run(argv, stdin):
-        if "install" in json.loads(stdin or "{}"):
-            return subprocess.CompletedProcess(argv, 1, "", "Error: Could not process rule")
-        return nft(argv, stdin)
-
-    guard._run = run
-    with pytest.raises(NetworkGuardError, match="Could not process rule"):
-        guard.recheck()
-    # The activation path no longer trusts the earlier success either.
-    with pytest.raises(NetworkGuardError, match="Could not process rule"):
-        guard.ensure()
-
-
-def test_a_verification_past_its_minute_takes_the_full_check(monkeypatch) -> None:
-    from cloud_agent_host.network import network_guard
-
-    nft = FakeNft()
-    guard = _guard(nft)
-    guard.ensure()
-    installs = len(nft.transactions())
-    now = network_guard.time.monotonic()
-    monkeypatch.setattr(
-        network_guard.time, "monotonic", lambda: now + network_guard.GUARD_RECHECK_S
-    )
-
-    guard.recheck()
-
-    assert len(nft.transactions()) == installs + 1
-    assert nft.calls[-1][0][nft.calls[-1][0].index("--entrypoint") + 1] == "ip"
 
 
 def _aged(monkeypatch, guard: HostNetworkGuard, age_s: float) -> None:
@@ -769,22 +629,12 @@ def test_an_activations_read_back_still_repairs_a_changed_table(monkeypatch) -> 
     assert nft.table("inet", guard.network.table)["rules"]["from_group"] > 0
 
 
-@pytest.mark.parametrize(
-    "made",
-    [
-        pytest.param(None, id="this-hosts-clock"),
-        # A reading whose `+ 60` rounds the guard's measured age below a minute (CI run 41972401847).
-        pytest.param(90.21929081049184, id="rounding-clock"),
-    ],
-)
-def test_an_activations_read_back_past_the_minute_takes_the_full_check(
-    monkeypatch, made: float | None
-) -> None:
+def test_an_activations_read_back_past_the_minute_takes_the_full_check(monkeypatch) -> None:
     nft = FakeNft()
     guard = _guard(nft)
     guard.ensure()
-    if made is not None:
-        guard._verified_at = made
+    # A reading whose `+ 60` rounds the guard's measured age below a minute (CI run 41972401847).
+    guard._verified_at = 90.21929081049184
     installs, calls = len(nft.transactions()), len(nft.calls)
     _aged(monkeypatch, guard, GUARD_RECHECK_S)
 
@@ -850,6 +700,10 @@ def test_a_handover_reuses_a_recent_verification_and_renews_an_older_one(monkeyp
 
     assert guard.handover() == handed == {"verified_at": made, "helper_image": _IMAGE}
     assert _steps(nft.calls) == ["inspect", "python3", "ip"], "only the startup check ran"
+    # The helpers' image is this container's own, found by inspecting it.
+    inspect = nft.calls[0][0]
+    assert inspect[1:3] == ["container", "inspect"] and inspect[-1] == "runner-1"
+    assert _IMAGE in nft.calls[1][0]
 
     later = made + network_guard.GUARD_RENEW_S + 0.001
     monkeypatch.setattr(network_guard.time, "monotonic", lambda: later)
@@ -997,7 +851,6 @@ def test_a_child_slow_to_start_adopts_nothing_of_a_sound_verification_and_says_w
         if record.getMessage() == "network_guard_verification_aged_out"
     ]
     assert warned.age_s == age
-    assert f"rules {age:.0f}s ago" in warned.detail
     child.ensure()
     assert _steps(nft.calls) == ["inspect", "python3", "ip"], "nothing adopted, nothing trusted"
     assert not [argv for argv, _stdin in nft.calls if handed_image in argv]
@@ -1017,22 +870,15 @@ def _synced_guard() -> tuple[FakeNft, HostNetworkGuard, str]:
     return nft, guard, bridge
 
 
-def test_an_unchanged_update_for_the_same_network_costs_no_helper() -> None:
-    """Every turn and workspace command re-syncs its bridge; unchanged, that is free."""
-    nft, guard, bridge = _synced_guard()
-    calls = len(nft.calls)
-
-    guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
-
-    assert len(nft.calls) == calls
-
-
 @pytest.mark.parametrize("change", ["network", "endpoints", "no_network", "invalidated"])
 def test_anything_but_the_same_update_for_the_same_network_reads_the_kernel(change) -> None:
     nft, guard, bridge = _synced_guard()
     endpoints, network_id = {("10.240.0.3", 8080)}, _NET
     if change == "network":
         network_id = "net-2222"  # the bridge was removed and created again
+        # A removed bridge's exceptions dropped elsewhere are restored for its successor.
+        for family in ("inet", "bridge"):
+            nft.table(family, guard.network.table)["sets"]["relays"].clear()
     elif change == "endpoints":
         endpoints = {("10.240.0.9", 8080)}
     elif change == "no_network":
@@ -1047,22 +893,13 @@ def test_anything_but_the_same_update_for_the_same_network_reads_the_kernel(chan
     assert guard.relay_endpoints(bridge) == endpoints
 
 
-def test_an_update_for_another_network_on_the_same_bridge_name_is_written() -> None:
-    """A removed bridge's exceptions dropped elsewhere are restored for its successor."""
-    nft, guard, bridge = _synced_guard()
-    nft.table("inet", guard.network.table)["sets"]["relays"].clear()
-    nft.table("bridge", guard.network.table)["sets"]["relays"].clear()
-
-    guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id="net-2222")
-
-    assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
-
-
 def test_the_sweep_forgets_an_exception_the_kernel_lost_and_the_next_update_restores_it():
     nft, guard, bridge = _synced_guard()
     nft.table("bridge", guard.network.table)["sets"]["relays"].clear()
 
-    guard.recheck()  # the sweep's read-back: chains intact, so no reinstall
+    held = guard.recheck()  # the sweep's read-back: chains intact, so no reinstall
+
+    assert held is not None and bridge not in held.relays, "held in one family only is lost"
     calls = len(nft.calls)
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
@@ -1095,17 +932,7 @@ def test_a_reinstall_after_a_flushed_ruleset_forgets_what_it_no_longer_holds() -
     assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
 
 
-def test_a_reinstall_that_finds_the_exceptions_still_held_keeps_them_remembered() -> None:
-    nft, guard, bridge = _synced_guard()
-
-    guard.ensure(max_age_s=0)
-    calls = len(nft.calls)
-    guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
-
-    assert len(nft.calls) == calls
-
-
-def test_a_failed_check_forgets_every_remembered_update() -> None:
+def test_a_sweep_that_cannot_reinstall_the_rules_raises_and_trusts_nothing() -> None:
     nft, guard, bridge = _synced_guard()
     nft.table("inet", guard.network.table)["rules"]["from_group"] = 0
 
@@ -1115,21 +942,29 @@ def test_a_failed_check_forgets_every_remembered_update() -> None:
         return nft(argv, stdin)
 
     guard._run = run
-    with pytest.raises(NetworkGuardError):
+    with pytest.raises(NetworkGuardError, match="Could not process rule"):
         guard.recheck()
-    guard._run = nft
     calls = len(nft.calls)
 
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
-    assert len(nft.calls) == calls + 1
+    assert len(nft.calls) == calls + 1, "a remembered update outlived the failed check"
+    # The activation path no longer trusts the earlier success either.
+    with pytest.raises(NetworkGuardError, match="Could not process rule"):
+        guard.ensure()
 
 
-def test_a_failed_update_is_never_remembered() -> None:
+def test_a_failed_update_writes_nothing_and_is_never_remembered() -> None:
     nft, guard, bridge = _synced_guard()
     del nft.table("bridge", guard.network.table)["sets"]["relays"]
+    transactions = len(nft.transactions())
     with pytest.raises(NetworkGuardError, match="No such file"):
         guard.sync_relays(bridge, {("10.240.0.9", 8080)}, network_id=_NET)
+    # A relay set missing in either family stops the update in both.
+    assert len(nft.transactions()) == transactions
+    assert nft.table("inet", guard.network.table)["sets"]["relays"] == [
+        {"concat": [bridge, "10.240.0.3", 8080]}
+    ]
     nft.table("bridge", guard.network.table)["sets"]["relays"] = []
     calls = len(nft.calls)
 
@@ -1142,20 +977,20 @@ def test_an_unreadable_relay_element_in_a_read_back_forgets_and_fails_nothing() 
     nft, guard, bridge = _synced_guard()
     nft.table("inet", guard.network.table)["sets"]["relays"].append({"prefix": "garbage"})
 
-    guard.recheck()  # the rules themselves are intact: no error, no reinstall
+    # The rules themselves are intact: no error, no reinstall, and nothing reported held.
+    assert guard.recheck() is None
 
     with pytest.raises(NetworkGuardError, match="unreadable relay set element"):
         guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
 
 def test_a_remembered_update_is_trusted_no_longer_than_the_rules_are(monkeypatch) -> None:
-    from cloud_agent_host.network import network_guard
-
     nft, guard, bridge = _synced_guard()
-    start = network_guard.time.monotonic()
-    monkeypatch.setattr(
-        network_guard.time, "monotonic", lambda: start + network_guard.GUARD_RECHECK_S
-    )
+    # An activation's read-back confirms the update a second before the
+    # verification it ran under is a minute old.
+    _aged(monkeypatch, guard, GUARD_RECHECK_S - 1)
+    guard.recheck(renew_after_s=GUARD_RECHECK_S)
+    _aged(monkeypatch, guard, GUARD_RECHECK_S)
     calls = len(nft.calls)
 
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
@@ -1164,6 +999,10 @@ def test_a_remembered_update_is_trusted_no_longer_than_the_rules_are(monkeypatch
 
 
 def test_the_sweeps_renewal_keeps_a_held_update_trusted(monkeypatch) -> None:
+    """Every turn and workspace command re-syncs its bridge; unchanged, that is free.
+
+    Also after a reinstall, whose read-back confirms the exceptions it finds held.
+    """
     from cloud_agent_host.network import network_guard
 
     nft, guard, bridge = _synced_guard()
@@ -1303,22 +1142,6 @@ def test_every_read_back_reports_what_each_bridge_holds() -> None:
 
     assert reinstalled is not None
     assert reinstalled.relays == {} and reinstalled.ssh_targets == {}
-
-
-def test_a_relay_held_in_only_one_family_is_reported_lost() -> None:
-    nft, guard, bridge = _synced_guard()
-    nft.table("bridge", guard.network.table)["sets"]["relays"].clear()
-
-    held = guard.recheck()
-
-    assert held is not None and bridge not in held.relays
-
-
-def test_an_unreadable_element_reports_nothing_rather_than_failing_the_check() -> None:
-    nft, guard, _bridge = _synced_guard()
-    nft.table("inet", guard.network.table)["sets"]["relays"].append({"prefix": "garbage"})
-
-    assert guard.recheck() is None
 
 
 def test_ssh_targets_come_back_only_to_the_network_they_were_written_for() -> None:

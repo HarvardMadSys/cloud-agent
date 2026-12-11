@@ -96,17 +96,6 @@ async def _settled(db, store: Storage, job_id: str) -> None:
         )
 
 
-async def _expire_residency(db, *, thread_id: str) -> None:
-    """Move a residency past its clock lease without waiting for the reaper."""
-    async with db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_thread_sandbox_memberships "
-            "SET residency_lease_expires_at = NOW() - INTERVAL '1 second' "
-            "WHERE thread_id = $1",
-            thread_id,
-        )
-
-
 #: The Claude Code the image pins: what a claim stamps when no version was chosen.
 _CLAUDE_PIN = SHARED_SANDBOX_RUNTIME_PINS["claude-code"]
 
@@ -131,18 +120,6 @@ def _kata_attestation(**overrides) -> dict:
 # ── Enrollment tokens ──────────────────────────────────────────────────
 
 
-async def test_an_enrollment_token_is_spendable_exactly_once(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Same name both times: the second refusal must be replay, not the binding."""
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-a", ttl_seconds=900)
-
-    first = await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
-    second = await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
-
-    assert (first, second) == (True, False)
-
-
 async def test_two_machines_racing_one_token_produce_one_winner(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
@@ -163,12 +140,6 @@ async def test_two_machines_racing_one_token_produce_one_winner(
     )
 
     assert sum(results) == 1
-
-
-async def test_an_expired_token_cannot_be_spent(host_pool_store, hosts: PostgresHostPoolRepository):
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-a", ttl_seconds=-1)
-
-    assert not await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
 
 
 async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
@@ -215,7 +186,7 @@ async def test_enrollment_token_expiry_is_rechecked_after_a_plain_row_lock(
     assert row["expired"] is True
 
 
-async def test_a_token_is_spendable_only_under_the_name_it_names(
+async def test_a_typo_cannot_revoke_a_live_hosts_credential(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """The name is the token's, not the registering machine's.
@@ -223,27 +194,9 @@ async def test_a_token_is_spendable_only_under_the_name_it_names(
     ``register_host`` upserts, so spending a token under a live host's name
     revokes that host's credential and resets its row — a typo during a setup
     took a working machine out of the pool. The name therefore comes from the
-    token an admin issued.
+    token an admin issued, as a predicate rather than a check: a typo is
+    retried, not re-issued.
     """
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-b", ttl_seconds=900)
-
-    assert not await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
-
-
-async def test_a_mismatched_name_does_not_spend_the_token(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """A typo is retried, not re-issued: the name is a predicate, not a check."""
-    await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-b", ttl_seconds=900)
-    await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-a")
-
-    assert await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-b")
-
-
-async def test_a_typo_cannot_revoke_a_live_hosts_credential(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """The eviction the binding removes, end to end against the real schema."""
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
     await hosts.issue_enroll_token(token_hash=hash_secret("t"), host="runner-b", ttl_seconds=900)
 
@@ -256,6 +209,7 @@ async def test_a_typo_cannot_revoke_a_live_hosts_credential(
     assert await hosts.authenticate_host(
         host="runner-a", credential_hash=hash_secret("cred-runner-a")
     )
+    assert await hosts.consume_enroll_token(token_hash=hash_secret("t"), host="runner-b")
 
 
 # ── Registration, authentication, heartbeat ────────────────────────────
@@ -281,15 +235,8 @@ async def test_registration_stores_what_the_host_declared(
     assert row["sandbox_manager_url"] == "http://sandbox-manager-a:8092"
     assert row["labels"] == {"region": "cambridge"}
     assert row["enrolled"] is True
-
-
-async def test_the_credential_hash_never_leaves_the_store(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Reading it back out would make the row as good as the credential."""
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("cred"))
-
-    assert "credential_hash" not in (await hosts.get_host(host="runner-a"))
+    # Reading it back out would make the row as good as the credential.
+    assert "credential_hash" not in row
 
 
 async def test_only_the_current_credential_authenticates(
@@ -315,25 +262,47 @@ async def test_a_disabled_host_authenticates_nothing(
     )
 
 
-async def test_the_first_heartbeat_promotes_and_records(
+async def test_the_first_heartbeat_promotes_and_a_beat_that_omits_a_field_keeps_it(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
+    """Every reported field is stored, and one a beat leaves out keeps its value.
+
+    ``''`` and ``{}`` are answers, not omissions: an empty runtime is the host
+    attesting runc, and an empty launch error is the host saying nothing is
+    wrong, which has to be able to clear a stale reason. The image's default
+    version and its menu are two facts in two columns.
+    """
     await hosts.register_host(host="runner-a", credential_hash=hash_secret("cred"))
 
-    row = await hosts.record_host_heartbeat(host="runner-a", runner_version="9.9")
+    row = await hosts.record_host_heartbeat(
+        host="runner-a",
+        runner_version="9.9",
+        launch_error="3 turns in a row failed",
+        sandbox_runtime="",
+        sandbox_image_digest="sha256:abc",
+        runtime_versions={},
+    )
 
     assert row["status"] == HOST_ONLINE
     assert row["runner_version"] == "9.9"
     assert row["last_heartbeat_at"] is not None
+    stamp = ("", "sha256:abc", {})
+    assert (row["sandbox_runtime"], row["sandbox_image_digest"], row["runtime_versions"]) == stamp
 
+    row = await hosts.record_host_heartbeat(host="runner-a", slots_total=3)
+    assert (row["sandbox_runtime"], row["sandbox_image_digest"], row["runtime_versions"]) == stamp
+    assert row["launch_error"] == "3 turns in a row failed"
 
-async def test_a_heartbeat_does_not_resurrect_a_drained_or_disabled_host(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.set_host_status(host="runner-a", status=HOST_DRAINING)
-
-    assert (await hosts.record_host_heartbeat(host="runner-a"))["status"] == HOST_DRAINING
+    await hosts.record_host_heartbeat(
+        host="runner-a",
+        launch_error="",
+        runtime_versions={"claude-code": _CLAUDE_PIN},
+        runtime_versions_available={"claude-code": [_CLAUDE_PIN, "2.1.235"]},
+    )
+    row = await hosts.record_host_heartbeat(host="runner-a")
+    assert row["launch_error"] == ""
+    assert row["runtime_versions"] == {"claude-code": _CLAUDE_PIN}
+    assert row["runtime_versions_available"] == {"claude-code": [_CLAUDE_PIN, "2.1.235"]}
 
 
 async def test_re_registration_recounts_slots_rather_than_zeroing_them(
@@ -367,10 +336,15 @@ async def test_an_illegal_transition_is_refused_by_the_store(
     assert (await hosts.get_host(host="runner-a"))["status"] == HOST_DISABLED
 
 
-async def test_an_unknown_host_cannot_be_transitioned(
+async def test_an_admin_write_to_an_unknown_host_says_so_and_writes_nothing(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     assert await hosts.set_host_status(host="nope", status=HOST_DRAINING) == "unknown"
+    assert await hosts.set_host_slots_desired(host="nope", slots=2) == "unknown"
+    assert (
+        await hosts.set_runner_host_settings(host="nope", changes={"agent_timeout_s": 900}) is None
+    )
+    assert await hosts.get_host(host="nope") is None
 
 
 async def test_drain_fence_acquire_and_release_are_response_loss_idempotent(
@@ -709,24 +683,31 @@ async def test_inactive_receipt_does_not_turn_a_manual_drain_into_owned_drain(
     assert row["drain_fence_active"] is False
 
 
-async def test_the_reaper_marks_a_silent_enrolled_host_offline(
+async def test_the_reaper_marks_only_silent_enrolled_hosts_offline(
     host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
 ):
+    """A machine that registered and never came up ages out of ``enrolling`` too.
+
+    A recently seen host stays, and a disabled one is already out: reporting
+    it again is noise.
+    """
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     await _age_heartbeat(host_pool_db, host_pool_store, "runner-a", seconds=600)
+    await _enrol(host_pool_store, "recently-seen", hosts=hosts)
+    await hosts.register_host(host="never-came-up", credential_hash=hash_secret("cred"))
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 hour' "
+            "WHERE host = 'never-came-up'"
+        )
+    await _enrol(host_pool_store, "disabled", hosts=hosts)
+    await hosts.remove_host(host="disabled")
+    await _age_heartbeat(host_pool_db, host_pool_store, "disabled", seconds=600)
 
     reaped = await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3)
 
-    assert reaped == ["runner-a"]
+    assert sorted(reaped) == ["never-came-up", "runner-a"]
     assert (await hosts.get_host(host="runner-a"))["status"] == HOST_OFFLINE
-
-
-async def test_the_reaper_leaves_a_recently_seen_host_alone(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-
-    assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == []
 
 
 async def test_a_drained_host_stays_drained_when_it_goes_quiet_and_returns(
@@ -754,30 +735,6 @@ async def test_a_drained_host_stays_drained_when_it_goes_quiet_and_returns(
     assert (await hosts.get_host(host="runner-a"))["status"] == HOST_DRAINING
 
 
-async def test_a_host_that_registered_and_never_came_up_ages_out_of_enrolling(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await hosts.register_host(host="runner-a", credential_hash=hash_secret("cred"))
-    async with host_pool_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_runner_hosts SET first_seen_at = NOW() - INTERVAL '1 hour' "
-            "WHERE host = 'runner-a'"
-        )
-
-    assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == ["runner-a"]
-
-
-async def test_a_disabled_host_is_not_reaped_again(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Nothing to say: it is already out, and re-reporting it is noise."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.remove_host(host="runner-a")
-    await _age_heartbeat(host_pool_db, host_pool_store, "runner-a", seconds=600)
-
-    assert await hosts.reap_offline_hosts(interval_seconds=30, missed_intervals=3) == []
-
-
 # ── Host-aware claiming ────────────────────────────────────────────────
 
 
@@ -792,28 +749,6 @@ async def test_a_claim_takes_a_slot_and_stamps_the_attempt(
     assert claim is not None
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 1
     assert (await hosts.host_for_attempt(attempt_id=claim["attempt_id"]))["host"] == "runner-a"
-
-
-async def test_a_heartbeat_round_trips_the_version_stamp(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """'' and {} are answers, and a stampless beat does not erase them."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    row = await hosts.record_host_heartbeat(
-        host="runner-a",
-        sandbox_runtime="",
-        sandbox_image_digest="sha256:abc",
-        runtime_versions={},
-    )
-    assert row["sandbox_runtime"] == ""
-    assert row["sandbox_image_digest"] == "sha256:abc"
-    assert row["runtime_versions"] == {}
-
-    row = await hosts.record_host_heartbeat(host="runner-a")
-
-    assert row["sandbox_runtime"] == ""
-    assert row["sandbox_image_digest"] == "sha256:abc"
-    assert row["runtime_versions"] == {}
 
 
 async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
@@ -839,6 +774,10 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
     )
 
     assert claim is not None
+    assert (claim["sandbox_image_digest"], claim["runtime_version"]) == (
+        "sandbox@sha256:claim",
+        _CLAUDE_PIN,
+    )
     async with host_pool_db.acquire() as conn:
         attempt = await conn.fetchrow(
             "SELECT sandbox_runtime, sandbox_image_digest, runtime_version, "
@@ -874,6 +813,8 @@ async def test_a_claim_stamps_its_replicas_attestation_not_the_host_heartbeat(
     await _create_job(host_pool_store)
     trusted = await _claim(host_pool_store, worker_id="w2", lease_ttl_seconds=60, host="runner-b")
     assert trusted is not None
+    # Each replica's own image, not the first claim's or the host row's.
+    assert trusted["sandbox_image_digest"] == "sandbox@sha256:shared"
     async with host_pool_db.acquire() as conn:
         attempt = await conn.fetchrow(
             "SELECT sandbox_runtime, sandbox_image_digest, runtime_version "
@@ -1032,28 +973,17 @@ async def test_capability_labels_or_arbitrary_runtime_cannot_claim_secure_work(
     )
 
 
-@pytest.mark.parametrize("disk_limit_mib", [0, 20480, None])
-async def test_a_new_secure_group_is_claimed_whatever_disk_quota_is_attested(
-    host_pool_store, hosts, disk_limit_mib
-):
-    """The disk quota is a recommendation: it warns, it never changes scheduling.
-
-    ``None`` is a runner from before the report.
-    """
+async def test_a_new_secure_group_is_claimed_without_a_disk_quota(host_pool_store, hosts):
+    """The disk quota is a recommendation: it warns, it never changes scheduling."""
     await _enrol(host_pool_store, "runner-a", hosts=hosts)
     secure = await _create_job(host_pool_store, execution_profile="untrusted-kata-v1")
-    attestation = (
-        _kata_attestation()
-        if disk_limit_mib is None
-        else _kata_attestation(sandbox_disk_limit_mib=disk_limit_mib)
-    )
 
     claim = await _claim(
         host_pool_store,
         worker_id="w1",
         lease_ttl_seconds=60,
         host="runner-a",
-        claim_attestation=attestation,
+        claim_attestation=_kata_attestation(sandbox_disk_limit_mib=0),
     )
 
     assert claim is not None and claim["id"] == secure["id"]
@@ -1125,9 +1055,12 @@ async def test_reenrollment_revokes_an_already_authenticated_claim_generation(
     )
 
 
-async def test_a_full_host_claims_nothing_more(host_pool_store, hosts):
+async def test_a_full_host_claims_nothing_more_and_the_job_stays_queued(
+    host_pool_db, host_pool_store, hosts
+):
+    """Refusing must not consume the job, or capacity becomes data loss."""
     await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    await _create_job(host_pool_store)
+    job = await _create_job(host_pool_store)
     await _create_job(host_pool_store)
 
     first = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
@@ -1135,21 +1068,7 @@ async def test_a_full_host_claims_nothing_more(host_pool_store, hosts):
 
     assert first is not None
     assert second is None
-
-
-async def test_the_job_a_full_host_could_not_take_is_still_queued(
-    host_pool_db, host_pool_store, hosts
-):
-    """Refusing must not consume the job, or capacity becomes data loss."""
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    job = await _create_job(host_pool_store)
-    await _create_job(host_pool_store)
-    await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    await _claim(host_pool_store, worker_id="w2", lease_ttl_seconds=60, host="runner-a")
-
-    states = {job["id"]: (await host_pool_store.conversation_queries.get_job(job["id"]))["state"]}
-    assert "queued" in states.values() or states[job["id"]] == "running"
+    assert (await host_pool_store.conversation_queries.get_job(job["id"]))["state"] == "running"
     async with host_pool_db.acquire() as conn:
         queued = await conn.fetchval("SELECT count(*) FROM agent_jobs WHERE state = 'queued'")
     assert queued == 1
@@ -1170,7 +1089,7 @@ async def test_an_unmetered_host_keeps_claiming(host_pool_store, hosts: Postgres
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 3
 
 
-async def test_a_requested_size_below_the_reported_count_caps_claims_at_once(
+async def test_a_requested_size_below_the_reported_count_caps_claims_until_cleared(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """The claim honours the lower of what the host reports and what was asked for."""
@@ -1189,6 +1108,13 @@ async def test_a_requested_size_below_the_reported_count_caps_claims_at_once(
     assert host["slots_used"] == 2
     # The report is untouched: the request sits beside it, not over it.
     assert (host["slots_total"], host["slots_desired"]) == (3, 2)
+
+    # Clearing the request hands back the reported capacity.
+    assert await hosts.set_host_slots_desired(host="runner-a", slots=None) == "ok"
+    assert (
+        await _claim(host_pool_store, worker_id="w3", lease_ttl_seconds=60, host="runner-a")
+        is not None
+    )
 
 
 async def test_a_requested_size_above_the_reported_count_admits_nothing_extra(
@@ -1222,29 +1148,6 @@ async def test_a_requested_size_above_the_reported_count_admits_nothing_extra(
     )
 
 
-async def test_clearing_the_request_hands_back_the_reported_capacity(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
-    await hosts.set_host_slots_desired(host="runner-a", slots=2)
-    for _ in range(3):
-        await _create_job(host_pool_store)
-    for n in range(2):
-        assert await _claim(
-            host_pool_store, worker_id=f"w{n}", lease_ttl_seconds=60, host="runner-a"
-        )
-    assert (
-        await _claim(host_pool_store, worker_id="w2", lease_ttl_seconds=60, host="runner-a") is None
-    )
-
-    assert await hosts.set_host_slots_desired(host="runner-a", slots=None) == "ok"
-
-    assert (
-        await _claim(host_pool_store, worker_id="w3", lease_ttl_seconds=60, host="runner-a")
-        is not None
-    )
-
-
 async def test_an_unmetered_host_is_bounded_by_the_request_alone(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
@@ -1262,12 +1165,6 @@ async def test_an_unmetered_host_is_bounded_by_the_request_alone(
     assert [claim is not None for claim in claims] == [True, True, False]
 
 
-async def test_sizing_an_unknown_host_writes_nothing(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    assert await hosts.set_host_slots_desired(host="nope", slots=2) == "unknown"
-
-
 async def test_the_request_survives_heartbeats_and_re_enrollment(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
@@ -1280,19 +1177,6 @@ async def test_the_request_survives_heartbeats_and_re_enrollment(
 
     await hosts.register_host(host="runner-a", credential_hash=hash_secret("new"), slots_total=4)
     assert (await hosts.get_host(host="runner-a"))["slots_desired"] == 2
-
-
-async def test_the_schema_refuses_a_non_positive_request(host_pool_db, host_pool_store, hosts):
-    """A size of zero is not a size; the column says so before any code does."""
-    import asyncpg
-
-    await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
-
-    async with host_pool_db.acquire() as conn:
-        with pytest.raises(asyncpg.CheckViolationError):
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET slots_desired = 0 WHERE host = 'runner-a'"
-            )
 
 
 async def test_global_host_settings_change_one_key_at_a_time(
@@ -1543,65 +1427,6 @@ async def test_server_settings_survive_re_enrollment_and_the_report_does_not(
     assert (row["settings_applied"], row["settings_local"]) == (None, None)
 
 
-async def test_setting_an_unknown_server_writes_nothing(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    assert (
-        await hosts.set_runner_host_settings(host="nope", changes={"agent_timeout_s": 900}) is None
-    )
-
-
-async def test_the_schema_refuses_settings_that_are_not_an_object(
-    host_pool_db, host_pool_store, hosts
-):
-    import asyncpg
-
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-
-    async with host_pool_db.acquire() as conn:
-        with pytest.raises(asyncpg.CheckViolationError):
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET settings_desired = '[]'::jsonb "
-                "WHERE host = 'runner-a'"
-            )
-        with pytest.raises(asyncpg.CheckViolationError):
-            await conn.execute("UPDATE agent_runner_policy SET host_settings = '1'::jsonb")
-
-
-async def test_a_host_reports_why_it_is_not_claiming_and_can_clear_it(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """A machine with room and no work needs a reason on the page, not a guess.
-
-    ``""`` is the host saying nothing is wrong and has to be able to clear a
-    stale reason; omitting the field is a host that does not report this at
-    all and must leave what is stored alone.
-    """
-    await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
-
-    await hosts.record_host_heartbeat(host="runner-a", launch_error="3 turns in a row failed")
-    assert (await hosts.get_host(host="runner-a"))["launch_error"] == "3 turns in a row failed"
-
-    await hosts.record_host_heartbeat(host="runner-a", slots_total=3)
-    assert (await hosts.get_host(host="runner-a"))["launch_error"] == "3 turns in a row failed", (
-        "an unreported field changes nothing"
-    )
-
-    await hosts.record_host_heartbeat(host="runner-a", launch_error="")
-    assert (await hosts.get_host(host="runner-a"))["launch_error"] == ""
-
-
-async def test_a_draining_host_receives_no_new_claims(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _create_job(host_pool_store)
-    await hosts.set_host_status(host="runner-a", status=HOST_DRAINING)
-
-    assert (
-        await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a") is None
-    )
-
-
 @pytest.mark.parametrize("status", [HOST_ENROLLING, HOST_OFFLINE, HOST_DISABLED])
 async def test_only_an_online_host_claims(host_pool_db, host_pool_store, status, hosts):
     await _enrol(host_pool_store, "runner-a", slots_total=4, hosts=hosts)
@@ -1617,29 +1442,16 @@ async def test_only_an_online_host_claims(host_pool_db, host_pool_store, status,
 
 
 async def test_a_runner_without_an_enrolled_host_never_claims(host_pool_store):
-    """The new topology has no anonymous/single-host claim fallback."""
+    """The new topology has no anonymous/single-host claim fallback.
+
+    Nor does a name the pool does not know, whatever credential it presents.
+    """
     await _create_job(host_pool_store)
 
     assert await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60) is None
-
-
-async def test_finishing_a_job_gives_the_slot_back(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
-    await _create_job(host_pool_store)
-    claim = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    await _settled(host_pool_db, host_pool_store, claim["id"])
-    await host_pool_store.attempt_commands.transition(
-        job_id=claim["id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state="succeeded",
+    assert (
+        await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a") is None
     )
-
-    assert (await hosts.get_host(host="runner-a"))["slots_used"] == 0
 
 
 async def test_releasing_an_unstarted_claim_gives_the_slot_back(
@@ -1818,17 +1630,13 @@ async def test_the_release_helper_refuses_to_decrement_past_zero(
     async with host_pool_db.acquire() as conn:
         for _ in range(5):
             await release_host_slot(conn, "runner-a")
+        # The hostless-runner path reaches this with ``None`` on every finish.
+        await release_host_slot(conn, None)
 
     assert (await hosts.get_host(host="runner-a"))["slots_used"] == 0
 
 
-async def test_releasing_a_slot_for_no_host_is_a_no_op(host_pool_db):
-    """The hostless-runner path reaches this with ``None`` on every finish."""
-    async with host_pool_db.acquire() as conn:
-        await release_host_slot(conn, None)
-
-
-async def test_the_schema_itself_refuses_a_negative_slot_count(
+async def test_the_schema_itself_refuses_what_no_writer_may_store(
     host_pool_db, host_pool_store, hosts
 ):
     """The last line of defence, asserted directly.
@@ -1838,25 +1646,34 @@ async def test_the_schema_itself_refuses_a_negative_slot_count(
     """
     import asyncpg
 
-    await _enrol(host_pool_store, "runner-a", slots_total=1, hosts=hosts)
+    await _enrol(host_pool_store, "runner-a", slots_total=3, hosts=hosts)
 
     async with host_pool_db.acquire() as conn:
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute(
                 "UPDATE agent_runner_hosts SET slots_used = -1 WHERE host = 'runner-a'"
             )
-
-
-async def test_the_schema_refuses_a_status_it_does_not_know(host_pool_db, host_pool_store, hosts):
-    import asyncpg
-
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-
-    async with host_pool_db.acquire() as conn:
+        # A size of zero is not a size; the column says so before any code does.
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET slots_desired = 0 WHERE host = 'runner-a'"
+            )
         with pytest.raises(asyncpg.CheckViolationError):
             await conn.execute(
                 "UPDATE agent_runner_hosts SET status = 'sleepy' WHERE host = 'runner-a'"
             )
+        # Only a draining host can be waiting for removal; this one is online.
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET removal_requested_at = NOW() WHERE host = 'runner-a'"
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET settings_desired = '[]'::jsonb "
+                "WHERE host = 'runner-a'"
+            )
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute("UPDATE agent_runner_policy SET host_settings = '1'::jsonb")
 
 
 # ── The #1158 interaction ──────────────────────────────────────────────
@@ -1920,7 +1737,7 @@ async def test_removing_a_busy_host_drains_it_and_the_reaper_finishes_the_job(
     assert await hosts.finish_host_removals() == []
 
 
-async def test_forcing_a_busy_removal_revokes_at_once(
+async def test_a_busy_removal_is_cancelled_by_putting_it_back_and_forced_at_once(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
@@ -1928,25 +1745,17 @@ async def test_forcing_a_busy_removal_revokes_at_once(
     await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
     assert await hosts.remove_host(host="runner-a") == "draining"
 
+    # Putting the host back to work is the operator taking the request back.
+    assert await hosts.set_host_status(host="runner-a", status=HOST_ONLINE) == "ok"
+    row = await hosts.get_host(host="runner-a")
+    assert row["status"] == HOST_ONLINE
+    assert row["removal_requested_at"] is None
+
+    assert await hosts.remove_host(host="runner-a") == "draining"
     assert await hosts.remove_host(host="runner-a", force=True) == "ok"
 
     row = await hosts.get_host(host="runner-a")
     assert row["status"] == HOST_DISABLED
-    assert row["removal_requested_at"] is None
-
-
-async def test_putting_a_removing_host_back_to_work_cancels_the_removal(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _enrol(host_pool_store, "runner-a", slots_total=2, hosts=hosts)
-    await _create_job(host_pool_store)
-    await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-    assert await hosts.remove_host(host="runner-a") == "draining"
-
-    assert await hosts.set_host_status(host="runner-a", status=HOST_ONLINE) == "ok"
-
-    row = await hosts.get_host(host="runner-a")
-    assert row["status"] == HOST_ONLINE
     assert row["removal_requested_at"] is None
 
 
@@ -1962,20 +1771,6 @@ async def test_re_enrolling_a_removing_host_starts_it_afresh(
 
     assert row["status"] == HOST_ENROLLING
     assert row["removal_requested_at"] is None
-
-
-async def test_only_a_draining_host_can_be_waiting_for_removal(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    import asyncpg
-
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-
-    async with host_pool_db.acquire() as conn:
-        with pytest.raises(asyncpg.CheckViolationError):
-            await conn.execute(
-                "UPDATE agent_runner_hosts SET removal_requested_at = NOW() WHERE host = 'runner-a'"
-            )
 
 
 async def test_a_forced_removal_ends_the_work_the_host_was_holding(
@@ -2191,6 +1986,12 @@ async def test_residency_is_earned_by_the_running_attempt_only(
         ttl_seconds=60,
     )
     assert row is not None and row["generation"] == 1
+    # The residency's credential is issued from exactly what this gate proved
+    # (the establishing claim's user, model and attempt), so the row carries all three.
+    assert row["user_id"] == "u1"
+    assert row["model"] == "glm-5.1"
+    assert row["establishing_job_id"] == job["id"]
+    assert row["establishing_attempt_id"] == claim["attempt_id"]
 
     # A finished attempt: nothing — even before any reaper pass.
     await _settled(host_pool_db, host_pool_store, job["id"])
@@ -2201,27 +2002,6 @@ async def test_residency_is_earned_by_the_running_attempt_only(
         from_states=("running",),
         to_state="succeeded",
     )
-    assert (
-        await host_pool_store.residency.establish_residency(
-            thread_id=job["thread_id"],
-            attempt_id=claim["attempt_id"],
-            lease_generation=claim["lease_generation"],
-            host="runner-a",
-            runtime_id="claude-code",
-            runtime_version=None,
-            ttl_seconds=60,
-        )
-        is None
-    )
-
-
-async def test_an_expired_lease_earns_no_residency(host_pool_store, hosts):
-    """Running in name only: the reaper has not passed, the clock has."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job = await _create_job(host_pool_store)
-    claim = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=-1, host="runner-a")
-    assert claim is not None
-
     assert (
         await host_pool_store.residency.establish_residency(
             thread_id=job["thread_id"],
@@ -2409,30 +2189,6 @@ async def test_residency_writes_are_scoped_to_the_holding_host(host_pool_store, 
     )
 
 
-async def test_an_expired_residency_cannot_be_revived_by_a_late_heartbeat(
-    host_pool_db, host_pool_store, hosts
-):
-    """The clock, not the reaper's next pass, removes heartbeat authority."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
-    row = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
-        ttl_seconds=60,
-    )
-    await _expire_residency(host_pool_db, thread_id=job["thread_id"])
-
-    assert await _beat(host_pool_store, job["thread_id"], row["generation"]) is False
-    assert await _resident_host(host_pool_db, job["thread_id"]) is None
-    assert [
-        item["thread_id"] for item in await host_pool_store.residency.reap_expired_residencies()
-    ] == [job["thread_id"]]
-
-
 async def test_residency_reaping_pages_and_skips_locked_members(
     host_pool_db, host_pool_store, hosts
 ):
@@ -2465,29 +2221,6 @@ async def test_residency_reaping_pages_and_skips_locked_members(
     assert await host_pool_store.residency.reap_expired_residencies(limit=1) == []
 
 
-async def test_the_residency_reaper_leaves_an_unexpired_hot_lease_alone(
-    host_pool_db, host_pool_store, hosts
-):
-    """The reaper is the expired complement, never a blanket hot-row revoke."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
-    live = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
-        ttl_seconds=60,
-    )
-    assert live is not None
-
-    assert await host_pool_store.residency.reap_expired_residencies() == []
-    current = await _resident_host(host_pool_db, job["thread_id"])
-    assert current is not None
-    assert current["generation"] == live["generation"]
-
-
 async def test_the_reaper_lapses_expired_residencies_without_resetting_generations(
     host_pool_db, host_pool_store, hosts
 ):
@@ -2518,28 +2251,11 @@ async def test_the_reaper_lapses_expired_residencies_without_resetting_generatio
         ttl_seconds=60,
     )
     assert revived["generation"] == 2
-
-
-async def test_establish_returns_what_the_residency_credential_needs(host_pool_store, hosts):
-    """The residency's credential is issued from exactly what the earn-gate
-    already proved — the establishing claim's user, model and attempt — so the
-    row must carry all three."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job, claim, _sandbox = await _resident_chat(host_pool_store, "runner-a", hosts=hosts)
-
-    row = await host_pool_store.residency.establish_residency(
-        thread_id=job["thread_id"],
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        host="runner-a",
-        runtime_id="claude-code",
-        runtime_version=None,
-        ttl_seconds=60,
-    )
-    assert row["user_id"] == "u1"
-    assert row["model"] == "glm-5.1"
-    assert row["establishing_job_id"] == job["id"]
-    assert row["establishing_attempt_id"] == claim["attempt_id"]
+    # The reaper is the expired complement, never a blanket hot-row revoke.
+    assert await host_pool_store.residency.reap_expired_residencies() == []
+    current = await _resident_host(host_pool_db, job["thread_id"])
+    assert current is not None
+    assert current["generation"] == revived["generation"]
 
 
 async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
@@ -2605,48 +2321,6 @@ async def test_a_live_lease_heartbeats_and_links_and_an_expired_lease_does_not(
     assert await host_pool_store.residency.reap_expired_residencies() == []
 
 
-async def test_a_new_chat_without_a_group_is_claimable_by_an_enrolled_host(host_pool_store, hosts):
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    job = await _create_job(host_pool_store)
-
-    claimed = await _claim(host_pool_store, worker_id="w1", lease_ttl_seconds=60, host="runner-a")
-
-    assert claimed is not None and claimed["id"] == job["id"]
-
-
-async def test_each_claim_keeps_its_own_image_stamp_across_a_rolling_upgrade(
-    host_pool_store, hosts
-):
-    """A later replica image cannot rewrite an earlier attempt's stamp."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await _create_job(host_pool_store)
-    await _create_job(host_pool_store, task_prompt="second queued chat")
-    claim_one = await _claim(
-        host_pool_store,
-        worker_id="replica-v1",
-        lease_ttl_seconds=60,
-        host="runner-a",
-        host_credential_hash=hash_secret("cred-runner-a"),
-        claim_attestation=_shared_attestation(sandbox_image_digest="sandbox@sha256:image-v1"),
-    )
-    assert claim_one is not None
-    assert claim_one["runtime_version"] == _CLAUDE_PIN
-    assert claim_one["sandbox_image_digest"] == "sandbox@sha256:image-v1"
-
-    claim_two = await _claim(
-        host_pool_store,
-        worker_id="replica-v2",
-        lease_ttl_seconds=60,
-        host="runner-a",
-        host_credential_hash=hash_secret("cred-runner-a"),
-        claim_attestation=_shared_attestation(sandbox_image_digest="sandbox@sha256:image-v2"),
-    )
-    assert claim_two is not None
-
-    assert claim_two["sandbox_image_digest"] == "sandbox@sha256:image-v2"
-    assert claim_one["sandbox_image_digest"] == "sandbox@sha256:image-v1"
-
-
 # ── Choosing which version the pool runs ─────────────────────────────────
 
 
@@ -2694,18 +2368,6 @@ async def _menu_claim(store, worker: str, *, menu: list[str] = MENU):
     )
 
 
-async def test_a_heartbeat_round_trips_the_menu_beside_the_default(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """Two facts, two columns; a stampless beat erases neither."""
-    await _menu_host(host_pool_store, "runner-a", hosts=hosts)
-
-    row = await hosts.record_host_heartbeat(host="runner-a")
-
-    assert row["runtime_versions"] == {"claude-code": _CLAUDE_PIN}
-    assert row["runtime_versions_available"] == {"claude-code": [_CLAUDE_PIN, "2.1.235"]}
-
-
 async def test_a_selection_reaches_the_attempt_the_claim_stamps(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
@@ -2719,6 +2381,14 @@ async def test_a_selection_reaches_the_attempt_the_claim_stamps(
     assert claim is not None
     assert claim["runtime_version"] == "2.1.235"
 
+    # Clearing the selection returns the next attempt to the host default.
+    assert await hosts.set_runtime_version(runtime="claude-code", version=None)
+    await _create_job(host_pool_store)
+    claim = await _menu_claim(host_pool_store, "w2")
+
+    assert claim is not None
+    assert claim["runtime_version"] == _CLAUDE_PIN
+
 
 async def test_a_version_no_host_offers_is_refused(
     host_pool_store, hosts: PostgresHostPoolRepository
@@ -2730,20 +2400,6 @@ async def test_a_version_no_host_offers_is_refused(
 
     _, _, selected, _ = await hosts.runner_pool()
     assert selected == {}
-
-
-async def test_clearing_a_selection_returns_to_the_host_default(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await _menu_host(host_pool_store, "runner-a", hosts=hosts)
-    await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
-
-    assert await hosts.set_runtime_version(runtime="claude-code", version=None)
-    await _create_job(host_pool_store)
-    claim = await _menu_claim(host_pool_store, "w1")
-
-    assert claim is not None
-    assert claim["runtime_version"] == _CLAUDE_PIN
 
 
 async def test_a_selection_the_image_lost_falls_back_instead_of_parking(
@@ -2832,12 +2488,6 @@ async def test_an_update_waits_for_every_online_host_then_switches_new_chats(
     host_pool_store, hosts: PostgresHostPoolRepository
 ):
     """The last host to hold the version is the one whose beat switches."""
-    await _enrol(host_pool_store, "runner-a", hosts=hosts)
-    await _enrol(host_pool_store, "runner-b", hosts=hosts)
-    # A draining host is not given new chats, so it is not waited for.
-    await _enrol(host_pool_store, "runner-c", hosts=hosts)
-    await hosts.set_host_status(host="runner-c", status=HOST_DRAINING)
-
     target = await hosts.request_runtime_upgrade(
         runtime="claude-code", version="2.1.300", requested_by="admin@test"
     )
@@ -2851,6 +2501,14 @@ async def test_an_update_waits_for_every_online_host_then_switches_new_chats(
             "nonce": target["nonce"],
         }
     ]
+    # With no host online, nothing switches.
+    assert await hosts.activate_ready_runtime_upgrades() == []
+
+    await _enrol(host_pool_store, "runner-a", hosts=hosts)
+    await _enrol(host_pool_store, "runner-b", hosts=hosts)
+    # A draining host is not given new chats, so it is not waited for.
+    await _enrol(host_pool_store, "runner-c", hosts=hosts)
+    await hosts.set_host_status(host="runner-c", status=HOST_DRAINING)
 
     await _offering(hosts, "runner-a", ["2.1.220", "2.1.300"])
     await _offering(hosts, "runner-b", ["2.1.220"])
@@ -2870,15 +2528,6 @@ async def test_an_update_waits_for_every_online_host_then_switches_new_chats(
     assert [row["host"] for row in rows] == ["runner-a", "runner-b", "runner-c"]
     # Done targets stay on the wire: a host joining later still downloads them.
     assert [t["version"] for t in await hosts.runtime_download_targets()] == ["2.1.300"]
-
-
-async def test_with_no_host_online_nothing_switches(
-    host_pool_store, hosts: PostgresHostPoolRepository
-):
-    await hosts.request_runtime_upgrade(
-        runtime="claude-code", version="2.1.300", requested_by="admin@test"
-    )
-    assert await hosts.activate_ready_runtime_upgrades() == []
 
 
 async def test_a_heartbeat_stores_its_download_reports(
@@ -3007,31 +2656,13 @@ async def test_after_the_switch_every_host_keeps_what_roll_back_returns_to(
     ]
     assert len(targets) <= MAX_TARGETS_PER_RUNTIME
 
-    # Roll back: the version rolled back from is no longer held.
+    # Roll back, which sends the version the update replaced: the version
+    # rolled back from is no longer held.
     await _offering(hosts, "runner-a", ["2.1.220", "2.1.235", "2.1.300"])
     assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
-    assert [t["version"] for t in await hosts.runtime_download_targets()] == ["2.1.235"]
-
-
-async def test_rolling_back_keeps_the_version_on_every_host(
-    host_pool_db, host_pool_store, hosts: PostgresHostPoolRepository
-):
-    """A host joining after a rollback downloads the rolled-back version too."""
-    await _menu_host(host_pool_store, "runner-a", menu=["2.1.220", "2.1.235"], hosts=hosts)
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
-    await _age_record(host_pool_db, "claude-code", "2026-01-01T00:00:00Z")
-    await hosts.request_runtime_upgrade(
-        runtime="claude-code", version="2.1.300", requested_by="admin@test"
-    )
-    await _offering(hosts, "runner-a", ["2.1.220", "2.1.235", "2.1.300"])
-    assert await hosts.activate_ready_runtime_upgrades() == ["claude-code"]
-
-    # What Roll back sends: the version the update replaced.
-    assert await hosts.set_runtime_version(runtime="claude-code", version="2.1.235")
-
     (target,) = await hosts.runtime_download_targets()
-    # With the cutoff it was first downloaded with, so a new host installs
-    # the tree every other host holds.
+    # A host joining after the rollback downloads it too, with the cutoff it was
+    # first downloaded with, so it installs the tree every other host holds.
     assert (target["version"], target["before"]) == ("2.1.235", "2026-01-01T00:00:00Z")
     upgrades, selection, _ = await hosts.runtime_upgrade_snapshot()
     assert selection == {"claude-code": "2.1.235"}

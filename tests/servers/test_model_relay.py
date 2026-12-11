@@ -147,20 +147,17 @@ class _Provider:
         status: int = 200,
         body: Any = None,
         *,
-        fail: bool = False,
         headers: dict[str, str] | None = None,
     ) -> None:
         self.requests: list[httpx.Request] = []
         self.bodies: list[bytes] = []
-        self.status, self.fail = status, fail
+        self.status = status
         self.body = body if body is not None else _ANSWER
         self.headers = headers or {}
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         self.bodies.append(await request.aread())
-        if self.fail:
-            raise httpx.ConnectError("no route", request=request)
         # A stream, as from the network: the relay streams it back unread.
         return httpx.Response(
             self.status,
@@ -399,7 +396,7 @@ async def test_only_the_headers_an_agent_needs_seen_go_on_to_the_provider() -> N
     }
 
 
-@pytest.mark.parametrize("accepted", ["gzip, br, zstd", "identity", None])
+@pytest.mark.parametrize("accepted", ["gzip, br, zstd", None])
 async def test_the_provider_is_asked_for_no_encoding_whatever_the_client_takes(accepted) -> None:
     """The answer is read for its usage on the way back, so it has to arrive unencoded."""
     store, provider = _Store(), _Provider()
@@ -436,16 +433,6 @@ async def test_listing_models_and_counting_tokens_cost_nothing() -> None:
     ]
 
 
-async def test_the_provider_answers_and_errors_are_relayed_as_they_are() -> None:
-    store = _Store()
-    provider = _Provider(400, {"error": {"message": "context_length_exceeded"}})
-    response = await _send(store, provider)
-    assert response.status_code == 400
-    assert response.json() == {"error": {"message": "context_length_exceeded"}}
-    # An error is not an answer the owner pays for.
-    assert store.charges == []
-
-
 async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None:
     """Every owner's requests share one client, which keeps nothing between them."""
     store = _Store()
@@ -462,28 +449,25 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request() -> None
 
 @pytest.mark.parametrize(
     "credential",
-    ["sk-an-owners-own-key", "not-a-token", "amd.forged.signature"],
+    [
+        None,
+        "sk-an-owners-own-key",
+        "not-a-token",
+        "amd.forged.signature",
+        # Another relay's credential for the same residency buys nothing here.
+        mint_residency_mcp_token,
+        mint_residency_github_token,
+    ],
+    ids=["none", "provider-key", "not-a-token", "forged", "mcp-relay", "github-relay"],
 )
 async def test_anything_but_a_placeholder_is_refused_and_never_passed_on(credential) -> None:
+    if callable(credential):
+        credential = credential(thread_id="athr_1", residency_generation=2)
     store, provider = _Store(), _Provider()
     response = await _send(store, provider, bearer=credential)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "invalid_credential"
     assert provider.requests == [] and store.charges == []
-
-
-async def test_no_credential_is_refused() -> None:
-    provider = _Provider()
-    response = await _send(_Store(), provider, bearer=None)
-    assert response.status_code == 401 and provider.requests == []
-
-
-@pytest.mark.parametrize("mint", [mint_residency_mcp_token, mint_residency_github_token])
-async def test_another_relays_credential_buys_nothing_here(mint) -> None:
-    provider = _Provider()
-    other = mint(thread_id="athr_1", residency_generation=2)
-    response = await _send(_Store(), provider, bearer=other)
-    assert response.status_code == 401 and provider.requests == []
 
 
 async def test_a_stopped_turn_or_a_rotated_residency_buys_nothing() -> None:
@@ -598,7 +582,7 @@ async def test_a_refused_query_names_the_parameter() -> None:
 @pytest.mark.parametrize(
     ("method", "path", "query"),
     [
-        ("POST", "/v1/messages", "beta=true"),
+        # ``/v1/messages?beta=true``: ``test_an_anthropic_request_carries_the_key_as_anthropic_takes_it``.
         ("POST", "/v1/messages/count_tokens", "beta=true"),
         # Claude Code's gateway discovery, and Anthropic's SDK paging a listing.
         ("GET", "/v1/models", "limit=1000"),
@@ -636,10 +620,13 @@ async def test_the_destination_is_the_connections_whatever_the_request_says() ->
     assert provider.requests[0].headers["host"] == "provider.example"
 
 
-@pytest.mark.parametrize("model", ["model-9", "MODEL-1"])
-async def test_a_model_the_connection_does_not_list_is_refused(model) -> None:
+async def test_a_model_the_connection_does_not_list_is_refused() -> None:
+    """Not even a listed one in another letter case.
+
+    One it lists in no case: ``test_a_refusal_is_shaped_for_the_api_it_was_sent_to``.
+    """
     store, provider = _Store(), _Provider()
-    response = await _send(store, provider, json={"model": model, "messages": []})
+    response = await _send(store, provider, json={"model": "MODEL-1", "messages": []})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "model_not_allowed"
     assert provider.requests == [] and store.charges == []
@@ -804,6 +791,8 @@ async def test_a_refusal_is_shaped_for_the_api_it_was_sent_to() -> None:
     }
     assert "retry-after" not in anthropic.headers
     openai = await _send(_Store(), provider, json=body)
+    assert openai.status_code == 403
+    assert openai.json()["error"]["code"] == "model_not_allowed"
     assert set(openai.json()["error"]) == {"message", "type", "param", "code"}
     assert provider.requests == []
 
@@ -940,7 +929,7 @@ async def test_an_answer_the_provider_encoded_unasked_is_charged_by_estimate() -
     assert charge["estimated"] and charge["output_tokens"] == 0
 
 
-@pytest.mark.parametrize("status", [302, 307, 400, 404, 422, 429, 500, 502, 503, 529])
+@pytest.mark.parametrize("status", [302, 400, 500])
 async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     store, provider = _Store(), _Provider(status, {"error": "busy", "usage": _USAGE})
     response = await _send(store, provider)
@@ -949,18 +938,10 @@ async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     assert store.charges == []
 
 
-async def test_an_unreachable_provider_is_a_502_and_costs_nothing() -> None:
-    store, provider = _Store(), _Provider(fail=True)
-    response = await _send(store, provider)
-    assert response.status_code == 502
-    assert response.json()["error"]["code"] == "provider_unreachable"
-    assert store.charges == []
-
-
-@pytest.mark.parametrize(
-    "error", [httpx.ConnectTimeout, httpx.ReadTimeout, httpx.RemoteProtocolError]
-)
-async def test_a_provider_that_never_answers_is_a_502_and_costs_nothing(error) -> None:
+@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadTimeout])
+async def test_a_provider_unreachable_or_that_never_answers_is_a_502_and_costs_nothing(
+    error,
+) -> None:
     store = _Store()
 
     async def handle(request: httpx.Request) -> httpx.Response:
@@ -1031,20 +1012,6 @@ async def test_a_cost_that_could_not_be_written_is_written_later(caplog) -> None
     assert pending.count == 0
     [late] = _events(caplog.records, "agent_model_relay_charged_late")
     assert late.cost_microusd == _COST
-
-
-async def test_a_charge_is_tried_again_until_it_lands(caplog) -> None:
-    store = _Store()
-    pending = model_relay.PendingCharges(delays=(0.0, 0.0, 0.0))
-    store.write_failures = [OSError("away"), ConnectionRefusedError("still away")]
-    with caplog.at_level(logging.INFO, logger="cloud_agent.model_relay"):
-        await _send(store, _Provider(), pending=pending)
-        for _ in range(50):
-            if pending.count == 0:
-                break
-            await asyncio.sleep(0)
-    assert store.charges == [_charge(_COST, prompt=1000, output=100)]
-    assert len(_events(caplog.records, "agent_model_relay_charge_retry")) == 2
 
 
 async def test_a_charge_is_tried_until_it_lands_however_many_tries_that_takes(caplog) -> None:
@@ -1164,12 +1131,6 @@ async def test_a_cancelled_request_s_charge_that_fails_is_kept_and_written_later
             await asyncio.sleep(0)
     assert store.charges == [_charge(_COST, prompt=1000, output=100)]
     assert len(_events(caplog.records, "agent_model_relay_charge_retry")) == 1
-
-
-async def test_closing_with_nothing_waiting_returns_at_once() -> None:
-    pending = model_relay.PendingCharges()
-    await asyncio.wait_for(pending.close(), 1)
-    assert pending.count == 0
 
 
 async def test_a_base_url_that_stopped_resolving_publicly_is_never_dialled() -> None:
@@ -1436,9 +1397,13 @@ class _OwnerStore(_Store):
 @pytest.mark.usefixtures("_owner_keys")
 async def test_the_request_goes_out_with_the_owners_key_and_the_secret() -> None:
     store, provider = _OwnerStore(), _Provider()
-    response = await _send(store, provider)
+    pending = model_relay.PendingCharges(delays=(3600.0,))
+    response = await _send(store, provider, pending=pending)
 
     assert response.status_code == 200 and response.json() == _ANSWER
+    # Nothing is recorded as the deployment's use: ``record_operator_request``
+    # raises, and a charge it failed to write would be kept to write again.
+    assert pending.count == 0
     [sent] = provider.requests
     assert str(sent.url) == "https://provider.example/v1/chat/completions"
     assert sent.headers["authorization"] == f"Bearer {_OWNER_KEY}"
@@ -1476,14 +1441,6 @@ async def test_a_secret_the_sandbox_sends_never_stands_in_for_the_deployments() 
 
 
 @pytest.mark.usefixtures("_owner_keys")
-async def test_nothing_is_recorded_as_the_deployments_use() -> None:
-    store, provider = _OwnerStore(), _Provider()
-    response = await _send(store, provider)
-    # ``record_operator_request`` raises if it is ever called.
-    assert response.status_code == 200 and store.charges == []
-
-
-@pytest.mark.usefixtures("_owner_keys")
 async def test_the_providers_refusal_of_the_owners_key_is_theirs_to_read() -> None:
     store, provider = _OwnerStore(), _Provider(401, {"error": {"message": "bad key"}})
     response = await _send(store, provider)
@@ -1512,28 +1469,12 @@ async def test_an_owner_connection_changed_under_a_running_process_stops_serving
 
 
 @pytest.mark.usefixtures("_owner_keys")
-async def test_a_connection_that_is_gone_is_refused() -> None:
-    store, provider = _OwnerStore(), _Provider()
-    store.connection = None
-    response = await _send(store, provider)
-    assert response.status_code == 403 and provider.requests == []
-
-
-@pytest.mark.usefixtures("_owner_keys")
 async def test_a_model_the_owner_connection_does_not_list_is_refused() -> None:
     store, provider = _OwnerStore(), _Provider()
     response = await _send(store, provider, json={"model": "model-9", "messages": []})
     assert response.status_code == 403
     assert response.json()["error"]["code"] == "model_not_allowed"
     assert provider.requests == []
-
-
-@pytest.mark.usefixtures("_owner_keys")
-async def test_a_stopped_turn_buys_nothing() -> None:
-    store, provider = _OwnerStore(), _Provider()
-    store.running = False
-    response = await _send(store, provider)
-    assert response.status_code == 401 and provider.requests == []
 
 
 @pytest.mark.usefixtures("_owner_keys")

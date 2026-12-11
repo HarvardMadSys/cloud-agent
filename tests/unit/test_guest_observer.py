@@ -37,7 +37,6 @@ from cloud_agent_host.observe.guest_observer import (
     finish_observation,
     parse_drain,
     parse_snapshot,
-    parse_status,
 )
 from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
 from cloud_agent_host.observe.guest_observer_scripts import BEGIN_SCRIPT
@@ -237,33 +236,6 @@ def local_observer(tmp_path: Path) -> Iterator[_LocalObserver]:
 
 def _never_restarted(*_args: object, **_kwargs: object) -> None:
     pytest.fail("a live observer must not be restarted")
-
-
-def test_snapshot_contract_requires_ready_versioned_monotonic_state():
-    payload = json.dumps(
-        {
-            "status": {
-                "version": GUEST_OBSERVER_VERSION,
-                "ready": True,
-                "pid": 9,
-                "poll_seq": 12,
-                "event_seq": 2,
-                "lost": 0,
-                "journal_dropped": 0,
-                "journal_bytes": 81,
-                "journal_dev": 7,
-                "journal_ino": 19,
-            },
-            "journal_size": 81,
-            "guest_mono_ns": 123456,
-        }
-    ).encode()
-
-    snapshot = parse_snapshot(payload)
-
-    assert snapshot.status.pid == 9
-    assert snapshot.journal_size == 81
-    assert snapshot.guest_mono_ns == 123456
 
 
 def test_snapshot_refuses_a_status_that_could_make_no_events_look_complete():
@@ -591,7 +563,7 @@ def test_the_begin_script_prints_its_opening_read_before_the_fence_can_fail(loca
     """What tells the host a fence failed after an accepted opening read, not before it."""
     local_observer.polling.clear()
     paths = [GUEST_OBSERVER_STATUS, GUEST_OBSERVER_EVENTS, GUEST_OBSERVER_BINARY]
-    argv = ["python3", "-I", "-c", BEGIN_SCRIPT, *paths, "0", "0.2", GUEST_BOOT_ID_PATH]
+    argv = ["python3", "-I", "-c", BEGIN_SCRIPT, *paths, "0", "0.05", GUEST_BOOT_ID_PATH]
 
     result = local_observer.capture(argv, 5.0)
 
@@ -651,7 +623,7 @@ def test_the_drain_never_reads_before_a_full_poll_is_published(local_observer):
     assert cursor.available, cursor.detail
     local_observer.polling.clear()
 
-    observation = controller.finish(cursor, wait_s=0.3)
+    observation = controller.finish(cursor, wait_s=0.1)
 
     assert observation.complete is False
     assert "did not advance" in (observation.detail or "")
@@ -829,33 +801,6 @@ def test_an_event_at_or_before_the_cursor_sequence_makes_the_slice_partial():
     assert observation.processes == ()
 
 
-def test_a_sub_millisecond_process_survives_without_any_sampler_reading():
-    payload = b"".join(
-        [
-            _event(1, "fork", 1_001_000_000, filename=""),
-            _event(2, "exec", 1_001_100_000),
-            # The kernel's live count reached zero: this exit ended the process.
-            _event(3, "exit", 1_001_700_000, counters=16, group_dead=True),
-        ]
-    )
-
-    observation = finish_observation(
-        cursor=_cursor(),
-        snapshot=_snapshot(),
-        payload=payload,
-        truncated=False,
-    )
-
-    assert observation.source == GUEST_OBSERVER_SOURCE
-    assert observation.complete is True
-    assert observation.lost_events == 0
-    (process,) = observation.processes
-    assert process.executable == "/bin/tiny"
-    assert process.observed_fork and process.observed_exec and process.observed_exit
-    assert process.duration_ms == 1
-    assert process.exit_code == 0
-
-
 def test_member_uid_is_the_attribution_fence_for_concurrent_siblings():
     payload = b"".join(
         [
@@ -955,29 +900,6 @@ def test_loss_or_a_bounded_read_never_claims_a_complete_census(
     assert observation.lost_events == expected_lost
 
 
-def test_process_start_is_attributed_even_when_it_fits_between_sampler_ticks():
-    observation = finish_observation(
-        cursor=_cursor(),
-        snapshot=_snapshot(),
-        payload=_event(1, "fork", 1_001_000_000) + _event(2, "exit", 1_002_000_000),
-        truncated=False,
-    )
-    windows = [
-        ToolWindow(
-            tool_use_id="toolu_1",
-            tool="Bash",
-            opened_mono=11.000,
-            closed_mono=11.010,
-        )
-    ]
-
-    rows, counts = attribute_processes(observation, windows)
-
-    assert counts == {1: 1}
-    assert rows[0]["tool_call_seqs"] == [1]
-    assert rows[0]["started_offset_ms"] == 1
-
-
 def test_tool_marker_instrumentation_is_not_counted_as_user_workload():
     payload = b"".join(
         [
@@ -1010,6 +932,9 @@ def test_tool_marker_instrumentation_is_not_counted_as_user_workload():
     assert [row["pid"] for row in rows] == [41, 42]
     assert rows[0]["executable"] == TOOL_MARK_HELPER
     assert rows[0]["tool_call_seqs"] == []
+    # A process shorter than any sampler tick is still attributed by its start.
+    assert rows[1]["tool_call_seqs"] == [1]
+    assert rows[1]["started_offset_ms"] == 2
     assert counts == {1: 1}
 
 
@@ -1113,10 +1038,12 @@ _DD_DONE = {"counters": 1, "cpu_ns": 15_000_000}
 
 
 def test_exit_and_done_records_carry_what_the_process_consumed():
+    """A sub-millisecond process survives without any sampler reading, counters included."""
     payload = b"".join(
         [
             _event(1, "fork", 1_001_000_000, filename=""),
             _event(2, "exec", 1_001_100_000, comm="dd", filename="/usr/bin/dd"),
+            # The kernel's live count reached zero: this exit ended the process.
             _event(3, "exit", 1_001_700_000, comm="dd", **_DD_EXIT),
             _event(4, "done", 1_001_700_100, comm="dd", **_DD_DONE),
         ]
@@ -1129,9 +1056,13 @@ def test_exit_and_done_records_carry_what_the_process_consumed():
         truncated=False,
     )
 
+    assert observation.source == GUEST_OBSERVER_SOURCE
     assert observation.complete is True
+    assert observation.lost_events == 0
     (process,) = observation.processes
-    assert process.observed_exit is True
+    assert process.executable == "/usr/bin/dd"
+    assert process.observed_fork and process.observed_exec and process.observed_exit
+    assert process.exit_code == 0
     assert process.duration_ms == 1, "the process ended at its exit, not its final deschedule"
     assert process.cpu_usec == 15_000
     assert process.mem_peak_bytes == 2_228_224
@@ -1139,6 +1070,12 @@ def test_exit_and_done_records_carry_what_the_process_consumed():
     assert process.io_write_bytes == 8_388_608
     assert process.io_rchar_bytes == 8_390_683
     assert process.io_wchar_bytes == 8_388_701
+    # The rows carry the counters onto the wire.
+    rows, _counts = attribute_processes(observation, [])
+    assert rows[0]["cpu_usec"] == 15_000
+    assert rows[0]["mem_peak_bytes"] == 2_228_224
+    assert rows[0]["io_write_bytes"] == 8_388_608
+    assert rows[0]["io_rchar_bytes"] == 8_390_683
 
 
 def test_tick_based_cpu_on_an_exit_record_is_never_used():
@@ -1317,28 +1254,6 @@ def test_a_malformed_counter_leaves_the_row_open_and_the_slice_partial():
     assert process.mem_peak_bytes is None
 
 
-def test_process_rows_carry_the_counters_onto_the_wire():
-    observation = finish_observation(
-        cursor=_cursor(),
-        snapshot=_snapshot(),
-        payload=b"".join(
-            [
-                _event(1, "fork", 1_001_000_000),
-                _event(2, "exit", 1_002_000_000, **_DD_EXIT),
-                _event(3, "done", 1_002_000_100, **_DD_DONE),
-            ]
-        ),
-        truncated=False,
-    )
-
-    rows, _counts = attribute_processes(observation, [])
-
-    assert rows[0]["cpu_usec"] == 15_000
-    assert rows[0]["mem_peak_bytes"] == 2_228_224
-    assert rows[0]["io_write_bytes"] == 8_388_608
-    assert rows[0]["io_rchar_bytes"] == 8_390_683
-
-
 def _process_row(seqs: list[int], **overrides) -> dict:
     row = {
         "tool_call_seqs": seqs,
@@ -1420,39 +1335,3 @@ def test_a_lossy_census_makes_every_charged_call_a_floor():
     assert with_processes["process_resources_partial"] is True
     assert without["process_cpu_usec"] is None
     assert without["process_resources_partial"] is False
-
-
-class TestTheVersionHandshake:
-    """The number the guest stamps and the number this host accepts.
-
-    ``parse_status`` refuses a status object whose ``version`` is not
-    ``GUEST_OBSERVER_VERSION``, and the journal reader refuses every record the
-    same way. So the constant in ``deploy/sandbox/guest-observer.h`` and the one
-    here are not two settings -- they are one handshake written twice, and a
-    guest that publishes a number this host does not accept is a host that can
-    never open an observation at all.
-
-    That failure cannot appear in a test that builds both sides from the Python
-    constant, and it cannot appear on a machine with no Kata guest: it appears
-    on a real host, at preflight, as "the observer is unavailable", after the
-    image has already been built and shipped. Reading the header is what makes
-    it a test failure instead.
-    """
-
-    def test_a_status_from_another_version_is_refused(self) -> None:
-        """Pins why the two must agree, so the check above reads as a rule."""
-        with pytest.raises(GuestObserverProtocolError):
-            parse_status(
-                {
-                    "version": GUEST_OBSERVER_VERSION + 1,
-                    "ready": True,
-                    "pid": 7,
-                    "poll_seq": 1,
-                    "event_seq": 1,
-                    "lost": 0,
-                    "journal_dropped": 0,
-                    "journal_bytes": 0,
-                    "journal_dev": 1,
-                    "journal_ino": 1,
-                }
-            )

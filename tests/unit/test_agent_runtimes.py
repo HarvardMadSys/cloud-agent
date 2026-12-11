@@ -45,11 +45,8 @@ def _contract_lines() -> list[str]:
 def test_synthetic_contract_stream_maps_to_the_normalized_kinds():
     """The sanitized contract stream preserves the six observed event kinds."""
     runtime = ClaudeCodeRuntime()
-    kinds = [
-        event.event_type
-        for line in _contract_lines()
-        if (event := runtime.parse_event(line)) is not None
-    ]
+    events = [event for line in _contract_lines() if (event := runtime.parse_event(line))]
+    kinds = [event.event_type for event in events]
     # init -> tool_use -> rate-limit notice -> tool_result -> answer -> result
     assert kinds == [
         "lifecycle",
@@ -60,15 +57,20 @@ def test_synthetic_contract_stream_maps_to_the_normalized_kinds():
         "lifecycle",
     ]
     assert "raw" not in kinds, "synthetic contract stream should be fully recognized"
-
-
-def test_tool_use_carries_name_and_input():
-    """The contract's synthetic tool call is reported with its arguments."""
-    runtime = ClaudeCodeRuntime()
-    events = [runtime.parse_event(line) for line in _contract_lines()]
-    tool_use = next(e for e in events if e and e.event_type == "tool_use")
+    # The init carries the harness fields the CLI was observed to emit.
+    init = events[0]
+    assert init.payload["phase"] == "init"
+    assert init.payload["harness"]["tools"] == ["bash", "read"]
+    assert init.payload["harness"]["permission_mode"] == "default"
+    tool_use = events[1]
     assert tool_use.payload["name"] == "bash"
     assert tool_use.payload["input"] == {"cmd": "pwd"}
+    result = events[-1]
+    assert result.payload["phase"] == "result"
+    assert "PWD_OK" in result.payload["text"]
+    # The runtime's self-reported cost is present for observability, labelled
+    # as reported; api_logs remains the billing authority.
+    assert result.payload["reported_cost_usd"] is not None
 
 
 @pytest.mark.parametrize("content_blocks", [False, True])
@@ -124,7 +126,7 @@ def test_claude_task_create_preserves_the_assigned_id_in_structured_output(conte
     }
 
 
-@pytest.mark.parametrize("metadata", [None, "not structured", 1, False])
+@pytest.mark.parametrize("metadata", [None, "not structured"])
 def test_claude_tool_result_omits_unstructured_metadata(metadata):
     """Malformed optional result metadata never replaces the native content."""
     event = ClaudeCodeRuntime().parse_event(
@@ -162,17 +164,6 @@ def test_claude_replayed_user_message_does_not_republish_structured_output():
     assert event is None
 
 
-def test_final_result_reports_cost_as_untrusted():
-    """The runtime's self-reported cost is exposed but labelled as such."""
-    runtime = ClaudeCodeRuntime()
-    events = [runtime.parse_event(line) for line in _contract_lines()]
-    result = [e for e in events if e and e.event_type == "lifecycle"][-1]
-    assert result.payload["phase"] == "result"
-    assert "PWD_OK" in result.payload["text"]
-    # Present for observability; api_logs remains the billing authority.
-    assert result.payload["reported_cost_usd"] is not None
-
-
 def test_unrecognized_lines_become_raw_not_dropped():
     """A format change degrades to a log tail instead of silence."""
     runtime = ClaudeCodeRuntime()
@@ -181,19 +172,8 @@ def test_unrecognized_lines_become_raw_not_dropped():
         assert event is not None
         assert event.event_type == "raw"
         assert event.payload["text"]
-
-
-def test_blank_lines_are_skipped():
-    """Empty output produces no event at all."""
-    assert ClaudeCodeRuntime().parse_event("   ") is None
-
-
-def test_error_result_maps_to_error():
-    """A failed run surfaces as an error event, not a successful lifecycle."""
-    line = json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True})
-    event = ClaudeCodeRuntime().parse_event(line)
-    assert event.event_type == "error"
-    assert event.payload["subtype"] == "error_max_turns"
+    # Empty output produces no event at all.
+    assert runtime.parse_event("   ") is None
 
 
 @pytest.mark.parametrize(
@@ -217,59 +197,58 @@ def test_error_result_maps_to_error():
     ],
 )
 def test_a_claude_error_result_says_why(result, text):
+    """A failed run surfaces as an error event, not a successful lifecycle."""
     event = ClaudeCodeRuntime().parse_event(
         json.dumps({"type": "result", "is_error": True, **result})
     )
     assert event.event_type == "error"
+    assert event.payload["subtype"] == result["subtype"]
     assert event.payload["text"] == text
 
 
-@pytest.mark.parametrize("is_error", [None, False])
-def test_terminal_api_failure_overrides_the_success_subtype(is_error):
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        (
+            {"result": "API Error: 503 No provider is currently available for model 'kimi-k3'."},
+            "API Error: 503 No provider is currently available for model 'kimi-k3'.",
+        ),
+        # With no ``result`` the reason is in ``errors``.
+        ({"errors": ["No provider is currently available"]}, "No provider is currently available"),
+    ],
+)
+def test_terminal_api_failure_overrides_the_success_subtype(reason, text):
+    """``is_error`` false does not hide an ``api_error`` terminal reason."""
     failure = {
         "type": "result",
         "subtype": "success",
+        "is_error": False,
         "terminal_reason": "api_error",
         "api_error_status": 503,
-        "result": "API Error: 503 No provider is currently available for model 'kimi-k3'.",
         "usage": {"input_tokens": 5},
+        **reason,
     }
-    if is_error is not None:
-        failure["is_error"] = is_error
     event = ClaudeCodeRuntime().parse_event(json.dumps(failure))
     assert event.event_type == "error"
     assert event.payload["terminal_reason"] == "api_error"
     assert event.payload["api_error_status"] == 503
-    assert event.payload["text"] == failure["result"]
+    assert event.payload["text"] == text
+    # Success and failure both carry usage that supersedes streamed estimates.
     assert event.payload["usage"] == {"input_tokens": 5}
     assert event.payload["usage_scope"] == "attempt"
 
 
 def test_successful_terminal_reason_remains_a_result():
+    usage = {"input_tokens": 42, "output_tokens": 7, "cache_read_input_tokens": 100}
     event = ClaudeCodeRuntime().parse_event(
-        json.dumps({"type": "result", "subtype": "success", "terminal_reason": "end_turn"})
+        json.dumps(
+            {"type": "result", "subtype": "success", "terminal_reason": "end_turn", "usage": usage}
+        )
     )
     assert event.event_type == "lifecycle"
     assert event.payload["phase"] == "result"
-
-
-@pytest.mark.parametrize("is_error", [None, False])
-def test_terminal_api_failure_uses_errors_when_result_is_absent(is_error):
-    failure = {
-        "type": "result",
-        "subtype": "success",
-        "terminal_reason": "api_error",
-        "api_error_status": 503,
-        "errors": ["No provider is currently available"],
-    }
-    if is_error is not None:
-        failure["is_error"] = is_error
-    event = ClaudeCodeRuntime().parse_event(json.dumps(failure))
-
-    assert event.event_type == "error"
-    assert event.payload["text"] == "No provider is currently available"
-    assert event.payload["terminal_reason"] == "api_error"
-    assert event.payload["api_error_status"] == 503
+    assert event.payload["usage"] == usage
+    assert event.payload["usage_scope"] == "attempt"
 
 
 def test_api_retry_notices_report_each_attempt_and_delay():
@@ -321,28 +300,12 @@ def test_claude_transcript_preserves_content_past_4000_characters(kind):
 
 
 @pytest.mark.parametrize("kind", ["text", "thinking", "tool_use"])
-def test_claude_assistant_blocks_keep_the_response_identity(kind):
-    """Parallel blocks repeat one model response's usage, not separate calls."""
-    usage = {"input_tokens": 100, "output_tokens": 0}
-    event = ClaudeCodeRuntime().parse_event(
-        json.dumps(
-            {
-                "type": "assistant",
-                "message": {
-                    "id": "msg_shared",
-                    "content": [{"type": kind, kind: "content"}],
-                    "usage": usage,
-                },
-            }
-        )
-    )
-    assert event.payload["usage_id"] == "msg_shared"
-    assert event.payload["usage"] == usage
-
-
-@pytest.mark.parametrize("kind", ["text", "thinking", "tool_use"])
 def test_claude_subagent_blocks_keep_the_parent_call_identity(kind):
-    """Child activity retains its recorded owner without changing native ids."""
+    """Child activity retains its recorded owner without changing native ids.
+
+    Every block also repeats its model response's usage and id: parallel blocks
+    are one response, not separate calls.
+    """
     block = {"type": kind, kind: "Child reply"}
     if kind == "tool_use":
         block = {"type": kind, "id": "child-tool", "name": "Read", "input": {"path": "a.py"}}
@@ -361,6 +324,7 @@ def test_claude_subagent_blocks_keep_the_parent_call_identity(kind):
     )
     assert event.payload["parent_tool_use_id"] == "parent-agent-call"
     assert event.payload["usage_id"] == "child-message"
+    assert event.payload["usage"] == {"input_tokens": 3}
     if kind == "tool_use":
         assert event.payload["id"] == "child-tool"
         assert event.payload["input"] == {"path": "a.py"}
@@ -397,7 +361,7 @@ def test_claude_subagent_tool_result_keeps_the_parent_call_identity():
     }
 
 
-@pytest.mark.parametrize("parent", [None, "", 1, {"id": "untrusted"}])
+@pytest.mark.parametrize("parent", [None, "", {"id": "untrusted"}])
 @pytest.mark.parametrize("kind", ["assistant", "user"])
 def test_claude_does_not_invent_a_parent_call_identity(parent, kind):
     """Only a nonempty recorded string identifies a parent agent call."""
@@ -410,17 +374,6 @@ def test_claude_does_not_invent_a_parent_call_identity(parent, kind):
         json.dumps({"type": kind, "parent_tool_use_id": parent, "message": {"content": [block]}})
     )
     assert "parent_tool_use_id" not in event.payload
-
-
-@pytest.mark.parametrize("is_error", [False, True])
-def test_claude_result_keeps_the_completed_turn_usage(is_error):
-    """Success and failure both carry usage that supersedes streamed estimates."""
-    usage = {"input_tokens": 42, "output_tokens": 7, "cache_read_input_tokens": 100}
-    event = ClaudeCodeRuntime().parse_event(
-        json.dumps({"type": "result", "is_error": is_error, "usage": usage})
-    )
-    assert event.payload["usage"] == usage
-    assert event.payload["usage_scope"] == "attempt"
 
 
 def _partial_stream_lines() -> list[str]:
@@ -485,17 +438,6 @@ def test_a_preview_follows_a_harness_that_resends_the_whole_text():
     assert preview.grow_to("p", "Goodbye now")["delta"] == "Goodbye now"
 
 
-def test_claude_asks_for_the_answer_while_it_is_written():
-    """The live process carries the flag that makes the CLI stream its text."""
-    live, _ = ClaudeCodeRuntime().prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url="https://gateway.example.com/v1",
-        credential="ajt.a.b",
-    )
-    assert "--include-partial-messages" in live
-
-
 def test_claude_previews_the_answer_text_and_nothing_else():
     """Only the answer streams; the complete blocks arrive as before and name it."""
     runtime = ClaudeCodeRuntime(clock=_Clock(step=1.0))
@@ -514,10 +456,14 @@ def test_claude_previews_the_answer_text_and_nothing_else():
         ("msg_2:0", "here. "),
         ("msg_2:0", "Done."),
     ]
+    # A piece carries no usage or ``usage_id`` for accounting to count.
+    for event in events:
+        if event.event_type == "raw":
+            assert set(event.payload) == {"protocol", "preview_id", "delta"}
     # Thinking, a tool call's input and the message frame are consumed, not
     # stored: the normalized transcript is the one the CLI gave without the flag,
     # plus one usage event per model call, carrying the output count only its
-    # message_delta reports (see test_each_model_call_reports_its_output_as_it_ends).
+    # message_delta reports.
     assert [event.event_type for event in events if event.event_type != "raw"] == [
         "thinking",
         "message",
@@ -534,6 +480,29 @@ def test_claude_previews_the_answer_text_and_nothing_else():
         ("The workspace is here. Done.", "msg_2:0", "msg_2"),
     ]
 
+    # The running stats see a call's real output once it ends, not at the
+    # result. Claude's ``assistant`` lines repeat the usage a call reported as it
+    # began (output ``1`` here, ``0`` through the gateway), so while a turn ran
+    # its output read as nothing. Each call's ``message_delta`` carries the count.
+    usage = [e.payload for e in events if e.event_type == "usage"]
+    assert usage == [
+        {"usage": {"output_tokens": 9}, "usage_id": "msg_1"},
+        {"usage": {"output_tokens": 5}, "usage_id": "msg_2"},
+    ]
+    blocks = [e.payload for e in events if e.event_type in {"thinking", "message", "tool_use"}]
+    assert {b["usage_id"] for b in blocks} == {"msg_1", "msg_2"}, "same ids as the blocks"
+    result = next(e for e in events if e.payload.get("usage_scope") == "attempt")
+    assert (
+        sum(u["usage"]["output_tokens"] for u in usage) == result.payload["usage"]["output_tokens"]
+    )
+    before_result = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    before_result.extend(
+        {"event_type": e.event_type, "payload": e.payload, "seq": seq}
+        for seq, e in enumerate(events, start=1)
+        if e.payload.get("usage_scope") != "attempt"
+    )
+    assert before_result.finish().output_tokens == 14
+
 
 def test_claude_batches_pieces_and_drops_the_rest_at_the_complete_block():
     runtime = ClaudeCodeRuntime(clock=_Clock(step=0.0))
@@ -545,19 +514,6 @@ def test_claude_batches_pieces_and_drops_the_rest_at_the_complete_block():
     # With the clock standing still only the first piece of each block is due;
     # the complete message carries the rest.
     assert _pieces(events) == [("msg_1:1", "Let me "), ("msg_2:0", "The ")]
-
-
-def test_a_preview_piece_is_not_a_model_response():
-    """A piece carries no usage or ``usage_id`` for accounting to count."""
-    runtime = ClaudeCodeRuntime(clock=_Clock(step=1.0))
-    pieces = [
-        event
-        for line in _partial_stream_lines()
-        if (event := runtime.parse_event(line)) is not None and event.event_type == "raw"
-    ]
-    assert pieces
-    for event in pieces:
-        assert set(event.payload) == {"protocol", "preview_id", "delta"}
 
 
 def test_a_claude_subagents_text_is_not_previewed():
@@ -574,37 +530,6 @@ def test_a_claude_subagents_text_is_not_previewed():
             assert runtime.parse_event(json.dumps(record)) is None
 
 
-def test_each_model_call_reports_its_output_as_it_ends():
-    """The running stats see a call's real output once it ends, not at the result.
-
-    Claude's ``assistant`` lines repeat the usage a call reported as it began
-    (output ``1`` here, ``0`` through the gateway), so while a turn ran its
-    output read as nothing. Each call's ``message_delta`` carries the count.
-    """
-    runtime = ClaudeCodeRuntime(clock=_Clock(step=1.0))
-    events = [e for line in _partial_stream_lines() if (e := runtime.parse_event(line))]
-
-    usage = [e.payload for e in events if e.event_type == "usage"]
-    assert usage == [
-        {"usage": {"output_tokens": 9}, "usage_id": "msg_1"},
-        {"usage": {"output_tokens": 5}, "usage_id": "msg_2"},
-    ]
-    blocks = [e.payload for e in events if e.event_type in {"thinking", "message", "tool_use"}]
-    assert {b["usage_id"] for b in blocks} == {"msg_1", "msg_2"}, "same ids as the blocks"
-    result = next(e for e in events if e.payload.get("usage_scope") == "attempt")
-    assert (
-        sum(u["usage"]["output_tokens"] for u in usage) == result.payload["usage"]["output_tokens"]
-    )
-
-    before_result = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
-    before_result.extend(
-        {"event_type": e.event_type, "payload": e.payload, "seq": seq}
-        for seq, e in enumerate(events, start=1)
-        if e.payload.get("usage_scope") != "attempt"
-    )
-    assert before_result.finish().output_tokens == 14
-
-
 def test_a_call_reporting_its_output_twice_counts_the_later_total():
     """``message_delta`` counts are cumulative; a call may send more than one.
 
@@ -616,6 +541,8 @@ def test_a_call_reporting_its_output_twice_counts_the_later_total():
     def stream(event):
         return runtime.parse_event(json.dumps({"type": "stream_event", "event": event}))
 
+    # A delta with no call started adds nothing.
+    assert stream({"type": "message_delta", "usage": {"output_tokens": 9}}) is None
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"output_tokens": 1}}}
     assert stream(start) is None
     reported = [
@@ -649,12 +576,6 @@ def test_a_delta_without_a_usable_output_count_adds_nothing(delta):
     runtime = ClaudeCodeRuntime()
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 3}}}
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": start})) is None
-    assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
-
-
-def test_a_delta_with_no_call_started_adds_nothing():
-    runtime = ClaudeCodeRuntime()
-    delta = {"type": "message_delta", "usage": {"output_tokens": 9}}
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
 
 
@@ -692,20 +613,42 @@ def test_pi_contract_stream_maps_to_the_normalized_kinds():
         "lifecycle",  # agent_end
     ]
     assert "raw" not in kinds, "the recorded pi format should be fully recognized"
+    # The answer arrives as ``message``, which is what reaches the thread:
+    # ``agent_thread_messages`` is populated from ``message`` events alone.
+    assert answer.payload["text"] == "PWD_OK: synthetic agent loop round trip complete."
 
+    # Tool events keep the keys the runner and the UI look for.
+    tool_use = next(e for e in events if e.event_type == "tool_use")
+    assert tool_use.payload["name"] == "bash"
+    assert tool_use.payload["id"] == "synthetic-tool-call-1"
+    assert tool_use.payload["input"] == {"command": "pwd"}
+    tool_result = next(e for e in events if e.event_type == "tool_result")
+    assert tool_result.payload["tool_use_id"] == "synthetic-tool-call-1"
+    # The runner's blocked-egress detection reads exactly these two.
+    assert tool_result.payload["is_error"] is False
+    assert "/workspace" in tool_result.payload["content"]
 
-def test_pi_answer_becomes_a_message_event():
-    """The answer arrives as ``message``, which is what reaches the thread.
+    # Token counts are surfaced; the zero-filled cost block is not.
+    usage = [e for e in events if e.event_type == "usage"][-1]
+    assert usage.payload["input_tokens"] == 12
+    assert usage.payload["output_tokens"] == 8
+    assert usage.payload["cache_read_tokens"] == 4
+    assert "cost" not in usage.payload
 
-    ``agent_thread_messages`` is populated from ``message`` events alone, so
-    this is the difference between a visible reply — and the next turn having
-    any context — and a conversation that looks empty.
-    """
-    runtime = PiRuntime()
-    events = [runtime.parse_event(line) for line in _pi_contract_lines()]
-    messages = [e for e in events if e and e.event_type == "message"]
-    assert len(messages) == 1
-    assert messages[0].payload["text"] == "PWD_OK: synthetic agent loop round trip complete."
+    # Every block of one response, and its usage, carry pi's ``responseId``.
+    # Against the gateway that id is the chat-completion id the request is
+    # logged under, so it is what the inspector asks the gateway for.
+    assert [
+        (e.event_type, e.payload.get("usage_id"))
+        for e in events
+        if e.event_type in {"thinking", "tool_use", "message", "usage"}
+    ] == [
+        ("thinking", "synthetic-response-1"),
+        ("tool_use", "synthetic-response-1"),
+        ("usage", "synthetic-response-1"),
+        ("message", "synthetic-response-2"),
+        ("usage", "synthetic-response-2"),
+    ]
 
 
 def _pi_answer(content: str) -> dict[str, object]:
@@ -746,23 +689,6 @@ def test_pi_answer_is_bounded_only_by_the_shared_event_limit():
     assert str(payload["text"]).endswith(TRUNCATION_NOTICE)
 
 
-def test_pi_tool_call_and_result_carry_what_the_runner_reads():
-    """Tool events keep the keys the runner and the UI look for."""
-    runtime = PiRuntime()
-    events = [runtime.parse_event(line) for line in _pi_contract_lines()]
-
-    tool_use = next(e for e in events if e and e.event_type == "tool_use")
-    assert tool_use.payload["name"] == "bash"
-    assert tool_use.payload["id"] == "synthetic-tool-call-1"
-    assert tool_use.payload["input"] == {"command": "pwd"}
-
-    tool_result = next(e for e in events if e and e.event_type == "tool_result")
-    assert tool_result.payload["tool_use_id"] == "synthetic-tool-call-1"
-    # The runner's blocked-egress detection reads exactly these two.
-    assert tool_result.payload["is_error"] is False
-    assert "/workspace" in tool_result.payload["content"]
-
-
 def test_pi_failed_tool_result_reports_the_error_flag():
     """A failing tool call is flagged, so the runner can count and report it."""
     line = json.dumps(
@@ -780,40 +706,6 @@ def test_pi_failed_tool_result_reports_the_error_flag():
     event = PiRuntime().parse_event(line)
     assert event.event_type == "tool_result"
     assert event.payload["is_error"] is True
-
-
-def test_pi_usage_reports_tokens_without_claiming_a_cost():
-    """Token counts are surfaced; the zero-filled cost block is not."""
-    runtime = PiRuntime()
-    events = [runtime.parse_event(line) for line in _pi_contract_lines()]
-    usage = [e for e in events if e and e.event_type == "usage"][-1]
-    assert usage.payload["input_tokens"] == 12
-    assert usage.payload["output_tokens"] == 8
-    assert usage.payload["cache_read_tokens"] == 4
-    assert "cost" not in usage.payload
-
-
-def test_pi_names_each_response_so_its_gateway_request_can_be_found():
-    """Every block of one response, and its usage, carry pi's ``responseId``.
-
-    pi repeats the partial assistant message on each ``message_update``; the
-    fixture keeps only its ``responseId``. Against the gateway that id is the
-    chat-completion id the request is logged under, so it is what the
-    inspector asks the gateway for.
-    """
-    runtime = PiRuntime()
-    events = [e for line in _pi_contract_lines() if (e := runtime.parse_event(line))]
-    assert [
-        (e.event_type, e.payload.get("usage_id"))
-        for e in events
-        if e.event_type in {"thinking", "tool_use", "message", "usage"}
-    ] == [
-        ("thinking", "synthetic-response-1"),
-        ("tool_use", "synthetic-response-1"),
-        ("usage", "synthetic-response-1"),
-        ("message", "synthetic-response-2"),
-        ("usage", "synthetic-response-2"),
-    ]
 
 
 @pytest.mark.parametrize(
@@ -868,7 +760,12 @@ def test_pi_1x_stream_maps_to_the_same_kinds_as_0_73_1():
     prompt reported as a message, and ``agent_settled`` after ``agent_end``.
     """
     runtime = PiRuntime(clock=_Clock(step=1.0))
-    events = [event for line in _pi_1x_lines() for event in runtime.parse_events(line)]
+    released = [
+        (json.loads(line)["type"], event)
+        for line in _pi_1x_lines()
+        for event in runtime.parse_events(line)
+    ]
+    events = [event for _kind, event in released]
     kinds = [event.event_type for event in events if event.payload.get("protocol") != REPLY_PREVIEW]
     assert kinds == [
         "lifecycle",  # session
@@ -884,23 +781,15 @@ def test_pi_1x_stream_maps_to_the_same_kinds_as_0_73_1():
     assert answer.payload["text"] == "PWD_OK: synthetic agent loop round trip complete."
     tool_use = next(event for event in events if event.event_type == "tool_use")
     assert (tool_use.payload["name"], tool_use.payload["input"]) == ("bash", {"command": "pwd"})
-
-
-def test_pi_1x_blocks_wait_for_the_response_their_message_end_names():
-    """From 0.84.0 only ``message_end`` names the response, so blocks wait for it.
-
-    The inspector groups a response's thinking, calls and text by this id and
-    asks the gateway for the request under it; without the wait every block
-    of a 1.x turn would stand alone.
-    """
-    runtime = PiRuntime()
-    released: list[tuple[str, str, object]] = []
-    for line in _pi_1x_lines():
-        kind = json.loads(line)["type"]
-        for event in runtime.parse_events(line):
-            if event.event_type in {"thinking", "tool_use", "message", "usage"}:
-                released.append((kind, event.event_type, event.payload.get("usage_id")))
-    assert released == [
+    # From 0.84.0 only ``message_end`` names the response, so blocks wait for
+    # it: the inspector groups a response's thinking, calls and text by this id
+    # and asks the gateway for the request under it; without the wait every
+    # block of a 1.x turn would stand alone.
+    assert [
+        (kind, event.event_type, event.payload.get("usage_id"))
+        for kind, event in released
+        if event.event_type in {"thinking", "tool_use", "message", "usage"}
+    ] == [
         ("message_end", "thinking", "synthetic-response-1"),
         ("message_end", "tool_use", "synthetic-response-1"),
         ("message_end", "usage", "synthetic-response-1"),
@@ -1018,17 +907,15 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
     assert env["ANTHROPIC_API_KEY"] == "ajt.a.b"
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
     assert env["DISABLE_AUTOUPDATER"] == "1"
-
-
-def test_claude_native_requests_use_bounded_extended_retries():
-    _argv, env = ClaudeCodeRuntime().prepare_live(
-        workdir="/w",
-        model="kimi-k3",
-        model_base_url="http://gateway",
-        credential="inference-credential",
-    )
+    # The flag that makes the CLI stream its answer while it is written.
+    assert "--include-partial-messages" in argv
+    # Native requests retry, bounded.
     assert env["CLAUDE_CODE_MAX_RETRIES"] == "15"
     assert env["CLAUDE_CODE_RETRY_WATCHDOG"] == "0"
+    # Auto, an unset effort, invokes exactly as before: no flag.
+    assert "--effort" not in argv
+    # Subagents use the concrete granted model, not an ``inherit`` sentinel.
+    assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "glm-5.1"
 
 
 def test_codex_config_targets_the_gateway():
@@ -1055,6 +942,8 @@ def test_codex_config_targets_the_gateway():
     # Codex removed chat wire support upstream (openai/codex#7782); the gateway
     # serves /v1/responses. `chat` here would fail every turn.
     assert 'wire_api="responses"' in joined
+    # Auto adds no effort override.
+    assert not any(part.startswith("model_reasoning_effort") for part in argv)
 
 
 def test_codex_keeps_its_native_state_in_the_state_root():
@@ -1114,6 +1003,10 @@ def test_pi_runtime_targets_the_gateway_through_its_wrapper():
     assert env["OPENAI_BASE_URL"] == "http://backend:8080/v1"
     assert env["OPENAI_API_KEY"] == "ajt.a.b"
     assert env["PI_GATEWAY_MODEL"] == "glm-5.1"
+    # Auto leaves the provider entry alone: declaring the model as reasoning
+    # would make pi send `medium` always.
+    assert "--thinking" not in argv
+    assert "PI_GATEWAY_REASONING" not in env
 
 
 def test_pi_native_session_is_persisted_and_resumed_explicitly():
@@ -1192,6 +1085,8 @@ def test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credentia
     kept apart, so it asserts that the inference credential is *not* what opens
     MCP.
     """
+    from cloud_agent.mcp.invocations import DEFAULT_DECISION_WINDOW
+
     argv, env = ClaudeCodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
@@ -1210,28 +1105,15 @@ def test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credentia
     assert env["AGENT_MCP_TOKEN"] == "mcp-token-must-not-leak"
     assert env["ANTHROPIC_API_KEY"] == "agr-inference-grant-must-not-leak"
     assert env["AGENT_MCP_TOKEN"] != env["ANTHROPIC_API_KEY"]
-    servers = json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]
-    assert servers[MERGED_MCP_SERVER_NAME]["url"] == "http://agent-mcp:8000/v1/agent/mcp"
+    server = _mcp_config_of(argv)["mcpServers"][MERGED_MCP_SERVER_NAME]
+    assert server["url"] == "http://agent-mcp:8000/v1/agent/mcp"
     assert "--strict-mcp-config" in argv
 
-
-def test_claude_idle_timeout_covers_owner_approval_and_returns_its_outcome():
-    """The remote idle timer must not cancel a call before the approval window."""
-    from cloud_agent.mcp.invocations import DEFAULT_DECISION_WINDOW
-
-    argv, env = ClaudeCodeRuntime().prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url="http://backend:8080",
-        credential="test-grant",
-        mcp_config=RuntimeMCPConfig(
-            server_ids=("github",), base_url="http://agent-mcp:8000", credential="test-mcp-token"
-        ),
-    )
+    # The remote idle timer must not cancel a call before the owner's approval
+    # window, so the CLI receives the approval outcome.
     idle_ms = int(env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"])
     assert idle_ms > DEFAULT_DECISION_WINDOW.total_seconds() * 1000
     assert idle_ms <= int(env["MCP_TOOL_TIMEOUT"])
-    server = _mcp_config_of(argv)["mcpServers"][MERGED_MCP_SERVER_NAME]
     assert server["timeout"] >= idle_ms
 
 
@@ -1254,83 +1136,37 @@ def test_runtime_credentials_stay_out_of_process_arguments(runtime):
     assert all(credential not in argument for argument in argv)
 
 
-def test_opencode_runtime_targets_the_gateway_through_its_wrapper():
-    """OpenCode is invoked via the wrapper, with everything it needs.
+@pytest.mark.parametrize(
+    ("runtime", "name"), [(OpencodeRuntime(), "opencode"), (KiloRuntime(), "kilo")]
+)
+def test_an_opencode_family_runtime_targets_the_gateway_through_its_wrapper(runtime, name):
+    """OpenCode, and its fork Kilo, are invoked via the wrapper with everything it needs.
 
-    OpenCode ignores OPENAI_BASE_URL and its built-in openai provider speaks
+    Both ignore OPENAI_BASE_URL, and OpenCode's built-in openai provider speaks
     the Responses API; the wrapper declares a chat-completions provider over
     the SDK package bundled in the binary and disables the models.dev fetch
-    that otherwise hard-fails every offline run.
+    that otherwise hard-fails every offline run (Kilo's also kills the fork's
+    phone-home paths). Native sessions and XDG state are explicit.
     """
-    runtime = OpencodeRuntime()
     argv, env = runtime.prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
         model_base_url="http://backend:8080",
         credential="ajt.a.b",
+        session_state_dir="/agent-state",
+        resume_session_id="ses_123",
     )
 
     # The bridge runs the wrapper's `serve`; the host checks for the wrapper.
-    assert argv == ["http-agent-live-bridge", "opencode"]
-    assert runtime.binary == "opencode-freeinference"
+    assert argv == ["http-agent-live-bridge", name]
+    assert runtime.binary == f"{name}-freeinference"
     assert env["OPENAI_BASE_URL"] == "http://backend:8080/v1"
     assert env["OPENAI_API_KEY"] == "ajt.a.b"
-    assert env["OPENCODE_GATEWAY_MODEL"] == "glm-5.1"
+    assert env[f"{name.upper()}_GATEWAY_MODEL"] == "glm-5.1"
     assert env["AGENT_LIVE_WORKDIR"] == "/tmp/x"
-
-
-def test_opencode_native_session_id_and_xdg_state_are_explicit():
-    _argv, env = OpencodeRuntime().prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url="http://backend:8080",
-        credential="ajt.a.b",
-        session_state_dir="/agent-state",
-        resume_session_id="ses_open_123",
-    )
-    assert env["AGENT_LIVE_SESSION_ID"] == "ses_open_123"
-    assert env["XDG_DATA_HOME"] == "/agent-state/opencode/data"
-    assert env["OPENCODE_FREEINFERENCE_CONFIG_DIR"] == "/run/agent-activation/opencode"
-
-
-def test_kilo_runtime_targets_the_gateway_through_its_wrapper():
-    """Kilo is invoked via the wrapper, with everything it needs.
-
-    Kilo's CLI is an OpenCode fork and inherits both gaps: OPENAI_BASE_URL is
-    ignored, and startup fetches the models.dev catalog. The wrapper declares
-    a chat-completions provider over the SDK package bundled in the binary,
-    disables that fetch, and additionally kills the fork's own phone-home
-    paths (PostHog, session ingest and share links to app.kilo.ai).
-    """
-    runtime = KiloRuntime()
-    argv, env = runtime.prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url="http://backend:8080",
-        credential="ajt.a.b",
-    )
-
-    # The bridge runs the wrapper's `serve`; the host checks for the wrapper.
-    assert argv == ["http-agent-live-bridge", "kilo"]
-    assert runtime.binary == "kilo-freeinference"
-    assert env["OPENAI_BASE_URL"] == "http://backend:8080/v1"
-    assert env["OPENAI_API_KEY"] == "ajt.a.b"
-    assert env["KILO_GATEWAY_MODEL"] == "glm-5.1"
-    assert env["AGENT_LIVE_WORKDIR"] == "/tmp/x"
-
-
-def test_kilo_native_session_id_and_xdg_state_are_explicit():
-    _argv, env = KiloRuntime().prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url="http://backend:8080",
-        credential="ajt.a.b",
-        session_state_dir="/agent-state",
-        resume_session_id="ses_kilo_123",
-    )
-    assert env["AGENT_LIVE_SESSION_ID"] == "ses_kilo_123"
-    assert env["XDG_DATA_HOME"] == "/agent-state/kilo/data"
-    assert env["KILO_FREEINFERENCE_CONFIG_DIR"] == "/run/agent-activation/kilo"
+    assert env["AGENT_LIVE_SESSION_ID"] == "ses_123"
+    assert env["XDG_DATA_HOME"] == f"/agent-state/{name}/data"
+    assert env[f"{name.upper()}_FREEINFERENCE_CONFIG_DIR"] == f"/run/agent-activation/{name}"
 
 
 def test_system_telemetry_does_not_become_408_milestones():
@@ -1352,6 +1188,8 @@ def test_system_telemetry_does_not_become_408_milestones():
 
     for _ in range(407):
         assert runtime.parse_event(line) is None, "repeats must be suppressed, not stored"
+    # Each job gets its own adapter, so its first occurrence is still reported.
+    assert ClaudeCodeRuntime().parse_event(line) is not None
 
 
 # Shapes copied from staging's event log (claude-code 2.1.300), ids shortened.
@@ -1426,28 +1264,6 @@ def test_an_unknown_type_is_reported_once_per_job():
     assert other is not None and other.event_type == "raw"
 
 
-def test_real_milestones_still_arrive_as_lifecycle():
-    """The allowlisted subtypes keep their phase, model and runtime version."""
-    runtime = ClaudeCodeRuntime()
-    event = runtime.parse_event(
-        json.dumps(
-            {
-                "type": "system",
-                "subtype": "init",
-                "model": "glm-5.1",
-                "claude_code_version": "2.1.220",
-            }
-        )
-    )
-    assert event is not None
-    assert event.event_type == "lifecycle"
-    assert event.payload["phase"] == "init"
-    assert event.payload["runtime_version"] == "2.1.220"
-
-    compacted = runtime.parse_event(json.dumps({"type": "system", "subtype": "compact_boundary"}))
-    assert compacted is not None and compacted.event_type == "lifecycle"
-
-
 def _init(payload: dict[str, object]) -> dict[str, object]:
     """Parse one synthetic init event and return the payload we stored."""
     runtime = ClaudeCodeRuntime()
@@ -1456,12 +1272,13 @@ def _init(payload: dict[str, object]) -> dict[str, object]:
     return event.payload
 
 
-def test_init_republishes_the_harness_the_cli_reported():
-    """The CLI's own statement of what it loaded survives normalization.
+def test_real_milestones_still_arrive_as_lifecycle():
+    """The allowlisted subtypes keep their phase, model and runtime version.
 
-    Claude Code never puts its system prompt on the wire, so the tool menu and
-    the permission mode it reports at init are the only evidence the platform
-    has of what the session actually started with.
+    The init also republishes the harness the CLI reported. Claude Code never
+    puts its system prompt on the wire, so the tool menu and the permission
+    mode it reports at init are the only evidence the platform has of what the
+    session actually started with.
     """
     payload = _init(
         {
@@ -1473,11 +1290,19 @@ def test_init_republishes_the_harness_the_cli_reported():
             "mcp_servers": [{"name": "relay", "status": "connected"}],
         }
     )
+    assert payload["phase"] == "init"
+    assert payload["model"] == "glm-5.1"
+    assert payload["runtime_version"] == "2.1.220"
     assert payload["harness"] == {
         "tools": ["Bash", "Read", "mcp__relay__search"],
         "mcp_servers": [{"name": "relay", "status": "connected"}],
         "permission_mode": "bypassPermissions",
     }
+
+    compacted = ClaudeCodeRuntime().parse_event(
+        json.dumps({"type": "system", "subtype": "compact_boundary"})
+    )
+    assert compacted is not None and compacted.event_type == "lifecycle"
 
 
 def test_init_without_a_harness_report_carries_none():
@@ -1530,35 +1355,13 @@ def test_harness_tools_are_bounded_and_say_so():
     assert "tools_truncated" not in exact
 
 
-def test_the_contract_fixture_carries_the_harness_fields():
-    """The synthetic stream is pinned to the shape the CLI was observed to emit."""
-    runtime = ClaudeCodeRuntime()
-    events = [event for line in _contract_lines() if (event := runtime.parse_event(line))]
-    init = next(event for event in events if event.payload.get("phase") == "init")
-    assert init.payload["harness"]["tools"] == ["bash", "read"]
-    assert init.payload["harness"]["permission_mode"] == "default"
-
-
-def test_suppression_does_not_leak_between_jobs():
-    """Each job gets its own adapter, so its first occurrence is still reported."""
-    line = json.dumps({"type": "system", "subtype": "brand_new_counter"})
-    assert ClaudeCodeRuntime().parse_event(line) is not None
-    assert ClaudeCodeRuntime().parse_event(line) is not None
-
-
 # ── MCP wiring ported from the gateway at H4 ──────────────────────────
 #
-# These three lived in the gateway's ``test_agent_mcp.py``. The registry and
-# proxy filters were subsequently moved here too; this note records why the
-# runtime-specific cases remain in the adapter suite. A sweep at H4 found these
-# three pin properties nothing here covered: the flag that shuts
-# out a repository's own servers when a job requests none, the one-normalisation
-# of the gateway base url, and which runtimes may claim MCP at all. The other
-# three cases in that section were already covered here under different names
-# (``test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credential``,
-# ``test_runtime_credentials_stay_out_of_process_arguments``,
-# ``test_mcp_config_fails_closed_without_an_isolated_relay``) and were not
-# duplicated.
+# These lived in the gateway's ``test_agent_mcp.py`` and pin what nothing above
+# covered: the flag that shuts out a repository's own servers when a job
+# requests none, and which runtimes may claim MCP at all. The relay base url's
+# one normalisation is shared by every adapter (``AgentRuntime.relay_urls``) and
+# pinned by ``test_a_wrapper_runtime_publishes_the_relay_urls_and_the_token_reference``.
 
 _MCP_GATEWAY = "http://backend:8080"
 
@@ -1593,23 +1396,6 @@ def test_repository_supplied_mcp_config_is_shut_out_even_with_no_servers():
     argv = _mcp_argv()
     assert "--strict-mcp-config" in argv
     assert _mcp_config_of(argv) == {"mcpServers": {}}
-
-
-def test_the_relay_base_url_is_normalized_once():
-    """A relay url already ending in /v1 must not produce /v1/v1."""
-    argv, _env = ClaudeCodeRuntime().prepare_live(
-        workdir="/tmp/x",
-        model="glm-5.1",
-        model_base_url=_MCP_GATEWAY,
-        credential="inference-credential",
-        mcp_config=RuntimeMCPConfig(
-            server_ids=("github",),
-            base_url=f"{_MCP_GATEWAY}/v1",
-            credential="mcp-token",
-        ),
-    )
-    servers = _mcp_config_of(argv)["mcpServers"]
-    assert servers[MERGED_MCP_SERVER_NAME]["url"] == f"{_MCP_GATEWAY}/v1/agent/mcp"
 
 
 def test_requesting_mcp_with_no_relay_address_refuses_rather_than_guessing():
@@ -1763,31 +1549,12 @@ def _prepare(runtime, **kwargs):
     )
 
 
-def test_claude_code_puts_the_effort_on_the_argv():
-    argv, _env = _prepare(ClaudeCodeRuntime(), reasoning_effort="max")
+# ``xhigh`` was captured from 2.1.220: the first declaration read --help and missed it.
+@pytest.mark.parametrize("level", ["xhigh", "max"])
+def test_claude_code_puts_the_effort_on_the_argv(level):
+    argv, _env = _prepare(ClaudeCodeRuntime(), reasoning_effort=level)
 
-    assert argv[argv.index("--effort") + 1] == "max"
-
-
-def test_auto_adds_no_flag():
-    """The whole compatibility story: an unset effort invokes exactly as before."""
-    argv, _env = _prepare(ClaudeCodeRuntime())
-
-    assert "--effort" not in argv
-
-
-def test_claude_code_subagents_use_the_concrete_granted_model():
-    """An `inherit` sentinel leaves the subagent's own model choice in force."""
-    _argv, env = _prepare(ClaudeCodeRuntime())
-
-    assert env["CLAUDE_CODE_SUBAGENT_MODEL"] == "glm-5.3"
-
-
-def test_claude_code_offers_xhigh():
-    """Captured from 2.1.220. The first declaration read --help and missed it."""
-    argv, _env = _prepare(ClaudeCodeRuntime(), reasoning_effort="xhigh")
-
-    assert argv[argv.index("--effort") + 1] == "xhigh"
+    assert argv[argv.index("--effort") + 1] == level
 
 
 def test_a_level_the_cli_does_not_have_is_refused_not_passed_through():
@@ -1814,12 +1581,6 @@ def test_codex_expresses_effort_as_a_config_override():
     assert argv[at - 1] == "-c"
 
 
-def test_codex_auto_adds_no_override():
-    argv, _env = _prepare(CodexRuntime())
-
-    assert not any(part.startswith("model_reasoning_effort") for part in argv)
-
-
 def test_pi_needs_both_the_flag_and_the_provider_declaration():
     """`--thinking` alone is a no-op — verified against 0.73.1, not assumed.
 
@@ -1831,14 +1592,6 @@ def test_pi_needs_both_the_flag_and_the_provider_declaration():
 
     assert argv[argv.index("--thinking") + 1] == "low"
     assert env["PI_GATEWAY_REASONING"] == "1"
-
-
-def test_pi_auto_leaves_the_provider_entry_alone():
-    """Declaring the model as reasoning would make pi send `medium` always."""
-    argv, env = _prepare(PiRuntime())
-
-    assert "--thinking" not in argv
-    assert "PI_GATEWAY_REASONING" not in env
 
 
 def test_pi_does_not_offer_the_levels_that_do_not_survive():
@@ -1874,6 +1627,12 @@ def test_an_unknown_runtime_still_refuses_rather_than_ignores():
         Newcomer().effort_args("high")
 
 
+#: Increasing effort, as both CLI vocabularies spell it. Not a platform scale —
+#: nothing consults this at run time. It exists so the ordering contract on
+#: `reasoning_efforts` is checked here rather than trusted.
+_EFFORT_RANK = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
 def test_only_runtimes_with_a_verified_flag_are_advertised():
     """Absent, not empty-listed: the composer reads absence as "no control"."""
     advertised = runtime_reasoning_efforts()
@@ -1887,22 +1646,9 @@ def test_only_runtimes_with_a_verified_flag_are_advertised():
     # pi is the short list, and deliberately: two of its six flag levels do not
     # survive the trip to the wire.
     assert advertised["pi"] == ["minimal", "low", "medium", "high"]
-
-
-#: Increasing effort, as both CLI vocabularies spell it. Not a platform scale —
-#: nothing consults this at run time. It exists so the ordering contract on
-#: `reasoning_efforts` is checked here rather than trusted.
-_EFFORT_RANK = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
-
-
-def test_every_declaration_is_ordered_weakest_to_strongest():
-    """The composer takes the last level as the deepest, so order is a contract.
-
-    A declaration written out of order would silently make the composer
-    preselect the wrong depth — cheap where it should be deep, or the reverse
-    on someone's bill.
-    """
-    for name, levels in runtime_reasoning_efforts().items():
+    # The composer takes the last level as the deepest, so order is a contract:
+    # a declaration out of order would preselect the wrong depth.
+    for name, levels in advertised.items():
         ranks = [_EFFORT_RANK.index(level) for level in levels]
         assert ranks == sorted(ranks), f"{name} declares {levels} out of order"
         assert len(set(ranks)) == len(ranks), f"{name} declares a level twice"

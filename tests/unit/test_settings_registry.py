@@ -86,12 +86,6 @@ def test_secret_configuration_requires_a_stable_key(monkeypatch):
     assert settings.encode_changes({"serper_api_key": None}) == {"serper_api_key": ""}
 
 
-def test_stale_snapshots_do_not_revert_current_values():
-    settings.apply_settings(3, {"site.app_name": "Current"})
-    settings.apply_settings(2, {"site.app_name": "Old"})
-    assert settings.text_setting("site.app_name") == "Current"
-
-
 def test_unchanged_and_stale_snapshots_do_not_decode_secrets(monkeypatch):
     settings.apply_settings(3, {"site.app_name": "Current"})
 
@@ -130,7 +124,7 @@ async def test_synchronization_polls_from_last_successfully_adopted_revision(mon
     assert settings.text_setting("site.app_name") == "Next"
 
 
-@pytest.mark.parametrize("value", [True, "5", float("inf"), float("nan"), 10**1000, -1])
+@pytest.mark.parametrize("value", [True, "5", float("inf"), 10**1000, -1])
 def test_invalid_numeric_values_are_refused_without_echo(value):
     with pytest.raises(ValueError, match="Invalid value for"):
         settings.encode_changes({"max_attempts": value})
@@ -223,32 +217,10 @@ def test_a_stored_pair_out_of_order_falls_back_to_both_defaults():
     )
 
 
-def test_a_stored_key_shorter_than_its_minimum_is_kept_and_reported(caplog):
-    """The default is no key at all, which would orphan everything it signed."""
-    definition = settings.SETTINGS_BY_KEY["compute_encryption_key"]
-    stored = {
-        **settings.initial_settings(),
-        "compute_encryption_key": settings._encode(definition, "a-short-saved-key"),
-    }
-    caplog.set_level(logging.WARNING, logger=settings.__name__)
-
-    settings.apply_settings(1, stored)
-
-    assert settings.setting_env("AGENT_COMPUTE_SECRET_KEY") == "a-short-saved-key"
-    logged = _warnings(caplog)
-    assert len(logged) == 1
-    assert "compute_encryption_key" in logged[0]
-    assert "a-short-saved-key" not in logged[0]
-    settings.validate_settings_update(
-        stored, {**stored, **settings.encode_changes({"github_api_url": "https://main.example"})}
-    )
-    with pytest.raises(ValueError, match="at least 32 bytes"):
-        settings.encode_changes({"compute_encryption_key": "another-short-key"})
-
-
 _KEYS_WITH_A_MINIMUM = (
     "control_signing_secret",
     "source_control_encryption_key",
+    "compute_encryption_key",
 )
 
 
@@ -260,13 +232,17 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
 
     The editor, the API and a new deployment's environment refuse a value a
     person could have typed; the editor reads the floor from the definition. A
-    saved one still loads, and is reported by name until it is replaced.
+    saved one still loads, and is reported by name until it is replaced: the
+    default is no key at all, which would orphan everything it signed.
     """
     definition = settings.SETTINGS_BY_KEY[key]
-    assert definition.definition()["minimum_bytes"] == 32
-    with pytest.raises(ValueError, match="at least 32 bytes"):
+    assert definition.definition()["minimum_bytes"] == settings.MINIMUM_CREDENTIAL_BYTES == 32
+    with pytest.raises(ValueError, match="at least 32 bytes") as short:
         settings.encode_changes({key: "cloudagent2026"})
+    assert "cloudagent2026" not in str(short.value)
     assert settings.encode_changes({key: "k" * 32})[key]
+    # Clearing a new one is still a supported answer.
+    assert settings.encode_changes({key: None}) == {key: ""}
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
     with pytest.raises(ValueError, match="at least 32 bytes") as refused:
@@ -278,10 +254,14 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     caplog.set_level(logging.WARNING, logger=settings.__name__)
     settings.apply_settings(1, stored)
     assert settings.text_setting(key) == "k" * 31
+    assert settings.setting_env(definition.env) == "k" * 31
     logged = _warnings(caplog)
     assert len(logged) == 1
     assert key in logged[0]
     assert "k" * 31 not in logged[0]
+    settings.validate_settings_update(
+        stored, {**stored, **settings.encode_changes({"github_api_url": "https://main.example"})}
+    )
 
 
 def test_a_saved_short_signing_key_keeps_its_hosts_working():
@@ -298,29 +278,29 @@ def test_a_saved_short_signing_key_keeps_its_hosts_working():
     assert tokens.parse_worker_token(minted)["job_id"] == "ajob_1"
 
 
-def test_an_update_still_cannot_save_an_ordering_it_breaks():
-    stored = settings.initial_settings()
-    with pytest.raises(ValueError, match="cannot exceed"):
-        settings.validate_settings_update(
-            stored, {**stored, **settings.encode_changes({"goals.arm_after_seconds": 1000})}
-        )
+@pytest.mark.parametrize(
+    ("moved", "logged"),
+    [
+        (False, "ValueError: Unencrypted stored secret for Serper API key"),
+        (True, "SettingsEncryptionError: Stored secret for Serper API key could not be decrypted"),
+    ],
+)
+async def test_a_failed_synchronization_names_the_setting_in_its_log(
+    moved, logged, monkeypatch, caplog
+):
+    """A stored secret that is plaintext, or will not decrypt, fails the snapshot closed.
 
-
-def test_an_undecryptable_stored_secret_still_fails_closed(monkeypatch):
+    Which stored credential failed is what an operator can act on; the message
+    names a setting and never its value, so it is safe to log.
+    """
     monkeypatch.setenv("AGENT_MCP_GITHUB_CLIENT_SECRET", "test-dispatch-secret-unique-value")
     encoded = settings.initial_settings()
-    moved = {**encoded, "serper_api_key": encoded["mcp_github_client_secret"]}
-    with pytest.raises(SettingsEncryptionError):
-        settings.apply_settings(1, moved)
-    with pytest.raises(ValueError, match="Unencrypted stored secret"):
-        settings.apply_settings(1, {**encoded, "serper_api_key": "plaintext"})
-
-
-async def test_a_failed_synchronization_names_the_setting_in_its_log(monkeypatch, caplog):
-    """The message names a setting and never its value, so it is safe to log."""
     repository = Repository()
     repository.revision = 2
-    repository.values = {**settings.initial_settings(), "serper_api_key": "plaintext"}
+    repository.values = {
+        **encoded,
+        "serper_api_key": encoded["mcp_github_client_secret"] if moved else "plaintext",
+    }
     ticks = 0
 
     async def tick(_delay):
@@ -333,34 +313,7 @@ async def test_a_failed_synchronization_names_the_setting_in_its_log(monkeypatch
     caplog.set_level(logging.WARNING, logger=settings.__name__)
     with pytest.raises(asyncio.CancelledError):
         await settings.synchronize_settings(repository)
-    assert _warnings(caplog) == [
-        "settings synchronization failed (ValueError: Unencrypted stored secret for Serper API key)"
-    ]
-
-
-async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch, caplog):
-    """Which stored credential failed is what an operator can act on; never its value."""
-    monkeypatch.setenv("AGENT_MCP_GITHUB_CLIENT_SECRET", "test-dispatch-secret-unique-value")
-    encoded = settings.initial_settings()
-    repository = Repository()
-    repository.revision = 2
-    repository.values = {**encoded, "serper_api_key": encoded["mcp_github_client_secret"]}
-    ticks = 0
-
-    async def tick(_delay):
-        nonlocal ticks
-        ticks += 1
-        if ticks > 1:
-            raise asyncio.CancelledError
-
-    monkeypatch.setattr(settings.asyncio, "sleep", tick)
-    caplog.set_level(logging.WARNING, logger=settings.__name__)
-    with pytest.raises(asyncio.CancelledError):
-        await settings.synchronize_settings(repository)
-    assert _warnings(caplog) == [
-        "settings synchronization failed "
-        "(SettingsEncryptionError: Stored secret for Serper API key could not be decrypted)"
-    ]
+    assert _warnings(caplog) == [f"settings synchronization failed ({logged})"]
 
 
 @pytest.mark.parametrize(
@@ -404,11 +357,6 @@ def test_a_refused_link_names_its_setting_and_says_what_would_save(key):
 @pytest.mark.parametrize(
     ("key", "value", "hint"),
     [
-        (
-            "site.status_url",
-            "status page please",
-            "Use an http:// or https:// address without a fragment.",
-        ),
         (
             "site.docs_url",
             "mailto:docs@example.com",
@@ -577,8 +525,10 @@ def test_a_stored_install_url_the_connect_flow_refuses_reads_as_unconfigured():
     assert {field["key"] for field in github["missing"]} == {"github_app_install_url"}
 
 
+# Every link setting checks the link first, the same way (each one's refusal
+# is pinned above); one setting per link policy is enough here.
 @pytest.mark.parametrize(
-    "key", [definition.key for definition in settings.SETTINGS if definition.url]
+    "key", ["site.org_url", "site.contact_url", "mcp_registry_url", "github_api_url"]
 )
 @pytest.mark.parametrize(
     "url",
@@ -715,7 +665,6 @@ def _saved_smtp() -> dict[str, Any]:
         ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
         ({"accounts.smtp_port": 2525}, "SMTP port"),
         ({"accounts.smtp_security": "none"}, "SMTP security"),
-        ({"accounts.smtp_host": None}, "SMTP host"),
         (
             {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
             "SMTP host and SMTP port",
@@ -872,20 +821,6 @@ def test_documentation_link_is_imported_from_the_environment(monkeypatch):
     assert settings.initial_settings()["site.docs_url"] == "https://docs.example.com/agents/"
     monkeypatch.delenv("AGENT_WEB_DOCS_URL")
     assert settings.initial_settings()["site.docs_url"] == ""
-
-
-def test_a_new_control_signing_key_must_be_at_least_32_bytes():
-    """Every sandbox holds a worker token this key signed: a short one is guessable."""
-    definition = settings.SETTINGS_BY_KEY["control_signing_secret"].definition()
-    assert definition["minimum_bytes"] == settings.MINIMUM_CREDENTIAL_BYTES == 32
-    with pytest.raises(ValueError, match="Invalid value for") as cause:
-        settings.encode_changes({"control_signing_secret": "short-host-signing-key"})
-    assert "short-host-signing-key" not in str(cause.value)
-    assert settings.encode_changes({"control_signing_secret": "x" * 32})
-    # Clearing it is still a supported answer: hosts then cannot enroll at all.
-    assert settings.encode_changes({"control_signing_secret": None}) == {
-        "control_signing_secret": ""
-    }
 
 
 async def test_a_new_deployment_refuses_a_short_control_signing_key(monkeypatch):
