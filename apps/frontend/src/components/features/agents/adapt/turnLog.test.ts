@@ -63,10 +63,10 @@ function streamSnapshots(seed: number, steps: number) {
 
 describe('a running turn projected as it streams', () => {
   // Each of these streams records every event kind, a repeated id, an attempt
-  // out of order, every job state and a turn with no attempt. Streams 3 to 6
-  // ran here before: 3, 4 and 5 had no turn without an attempt, and 6 took
-  // nothing these miss.
-  it.each([1, 2, 7, 8])('reads the same as the log read whole, for random stream %i', (seed) => {
+  // out of order, every job state and a turn with no attempt. Streams 1 and 3
+  // to 8 ran here before: 3, 4 and 5 had no turn without an attempt, and 1, 6
+  // and 8 reached no code that these two and the page adapter test below miss.
+  it.each([2, 7])('reads the same as the log read whole, for random stream %i', (seed) => {
     const snapshots = streamSnapshots(seed, 400);
     const append = vi.spyOn(TranscriptFold.prototype, 'append');
     const project = createTurnLogProjector();
