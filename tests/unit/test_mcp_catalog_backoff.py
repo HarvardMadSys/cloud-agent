@@ -16,7 +16,7 @@ import pytest
 
 from cloud_agent import settings
 from cloud_agent.domain.backoff import doubling_backoff
-from cloud_agent.mcp.catalog import McpCatalog
+from cloud_agent.mcp.catalog import McpCatalog, _ScanUnfinished
 
 FAILED = RuntimeError("registry unavailable")
 
@@ -56,6 +56,15 @@ async def test_a_sync_that_succeeds_starts_the_count_again(monkeypatch):
 
     # A success waits the refresh interval, as it always has.
     assert waits == [300, 600, 1200, 3600, 300, 600]
+
+
+async def test_a_scan_that_ran_out_of_time_after_reading_further_goes_on_at_once(monkeypatch):
+    """A directory too long to read in one attempt is read in several, without waiting."""
+    unfinished = _ScanUnfinished()
+    waits = await _waits(monkeypatch, [FAILED, unfinished, unfinished, FAILED, None])
+
+    # Neither a failure nor a success: the failure after them is the second in a row.
+    assert waits == [300, 0, 0, 600, 3600]
 
 
 async def test_the_waits_follow_the_settings(monkeypatch):

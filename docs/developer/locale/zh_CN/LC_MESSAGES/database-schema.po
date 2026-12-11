@@ -1808,10 +1808,27 @@ msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
-"The cached copy of the MCP registry directory that Admin settings name, "
-"refreshed hourly by default and saved only if the settings did not change"
-" meanwhile."
-msgstr "Admin 设置中指定的 MCP 注册表目录的缓存副本，默认每小时刷新一次，并且只有在此期间设置未变时才会保存。"
+"The cached MCP registry directory that Admin settings name, refreshed "
+"hourly by default and saved only if the settings did not change "
+"meanwhile: when, from which registry and under which settings revision "
+"it was saved. Its servers are the rows of `agent_mcp_catalog_entries`."
+msgstr ""
+"Admin 设置中指定的 MCP 注册表目录的缓存，默认每小时刷新一次，并且只有在此期间设置未变时才会保存：记录它保存的时间、来源注册表和设置版本。"
+"目录中的服务器是 `agent_mcp_catalog_entries` 的各行。"
+
+#: ../developer/database-schema.md
+msgid "`agent_mcp_catalog_entries`"
+msgstr ""
+
+#: ../developer/database-schema.md
+msgid ""
+"One server of the cached MCP directory, numbered by its place in it. A "
+"save replaces every row in the transaction that updates the snapshot."
+msgstr "缓存的 MCP 目录中的一个服务器，按它在目录中的位置编号。每次保存都在更新快照的同一事务中替换全部行。"
+
+#: ../developer/database-schema.md
+msgid "`0150_mcp_catalog_entry_rows.py`"
+msgstr ""
 
 #: ../developer/database-schema.md:431
 msgid "Model connections"
