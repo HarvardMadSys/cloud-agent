@@ -323,63 +323,10 @@ def test_a_child_with_a_recent_verification_accepts_without_a_helper_container(
     assert calls == [version, relays]
 
 
-def test_only_this_host_can_hand_a_child_a_runtime_verdict(monkeypatch):
-    """A claim's own underscore keys never reach the child; the host's verdict does."""
-    import io
-    import os
-    from types import SimpleNamespace
-
-    delivered: list[dict[str, Any]] = []
-
-    class Stdin(io.BytesIO):
-        def close(self) -> None:
-            delivered.append(json.loads(self.getvalue()))
-            super().close()
-
-    class Qualification:
-        def __init__(self, verdict):
-            self._verdict = verdict
-
-        def verdict(self):
-            return self._verdict
-
-        def handover(self):
-            # As HostQualification.handover makes it on a host without network rules.
-            return (
-                {} if self._verdict is None else {runtime_qualification.VERDICT_KEY: self._verdict}
-            )
-
-    def popen(argv, **_kwargs):
-        assert "ajt.1" not in argv and "grant" not in argv
-        return SimpleNamespace(stdin=Stdin(), wait=lambda timeout=None: 0, kill=lambda: None)
-
-    def read(fd):
-        os.close(fd)
-        return "declined for the test"
-
-    monkeypatch.setattr(subprocess, "Popen", popen)
-    monkeypatch.setattr(host_service, "read_handover", read)
-    forged = {**_delivered_job(), runtime_qualification.VERDICT_KEY: {"guest_kernel": "forged"}}
-    for qualification in (None, Qualification(None), Qualification({"guest_kernel": "proved"})):
-        host_service._spawn_turn(
-            forged,
-            base_url="http://control",
-            worker_id="runner-a",
-            lease_ttl=120.0,
-            agent_timeout_s=3600.0,
-            host="host-a",
-            qualification=qualification,
-        )
-    assert [payload.get(runtime_qualification.VERDICT_KEY) for payload in delivered] == [
-        None,
-        None,
-        {"guest_kernel": "proved"},
-    ]
-    assert all(payload["worker_token"] == "ajt.1" for payload in delivered)
-
-
-def test_only_this_host_can_hand_a_child_its_verification_of_the_rules(monkeypatch):
-    """A claim's own ``_network`` never reaches the child; this host's guard's does."""
+def test_only_this_host_can_hand_a_child_a_runtime_verdict_or_its_verification_of_the_rules(
+    monkeypatch,
+):
+    """A claim's own underscore keys never reach the child; this host's verdict and guard's do."""
     import io
     import os
     from types import SimpleNamespace
@@ -394,24 +341,34 @@ def test_only_this_host_can_hand_a_child_its_verification_of_the_rules(monkeypat
     class Qualification:
         """The host's own hand-off, as ``HostQualification.handover`` makes it."""
 
+        def __init__(self, handed: dict[str, Any]) -> None:
+            self._handed = handed
+
         def handover(self):
-            return {VERIFICATION_KEY: {"verified_at": 1.0, "helper_image": "sha256:proved"}}
+            return self._handed
+
+    def popen(argv, **_kwargs):
+        assert "ajt.1" not in argv and "grant" not in argv
+        return SimpleNamespace(stdin=Stdin(), wait=lambda timeout=None: 0, kill=lambda: None)
 
     def read(fd):
         os.close(fd)
         return "declined for the test"
 
-    monkeypatch.setattr(
-        subprocess,
-        "Popen",
-        lambda argv, **_k: SimpleNamespace(stdin=Stdin(), wait=lambda timeout=None: 0),
-    )
+    monkeypatch.setattr(subprocess, "Popen", popen)
     monkeypatch.setattr(host_service, "read_handover", read)
+    keys = (runtime_qualification.VERDICT_KEY, VERIFICATION_KEY)
     forged = {
         **_delivered_job(),
+        runtime_qualification.VERDICT_KEY: {"guest_kernel": "forged"},
         VERIFICATION_KEY: {"verified_at": 2.0, "helper_image": "sha256:forged"},
     }
-    for qualification in (None, Qualification()):
+    proved = {
+        runtime_qualification.VERDICT_KEY: {"guest_kernel": "proved"},
+        VERIFICATION_KEY: {"verified_at": 1.0, "helper_image": "sha256:proved"},
+    }
+    # No qualification; one on a host without a verdict or network rules; one with both.
+    for qualification in (None, Qualification({}), Qualification(proved)):
         host_service._spawn_turn(
             forged,
             base_url="http://control",
@@ -421,10 +378,12 @@ def test_only_this_host_can_hand_a_child_its_verification_of_the_rules(monkeypat
             host="host-a",
             qualification=qualification,
         )
-    assert [payload.get(VERIFICATION_KEY) for payload in delivered] == [
-        None,
-        {"verified_at": 1.0, "helper_image": "sha256:proved"},
+    assert [{key: payload.get(key) for key in keys} for payload in delivered] == [
+        dict.fromkeys(keys),
+        dict.fromkeys(keys),
+        proved,
     ]
+    assert all(payload["worker_token"] == "ajt.1" for payload in delivered)
 
 
 def test_the_host_hands_each_turn_the_guard_its_startup_check_verified(service, monkeypatch):

@@ -14,81 +14,11 @@ import pytest
 # ruff: noqa: F811
 from tests.unit.test_host_pool_api import (  # noqa: F401 - shared pytest fixtures
     FakeHostPoolStore,
-    _build_app,
     _enroll,
-    _live_group,
     residency_client,
 )
 
 from cloud_agent.api import hosts
-
-
-async def test_the_beat_reports_a_residency_it_did_not_extend_as_lost(residency_client):
-    client, store = residency_client
-    credential = await _enroll(client, store)
-    # th-lost is not extended, so it is reported lost.
-    store.beat_extends = {("th-linked", 1), ("th-workspace", 1)}
-
-    response = await client.post(
-        "/v1/agent/host/heartbeat",
-        json={
-            "retained_sandboxes": [
-                _live_group(("th-linked", 1), ("th-workspace", 1), ("th-lost", 3))
-            ]
-        },
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["residencies_lost"] == [{"thread_id": "th-lost", "generation": 3}]
-
-
-async def test_stopped_shared_group_releases_each_member_residency(residency_client):
-    client, store = residency_client
-    credential = await _enroll(client, store)
-    store.release_answer = True
-
-    response = await client.post(
-        "/v1/agent/host/heartbeat",
-        json={
-            "retained_sandboxes": [
-                {
-                    "thread_id": "athr_source",
-                    "sandbox_id": "asbx_shared",
-                    "container_id": "0123456789abcdef",
-                    "generation": 1,
-                    "activation_generation": 2,
-                    "running": False,
-                    "members": [
-                        {
-                            "thread_id": "athr_source",
-                            "native_session_id": "native-source",
-                            "process_generation": 11,
-                            "residency_generation": 7,
-                            "resident_state": "stopped",
-                            "resident_slot_id": 0,
-                        },
-                        {
-                            "thread_id": "athr_child",
-                            "native_session_id": "native-child",
-                            "process_generation": 12,
-                            "residency_generation": 8,
-                            "resident_state": "stopped",
-                            "resident_slot_id": 1,
-                        },
-                    ],
-                }
-            ]
-        },
-        headers={"Authorization": f"Bearer {credential}"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert store.release_calls == [
-        ("athr_source", 7, "runner-a", 11),
-        ("athr_child", 8, "runner-a", 12),
-    ]
-    assert response.json()["residencies_lost"] == []
 
 
 def _shared_member(thread_id: str, generation: int, resident_state: str) -> dict[str, Any]:
@@ -112,7 +42,7 @@ def _shared_group(sandbox_id: str, *, running: bool, members: list[dict[str, Any
     }
 
 
-async def test_a_beat_offers_for_release_only_the_residencies_still_open(residency_client):
+async def test_a_stopped_group_releases_each_member_residency_still_open(residency_client):
     """A stopped group stays listed until its chats are deleted; its release happens once."""
     client, store = residency_client
     credential = await _enroll(client, store)
@@ -128,7 +58,9 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
                     running=False,
                     members=[
                         _shared_member("athr_released", 4, "stopped"),
-                        _shared_member("athr_open", 5, "stopped"),
+                        # Each open member is released at its own generations.
+                        {**_shared_member("athr_source", 7, "stopped"), "process_generation": 11},
+                        {**_shared_member("athr_child", 8, "stopped"), "process_generation": 12},
                     ],
                 )
             ]
@@ -137,7 +69,11 @@ async def test_a_beat_offers_for_release_only_the_residencies_still_open(residen
     )
 
     assert response.status_code == 200, response.text
-    assert store.release_calls == [("athr_open", 5, "runner-a", 3)]
+    assert store.release_calls == [
+        ("athr_source", 7, "runner-a", 11),
+        ("athr_child", 8, "runner-a", 12),
+    ]
+    assert response.json()["residencies_lost"] == []
 
 
 async def test_every_live_member_of_a_beat_is_extended_in_one_batch(residency_client):

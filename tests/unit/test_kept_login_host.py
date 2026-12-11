@@ -157,28 +157,20 @@ def test_a_chat_already_holding_the_kept_one_is_only_marked(login) -> None:
     assert (login / KEPT_LOGIN_MARKER).read_text() == login_digest(_KEPT_FILE)
 
 
-def test_a_forgotten_sign_in_goes_with_its_marker_and_a_later_one_stays(login) -> None:
-    forgotten = KeptLogin(runtime="codex", state="forgotten")
-    _hold(login, _OWN_FILE, login_digest(_KEPT_FILE))
-    assert _sync(_Sandbox(), forgotten) == "forget"
-    assert list(login.iterdir()) == []
-    # The owner signed in here since, to keep it, or as the chat's own: it stays.
-    for marker in (KEPT_LOGIN_NEW, None):
-        _hold(login, _OWN_FILE, marker)
-        assert _sync(_Sandbox(), forgotten) is None
-        assert (login / "auth.json").read_bytes() == _OWN_FILE
-
-
-def test_with_keeping_off_a_chat_drops_a_kept_copy_and_keeps_the_rest(login) -> None:
-    off = KeptLogin(runtime="codex", state="off")
-    _hold(login, _KEPT_FILE, login_digest(_KEPT_FILE))
-    assert _sync(_Sandbox(), off) == "forget"
-    assert list(login.iterdir()) == []
-    # A sign-in made here, to keep or as the chat's own, stays.
-    for marker in (KEPT_LOGIN_NEW, None):
-        _hold(login, _OWN_FILE, marker)
-        assert _sync(_Sandbox(), off) is None
-        assert (login / "auth.json").read_bytes() == _OWN_FILE
+def test_a_forgotten_sign_in_or_keeping_off_drops_a_kept_copy_and_a_later_one_stays(
+    login,
+) -> None:
+    # A copy of a kept sign-in, refreshed here or not, goes with its marker.
+    for state, held in (("forgotten", _OWN_FILE), ("off", _KEPT_FILE)):
+        gone = KeptLogin(runtime="codex", state=state)
+        _hold(login, held, login_digest(_KEPT_FILE))
+        assert _sync(_Sandbox(), gone) == "forget", state
+        assert list(login.iterdir()) == []
+        # The owner signed in here since, to keep it, or as the chat's own: it stays.
+        for marker in (KEPT_LOGIN_NEW, None):
+            _hold(login, _OWN_FILE, marker)
+            assert _sync(_Sandbox(), gone) is None
+            assert (login / "auth.json").read_bytes() == _OWN_FILE
 
 
 def test_with_nothing_kept_a_login_that_was_kept_is_kept_again(login) -> None:
