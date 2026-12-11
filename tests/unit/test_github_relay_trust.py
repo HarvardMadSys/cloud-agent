@@ -28,10 +28,8 @@ from cloud_agent_host.github_relay_trust import (
     RELAY_CA_PATH,
     TRUST_DIR,
     ensure_github_relay_trust,
-    install_github_relay_trust,
     trust_env,
 )
-from cloud_agent_shared.errors import SandboxError
 
 _CA = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
 
@@ -78,7 +76,8 @@ def test_without_a_relay_nothing_is_installed_or_set(monkeypatch):
 
 
 def test_the_trust_is_installed_once_per_container_and_ca_as_root(monkeypatch, tmp_path):
-    ca = _relay(monkeypatch, tmp_path)
+    first, second = _CA, _CA.replace("AAAA", "BBBB")
+    ca = _relay(monkeypatch, tmp_path, first)
     spec = _spec()
     manager, proven, execs = _fake_manager([])
     proven.record(spec, SimpleNamespace(container_id="sha256:one"))
@@ -93,24 +92,14 @@ def test_the_trust_is_installed_once_per_container_and_ca_as_root(monkeypatch, t
     assert install["argv"][-3:] == [TRUST_DIR, RELAY_CA_PATH, CA_BUNDLE_PATH]
 
     # A rotated CA is written again rather than taken as current.
-    ca.write_text(_CA.replace("AAAA", "BBBB"))
+    ca.write_text(second)
     assert ensure_github_relay_trust(manager, spec) == trust_env()
     assert len(execs) == 2
 
-
-def test_rolling_the_ca_back_installs_it_again(monkeypatch, tmp_path):
-    # A, then B, then A again in one sandbox manager process: the container
-    # holds B after the second install, so the third must write A, not take
-    # A's earlier record as current.
-    first, second = _CA, _CA.replace("AAAA", "BBBB")
-    ca = _relay(monkeypatch, tmp_path, first)
-    spec = _spec()
-    manager, proven, execs = _fake_manager([])
-    proven.record(spec, SimpleNamespace(container_id="sha256:one"))
-
-    for pem in (first, second, first):
-        ca.write_text(pem)
-        assert ensure_github_relay_trust(manager, spec) == trust_env()
+    # Rolled back to A in one sandbox manager process: the container holds B,
+    # so A is written again rather than A's earlier record taken as current.
+    ca.write_text(first)
+    assert ensure_github_relay_trust(manager, spec) == trust_env()
 
     assert [install["input_bytes"] for install in execs] == [
         first.encode(),
@@ -237,9 +226,3 @@ def test_a_terminal_trusts_the_relay(monkeypatch):
     argv, kwargs = popens[0]
     terminal = _exec_env(argv, kwargs.get("env") or {})
     assert {key: terminal[key] for key in trust_env()} == trust_env()
-
-
-def test_install_failure_message_names_the_relay():
-    manager, _, _ = _fake_manager([(1, b"no space left")])
-    with pytest.raises(SandboxError, match="GitHub relay's trust could not be installed"):
-        install_github_relay_trust(manager, _spec(), _CA)

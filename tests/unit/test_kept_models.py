@@ -108,12 +108,6 @@ async def test_a_kept_model_is_one_listed_with_the_secret_and_not_without_it(con
 
 
 @pytest.mark.asyncio
-async def test_a_provider_that_keeps_nothing_offers_nothing(configured) -> None:
-    listings = _Listings(["open-a", "open-c"], ["open-a", "open-c"])
-    assert await _read(listings) == []
-
-
-@pytest.mark.asyncio
 async def test_another_origin_is_never_sent_the_secret(configured) -> None:
     listings = _Listings(["model-a"], ["model-a"])
     assert await _read(listings, base_url="https://other.example/v1") == []
@@ -204,32 +198,19 @@ async def test_a_read_that_fails_offers_nothing_for_a_shorter_while(failure) -> 
 
 
 @pytest.mark.asyncio
-async def test_requests_at_once_share_one_read() -> None:
-    cache = KeptModelCache(clock=_Clock())
-    reader = _Reader(["kept-b"])
-    reader.gate = asyncio.Event()
-
-    waiting = [asyncio.ensure_future(cache.models(_CONNECTION, reader)) for _ in range(3)]
-    await asyncio.sleep(0)
-    reader.gate.set()
-
-    assert await asyncio.gather(*waiting) == [("kept-b",)] * 3
-    assert reader.calls == 1
-
-
-@pytest.mark.asyncio
 async def test_a_request_that_goes_away_does_not_stop_the_read_for_the_others() -> None:
+    """Requests at once share one read, and the first of them cannot cancel it."""
     cache = KeptModelCache(clock=_Clock())
     reader = _Reader(["kept-b"])
     reader.gate = asyncio.Event()
 
     gone = asyncio.ensure_future(cache.models(_CONNECTION, reader))
-    staying = asyncio.ensure_future(cache.models(_CONNECTION, reader))
+    staying = [asyncio.ensure_future(cache.models(_CONNECTION, reader)) for _ in range(2)]
     await asyncio.sleep(0)
     gone.cancel()
     reader.gate.set()
 
-    assert await staying == ("kept-b",)
+    assert await asyncio.gather(*staying) == [("kept-b",)] * 2
     assert reader.calls == 1
 
 

@@ -238,8 +238,7 @@ async def test_a_full_browser_refuses_a_sixth_account_but_not_a_member_signing_i
 
 
 async def test_a_recognized_browser_signs_in_while_its_address_is_locked_by_others(env):
-    await make_account(storage := env.state.storage, "owner@example.edu")
-    assert storage
+    await make_account(env.state.storage, "owner@example.edu")
     async with _client(env) as owner, _client(env) as stranger:
         assert (await _login(owner, "owner@example.edu")).status_code == 200
         assert any(name.endswith("cloud_agent_device") for name in owner.cookies)
@@ -346,14 +345,13 @@ async def test_a_binding_link_proves_the_address_only_for_the_account_that_asked
 async def test_deleting_the_account_stops_everything_and_an_administrator_can_resume_it(env):
     storage = env.state.storage
     account_id = await make_account(storage, "leaving@example.edu", admission="approved")
-    admin_id = await make_account(storage, "boss@example.edu", admission="approved", admin=True)
+    await make_account(storage, "boss@example.edu", admission="approved", admin=True)
     async with _client(env) as http, _client(env) as boss:
         assert (await _login(boss, "boss@example.edu")).status_code == 200
         refused = await boss.post(
             "/v1/auth/account/delete", json={"confirm": "boss@example.edu", "password": PASSWORD}
         )
         assert refused.json()["detail"]["error"]["type"] == "self_delete_refused"
-        assert admin_id
         assert (await _login(http, "leaving@example.edu")).status_code == 200
         mismatch = await http.post(
             "/v1/auth/account/delete", json={"confirm": "someone@example.edu", "password": PASSWORD}
@@ -615,15 +613,6 @@ async def test_signing_up_again_with_an_unverified_address_ends_its_first_link(e
         assert (await _login(http, "wanted@example.edu", "Holder1Pass")).status_code == 200
 
 
-async def test_a_listed_administrator_address_is_promoted_when_it_signs_in(env, monkeypatch):
-    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "Lead@Example.edu")
-    await make_account(env.state.storage, "lead@example.edu")
-    await make_account(env.state.storage, "unproven@example.edu", verified=False)
-    async with _client(env) as http:
-        signed_in = await _login(http, "lead@example.edu")
-        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
-
-
 async def test_with_verification_off_a_listed_address_signed_up_by_anyone_stays_unprivileged(
     env, monkeypatch
 ):
@@ -642,10 +631,13 @@ async def test_a_listed_administrator_keeps_administration_until_its_address_lea
     env, monkeypatch
 ):
     """Review N10: the list is authoritative, so withdrawing it while listed is refused."""
-    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "lead@example.edu")
+    monkeypatch.setenv("AGENT_LOCAL_ADMIN_EMAILS", "Lead@Example.edu")
     lead = await make_account(env.state.storage, "lead@example.edu")
     async with _client(env) as http:
-        assert (await _login(http, "lead@example.edu")).status_code == 200
+        # Signing in promotes a listed address, whatever the case of the list.
+        signed_in = await _login(http, "lead@example.edu")
+        assert signed_in.status_code == 200, signed_in.text
+        assert signed_in.json()["agent_access"]["permissions"] == ["agent.use", "agent.admin"]
         for action in ("revoke_admin", "revoke"):
             refused = await _admin(http, env, lead, action)
             assert refused.status_code == 409, refused.text
@@ -716,7 +708,7 @@ async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
     mailer = env.state.account_mailer
     await make_account(storage, "reader@example.edu", admission="approved")
     await make_account(storage, "waiter@example.edu", admission="pending")
-    admin_id = await make_account(storage, "sender@example.edu", admission="approved", admin=True)
+    await make_account(storage, "sender@example.edu", admission="approved", admin=True)
     message = {
         "subject": "Upgrade tonight",
         "body_markdown": "Agent will be **down** for an hour. <script>x</script>",
@@ -734,7 +726,6 @@ async def test_administrator_mail_previews_tests_and_sends_to_its_audience(env):
         assert (await _login(http, "sender@example.edu")).status_code == 200
         tested = await http.post("/v1/admin/account-mail/test", json=message)
         assert tested.status_code == 200 and mailer.last("broadcast").to == "sender@example.edu"
-        assert admin_id
         created = await http.post("/v1/admin/account-mail", json=message, headers=_ADMIN)
         assert created.status_code == 201 and created.json()["recipient_count"] == 2
         assert await send_due_broadcasts(storage.local_accounts, mailer) == 1

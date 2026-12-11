@@ -36,6 +36,9 @@ _WRONG = "Wrong1Horse"
 async def http(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
     monkeypatch.setenv(ENV_TRUST_PROXY_HEADERS, "1")
+    # The account's window holds two addresses' allowance of five, not the
+    # default ten's, so filling it takes a dozen sign-ins rather than seventy.
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "10")
     from cloud_agent.app import create_app
 
     app = create_app()
@@ -98,9 +101,10 @@ async def _hits(pool, bucket: str, value: str) -> int:
 
 async def test_one_address_cannot_lock_the_owner_out(http, pool):
     attacker = "198.51.100.7"
-    statuses = [await _login(http, attacker, _WRONG) for _ in range(60)]
-    assert statuses == [401] * 5 + [429] * 55
-    assert await _hits(pool, "login_email_ip", f"{_EMAIL}\x00{attacker}") == 60
+    # More attempts than the account's whole window holds.
+    statuses = [await _login(http, attacker, _WRONG) for _ in range(11)]
+    assert statuses == [401] * 5 + [429] * 6
+    assert await _hits(pool, "login_email_ip", f"{_EMAIL}\x00{attacker}") == 11
     # Only the five attempts the address was allowed reached the account's window.
     assert await _hits(pool, "login_email", _EMAIL) == 5
     # The right password from the attacker's address is refused like a wrong one...
@@ -109,26 +113,28 @@ async def test_one_address_cannot_lock_the_owner_out(http, pool):
     assert await _login(http, _OWNER_ADDRESS) == 200
 
 
-async def test_an_address_over_its_hourly_limit_adds_nothing_to_the_account(http, pool):
+async def test_an_address_over_its_hourly_limit_adds_nothing_to_the_account(
+    http, pool, monkeypatch
+):
+    monkeypatch.setenv("AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP", "3")
     stuffer = "198.51.100.8"
-    for index in range(20):
+    for index in range(3):
         assert await _login(http, stuffer, _WRONG, email=f"user{index}@example.org") == 401
     assert await _login(http, stuffer, _WRONG) == 429
-    assert await _hits(pool, "login_ip", stuffer) == 21
+    assert await _hits(pool, "login_ip", stuffer) == 4
     assert await _hits(pool, "login_email", _EMAIL) == 0
     assert await _login(http, _OWNER_ADDRESS) == 200
 
 
-async def test_ten_addresses_fill_the_account_window(http, pool):
-    for index in range(1, 10):
-        address = f"198.51.100.{index}"
-        assert [await _login(http, address, _WRONG) for _ in range(7)] == [401] * 5 + [429] * 2
-    assert await _hits(pool, "login_email", _EMAIL) == 45
-    # Nine addresses are not enough: a tenth still has its five attempts.
-    tenth = [await _login(http, "198.51.100.10", _WRONG) for _ in range(7)]
-    assert tenth == [401] * 5 + [429] * 2
-    assert await _hits(pool, "login_email", _EMAIL) == 50
-    # Ten are: the account's window is full for every address, the owner's too.
+async def test_two_addresses_fill_the_account_window(http, pool):
+    first = [await _login(http, "198.51.100.1", _WRONG) for _ in range(7)]
+    assert first == [401] * 5 + [429] * 2
+    assert await _hits(pool, "login_email", _EMAIL) == 5
+    # One address is not enough: a second still has its five attempts.
+    second = [await _login(http, "198.51.100.2", _WRONG) for _ in range(7)]
+    assert second == [401] * 5 + [429] * 2
+    assert await _hits(pool, "login_email", _EMAIL) == 10
+    # Two are: the account's window is full for every address, the owner's too.
     assert await _login(http, _OWNER_ADDRESS) == 429
 
 

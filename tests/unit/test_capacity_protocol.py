@@ -74,12 +74,23 @@ def heartbeat_body(block: object) -> dict:
 # ── Parsing the optional block ────────────────────────────────────────
 
 
-def test_a_complete_block_parses() -> None:
-    report = parse_capacity_block(capacity_block())
+def test_a_complete_block_parses_and_stores_only_the_declared_fields() -> None:
+    """What is persisted is the normalized shape, not what the runner sent.
+
+    The stored JSONB must re-validate: the read path does exactly that.
+    """
+    block = capacity_block()
+    block["evil"] = {"nested": "payload"}
+    report = parse_capacity_block(block)
     assert report is not None
     assert report.cpu_percent == pytest.approx(37.2)
     assert report.inventory.running == 3
     assert report.missing.cpu is None
+    dumped = report.model_dump(mode="json")
+    assert "evil" not in dumped
+    stored = json.loads(json.dumps(dumped))
+    assert sorted(stored) == sorted(dumped)
+    assert HostCapacityReport.model_validate(stored).inventory.running == 3
 
 
 def test_an_absent_block_is_not_an_error() -> None:
@@ -215,17 +226,6 @@ def test_the_liveness_fields_stay_exactly_as_strict() -> None:
         HostHeartbeatRequest.model_validate({"slots_total": 0})
     with pytest.raises(ValidationError):
         HostHeartbeatRequest.model_validate({"slots_total": 3, "physical_host": ""})
-
-
-def test_the_stored_dump_has_only_the_declared_fields() -> None:
-    """What is persisted is the normalized shape, not what the runner sent."""
-    block = capacity_block()
-    block["evil"] = {"nested": "payload"}
-    report = parse_capacity_block(block)
-    assert report is not None
-    dumped = report.model_dump(mode="json")
-    assert "evil" not in dumped
-    assert sorted(json.loads(json.dumps(dumped))) == sorted(dumped)
 
 
 # ── The admin view ────────────────────────────────────────────────────
@@ -467,27 +467,15 @@ def test_a_missing_minute_is_an_explicit_null_point() -> None:
     assert points[1].bucket_at == since + timedelta(minutes=1)
 
 
-def test_an_empty_window_is_still_a_full_grid_of_gaps() -> None:
-    since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
-    points = history_point_grid(rows=[], since=since, until=since + timedelta(minutes=1))
-    assert len(points) == 2
-    assert all(point.sampled_at is None for point in points)
-
-
-def test_the_grid_carries_the_memory_derivation() -> None:
-    since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
-    points = history_point_grid(rows=[history_row(since)], since=since, until=since)
-    assert points[0].memory_used_bytes == 512
-    assert points[0].memory_used_percent == pytest.approx(50.0)
-
-
 def test_rows_outside_the_window_are_ignored() -> None:
+    """A window with no row of its own is still a full grid of gaps."""
     since = datetime(2026, 9, 11, 12, 0, 0, tzinfo=UTC)
     points = history_point_grid(
         rows=[history_row(since - timedelta(hours=5)), history_row(since + timedelta(hours=5))],
         since=since,
         until=since + timedelta(minutes=1),
     )
+    assert len(points) == 2
     assert all(point.sampled_at is None for point in points)
 
 
@@ -502,6 +490,7 @@ def test_a_cpu_gap_does_not_hide_the_memory_point() -> None:
     points = history_point_grid(rows=[history_row(since, cpu=None)], since=since, until=since)
     assert points[0].cpu_percent is None
     assert points[0].cpu_missing_reason == "warming_up"
+    assert points[0].memory_used_bytes == 512
     assert points[0].memory_used_percent == pytest.approx(50.0)
 
 
@@ -531,13 +520,6 @@ def test_only_three_ranges_are_served() -> None:
     assert resolve_history_range("24h") == 86400
     assert resolve_history_range("7d") is None
     assert resolve_history_range("") is None
-
-
-def test_a_report_round_trips_through_the_stored_shape() -> None:
-    """The stored JSONB must re-validate: the read path does exactly that."""
-    report = HostCapacityReport.model_validate(capacity_block())
-    stored = json.loads(json.dumps(report.model_dump(mode="json")))
-    assert HostCapacityReport.model_validate(stored).inventory.running == 3
 
 
 # ── Storage: a sub-block that can fail without taking the host with it ──
@@ -598,26 +580,19 @@ def test_a_runner_that_reports_a_gap_keeps_its_own_reason() -> None:
 
 
 def test_a_runner_with_no_storage_capability_reads_as_not_reported() -> None:
-    """An older runner, and every snapshot written before the field existed."""
+    """An older runner, and every snapshot written before the field existed.
+
+    The stored document predates the ``missing.storage`` key, not just the sub-block.
+    """
     view = stored_view(capacity_block(missing={"cpu": None, "memory": None}))
 
     assert view is not None
     assert view.storage_missing_reason == "not_reported"
     assert view.storage_used_percent is None
+    assert view.storage_source is None
     # The rest of the observation is untouched by the older runner's silence.
     assert view.memory_used_percent is not None
     assert view.inventory is not None
-
-
-def test_an_older_snapshot_without_the_missing_map_member_reads_as_not_reported() -> None:
-    """The stored document predates the key, not just the sub-block."""
-    block = capacity_block()
-    del block["missing"]["storage"]
-    view = stored_view(block)
-
-    assert view is not None
-    assert view.storage_missing_reason == "not_reported"
-    assert view.storage_source is None
 
 
 @pytest.mark.parametrize(

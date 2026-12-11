@@ -236,7 +236,7 @@ def test_a_step_that_outlives_its_timeout_fails_as_its_exec_did(tmp_path):
     manager = _LocalExec()
     preparation = _preparation(manager)
     after = tmp_path / "after"
-    _queue(preparation, _step("exec sleep 30", timeout_s=0.5), _step(f"touch {after}"))
+    _queue(preparation, _step("exec sleep 30", timeout_s=0.1), _step(f"touch {after}"))
 
     with pytest.raises(SandboxError, match=r"chat sandbox exec failed: /bin/sh timed out"):
         preparation.run()

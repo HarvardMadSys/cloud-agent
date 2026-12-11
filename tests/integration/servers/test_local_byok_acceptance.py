@@ -432,7 +432,15 @@ async def test_another_approved_account_cannot_read_verify_or_run_the_owners_con
         verified = await other.patch(
             f"{_CONNECTIONS}/{private['id']}", json={"base_url": _OTHER_BASE}
         )
-        assert [changed.status_code, deleted.status_code, verified.status_code] == [404, 404, 404]
+        remodeled = await other.patch(
+            f"{_CONNECTIONS}/{private['id']}", json={"models": [_MODEL, "another-model"]}
+        )
+        assert [
+            changed.status_code,
+            deleted.status_code,
+            verified.status_code,
+            remodeled.status_code,
+        ] == [404, 404, 404, 404]
         refused = await _create_job(other, private["id"])
         assert refused.status_code == 400, refused.text
         assert refused.json()["detail"]["error"]["reason"] == "not_found"

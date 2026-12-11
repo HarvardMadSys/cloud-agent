@@ -284,46 +284,6 @@ async def test_an_approved_account_sets_up_its_own_model_and_runs_a_task_on_it(e
     assert not claim.get("sandbox_token")
 
 
-async def test_another_account_cannot_see_or_run_on_someone_elses_connection(env):
-    client = env.client
-    await _approved_account(env, "owner@example.edu")
-    created = await client.post(
-        "/v1/agent/model-connections",
-        json={"name": "Mine", "base_url": _BASE_URL, "api_key": _PROVIDER_KEY, "models": [_MODEL]},
-    )
-    assert created.status_code == 201, created.text
-    connection_id = created.json()["id"]
-
-    await _approved_account(env, "other@example.edu")
-    listed = await client.get("/v1/agent/model-connections")
-    assert listed.status_code == 200 and listed.json()["connections"] == []
-    config = (await client.get("/v1/agent/config")).json()
-    assert config["model_connections"] == [] and config["model_connection_required"] is True
-    borrowed = await client.post(
-        "/v1/agent/jobs",
-        json={
-            "repo": None,
-            "task_prompt": "use theirs",
-            "model": _MODEL,
-            "model_connection_id": connection_id,
-            "runtime": "opencode",
-        },
-    )
-    assert borrowed.status_code == 400
-    assert borrowed.json()["detail"]["error"]["reason"] == "not_found"
-    requests_before = len(env.provider.requests)
-    for method, body in (
-        ("PATCH", {"enabled": False}),
-        ("PATCH", {"models": [_MODEL, "another-model"]}),
-        ("DELETE", None),
-    ):
-        response = await client.request(
-            method, f"/v1/agent/model-connections/{connection_id}", json=body
-        )
-        assert response.status_code == 404, (method, response.text)
-    assert len(env.provider.requests) == requests_before
-
-
 async def test_revoked_access_stops_connection_management_and_new_turns(env):
     client = env.client
     me = await _approved_account(env, "revoked@example.edu")
