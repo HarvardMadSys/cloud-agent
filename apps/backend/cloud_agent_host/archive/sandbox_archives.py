@@ -69,22 +69,14 @@ GIB: Final = 1024 * 1024 * 1024
 DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 8 * GIB
 DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S: Final = 12 * 60.0
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
-# Every gzip level an initial bundle has been written at, newest first. A new
-# capture uses the first; hosts before #760 wrote 9. The marker names its
-# bundle's exact size and SHA-256, not the level, so a probe that has to
-# rebuild writes its one fetch of the workspace at each level until one
-# reproduces those bytes. Recording the level instead would take a new marker
-# version, which a host rolled back across it cannot decode: it would fail
-# every first turn holding such a marker, even one whose object is stored. So a
-# level is rebuilt here one release before it is written, and one a retained
-# marker may still name is never dropped.
-#
-# A new chat's first prompt waits for this archive, so it is written at level
-# 1: about 2.4 times as fast as 6 for 10-14% more bytes (a 598 MB checkout:
-# 18.5 s at 6, 7.6 s at 1; #760). The releases since #1060 rebuild level 1,
-# so a host rolled back by one release still proves what this one stores.
-# Levels 6 (written from #760 until #1044) and 9 stay for their markers.
-INITIAL_ARCHIVE_COMPRESSION_LEVELS: Final = (1, 6, 9)
+# The gzip level of every initial bundle. A new chat's first prompt waits for
+# this archive, so it is written at level 1: about 2.4 times as fast as 6 for
+# 10-14% more bytes (a 598 MB checkout: 18.5 s at 6, 7.6 s at 1; #760). The
+# marker names its bundle's exact size and SHA-256, not the level, so a probe
+# that has to rebuild writes the workspace at this level and compares the two.
+# A new level must be rebuilt for one release before it is written, so that a
+# host rolled back by one release still proves what the next one stored.
+INITIAL_ARCHIVE_COMPRESSION_LEVEL: Final = 1
 # A final bundle replaces the one before it at its key and is never rebuilt to
 # match a digest, so its level only trades bytes for the stop's time, which an
 # idle stop spends on the network guard's thread: on a 460 MB workspace, 8.0 s
@@ -136,11 +128,11 @@ class _TooLargeAtLevel(Exception):
 
 
 class _TrialWriter(BoundedDigestWriter):
-    """Bound a write that another gzip level may follow by the object ceiling.
+    """Bound a write by the object ceiling, raising ``_TooLargeAtLevel`` past it.
 
-    Outgrowing it is not an object-limit failure but a reason to try the next
-    level: a probe's marked bundle fitted, so this level is not the one it was
-    written at, and a final's next level may fit where this one did not.
+    Outgrowing it is not an object-limit failure: a final's next gzip level may
+    fit where this one did not, and a rebuild of a marked initial bundle that
+    outgrows the ceiling is simply not that bundle.
     """
 
     def write(self, chunk: bytes | bytearray | memoryview) -> int:
@@ -425,7 +417,7 @@ class SandboxArchiveService:
             self._accepting = True
 
     def close(self) -> None:
-        """Reject new captures, drain admitted work, then close SDK pools."""
+        """Reject new captures, drain admitted work, then close the uploader."""
         with self._lock:
             if self._closed:
                 return
@@ -540,7 +532,7 @@ class SandboxArchiveService:
                     phase="initial",
                     members=members,
                     base_sha=base_sha,
-                    compression_levels=INITIAL_ARCHIVE_COMPRESSION_LEVELS[:1],
+                    compression_levels=(INITIAL_ARCHIVE_COMPRESSION_LEVEL,),
                     deadline=deadline,
                     stream=None if reservation is None else reservation.stream,
                 )
@@ -1182,10 +1174,8 @@ class SandboxArchiveService:
     ) -> _BuiltArchive:
         """Rebuild the frozen workspace as exactly the bundle ``marker`` names.
 
-        The workspace is fetched once and written at each level an initial
-        bundle has been written at, until one write has the marked size and
-        SHA-256. Every other write is discarded before the next one starts, so
-        scratch space still holds at most one bundle beside its inputs.
+        The workspace is written once, at the initial level, and kept only if
+        it has the marked size and SHA-256.
         """
         with self._spool(
             spec,
@@ -1195,17 +1185,19 @@ class SandboxArchiveService:
             base_sha=marker.base_sha,
             deadline=deadline,
         ) as spooled:
-            for level in INITIAL_ARCHIVE_COMPRESSION_LEVELS:
-                try:
-                    archive = self._write(
-                        spooled,
-                        phase="initial",
-                        compression_level=level,
-                        deadline=deadline,
-                        trial=True,
-                    )
-                except _TooLargeAtLevel:
-                    continue
+            try:
+                archive = self._write(
+                    spooled,
+                    phase="initial",
+                    compression_level=INITIAL_ARCHIVE_COMPRESSION_LEVEL,
+                    deadline=deadline,
+                    trial=True,
+                )
+            except _TooLargeAtLevel:
+                # The marked bundle fitted under the object ceiling, so a
+                # rebuild that outgrows it cannot be that bundle.
+                pass
+            else:
                 if (
                     archive.size == marker.bundle_size_bytes
                     and archive.sha256 == marker.bundle_sha256

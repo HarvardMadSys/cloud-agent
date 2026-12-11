@@ -500,34 +500,6 @@ def _seed(store: FakeStore, **overrides: Any) -> int:
     return connection_id
 
 
-class TestRouting:
-    """Which router answers a path under the shared prefix."""
-
-    def test_management_is_answered_by_management(self) -> None:
-        """Connection management keeps working under the relay's prefix.
-
-        Both surfaces are under ``/v1/agent/mcp``, but they are never mounted
-        on the same application any more, so neither can shadow the other.
-        """
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/connections")
-        assert response.status_code == 200
-        assert "connections" in response.json()
-
-    def test_a_binding_alias_is_not_a_route_here(self) -> None:
-        """A tool call finds nothing on the owner-facing application.
-
-        Not a 401: a refusal would mean the relay is mounted and deciding. The
-        tool surface lives on the MCP-only listener, and
-        ``test_mcp_listener_isolation`` checks the real applications.
-        """
-        store = FakeStore()
-        with _client(store) as client:
-            response = client.post("/v1/agent/mcp/docs", json={})
-        assert response.status_code == 404
-
-
 class TestConnectionManagement:
     """Adding, listing, editing and disconnecting a connection."""
 
@@ -1257,14 +1229,6 @@ class TestAuthorization:
             issuer=issuer if stored_resource else None,
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         with _client(store) as client:
             response = client.post(
                 f"/v1/agent/mcp/connections/{connection_id}/authorize",
@@ -1356,14 +1320,6 @@ class TestAuthorization:
             store, url="https://mcp.notion.com/mcp", auth_kind="oauth", auth_config={}
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         expected = f"{expected_base}/v1/agent/mcp/oauth/callback/{connection_id}"
         with _client(store) as client:
             response = client.post(
@@ -1466,14 +1422,6 @@ class TestAuthorization:
             store, auth_kind="oauth", auth_config={"client_id": "registered-client"}
         )
 
-        async def save_flow(**kwargs):
-            generation = int(kwargs["expected_oauth_generation"]) + 1
-            store.oauth_flow = {**kwargs, "oauth_generation": generation}
-            store.oauth_state_hash = kwargs["state_hash"]
-            store.connections[connection_id]["oauth_generation"] = generation
-            return generation
-
-        monkeypatch.setattr(store, "create_mcp_oauth_flow", save_flow, raising=False)
         with _client(store) as client:
             # Started as the owner; finished by whatever session the browser has.
             del client.app.dependency_overrides[mcp_authorization._callback_session_user]

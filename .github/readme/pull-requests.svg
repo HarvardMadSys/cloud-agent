@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="246" viewBox="0 0 880 246" role="img" aria-labelledby="title desc">
+  <title id="title">Pull requests</title>
+  <desc id="desc">In the sandbox, git and gh hold only a placeholder credential. The control plane's GitHub relay swaps in your GitHub token, for the chat's repository only, so the pull request opens on GitHub as you. Review starts an independent reviewer; Watch PR and merge follows checks and reviews until it merges.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
+    .title { font-size: 13px; font-weight: 600; }
+    .strong { font-weight: 600; }
+    .small { font-size: 12px; }
+    .badge { font-size: 11px; font-weight: 600; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; }
+    .f-card { fill: #f6f8fa; } .f-box { fill: #ffffff; } .s-bd { stroke: #d1d9e0; }
+    .f-fg { fill: #1f2328; } .f-mu { fill: #59636e; } .s-mu { stroke: #59636e; }
+    .s-wire { stroke: #8c959f; } .f-wire { fill: #8c959f; }
+    .f-g { fill: #1a7f37; } .s-g { stroke: #1a7f37; }
+    .s-o { stroke: #bc4c00; }
+    .f-p { fill: #8250df; } .s-p { stroke: #8250df; }
+    .f-on { fill: #ffffff; } .s-on { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .f-card { fill: #151b23; } .f-box { fill: #0d1117; } .s-bd { stroke: #3d444d; }
+      .f-fg { fill: #f0f6fc; } .f-mu { fill: #9198a1; } .s-mu { stroke: #9198a1; }
+      .s-wire { stroke: #656c76; } .f-wire { fill: #656c76; }
+      .f-g { fill: #3fb950; } .s-g { stroke: #3fb950; }
+      .s-o { stroke: #db6d28; }
+      .f-p { fill: #ab7df8; } .s-p { stroke: #ab7df8; }
+      .f-on { fill: #0d1117; } .s-on { stroke: #0d1117; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" class="f-wire"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="245" rx="12" class="f-card s-bd"/>
+
+  <!-- Sandbox -->
+  <rect x="24.75" y="20.75" width="218.5" height="144.5" rx="10" class="f-box s-g" stroke-width="1.5"/>
+  <text x="40" y="44" class="title f-fg">Sandbox</text>
+  <text x="228" y="44" text-anchor="end" class="small f-mu">no GitHub token</text>
+  <rect x="40.5" y="56.5" width="187" height="56" rx="6" class="f-card s-bd"/>
+  <text x="52" y="79" class="mono f-fg"><tspan class="f-mu">$</tspan> git push</text>
+  <text x="52" y="99" class="mono f-fg"><tspan class="f-mu">$</tspan> gh api …/pulls</text>
+  <rect x="40.5" y="124.5" width="187" height="26" rx="6" class="f-box s-mu" stroke-dasharray="3 2"/>
+  <circle cx="53" cy="137.5" r="4.5" class="s-mu" stroke-width="1.5" fill="none"/>
+  <path d="M57.5 137.5 H67 M64 137.5 V141" class="s-mu" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+  <text x="74" y="141.5" class="small f-mu">placeholder credential</text>
+
+  <!-- to the relay -->
+  <text x="272" y="86" text-anchor="middle" class="small f-mu">git, gh</text>
+  <path d="M247 95 H296" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+
+  <!-- GitHub relay -->
+  <rect x="300.75" y="20.75" width="248.5" height="144.5" rx="10" class="f-box s-o" stroke-width="1.5"/>
+  <text x="316" y="44" class="title f-fg">GitHub relay</text>
+  <text x="534" y="44" text-anchor="end" class="small f-mu">control plane</text>
+  <circle cx="325" cy="76" r="4.5" class="s-o" stroke-width="1.6" fill="none"/>
+  <path d="M329.5 76 H340 M336.5 76 V80 M339.5 76 V79" class="s-o" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <text x="352" y="80" class="f-fg">Swaps in your GitHub token</text>
+  <path d="M322 99.5 Q322 98 323.5 98 H334 V110 H323.5 Q322 110 322 111.5 Z M322 111.5 V99.5" class="s-mu" stroke-width="1.4" fill="none" stroke-linejoin="round"/>
+  <path d="M325 110 V114 L327 112.5 L329 114 V110" class="s-mu" stroke-width="1.2" fill="none" stroke-linejoin="round"/>
+  <text x="352" y="108" class="f-fg">Only this chat's repository</text>
+  <circle cx="328" cy="132" r="6" class="s-mu" stroke-width="1.4" fill="none"/>
+  <path d="M323.8 136.2 L332.2 127.8" class="s-mu" stroke-width="1.4"/>
+  <text x="352" y="136" class="f-fg">Refuses branch deletes</text>
+
+  <!-- to GitHub -->
+  <text x="578" y="86" text-anchor="middle" class="small f-mu">as you</text>
+  <path d="M553 95 H602" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+
+  <!-- GitHub -->
+  <rect x="606.5" y="20.5" width="249" height="145" rx="10" class="f-box s-bd"/>
+  <text x="622" y="44" class="title f-fg">GitHub</text>
+  <rect x="622.5" y="56.5" width="217" height="50" rx="6" class="f-card s-bd"/>
+  <g class="s-g" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="636" cy="71" r="2.6"/>
+    <circle cx="636" cy="91" r="2.6"/>
+    <path d="M636 73.6 V88.4"/>
+    <circle cx="646" cy="91" r="2.6"/>
+    <path d="M646 88.4 V77 Q646 73 642 73 H639.5"/>
+    <path d="M641.5 70.5 L639 73 L641.5 75.5"/>
+  </g>
+  <text x="656" y="78" class="strong f-fg">Fix flaky login test</text>
+  <text x="656" y="96" class="small f-mu">opened as you</text>
+  <circle cx="629" cy="132" r="7" class="f-g"/>
+  <path d="M625.8 132 L628 134.3 L632.3 129.7" class="s-on" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="640" y="136" class="small f-fg">Checks</text>
+  <circle cx="697" cy="132" r="7" class="f-g"/>
+  <path d="M693.8 132 L696 134.3 L700.3 129.7" class="s-on" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="708" y="136" class="small f-fg">Approved</text>
+  <rect x="779.5" y="122.5" width="60" height="20" rx="10" class="f-p"/>
+  <text x="809.5" y="136" text-anchor="middle" class="badge f-on">Merged</text>
+
+  <!-- the two actions -->
+  <rect x="24.5" y="180.5" width="409" height="45" rx="8" class="f-box s-bd"/>
+  <path d="M36 203 C40.5 196 51.5 196 56 203 C51.5 210 40.5 210 36 203 Z" class="s-mu" stroke-width="1.5" fill="none" stroke-linejoin="round"/>
+  <circle cx="46" cy="203" r="2.6" class="f-mu"/>
+  <text x="68" y="199" class="strong f-fg">Review</text>
+  <text x="68" y="215" class="small f-mu">an independent reviewer reads every change</text>
+  <rect x="446.5" y="180.5" width="409" height="45" rx="8" class="f-box s-bd"/>
+  <g class="s-p" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <circle cx="462" cy="195" r="2.6"/>
+    <circle cx="462" cy="211" r="2.6"/>
+    <circle cx="474" cy="203" r="2.6"/>
+    <path d="M462 197.6 V208.4 M462 198 Q462 203 471.4 203"/>
+  </g>
+  <text x="490" y="199" class="strong f-fg">Watch PR and merge</text>
+  <text x="490" y="215" class="small f-mu">follows checks and reviews until it merges</text>
+</svg>

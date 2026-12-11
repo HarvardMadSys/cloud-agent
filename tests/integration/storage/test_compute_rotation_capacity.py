@@ -796,11 +796,15 @@ async def test_a_move_restarted_after_giving_up_a_candidate_releases_it_once(
 
 
 async def schedule_move(r, db, allocation_id: str) -> dict:
-    """Age a node into its renewal window and let the scheduler start its move."""
+    """Age a node into its renewal window and let the scheduler start its move.
+
+    170 minutes is inside the 3-hour window and before the drain deadline (160
+    minutes with the default turn limit), so the move starts on time.
+    """
     async with db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_allocations
-            SET created_at=NOW()-interval '8 days',expires_at=NOW()+interval '150 minutes',
+            SET created_at=NOW()-interval '8 days',expires_at=NOW()+interval '170 minutes',
                 expiration_known=TRUE WHERE id=$1""",
             allocation_id,
         )

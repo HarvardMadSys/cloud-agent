@@ -8,11 +8,14 @@ import hashlib
 import json
 import re
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: Connection status recorded when the provider refuses the saved credential
 #: itself (``credential_invalid``). Saving a new credential, a passing check or
@@ -29,6 +32,78 @@ CREDENTIAL_REJECTED_REASON = {
         "then press Check."
     ),
 }
+
+#: What each code a node's preflight, deployment or readiness check reports
+#: means, and what to change before trying again. Operations, the server check
+#: and the admin view show these texts only, never output from the node.
+BOOTSTRAP_REASONS = {
+    "supported_os": "Use Ubuntu 22.04, 24.04 or 26.04.",
+    "architecture": "The deployment requires x86-64.",
+    "privileged_deploy": (
+        "The SSH user needs passwordless sudo: add a NOPASSWD rule for it in /etc/sudoers.d."
+    ),
+    "kvm": (
+        "KVM is required for sandbox isolation: use bare metal or a virtual machine "
+        "with nested virtualization (/dev/kvm)."
+    ),
+    "docker": (
+        "Install Docker, with its docker and containerd services, or enable prerequisite "
+        "installation."
+    ),
+    "compose": "Docker Compose is unavailable.",
+    "data_mount_unavailable": (
+        "Sandbox storage must be a writable mount point, such as a mounted data disk. "
+        "On a machine with one disk, bind the folder onto itself in /etc/fstab."
+    ),
+    "daemon_storage_customized": (
+        "Docker or containerd does not use its default storage: /etc/docker/daemon.json or "
+        "/etc/containerd/config.toml moves it, or the service runs a different program or "
+        "options. Server setup needs both to keep their data in /var/lib/docker and "
+        "/var/lib/containerd."
+    ),
+    "daemon_mount_conflict": (
+        "/var/lib/docker, /var/lib/containerd or their folders in the sandbox storage are "
+        "already set up another way: a link, a file, a mount of another disk, or an entry in "
+        "/etc/fstab or a systemd mount unit. Remove that setup so server setup can bind both "
+        "stores to the sandbox storage."
+    ),
+    "daemon_data_present": (
+        "Docker or containerd already keeps data in /var/lib/docker or /var/lib/containerd, "
+        "or in the docker or containerd folder of the sandbox storage. Server setup never "
+        "moves or deletes it: stop Docker and containerd, unmount a store an earlier setup "
+        "left mounted, then move that data aside."
+    ),
+    "data_mount_conflict": (
+        "Sandbox storage conflicts with an existing mount or retained daemon data. Retry "
+        "setup to see which."
+    ),
+    "data_mount_failed": "The selected sandbox storage could not be prepared.",
+    "machine_identity_changed": "The verified machine identity has changed.",
+    "deployment_identity_conflict": (
+        "The node already holds a different deployment. Inspect the node; a retry will not replace it."
+    ),
+    "unsafe_deployment_path": (
+        "The deployment directory on the node is a link or unsafe path. Repair it before retrying."
+    ),
+    "invalid_deployment_archive": (
+        "The deployment bundle contains an unsafe entry. Fix the deployment profile before retrying."
+    ),
+    "prerequisites_update_failed": "The node could not refresh its package repositories.",
+    "prerequisites_install_failed": "The node could not install the required packages.",
+    "docker_start_failed": "Docker could not be started.",
+    "kata_install_failed": "The pinned Kata runtime could not be installed.",
+    "host_deployment_failed": "The Host deployment recipe failed.",
+    "host_readiness_failed": "The deployed Host did not pass its readiness checks.",
+}
+
+
+def bootstrap_reasons(codes: Iterable[str]) -> list[dict[str, str]]:
+    """Describe the codes of ours, in order; anything else a node said is dropped."""
+    return [
+        {"code": code, "message": BOOTSTRAP_REASONS[code]}
+        for code in codes
+        if code in BOOTSTRAP_REASONS
+    ]
 
 
 class ComputeRefusal(Exception):
@@ -60,6 +135,11 @@ def discard_request_id(allocation_id: str) -> str:
 #: been silent before what it still holds is taken as gone with it: the groups
 #: are marked lost, and a deletion without an archive finishes without it.
 RECLAIMED_QUIET_SECONDS = 600
+
+#: The provider state of a server an administrator forced out of the
+#: inventory: their statement that its machine is gone, which no provider
+#: confirmed. It ends the server as a provider's own terminal answer would.
+ADMINISTRATOR_STATED_GONE = "administrator_stated_gone"
 
 #: How long before its lease ends a Host starts moving its groups out.
 DEFAULT_MOVE_OUT_BEFORE_SECONDS = 7200
@@ -195,29 +275,6 @@ def provider_resource_absent(allocation: dict[str, Any] | None) -> bool:
         and not allocation.get("nodes")
         and not allocation.get("hosts")
     )
-
-
-def reserved_start_pending(allocation: dict[str, Any] | None, *, now: datetime) -> bool:
-    """Report whether the allocation's experiment waits for a reserved start still to come.
-
-    Servers made while acquisitions reserved a slot hold such an experiment.
-    CloudLab has made no machine for it yet, so, as for a create that never
-    returned an experiment, no Host of ours ran on it: there is no node scope
-    to complete and no machine to scan. Unlike that create, the experiment can
-    be observed, and its release must still delete it and its reservation.
-    """
-    if not allocation or not allocation.get("external_id"):
-        return False
-    if allocation.get("nodes") or allocation.get("hosts"):
-        return False
-    start = (allocation.get("configuration") or {}).get("scheduled_start_at")
-    if not isinstance(start, str):
-        return False
-    try:
-        moment = datetime.fromisoformat(start.replace("Z", "+00:00"))
-    except ValueError:
-        return False
-    return moment.tzinfo is not None and moment > now
 
 
 def acquisition_absence_confirmable(
@@ -410,6 +467,7 @@ _RELEASE_EVIDENCE_SOURCES = {
     "provider_terminal",
     "expired_not_found",
     "never_created",
+    ADMINISTRATOR_STATED_GONE,
 }
 
 

@@ -31,10 +31,15 @@ export async function listAgentTerminals(jobId: string): Promise<AgentTerminalLi
   return jsonOrThrow<AgentTerminalListApi>(resp);
 }
 
-/** Start an isolated shell that shares the job's retained workspace. */
+/**
+ * Start an isolated shell that shares the job's retained workspace. With
+ * `signIn`, the terminal instead runs the chat's agent CLI's own login as the
+ * chat's agent, for a chat on its owner's own subscription.
+ */
 export async function createAgentTerminal(
   jobId: string,
   size: { rows: number; cols: number } = { rows: 24, cols: 80 },
+  { signIn = false }: { signIn?: boolean } = {},
 ): Promise<AgentTerminalApi> {
   const resp = await fetchWithAuth(
     API_BASE,
@@ -42,7 +47,7 @@ export async function createAgentTerminal(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(size),
+      body: JSON.stringify(signIn ? { ...size, sign_in: true } : size),
     },
   );
   return jsonOrThrow<AgentTerminalApi>(resp);

@@ -39,8 +39,6 @@ Disposition = Literal[
     "internal",
     # Defined by the platform or a third-party image (PATH, DOCKER_HOST, AWS_*).
     "platform",
-    # A former name, still mapped for an upgrade, or no longer read at all.
-    "retired",
     # Tests, CI and the local development stack only.
     "tooling",
 ]
@@ -139,9 +137,8 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Built-in web search (MIGRATED_SETTINGS since they were registered without an "
-        "import). The supported control-plane Compose file does not pass them, so an "
-        "environment value only arrives through an override.",
+        "Built-in web search. The supported control-plane Compose file does not pass "
+        "them, so an environment value only arrives through an override.",
         names=(
             "WEB_SEARCH_PROVIDER",
             "SERPER_API_KEY",
@@ -156,7 +153,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Database tools (MIGRATED_SETTINGS). A saved pgAdmin URL is "
+        "Database tools. A saved pgAdmin URL is "
         "proxied only when the deployment also names that service "
         "(AGENT_PGADMIN_URL/AGENT_PGADMIN_BOOTSTRAP_URL, read raw as the allowlist).",
         names=(
@@ -166,7 +163,7 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Execution policy (MIGRATED_SETTINGS). Hosts hold their own copy of "
+        "Execution policy. Hosts hold their own copy of "
         "AGENT_SANDBOX_MANAGER_TOKEN; managed hosts get the value saved when they were set "
         "up, so a change is coordinated with every host.",
         names=(
@@ -177,14 +174,13 @@ FAMILIES: tuple[Family, ...] = (
     ),
     Family(
         "admin",
-        "Control-plane request limits and developer surfaces (MIGRATED_SETTINGS), read on "
-        "every stream acquire and every documentation request; an unusable environment "
-        "value imports the default, as the readers they replaced did.",
+        "Control-plane request limits and developer surfaces, read on every stream "
+        "acquire and every documentation request.",
         names=("AGENT_MAX_STREAMS_PER_USER", "AGENT_API_DOCS"),
     ),
     Family(
         "admin",
-        "The npm registry for agent versions (MIGRATED_SETTINGS). The control plane lists "
+        "The npm registry for agent versions. The control plane lists "
         "versions from the saved value and sends it on every heartbeat answer; each host "
         "reports the registry its next download uses, and an update is refused until every "
         "online host reports the saved one. A host's environment value applies only "
@@ -247,7 +243,7 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "admin",
         "Accounts: sign-up and approval, sign-in limits, terms, mail, SMS and captcha "
-        "(cloud_agent.accounts.settings_registry), imported once like MIGRATED_SETTINGS.",
+        "(cloud_agent.accounts.settings_registry).",
         names=(
             "AGENT_LOCAL_ADMIN_EMAILS",
             "AGENT_LOCAL_EMAIL_PROVIDER",
@@ -289,6 +285,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET",
             "AGENT_TENCENT_SES_TEMPLATE_REJECTION",
             "AGENT_TENCENT_SES_TEMPLATE_VERIFICATION",
+            "AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE",
             "AGENT_TENCENT_SMS_REGION",
             "AGENT_TENCENT_SMS_SDK_APP_ID",
             "AGENT_TENCENT_SMS_SIGN_NAME",
@@ -424,7 +421,6 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_SANDBOX_MANAGER_STOP_GRACE",
             "AGENT_RUNNER_STOP_GRACE",
             "AGENT_CONTROL_PLANE_HOSTNAME",
-            "AGENT_GATEWAY_HOSTNAME",
             "AGENT_MCP_HOSTNAME",
             "AGENT_SANDBOX_MCP_URL",
             "AGENT_SANDBOX_GITHUB_RELAY_CA_FILE",
@@ -447,7 +443,6 @@ FAMILIES: tuple[Family, ...] = (
             "SHARED_READY_TIMEOUT",
         ),
         prefixes=(
-            "AGENT_TUNNEL_",
             "AGENT_MCP_TUNNEL_",
             "AGENT_CONTROL_PLANE_TUNNEL_",
             "AGENT_GITHUB_TUNNEL_",
@@ -493,6 +488,7 @@ FAMILIES: tuple[Family, ...] = (
         names=(
             "CLAUDE_CODE_VERSION",
             "CODEX_VERSION",
+            "GROK_VERSION",
             "KILO_VERSION",
             "OPENCODE_VERSION",
             "PI_VERSION",
@@ -666,49 +662,18 @@ FAMILIES: tuple[Family, ...] = (
         ),
         prefixes=("PGADMIN_",),
     ),
-    # -- retired ----------------------------------------------------------
-    Family(
-        "retired",
-        "The removed Gateway sign-in, inference relay and on-call dispatch. Named only so "
-        "startup can refuse them (accounts.config.refuse_retired_configuration, the "
-        "host's retired_configuration and deploy.sh): a deployment that still sets one "
-        "was never reviewed for the cutover.",
-        names=(
-            "AGENT_AUTH_MODE",
-            "AGENT_GATEWAY_URL",
-            "AGENT_GATEWAY_SSH_HOST",
-            "AGENT_SESSION_REDIRECT_URI",
-            "AGENT_WEB_GATEWAY_URL",
-            "AGENT_WEB_FEATURE_RAG",
-            "AGENT_ONCALL_DISPATCH_TOKEN",
-            "AGENT_ONCALL_USER_ID",
-            "GATEWAY_AUTHORIZE_URL",
-            "GATEWAY_BASE_URL",
-            "GATEWAY_GRANT_BASE_PATH",
-            "GATEWAY_GRANT_BINDING_ID",
-            "GATEWAY_GRANT_DISPATCH_TOKEN",
-            "GATEWAY_ISSUER",
-            "GATEWAY_JWKS_URL",
-            "IDENTITY_ALLOWED_REDIRECTS",
-            "IDENTITY_ISSUER",
-            "IDENTITY_JWT_PRIVATE_KEY",
-            "IDENTITY_JWT_RETIRING_PUBLIC_KEYS",
-        ),
-    ),
-    Family(
-        "retired",
-        "The settings root key's retired name. Named only so the keys service, the "
-        "control plane (deployment.key_files.refuse_retired_settings_root) and deploy.sh "
-        "can refuse a start that gives it without AGENT_SETTINGS_ENCRYPTION_KEY, and say "
-        "to move its value there.",
-        names=("AGENT_SESSION_SECRET",),
-    ),
     # -- tooling ----------------------------------------------------------
     Family(
         "tooling",
-        "Test seams of the host scripts: the tests point them at a temporary root, "
-        "CPU and KVM description and Docker daemon file.",
-        names=("KATA_EXTRACT_ROOT", "KATA_CPUINFO", "KATA_KVM_DEVICE", "DOCKER_DAEMON_JSON"),
+        "Test seams of the host scripts and the CI runner provisioning script: the tests "
+        "point them at a temporary root, CPU and KVM description and Docker daemon file.",
+        names=(
+            "KATA_EXTRACT_ROOT",
+            "KATA_CPUINFO",
+            "KATA_KVM_DEVICE",
+            "DOCKER_DAEMON_JSON",
+            "CI_RUNNER_ROOT",
+        ),
     ),
     Family(
         "tooling",
@@ -719,7 +684,9 @@ FAMILIES: tuple[Family, ...] = (
     Family(
         "tooling",
         "Repository scripts, preflight checks, CI and browser tests; "
-        "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh.",
+        "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh. "
+        "GitHub Actions sets the GITHUB_* names, also for the self-hosted "
+        "runners' job-started hook (deploy/ci-runner/job-started.sh).",
         names=(
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
@@ -735,6 +702,8 @@ FAMILIES: tuple[Family, ...] = (
             "TEST_DB_WORKERS",
             "UV_RUN",
             "GITHUB_API_URL",
+            "GITHUB_EVENT_NAME",
+            "GITHUB_EVENT_PATH",
             "GITHUB_REPOSITORY",
             "GITHUB_RUN_ATTEMPT",
             "GITHUB_RUN_ID",
@@ -748,8 +717,7 @@ FAMILIES: tuple[Family, ...] = (
 RESOLVER_MODULES: dict[str, str] = {
     "apps/backend/cloud_agent/settings.py": (
         "the settings registry: imports each registered variable into the first settings "
-        "row (and missing MIGRATED_SETTINGS later), and serves setting_env and "
-        "settings_environment from the adopted snapshot"
+        "row, and serves setting_env and settings_environment from the adopted snapshot"
     ),
 }
 
@@ -800,6 +768,11 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         "create_app",
         "AGENT_SANDBOX_MANAGER_TOKEN",
     ): "the credential the sandbox manager checks callers against",
+    (
+        "apps/backend/cloud_agent_host/archive_relay.py",
+        "create_app",
+        "AGENT_SANDBOX_MANAGER_TOKEN",
+    ): "the credential the archive relay checks its one caller, the sandbox manager, against",
     (
         "apps/backend/cloud_agent_host/service/host_service.py",
         "run_forever",
@@ -900,43 +873,6 @@ ENVIRONMENT_COPIES: dict[tuple[str, str], str] = {
         "git, with the repository's fixed Git environment on top"
     ),
 }
-
-#: Admin settings with an environment name that are not in MIGRATED_SETTINGS.
-#: An existing settings row imports only the MIGRATED_SETTINGS it lacks
-#: (``initialize_settings``), so a setting outside that list reads its
-#: environment only when a database's row is first created. Most of these were
-#: in the row's first release (#392). The four web search names,
-#: AGENT_MCP_GITHUB_CLIENT_ID/SECRET, AGENT_WEB_DOCS_URL and
-#: AGENT_WEB_CONTACT_URL were registered afterwards, so a database created
-#: before them never imported their environment value. Frozen: a new
-#: registration with an environment name goes into MIGRATED_SETTINGS.
-UNMIGRATED_ENV_SETTINGS: frozenset[str] = frozenset(
-    {
-        "AGENT_ALERT_WEBHOOK_URL",
-        "AGENT_CLOUDLAB_API_URL",
-        "AGENT_COMPUTE_REGISTRATION_URL",
-        "AGENT_GITHUB_API",
-        "AGENT_GITHUB_APP_CLIENT_ID",
-        "AGENT_GITHUB_APP_CLIENT_SECRET",
-        "AGENT_GITHUB_APP_ID",
-        "AGENT_GITHUB_APP_INSTALL_URL",
-        "AGENT_GITHUB_APP_PRIVATE_KEY",
-        "AGENT_GITLAB_OAUTH_CLIENT_ID",
-        "AGENT_GITLAB_OAUTH_CLIENT_SECRET",
-        "AGENT_GITLAB_OAUTH_REDIRECT_URI",
-        "AGENT_LOG_FORMAT",
-        "AGENT_LOG_LEVEL",
-        "AGENT_MCP_PUBLIC_BASE_URL",
-        "AGENT_REPO_ALLOWLIST",
-        "AGENT_RESIDENCY_TTL_S",
-        "AGENT_WEB_APP_NAME",
-        "AGENT_WEB_BASE_URL",
-        "AGENT_WEB_ORG_NAME",
-        "AGENT_WEB_ORG_URL",
-        "AGENT_WEB_STATUS_URL",
-    }
-)
-
 
 #: Shell functions that read the configuration value their first argument
 #: names in a way the shell scan's patterns cannot see, by function name (the

@@ -70,6 +70,13 @@ export interface ModelConnection {
   model_status: ModelStatus[];
   created_at: string;
   updated_at: string;
+  /**
+   * Turns on it go through the model relay with the deployment's secret: its
+   * Base URL is on the sign-in provider's origin while the secret is set.
+   * Only such a connection, enabled, is offered the models the provider keeps
+   * for this service (`listKeptModels`). Optional in the API.
+   */
+  relayed?: boolean;
 }
 
 /** A connection as a refresh of its reasoning levels left it. */
@@ -108,6 +115,8 @@ export interface ModelConnectionList {
 export interface ModelSignInOffer {
   name: string;
   base_url: string;
+  /** The provider makes the owner's account itself: one click here, no trip to its page. */
+  creates_account?: boolean;
 }
 
 /** What a finished sign-in saved, and the configured models it left off. */
@@ -116,8 +125,30 @@ export interface ModelSignInResult {
   skipped_models: string[];
 }
 
+/**
+ * Models the deployment's sign-in provider keeps for this service that one of
+ * the owner's connections could add: listed for its key with the service's
+ * secret and not without it, and on none of the owner's connections yet.
+ */
+export interface KeptModelOffer {
+  connection_id: string;
+  connection_name: string;
+  models: string[];
+  /** How many more models the connection can list now. */
+  room: number;
+}
+
 /** A save refused because a model could not be verified: nothing was stored. */
 export const VERIFICATION_FAILED = 'model_connection_verification_failed';
+
+/** An added model refused because the connection already lists all it can. */
+export const CONNECTION_FULL = 'model_connection_full';
+
+/** A save refused because the owner's hourly checks are used up. */
+export const CHECK_LIMIT = 'model_connection_check_limit';
+
+/** A save that took longer than verification may. */
+export const VERIFICATION_TIMEOUT = 'model_connection_verification_timeout';
 
 /**
  * A refresh that could read neither of the provider's model listings, one of
@@ -224,7 +255,9 @@ export async function createModelConnection(input: ModelConnectionInput): Promis
 
 /**
  * Save changes. A new key or Base URL, or an added model, is verified first;
- * a refusal leaves the connection as it was (`refusedModels`).
+ * a refusal leaves the connection as it was (`refusedModels`). A new Base URL
+ * needs `api_key` too: the server never sends the saved key to another URL
+ * (`model_connection_key_required`).
  */
 export async function updateModelConnection(
   id: string,
@@ -245,6 +278,30 @@ export async function updateModelConnection(
 export async function refreshModelConnectionEfforts(id: string): Promise<RefreshedConnection> {
   return connectionJson(
     await fetchWithAuth(config.apiBase, path(id, '/refresh-efforts'), { method: 'POST' }),
+  );
+}
+
+/**
+ * What the deployment's sign-in provider now keeps for this service that the
+ * owner's connections could add. Reading it runs no model, saves nothing and
+ * uses no hourly check; the server reads the provider at most once in a while.
+ */
+export async function listKeptModels(signal?: AbortSignal): Promise<KeptModelOffer[]> {
+  const response = await fetchWithAuth(config.apiBase, `${ROOT}/kept-models`, {
+    cache: 'no-store',
+    signal,
+  });
+  return (await jsonOrThrow<{ offers: KeptModelOffer[] }>(response)).offers;
+}
+
+/**
+ * Add one model to a connection, against its list as it is now. The model is
+ * verified with the connection's saved key first (one hourly check); a refusal
+ * changes nothing (`refusedModels`, `CONNECTION_FULL`, `CHECK_LIMIT`).
+ */
+export async function addConnectionModel(id: string, model: string): Promise<ModelConnection> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, path(id, '/models'), json('POST', { model })),
   );
 }
 
@@ -290,6 +347,19 @@ export async function startModelSignIn(): Promise<string> {
     cache: 'no-store',
   });
   return (await jsonOrThrow<{ authorization_url: string }>(response)).authorization_url;
+}
+
+/**
+ * Where the provider makes the owner's account itself: one request has it do
+ * so and saves the verified connection, without leaving this app.
+ */
+export async function createModelAccount(): Promise<ModelSignInResult> {
+  return connectionJson(
+    await fetchWithAuth(config.apiBase, `${SIGN_IN}/account`, {
+      method: 'POST',
+      cache: 'no-store',
+    }),
+  );
 }
 
 /**

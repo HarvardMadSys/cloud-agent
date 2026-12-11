@@ -54,6 +54,7 @@ from cloud_agent.ports.settings import SettingsRepository
 from cloud_agent.ports.skills import SkillRepository
 from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.ports.ssh_servers import SshServerRepository
+from cloud_agent.ports.subscription_logins import SubscriptionLoginRepository
 from cloud_agent.ports.team_admin import TeamAdminQueries
 from cloud_agent.ports.teams import TeamRepository
 from cloud_agent.ports.user_profile import UserProfileRepository
@@ -103,6 +104,7 @@ __all__ = [
     "SkillRepository",
     "SourceControlRepository",
     "SshServerRepository",
+    "SubscriptionLoginRepository",
     "TeamAdminQueries",
     "TeamRepository",
     "UserProfileRepository",

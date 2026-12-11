@@ -121,7 +121,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
             "turns that start after the server picks the value up."
         ),
         unit="seconds",
-        default=3600,
+        default=7200,
         minimum=60,
         maximum=86400,
         scope="runner",

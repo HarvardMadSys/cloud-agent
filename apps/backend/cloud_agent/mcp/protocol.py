@@ -16,7 +16,8 @@ feature; the profile table makes the differences explicit instead.
 read with pagination, kept with the schema they were advertised under, and
 recorded as a snapshot bound to a config revision. Anything a server adds later
 appears in a *new* revision, which is what stops a silent widening of what an
-agent may call.
+agent may call. Nor is its size trusted: what one discovery reads and keeps is
+bounded, and a catalogue past a bound is refused rather than stored.
 
 **Names are ours to choose.** A CLI constrains tool names far more tightly than
 MCP does, so the platform presents a namespaced, sanitized name and keeps the
@@ -31,11 +32,11 @@ import hashlib
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from cloud_agent.mcp.jsonrpc import JsonRpcError
+from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES, JsonRpcError
 from cloud_agent.mcp.models import (
     PREFERRED_PROTOCOL_VERSION,
     STATELESS_PROTOCOL_VERSIONS,
@@ -81,6 +82,21 @@ RESULT_TYPE_INPUT_REQUIRED = "input_required"
 #: A page of a catalogue is bounded so one server cannot make a single
 #: discovery read forever. Generous: real servers paginate in tens.
 MAX_PAGES = 64
+#: Entries one surface (tools, resources, resource templates or prompts) may
+#: list, and all four together. Generous: real servers list tens of tools. What
+#: a server lists is stored, reloaded with every message the relay routes to
+#: it, and shown to the owner, so a catalogue past either bound is refused
+#: rather than kept.
+MAX_SURFACE_ITEMS = 2_000
+MAX_CATALOGUE_ITEMS = 4_000
+#: The most a kept catalogue may hold, measured as the compact UTF-8 JSON of
+#: the fields kept for each entry: as much as one protocol message may carry.
+MAX_CATALOGUE_BYTES = MAX_MESSAGE_BYTES
+#: The most one discovery decodes, measured the same way over every page in
+#: full. Entries that are dropped, and the parts of an entry that are not
+#: kept, are not stored, but they were still decoded, so this bounds the work
+#: a server can cause without listing anything usable.
+MAX_DISCOVERY_READ_BYTES = 4 * MAX_MESSAGE_BYTES
 
 #: Tool names presented to a CLI. The intersection of what the coding agents
 #: accept: letters, digits, underscore and hyphen, bounded length. Anything
@@ -577,31 +593,97 @@ def _page_items(result: Any, key: str) -> tuple[list[Mapping[str, Any]], str | N
     return [item for item in items if isinstance(item, Mapping)], (str(cursor) if cursor else None)
 
 
+def _encoded_size(value: Any) -> int:
+    """The UTF-8 length of ``value`` as compact JSON: how a catalogue's size is measured."""
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode())
+
+
+@dataclass
+class _Budget:
+    """What is left for one discovery to read and keep, across every surface.
+
+    One budget is shared by all four surfaces, so the bounds hold for the
+    catalogue as a whole and not merely for each list method.
+    """
+
+    items: int = MAX_CATALOGUE_ITEMS
+    kept_bytes: int = MAX_CATALOGUE_BYTES
+    read_bytes: int = MAX_DISCOVERY_READ_BYTES
+
+    def read(self, result: Any, method: str) -> None:
+        """Charge one decoded page, and refuse to go on past the read bound.
+
+        A page is only measured once it is decoded, so this cannot spare the
+        page that crosses the bound; the message bound caps that one, and this
+        stops the next.
+        """
+        self.read_bytes -= _encoded_size(result)
+        if self.read_bytes < 0:
+            raise ProtocolError(
+                f"the server sent more than {MAX_DISCOVERY_READ_BYTES // (1024 * 1024)} MiB "
+                f"in answer to {method}; refusing a catalogue this large"
+            )
+
+    def keep(self, capability: Capability) -> None:
+        """Charge one kept entry, and refuse a catalogue past its bounds."""
+        self.items -= 1
+        if self.items < 0:
+            raise ProtocolError(
+                f"the server lists more than {MAX_CATALOGUE_ITEMS:,} tools, resources, "
+                "resource templates and prompts in all; refusing a catalogue this large"
+            )
+        self.kept_bytes -= _encoded_size(
+            [
+                capability.name,
+                capability.description,
+                capability.input_schema,
+                capability.annotations,
+            ]
+        )
+        if self.kept_bytes < 0:
+            raise ProtocolError(
+                f"the server's catalogue is larger than {MAX_CATALOGUE_BYTES // (1024 * 1024)} "
+                "MiB; refusing a catalogue this large"
+            )
+
+
 async def _collect(
     transport: ProtocolTransport,
     method: str,
     key: str,
-    *,
-    params: Mapping[str, Any] | None = None,
-) -> list[Mapping[str, Any]]:
-    """Walk a paginated list method to its end.
+    build: Callable[[Mapping[str, Any]], Capability | None],
+    budget: _Budget,
+) -> tuple[Capability, ...]:
+    """Walk a paginated list method to its end, keeping what has a name.
 
     The cursor loop is bounded twice: by the page count, and by a cursor that
     repeats. A server that answers the same cursor forever would otherwise make
-    discovery -- which runs on a user's request -- never return.
+    discovery -- which runs on a user's request -- never return. What it lists
+    is bounded by ``budget`` and by :data:`MAX_SURFACE_ITEMS`, and paging stops
+    at the first entry past a bound. An entry ``build`` cannot name is dropped
+    before it is counted: nothing could call it, and a page of them must not
+    crowd out the entries that can be.
     """
-    collected: list[Mapping[str, Any]] = []
+    kept: list[Capability] = []
     cursor: str | None = None
     seen_cursors: set[str] = set()
     for _ in range(MAX_PAGES):
-        page_params = dict(params or {})
-        if cursor:
-            page_params["cursor"] = cursor
-        result = await transport.request(method, page_params or None)
+        result = await transport.request(method, {"cursor": cursor} if cursor else None)
+        budget.read(result, method)
         items, cursor = _page_items(result, key)
-        collected.extend(items)
+        for item in items:
+            capability = build(item)
+            if capability is None:
+                continue
+            if len(kept) == MAX_SURFACE_ITEMS:
+                raise ProtocolError(
+                    f"the server lists more than {MAX_SURFACE_ITEMS:,} entries on {method}; "
+                    "refusing a catalogue this large"
+                )
+            budget.keep(capability)
+            kept.append(capability)
         if not cursor:
-            return collected
+            return tuple(kept)
         if cursor in seen_cursors:
             raise ProtocolError(
                 f"the server repeated the pagination cursor on {method}; refusing to loop"
@@ -610,24 +692,40 @@ async def _collect(
     raise ProtocolError(f"the server paginated {method} beyond {MAX_PAGES} pages")
 
 
-def _tool(item: Mapping[str, Any]) -> Capability:
+def _named(item: Mapping[str, Any], key: str) -> str | None:
+    """The identifier an entry is called by, or ``None`` when it has none.
+
+    The identifier is what a call sends back upstream, so an entry without a
+    non-empty string there cannot be reached and is not kept.
+    """
+    name = item.get(key)
+    return name if isinstance(name, str) and name else None
+
+
+def _tool(item: Mapping[str, Any]) -> Capability | None:
     """Build a tool capability from one catalogue entry."""
+    name = _named(item, "name")
+    if name is None:
+        return None
     schema = item.get("inputSchema")
     annotations = item.get("annotations")
     return Capability(
         kind=CapabilityKind.TOOL,
-        name=str(item.get("name") or ""),
+        name=name,
         description=str(item.get("description") or ""),
         input_schema=schema if isinstance(schema, Mapping) else None,
         annotations=annotations if isinstance(annotations, Mapping) else {},
     )
 
 
-def _resource(item: Mapping[str, Any]) -> Capability:
+def _resource(item: Mapping[str, Any]) -> Capability | None:
     """Build a resource capability. ``uri`` is the server's own identifier."""
+    name = _named(item, "uri")
+    if name is None:
+        return None
     return Capability(
         kind=CapabilityKind.RESOURCE,
-        name=str(item.get("uri") or ""),
+        name=name,
         description=str(item.get("name") or item.get("description") or ""),
         input_schema={
             "mimeType": item.get("mimeType"),
@@ -636,11 +734,14 @@ def _resource(item: Mapping[str, Any]) -> Capability:
     )
 
 
-def _resource_template(item: Mapping[str, Any]) -> Capability:
+def _resource_template(item: Mapping[str, Any]) -> Capability | None:
     """Build a resource-template capability."""
+    name = _named(item, "uriTemplate")
+    if name is None:
+        return None
     return Capability(
         kind=CapabilityKind.RESOURCE_TEMPLATE,
-        name=str(item.get("uriTemplate") or ""),
+        name=name,
         description=str(item.get("name") or item.get("description") or ""),
         input_schema={
             "mimeType": item.get("mimeType"),
@@ -648,12 +749,15 @@ def _resource_template(item: Mapping[str, Any]) -> Capability:
     )
 
 
-def _prompt(item: Mapping[str, Any]) -> Capability:
+def _prompt(item: Mapping[str, Any]) -> Capability | None:
     """Build a prompt capability, keeping its declared arguments."""
+    name = _named(item, "name")
+    if name is None:
+        return None
     arguments = item.get("arguments")
     return Capability(
         kind=CapabilityKind.PROMPT,
-        name=str(item.get("name") or ""),
+        name=name,
         description=str(item.get("description") or ""),
         input_schema={"arguments": arguments} if isinstance(arguments, list) else None,
     )
@@ -673,22 +777,30 @@ async def discover(
     ``resources/list`` on a server that declared no resources is a protocol
     error from its point of view and produces a failed discovery for a server
     that is working correctly.
+
+    The surfaces share one budget (:class:`_Budget`), so a catalogue is kept
+    whole and within its bounds or refused: a short catalogue presented as the
+    whole truth would leave an agent without tools nobody told it about. The
+    deadline on the whole discovery is the caller's, since it also covers
+    connecting (:meth:`cloud_agent.mcp.host.McpHost.discover`).
     """
     capabilities = handshake.capabilities
+    budget = _Budget()
     tools: tuple[Capability, ...] = ()
     if isinstance(capabilities.get("tools"), Mapping):
-        tools = tuple(_tool(item) for item in await _collect(transport, TOOLS_LIST, "tools"))
+        tools = await _collect(transport, TOOLS_LIST, "tools", _tool, budget)
 
     resources: tuple[Capability, ...] = ()
     templates: tuple[Capability, ...] = ()
     if isinstance(capabilities.get("resources"), Mapping):
-        resources = tuple(
-            _resource(item) for item in await _collect(transport, RESOURCES_LIST, "resources")
-        )
+        resources = await _collect(transport, RESOURCES_LIST, "resources", _resource, budget)
         try:
-            templates = tuple(
-                _resource_template(item)
-                for item in await _collect(transport, RESOURCES_TEMPLATES_LIST, "resourceTemplates")
+            templates = await _collect(
+                transport,
+                RESOURCES_TEMPLATES_LIST,
+                "resourceTemplates",
+                _resource_template,
+                budget,
             )
         except JsonRpcError:
             # Templates are optional even when resources are supported: the
@@ -698,9 +810,7 @@ async def discover(
 
     prompts: tuple[Capability, ...] = ()
     if isinstance(capabilities.get("prompts"), Mapping):
-        prompts = tuple(
-            _prompt(item) for item in await _collect(transport, PROMPTS_LIST, "prompts")
-        )
+        prompts = await _collect(transport, PROMPTS_LIST, "prompts", _prompt, budget)
 
     return CapabilitySnapshot(
         connection_id=connection_id,
@@ -788,8 +898,12 @@ def presenting(identity: Mapping[str, Any], presented: str) -> dict[str, Any]:
 __all__ = [
     "INITIALIZE",
     "INITIALIZED",
+    "MAX_CATALOGUE_BYTES",
+    "MAX_CATALOGUE_ITEMS",
+    "MAX_DISCOVERY_READ_BYTES",
     "MAX_PAGES",
     "MAX_PRESENTED_NAME",
+    "MAX_SURFACE_ITEMS",
     "META_CLIENT_CAPABILITIES",
     "META_CLIENT_INFO",
     "META_PROTOCOL_VERSION",

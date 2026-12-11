@@ -157,11 +157,8 @@ class TurnCpuResources(BaseModel):
     method: Literal["live_and_exit_task_counters"]
     usec: int | None = Field(None, ge=0)
     #: Sandbox CPU quota captured at window open, shared by all its members.
-    #: Older snapshots omit it; current host configuration cannot fill it in.
-    # Omitting unknown capacity preserves identical retries of pre-upgrade snapshots.
-    capacity_cores: float | None = Field(
-        None, gt=0, allow_inf_nan=False, strict=True, exclude_if=lambda value: value is None
-    )
+    #: Null when the sandbox has no CPU quota or its quota could not be read.
+    capacity_cores: float | None = Field(..., gt=0, allow_inf_nan=False, strict=True)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -346,8 +343,8 @@ class AttemptResources(BaseModel):
     coverage: float = 0.0
     sampler_version: str | None = None
     #: How long the turn spent inside tool calls — the union of their
-    #: windows, never the sum, so it cannot exceed the turn. Null for a turn
-    #: recorded before this was measured, which is not the same as zero.
+    #: windows, never the sum, so it cannot exceed the turn. Null where it was
+    #: not measured, which is not the same as zero.
     tool_time_ms: int | None = None
     #: One row per tool call this attempt issued, in the order issued.
     tool_calls: list[ToolCallResources] = Field(default_factory=list)
@@ -361,8 +358,8 @@ class AttemptResources(BaseModel):
     process_events_lost: int = 0
     processes_truncated: bool = False
     processes: list[ProcessObservation] = Field(default_factory=list)
-    #: The whole-turn member execution window, or ``None`` for a turn recorded
-    #: before it was collected. ``None`` is "not measured here", never zero.
+    #: The whole-turn member execution window, or ``None`` where none was
+    #: reported. ``None`` is "not measured here", never zero.
     turn_summary: TurnResourceSummary | None = None
 
 
@@ -400,7 +397,7 @@ class AgentAttemptSummary(BaseModel):
 
     attempt_id: int
     attempt_no: int
-    continuity_mode: str | None = None
+    continuity_mode: Literal["hot", "warm_native"] | None = None
     context_status: Literal["new", "live", "restored", "lost"] | None = None
     duration_ms: int | None = None
 

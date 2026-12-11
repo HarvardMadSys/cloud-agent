@@ -15,7 +15,7 @@ the same two rows in opposite orders deadlock, and Postgres aborts one of them:
 5. its jobs, several in id order;
 6. the conversation's sandbox membership, several in thread id order;
 7. the sandbox group;
-8. the runner host row.
+8. the runner host row, then the enrollment tokens issued for it.
 
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript

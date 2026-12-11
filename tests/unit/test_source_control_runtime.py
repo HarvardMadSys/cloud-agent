@@ -220,6 +220,36 @@ def test_an_inline_key_wins_over_the_file_and_is_never_swapped_for_it(
     assert bad_inline.load_status == "unavailable", "an invalid inline key is not replaced"
 
 
+@pytest.mark.parametrize(
+    "api_url",
+    [
+        "http://github.example.org/api/v3",
+        "https://x-access-token:sensitive@github.example.org/api/v3",
+        "",
+    ],
+)
+def test_an_api_url_the_app_may_not_send_credentials_to_keeps_it_unloaded(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, private_pem: str, api_url: str
+) -> None:
+    """Every App request carries a credential, so an unusable API URL loads nothing.
+
+    It is a failure to load, not an absent App: the page says GitHub is
+    unavailable, and the log names the reason, never the URL.
+    """
+    key = tmp_path / "github-app.pem"
+    key.write_text(private_pem)
+    clock = _Clock()
+
+    provider = GitHubAppProvider(_app_env(key, AGENT_GITHUB_API=api_url), clock=clock)
+
+    assert provider.load_status == "unavailable"
+    with pytest.raises(SourceControlUnavailable):
+        provider.get()
+    [failure] = _events(caplog, _FAILED)
+    assert failure.reason == "api_url_unusable"
+    assert "sensitive" not in caplog.text and "github.example.org" not in caplog.text
+
+
 def test_attempts_are_spaced_and_never_run_twice_at_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private_pem: str
 ) -> None:
@@ -635,10 +665,6 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     use_session_secret(monkeypatch)
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "lifespan-wiring-encryption-key")
     monkeypatch.setattr(asyncpg, "create_pool", AsyncMock(return_value=AsyncMock()))
-    monkeypatch.setattr(
-        "cloud_agent.deployment.identity_namespace.ensure_local_namespace",
-        AsyncMock(return_value=None),
-    )
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock(return_value=None))
 
     started: dict[str, dict[str, Any]] = {}

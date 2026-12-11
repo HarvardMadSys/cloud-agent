@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -49,6 +49,7 @@ from cloud_agent.application.model_connections import (
 )
 from cloud_agent.application.pending_messages import prepare_message
 from cloud_agent.domain.model_connections import ModelConnectionConflict
+from cloud_agent.domain.model_sign_in import ModelAccountClaim
 from cloud_agent_shared.model_connections import PROTOCOLS
 
 PATH = "/v1/agent/model-connections"
@@ -72,6 +73,10 @@ class FakeModelConnections:
         self.bound: list[dict[str, Any]] = []
         self.release_calls: list[tuple[str, str]] = []
         self.stale: list[dict[str, Any]] = []
+        #: Per owner: the handle a provider that makes accounts knows them by,
+        #: and when the claim a setup holds ends.
+        self.handles: dict[str, str] = {}
+        self.claimed: dict[str, datetime] = {}
 
     async def create_model_connection(self, *, user_id, values):
         if any(
@@ -169,6 +174,17 @@ class FakeModelConnections:
             return False
         self.checks.extend([user_id] * count)
         return True
+
+    async def claim_model_account(self, *, user_id, handle, seconds):
+        if user_id in self.claimed:
+            return None
+        until = datetime.now(UTC) + timedelta(seconds=seconds)
+        self.claimed[user_id] = until
+        return ModelAccountClaim(handle=self.handles.setdefault(user_id, handle), until=until)
+
+    async def release_model_account(self, *, user_id, until):
+        if self.claimed.get(user_id) == until:
+            del self.claimed[user_id]
 
     async def bind_residency(
         self, *, user_id, connection_id, revision, thread_id, generation, scan_key_ciphertext
@@ -525,7 +541,12 @@ async def test_another_owner_can_neither_see_nor_change_a_connection(provider):
 
 @pytest.mark.parametrize(
     "change",
-    [{"api_key": "sk-rotated-key-0000"}, {"base_url": "https://b.example"}],
+    [
+        {"api_key": "sk-rotated-key-0000"},
+        # A new Base URL comes with the key: the saved one sent again, or another.
+        {"base_url": "https://b.example", "api_key": _KEY},
+        {"base_url": "https://b.example", "api_key": "sk-rotated-key-0000"},
+    ],
 )
 async def test_a_new_endpoint_is_verified_for_every_model_before_it_replaces_the_old(
     provider, change
@@ -555,7 +576,7 @@ async def test_a_new_endpoint_is_verified_for_every_model_before_it_replaces_the
     "change",
     [
         {"api_key": "sk-rotated-key-0000"},
-        {"base_url": "https://b.example"},
+        {"base_url": "https://b.example", "api_key": _KEY},
         {"models": ["gpt-4.1", "openai/gpt-4.1", "gpt-5"]},
     ],
 )
@@ -890,6 +911,47 @@ async def test_a_changed_url_never_receives_the_saved_key(listing):
     assert listing.calls == [], "the saved key must not be sent to an edited Base URL"
     assert store.model_connections.checks == [], "a refusal spends no check"
     assert _KEY not in response.text
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"base_url": "https://elsewhere.example/v1"},
+        {"base_url": "https://elsewhere.example/v1", "api_key": None},
+        {
+            "base_url": "https://elsewhere.example/v1",
+            "name": "Renamed",
+            "models": ["gpt-4.1", "openai/gpt-4.1", "gpt-5"],
+        },
+    ],
+)
+async def test_a_changed_base_url_without_a_key_is_refused_and_sends_nothing(
+    provider, listings, edit
+):
+    """Saving goes by the listing's rule: the saved key never leaves for an edited Base URL."""
+    store = _Store()
+    view = await _create(store)
+    before = copy.deepcopy(store.model_connections.rows[view["id"]])
+    provider.calls.clear()
+    listings.calls.clear()
+    store.model_connections.checks.clear()
+    response = await _patch(store, view["id"], edit)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["error"]["type"] == "model_connection_key_required"
+    assert provider.calls == [] and listings.calls == [], "the saved key must go nowhere"
+    assert store.model_connections.checks == [], "a refusal spends no check"
+    # Nothing of the edit is saved, and no running process is closed.
+    assert store.model_connections.rows[view["id"]] == before
+    assert store.model_connections.release_calls == []
+    assert _KEY not in response.text
+
+    # With the key in the request, even the saved one, the new endpoint is verified.
+    accepted = await _patch(store, view["id"], {**edit, "api_key": _KEY})
+    assert accepted.status_code == 200, accepted.text
+    assert provider.calls and {(c["base_url"], c["api_key"]) for c in provider.calls} == {
+        ("https://elsewhere.example/v1", _KEY)
+    }
 
 
 async def test_an_entered_key_is_used_as_is_and_never_replaced_by_the_saved_one(listing):
@@ -1388,15 +1450,12 @@ class _ConnectionClaimStore(_ClaimStore):
         )
 
 
-async def _claim(store, capabilities=("model-connections-v1",)):
+async def _claim(store):
     app = _claim_app(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         return await client.post(
             "/v1/agent/worker/claim",
-            json={
-                "worker_id": "w1",
-                "attestation": {"runner_capabilities": list(capabilities)},
-            },
+            json={"worker_id": "w1", "attestation": {"runner_capabilities": []}},
         )
 
 
@@ -1437,9 +1496,9 @@ async def test_a_claude_claim_carries_the_messages_protocol():
 @pytest.mark.parametrize(
     ("runtime", "client"), [("codex", "responses"), ("claude-code", "anthropic_messages")]
 )
-async def test_a_translated_claim_names_both_protocols_and_needs_the_compat_host(runtime, client):
+async def test_a_translated_claim_names_both_protocols(runtime, client):
     store = _ConnectionClaimStore(_connection_row(), runtime=runtime)
-    response = await _claim(store, ("model-connections-v1", "model-protocol-translation-v1"))
+    response = await _claim(store)
 
     assert response.status_code == 200, response.text
     access = response.json()["model_connection"]
@@ -1463,15 +1522,10 @@ async def test_a_translated_claim_names_both_protocols_and_needs_the_compat_host
     )
     assert _KEY not in access["local_token"]
 
-    older = _ConnectionClaimStore(_connection_row(), runtime=runtime)
-    refused = await _claim(older, ("model-connections-v1",))
-    assert refused.status_code == 503
-    assert older.released and older.failed == []
 
-
-async def test_a_direct_claim_never_asks_for_the_compat_host():
+async def test_a_direct_claim_has_no_translator():
     store = _ConnectionClaimStore(_connection_row(), runtime="pi")
-    response = await _claim(store, ("model-connections-v1",))
+    response = await _claim(store)
     assert response.status_code == 200, response.text
     assert "client_protocol" not in response.json()["model_connection"]
     assert "local_token" not in response.json()["model_connection"]
@@ -1757,7 +1811,7 @@ async def test_the_composer_offers_exactly_what_the_gates_accept():
 @pytest.mark.parametrize(("model", "client"), [("chat-only", "responses"), ("responses-only", "")])
 async def test_a_claim_resolves_codex_natively_or_through_the_helper_per_model(model, client):
     store = _ConnectionClaimStore(_auto_row(**_MIXED), runtime="codex", model=model)
-    response = await _claim(store, ("model-connections-v1", "model-protocol-translation-v1"))
+    response = await _claim(store)
 
     assert response.status_code == 200, response.text
     access = response.json()["model_connection"]

@@ -81,6 +81,10 @@ REASON_NOT_DECLARED = "not_declared"
 REASON_AGENT_CANNOT_EXPRESS = "agent_cannot_express"
 REASON_CONFLICTING = "conflicting_declarations"
 
+#: Not a listing: on an owner's own subscription, the agent's vendor documents
+#: the levels a model takes on its sign-in (``domain.subscriptions``).
+SOURCE_SUBSCRIPTION_VENDOR = "subscription_vendor"
+
 #: The levels the Anthropic Models API describes, in its own words.
 ANTHROPIC_LEVELS = ("low", "medium", "high", "xhigh", "max")
 #: What ``supported_efforts: null`` stands for: every value the OpenAI-shaped

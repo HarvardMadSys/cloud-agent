@@ -55,7 +55,8 @@
         "src/components/features/agents/skills/SkillsSection.tsx",
         "src/components/features/agents/trajectory/trajectory.ts",
         "src/app/(agents)/admin/conversations/page.tsx",
-        "src/components/features/agents/conversation/conversationTurnNavigation.ts"
+        "src/components/features/agents/conversation/conversationTurnNavigation.ts",
+        "src/lib/pluginConfiguration.ts"
       ],
       "rules": {
         "complexity": ["error", 17]
@@ -68,7 +69,6 @@
         "src/app/(agents)/admin/hosts/CapacityChart.tsx",
         "src/app/(agents)/admin/hosts/ComputeServerList.tsx",
         "src/components/features/teams/TeamDetails.tsx",
-        "src/lib/pluginConfiguration.ts",
         "src/components/features/agents/sidebar/AddWorkspace.tsx"
       ],
       "rules": {
@@ -172,10 +172,7 @@
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/capacity.ts",
-        "src/components/features/agents/conversation/ChatMessages.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/capacity.ts"],
       "rules": {
         "complexity": ["error", 28]
       }
@@ -184,7 +181,8 @@
       "files": [
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/conversation/TurnFooter.tsx",
-        "src/lib/codeHighlight.ts"
+        "src/lib/codeHighlight.ts",
+        "src/components/features/agents/sidebar/AccountMenu.tsx"
       ],
       "rules": {
         "complexity": ["error", 30]
@@ -194,12 +192,6 @@
       "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
       "rules": {
         "complexity": ["error", 31]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/sidebar/AccountMenu.tsx"],
-      "rules": {
-        "complexity": ["error", 32]
       }
     },
     {
@@ -275,23 +267,27 @@
     {
       "files": [
         "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx"
+        "src/app/(agents)/admin/settings/SandboxArchiveSettings.tsx",
+        "src/components/features/agents/workspace/WorkspaceFiles.tsx"
       ],
       "rules": {
         "complexity": ["error", 44]
       }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": {
-        "complexity": ["error", 48]
+        "complexity": ["error", 46]
       }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/components/features/agents/environment/EnvironmentDialog.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "rules": {
+        "complexity": ["error", 47]
+      }
+    },
+    {
+      "files": ["src/components/features/agents/environment/EnvironmentDialog.tsx"],
       "rules": {
         "complexity": ["error", 49]
       }
@@ -300,12 +296,6 @@
       "files": ["src/app/(agents)/admin/sandboxes/sandboxActions.ts"],
       "rules": {
         "complexity": ["error", 52]
-      }
-    },
-    {
-      "files": ["src/components/features/agents/workspace/WorkspaceFiles.tsx"],
-      "rules": {
-        "complexity": ["error", 56]
       }
     },
     {
@@ -369,7 +359,7 @@
     {
       "files": ["src/components/features/agents/trajectory/trajectorySteps.ts"],
       "rules": {
-        "complexity": ["error", 115]
+        "complexity": ["error", 114]
       }
     },
     {
@@ -439,23 +429,12 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/ChatMessages.tsx"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 1052
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/components/features/agents/JobDetail.tsx"],
       "rules": {
         "max-lines": [
           "error",
           {
-            "max": 869
+            "max": 853
           }
         ]
       }
@@ -488,7 +467,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1111
+            "max": 935
           }
         ]
       }
@@ -499,7 +478,7 @@
         "max-lines": [
           "error",
           {
-            "max": 954
+            "max": 829
           }
         ]
       }
@@ -510,7 +489,7 @@
         "max-lines": [
           "error",
           {
-            "max": 965
+            "max": 963
           }
         ]
       }
@@ -527,23 +506,12 @@
       }
     },
     {
-      "files": ["src/components/features/agents/conversation/useConversationScroll.ts"],
-      "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 819
-          }
-        ]
-      }
-    },
-    {
       "files": ["src/lib/i18n/dictionaries/en.ts"],
       "rules": {
         "max-lines": [
           "error",
           {
-            "max": 1168
+            "max": 1162
           }
         ]
       }
@@ -554,7 +522,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1085
+            "max": 1079
           }
         ]
       }

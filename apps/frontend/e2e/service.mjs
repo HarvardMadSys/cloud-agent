@@ -88,6 +88,8 @@ export function createFixture() {
       delayCreate: false,
       dropCreate: false,
       delayFork: false,
+      // Each job's stored events, as `/thread/events` serves them; a spec sets them.
+      threadEvents: {},
       unknown: [],
     };
   }
@@ -190,7 +192,11 @@ export function createFixture() {
         disabled_model_connections: 0,
         model_connections: [connection],
         provided_sources: [],
+        subscription_sources: [],
+        sign_in_only_runtimes: [],
+        kept_sign_in_runtimes: [],
         model_sign_in: null,
+        kept_models: false,
         github_connected: true,
         github_install_url: null,
         github_load_status: 'ready',
@@ -213,6 +219,7 @@ export function createFixture() {
       json(res, { avatar: null, focus_areas: [], suggestions: [] });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
     else if (api === '/v1/agent/ssh-servers') json(res, { servers: [] });
+    else if (api === '/v1/agent/subscription-logins') json(res, { kept: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
     else if (api === '/v1/agent/mcp/invocations')
       json(res, { invocations: [], has_more: false, next_before_id: null });
@@ -371,8 +378,13 @@ export function createFixture() {
           },
         ],
       });
-    } else if (/\/thread\/events$/.test(api)) json(res, { events: [], next_cursor: 0 });
-    else if (/\/thread\/environment$/.test(api))
+    } else if (/\/thread\/events$/.test(api)) {
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const events = (state.threadEvents[api.split('/')[4]] ?? []).filter(
+        (event) => event.id > after,
+      );
+      json(res, { events, next_cursor: events.at(-1)?.id ?? after });
+    } else if (/\/thread\/environment$/.test(api))
       json(res, {
         environment_id: null,
         environment_name: null,
@@ -383,6 +395,8 @@ export function createFixture() {
       });
     else if (/\/thread\/stats$/.test(api)) json(res, { detail: 'No stats' }, 404);
     else if (/\/thread\/model-ttft$/.test(api)) json(res, { detail: 'No thread' }, 404);
+    // Asked for once a turn's stored events name an attempt.
+    else if (/\/attempts\/\d+\/telemetry$/.test(api)) json(res, { detail: 'No telemetry' }, 404);
     else if (/\/terminals$/.test(api)) {
       if (req.method === 'POST')
         state.terminals.push({

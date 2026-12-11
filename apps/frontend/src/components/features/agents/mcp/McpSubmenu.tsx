@@ -126,7 +126,7 @@ export function McpSubmenu({
                   <SkillSwitch
                     label={choice.connection.label}
                     checked={choice.selected}
-                    disabled={choice.busy}
+                    busy={choice.busy}
                     onChange={(on) => onToggle(choice, on)}
                   />
                 )}

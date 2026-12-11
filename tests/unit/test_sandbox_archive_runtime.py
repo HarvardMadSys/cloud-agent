@@ -388,7 +388,7 @@ def test_default_factory_shares_one_capture_gate_across_policy_revisions(
     services: list[_Service] = []
 
     class Uploader:
-        def __init__(self, config) -> None:
+        def __init__(self, config, **_kwargs: Any) -> None:
             self.config = config
 
     class Service(_Service):
@@ -628,25 +628,6 @@ def test_native_flush_skip_finishes_without_upload_and_the_next_stop_archives() 
     controller.queue_final(spec, inspection, ())
     assert services[0].final_calls == 1
     assert b'"state":"uploaded"' in manager.marker
-    controller.close()
-
-
-def test_a_blocked_marker_is_read_as_a_skip() -> None:
-    manager = _MarkerManager()
-    controller, services = _controller(manager)
-    controller.start()
-    controller.apply(_policy(1))
-    spec = SimpleNamespace(sandbox_id="asbx", generation=3)
-    inspection = SimpleNamespace(container_id="container", running=False)
-    controller.invalidate_final(spec, inspection)
-    assert manager.marker is not None
-    # An earlier broker wrote the same record with state "blocked".
-    manager.marker = manager.marker.replace(b'"state":"skipped"', b'"state":"blocked"')
-
-    controller.queue_final(spec, inspection, ())
-    assert services[0].final_calls == 0
-    controller.prepare_start(spec, inspection)
-    assert b'"state":"pending"' in manager.marker
     controller.close()
 
 

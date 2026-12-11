@@ -10,8 +10,9 @@ import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
+import { chooseOption } from '@/components/ui/__tests__/select';
 import { ActionEditor, actionsFor } from './AccountActions';
-import { AccountNotes } from './AccountDetails';
+import { AccountNotes, SignInHistory } from './AccountDetails';
 import AccountPolicyPage from './policy/page';
 import { MailComposer } from './mail/MailComposer';
 
@@ -158,7 +159,7 @@ describe('account decisions', () => {
       target: { value: base.id },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Erase account' }));
-    const result = await screen.findByText(/Erased 1 rows/);
+    const result = await screen.findByText(/Erased 1 row of Agent data\./);
     expect(result).toHaveTextContent('1 team(s) it owned alone were deleted.');
     expect(result).toHaveTextContent('2 team environment(s) it made stay with their teams.');
   });
@@ -224,6 +225,52 @@ describe('account decisions', () => {
   });
 });
 
+describe('sign-in history', () => {
+  const attempt = (method: string, failure_reason: string | null, ip: string) => ({
+    method,
+    outcome: failure_reason ? ('failure' as const) : ('success' as const),
+    failure_reason,
+    ip,
+    user_agent: null,
+    created_at: '2026-10-29T00:00:00Z',
+  });
+  const events = [
+    attempt('password', 'invalid_password', '192.0.2.1'),
+    attempt('phone', null, '192.0.2.2'),
+    attempt('passkey', 'device_lost', '192.0.2.3'),
+  ];
+
+  it('names each attempt in words, and a code it does not know as recorded', async () => {
+    vi.mocked(admin.listLoginEvents).mockResolvedValue({ events });
+    render(<SignInHistory accountId={base.id} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show sign-in history' }));
+    expect(
+      await screen.findByText(/ · Password · Refused \(wrong password\) · 192\.0\.2\.1$/),
+    ).toBeVisible();
+    expect(screen.getByText(/ · Phone code · Signed in · 192\.0\.2\.2$/)).toBeVisible();
+    expect(screen.getByText(/ · passkey · Refused \(device_lost\) · 192\.0\.2\.3$/)).toBeVisible();
+  });
+
+  it('follows the administrator’s language', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    try {
+      vi.mocked(admin.listLoginEvents).mockResolvedValue({ events: events.slice(0, 2) });
+      render(
+        <LocaleProvider>
+          <SignInHistory accountId={base.id} />
+        </LocaleProvider>,
+      );
+      fireEvent.click(await screen.findByRole('button', { name: '显示登录记录' }));
+      expect(
+        await screen.findByText(/ · 密码 · 登录被拒（密码错误） · 192\.0\.2\.1$/),
+      ).toBeVisible();
+      expect(screen.getByText(/ · 手机验证码 · 登录成功 · 192\.0\.2\.2$/)).toBeVisible();
+    } finally {
+      window.localStorage.clear();
+    }
+  });
+});
+
 describe('sign-up policy', () => {
   it('lists the allowlist, explains the policy and adds a wildcard', async () => {
     vi.mocked(admin.listSignupDomains).mockResolvedValue({
@@ -257,6 +304,21 @@ describe('sign-up policy', () => {
     expect(await screen.findByText('Deleted 12 sign-in records.')).toBeInTheDocument();
     expect(admin.purgeLoginEvents).toHaveBeenCalledWith({ olderThanDays: 30 });
   });
+  it('asks for the number of days before it offers to purge', () => {
+    vi.mocked(admin.listSignupDomains).mockResolvedValue({
+      domains: [],
+      approval_policy: 'manual',
+    });
+    render(<AccountPolicyPage />);
+    const days = screen.getByLabelText('Older than (days)');
+    fireEvent.change(days, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Purge' }));
+    // The browser says the field is empty; no "older than  days?" to confirm.
+    expect(days).toBeInvalid();
+    expect(screen.queryByText(/This cannot be undone/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete them' })).not.toBeInTheDocument();
+    expect(admin.purgeLoginEvents).not.toHaveBeenCalled();
+  });
 });
 
 describe('mail to accounts', () => {
@@ -272,7 +334,7 @@ describe('mail to accounts', () => {
     render(<MailComposer onSent={sent} />);
     fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Upgrade' } });
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), { target: { value: '**Hi**' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
@@ -513,7 +575,7 @@ describe('mail to accounts', () => {
     expect(await screen.findByText(/4 recipients/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
     // Widen the audience and rewrite the body after the preview.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'pending' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Waiting for review' }));
     fireEvent.change(screen.getByLabelText('Body (Markdown)'), {
       target: { value: 'unreviewed text' },
     });
@@ -550,12 +612,52 @@ describe('mail to accounts', () => {
   });
   it('offers no deleted accounts as an audience', () => {
     render(<MailComposer onSent={vi.fn()} />);
-    expect(screen.getByRole('checkbox', { name: 'active' })).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox', { name: 'deleted' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Deleted' })).not.toBeInTheDocument();
+  });
+  it('labels a template’s fields in words', () => {
+    render(<MailComposer onSent={vi.fn()} />);
+    chooseOption(screen.getByLabelText('Message'), 'Scheduled maintenance');
+    expect(screen.getByLabelText('Date')).toHaveAttribute('placeholder', 'Date');
+    expect(screen.getByLabelText('Duration')).toHaveAttribute('placeholder', 'Duration');
+    chooseOption(screen.getByLabelText('Message'), 'Announcement');
+    expect(screen.getByLabelText('Feature name')).toHaveAttribute('placeholder', 'Feature name');
+    expect(screen.getByLabelText('Description')).toHaveAttribute('placeholder', 'Description');
   });
   describe('through a change of language', () => {
     // The language menu stores the choice, which the next test would open in.
     afterEach(() => localStorage.clear());
+    it('names the audience by the states the account list shows, in the new language too', async () => {
+      render(
+        <LocaleProvider>
+          <LanguageMenu />
+          <MailComposer onSent={vi.fn()} />
+        </LocaleProvider>,
+      );
+      const boxes = () =>
+        screen.getAllByRole('checkbox').map((box) => box.closest('label')?.textContent);
+      expect(boxes()).toEqual([
+        'Active',
+        'Suspended',
+        'Approved',
+        'Waiting for review',
+        'Not applied',
+        'Declined',
+        'Access withdrawn',
+      ]);
+      fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
+      await waitFor(() =>
+        expect(boxes()).toEqual([
+          '正常',
+          '已停用',
+          '已批准',
+          '等待审核',
+          '未申请',
+          '已拒绝',
+          '已撤销权限',
+        ]),
+      );
+    });
     it.each([
       [
         '9999-12-31T23:00',

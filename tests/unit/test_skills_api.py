@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import skills
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.skills.imports import SkillImportNotFound
 from cloud_agent.skills.models import SkillConflict
 
@@ -57,11 +56,7 @@ def api():
         yield client, repository, storage
 
 
-def test_skill_management_is_absent_from_sandbox_listener():
-    assert "/v1/agent/skills" in create_app().openapi()["paths"]
-    assert not any(
-        path.startswith("/v1/agent/skills") for path in create_mcp_app().openapi()["paths"]
-    )
+def test_every_skill_route_requires_the_agent_owner():
     for route in skills.router.routes:
         assert any(
             dependency.call is require_agent_owner for dependency in route.dependant.dependencies

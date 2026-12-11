@@ -45,8 +45,8 @@ class HostPoolBase:
         host["runtime_versions"] = load_json(host.get("runtime_versions"))
         host["runtime_versions_available"] = load_json(host.get("runtime_versions_available"))
         # Read with ``.get`` like the capacity columns: a row from a projection
-        # that predates them must still decode. The report keeps None (never
-        # reported) apart from {} (reported, nothing to say).
+        # that does not select them must still decode. The report keeps None
+        # (never reported) apart from {} (reported, nothing to say).
         host["settings_desired"] = load_json(host.get("settings_desired")) or {}
         host["settings_applied"] = load_json(host.get("settings_applied"))
         host["settings_local"] = load_json(host.get("settings_local"))

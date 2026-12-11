@@ -223,6 +223,56 @@ describe('RunDetails', () => {
     expect(screen.queryByText(/follow-up/)).not.toBeInTheDocument();
   });
 
+  it('links the turn’s draft pull request on GitHub', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    const url = 'https://github.com/acme/widgets/pull/7';
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, published_pr_url: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('link', { name: 'Open draft pull request' })).toHaveAttribute(
+      'href',
+      url,
+    );
+  });
+
+  // The thread's row is read as the API sent it, and the loaded turn is
+  // checked the same way: only a web address becomes a link.
+  it.each(['javascript:alert(1)', 'vscode://x'])('links no pull request at %j', (url) => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    const { unmount } = renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={{ ...HISTORY_JOB, published_pr_url: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
+    unmount();
+
+    renderPanel(
+      <RunDetails
+        jobId="ajob_1"
+        turnNo={7}
+        tab="overview"
+        fallback={{ ...CURRENT_JOB, prUrl: url }}
+        events={[]}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('link', { name: 'Open draft pull request' })).not.toBeInTheDocument();
+  });
+
   it('shows the selected turn’s owner-facing failure reason and retry guidance', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(
@@ -274,6 +324,11 @@ describe('RunDetails', () => {
     {
       detail: 'Site misconfigured: no MCP relay is configured. Ask an administrator.',
       guidance: /An admin needs to finish setting up the site/,
+    },
+    {
+      detail:
+        'Codex is not signed in to ChatGPT in this chat. Open this chat’s Terminal tab, choose Sign in to ChatGPT, finish signing in there, and send your message again. (subscription_sign_in_required)',
+      guidance: /Sign in from the failed message or from the chat’s Terminal tab/,
     },
   ])('gives an actionable prerequisite instead of a retry for $detail', ({ detail, guidance }) => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);

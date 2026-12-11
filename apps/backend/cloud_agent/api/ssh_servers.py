@@ -24,7 +24,6 @@ from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.application.ssh_servers import (
     CheckFailed,
     check_login,
-    extra_protected,
     generate_key_pair,
     install_command,
     key_comment,
@@ -42,6 +41,7 @@ from cloud_agent.domain.ssh_servers import (
     SshServerUnavailable,
     require_host_name,
 )
+from cloud_agent_shared.egress import SandboxNetworkError, protected_cidrs
 from cloud_agent_shared.ssh_access import (
     SshAccessError,
     host_key_fingerprint,
@@ -112,7 +112,11 @@ def _address(value: str) -> str:
         literal = None
     if literal is not None:
         try:
-            return require_public_ipv4(str(literal), extra_protected())
+            return require_public_ipv4(str(literal), protected_cidrs())
+        except SandboxNetworkError:
+            raise ValueError(
+                "Addresses cannot be checked until this deployment's protected ranges are corrected"
+            ) from None
         except SshAccessError as exc:
             raise ValueError(str(exc)) from None
     return require_host_name(address)

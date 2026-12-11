@@ -226,6 +226,21 @@ class SshTransport(Protocol):
 class HostBootstrap(Protocol):
     """Shared host deployment and verification independent of the cloud vendor."""
 
+    async def preflight(
+        self,
+        node: NodeObservation,
+        profile: DeploymentProfile,
+        *,
+        deployment: dict[str, Any] | None = None,
+    ) -> PreflightResult:
+        """Check the node against the profile's requirements without changing it.
+
+        Deployment runs it first. A server is checked with it before it is
+        added, with no ``deployment``: only an existing allocation may attest
+        ownership of retained storage.
+        """
+        ...
+
     async def deploy(
         self,
         node: NodeObservation,
@@ -235,12 +250,16 @@ class HostBootstrap(Protocol):
         *,
         prerequisites: bool | None = None,
         reenroll: bool = False,
+        bundle: bytes | None = None,
     ) -> BootstrapResult:
         """Install the trusted host recipe while retaining its existing safety gates.
 
         ``prerequisites=False`` skips package and Kata installation on a node
         staged earlier. ``reenroll`` discards the node's persisted Host
-        credential so the supplied token enrolls it again.
+        credential so the supplied token enrolls it again. ``bundle`` is
+        installed in place of the profile's stored bundle: a host upgrade
+        rolls out the control plane's own release before the stored profile
+        records it. It must match the profile's digest all the same.
         """
         ...
 

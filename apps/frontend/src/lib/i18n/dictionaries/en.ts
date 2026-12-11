@@ -1,11 +1,16 @@
+import { countsEn } from './counts';
 import { integrationsEn } from './integrations';
+import { notificationsEn } from './notifications';
+import { skillsEn } from './skills';
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
+import { environmentActionsEn } from './environmentActions';
 import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
 import { taskPageEn } from './taskPage';
+import { homeSuggestionsEn } from './homeSuggestions';
 
 /**
  * The source dictionary.
@@ -21,6 +26,7 @@ import { taskPageEn } from './taskPage';
 export const en = {
   ...accountsEn,
   ...landingEn,
+  ...countsEn,
   'environment.title': 'Environment',
   'environment.configure': 'Configure Environment',
   'environment.sectionTitle': 'Environments',
@@ -37,7 +43,6 @@ export const en = {
   'environment.globalScope': 'Used in every repository and temporary workspace',
   'environment.globalDescription':
     'Used in every repository and temporary workspace. A variable with the same name in an environment takes precedence.',
-  'environment.variableCount': '{count} variables',
   'environment.versionLabel': 'Version {revision}',
   'environment.currentVersion': 'Current',
   'environment.default': 'Default',
@@ -133,7 +138,6 @@ export const en = {
   'environment.previewImport': 'Preview',
   'environment.importAdd': 'New',
   'environment.importReplace': 'Replaces saved value',
-  'environment.confirmImport': 'Import {count} variables',
   'environment.installScript': 'Install script',
   'environment.installHelp':
     'Runs once in each new workspace to install dependencies, for example npm ci. Skipped when the workspace starts from a saved installation. Up to 15 minutes.',
@@ -153,16 +157,7 @@ export const en = {
   'environment.platformInfo': 'About the platform environment',
   'environment.platformDescription':
     'Linux sandbox; image tools and resource limits are platform-managed. Public IPv4 TCP 80/443 and the named DNS resolver are available. Private networks and other outbound ports stay blocked. Installation: 15 min; startup: 2 min; verification: 5 min. Stopped containers lose running processes. Platform names such as CLAUDE_* and PATH are reserved.',
-  'environment.actionsHelp':
-    "Saved commands you can run with one click from a task's Environment panel, such as running tests or a dev server.",
-  'environment.noActions': 'No actions yet.',
-  'environment.actionName': 'Action name',
-  'environment.command': 'Command',
-  'environment.directory': 'Working directory',
-  'environment.moveUp': 'Move up',
-  'environment.moveDown': 'Move down',
-  'environment.removeAction': 'Remove action',
-  'environment.addAction': 'Add action',
+  ...environmentActionsEn,
   'environment.testHelp':
     'Runs the install script, start script and verification command in a temporary container, without starting an agent. The scripts run for real and can affect external services.',
   'environment.noTest': 'This environment has not been tested yet.',
@@ -213,7 +208,6 @@ export const en = {
   'environment.noneDescription': 'The platform base image with your personal global variables.',
   'environment.details': 'What this task will use',
   'environment.sourceGlobal': 'Global',
-  'environment.sourceTask': 'This task only',
   'environment.editGlobals': 'Edit personal global variables',
   'environment.done': 'Done',
   'environment.workspaceTitle': 'Workspace environment',
@@ -357,13 +351,7 @@ export const en = {
   'sidebar.dateOtherYear': '{month}/{day}/{year}',
 
   // ── Homepage profile ────────────────────────────────────────────────────
-  'home.suggestions.title': 'Suggestions for your next request',
-  'home.suggestions.description':
-    'Practical ways to improve your requests, based on your recent activity across projects.',
-  'home.suggestions.loading': 'Loading your suggestions…',
-  'home.suggestions.error': 'Could not load your suggestions. You can still start a task.',
-  'home.suggestions.empty': 'Suggestions will appear when your activity provides enough context.',
-  'home.suggestions.retry': 'Retry suggestions',
+  ...homeSuggestionsEn,
   'home.avatar.title': 'How your avatar is generated',
   'home.avatar.choice':
     'Your uploaded profile image is your avatar. When you have no uploaded image, your Pokémon companion is used instead. You can change or remove your image in My Settings.',
@@ -547,10 +535,7 @@ export const en = {
   'settings.notifications.error':
     'Could not enable notifications. Check your browser settings and try again.',
   ...usageEn,
-  'notifications.question': 'Agent needs your answer',
-  'notifications.succeeded': 'Agent turn finished',
-  'notifications.failed': 'Agent turn failed',
-  'notifications.cancelled': 'Agent turn cancelled',
+  ...notificationsEn,
 
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived sessions',
@@ -642,8 +627,6 @@ export const en = {
     'Could not collect all matching sessions. No changes were made. Please try again.',
   'archive.deleteTitleOne': 'Permanently delete this session?',
   'archive.deleteTitle': 'Permanently delete {count} sessions?',
-  'archive.deleteBody':
-    'You will no longer be able to view or restore these sessions, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
   'archive.deleteSkipped': '{count} sessions preparing a fork are excluded.',
   'archive.noDeletableTitle': 'No sessions can be deleted yet',
   'archive.noDeletable': 'All matching sessions are preparing a fork. Try again after they finish.',
@@ -783,7 +766,6 @@ export const en = {
   'attach.ssh': 'SSH servers',
   'attach.sshEmpty': 'No SSH servers yet.',
   'attach.sshManage': 'Manage SSH connections',
-  'attach.sshNotChecked': 'not checked',
   'attach.sshRetry': 'Try again',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': 'defaults',
@@ -819,20 +801,7 @@ export const en = {
   'plugins.incompatible':
     'Selected plugins do not match {runtime}. Remove them or choose the agent they were added for.',
 
-  // ── Skills, for one conversation ────────────────────────────────────────
-  'skills.title': 'Skills',
-  'skills.forThisConversation': 'For this conversation',
-  'skills.dismiss': 'Dismiss skill dialog',
-  'skills.manage': 'Manage skills',
-  'skills.cancel': 'Cancel',
-  'skills.apply': 'Apply',
-  'skills.loading': 'Loading skills…',
-  'skills.tryAgain': 'Try again',
-  'skills.removed': 'Removed from library. Turn off to continue.',
-  'skills.empty': 'Add skills in Integrations to make them available here.',
-  'skills.atMost': 'Select at most {limit} skills.',
-  'skills.oversized': 'Unselect a skill to fit the combined instruction size limit.',
-  'skills.appliesNext': 'Applies to your next message.',
+  ...skillsEn,
   // ── Conversation goal ───────────────────────────────────────────────────
   // Everything here is the compact band above the message box and the `/goal`
   // command below it. There is no dialog, so there is no dialog copy.
@@ -994,7 +963,6 @@ export const en = {
   'teams.role.owner': 'Owner',
   'teams.role.admin': 'Admin',
   'teams.role.member': 'Member',
-  'teams.memberCount': '{count} members',
   'teams.cancel': 'Cancel',
   'teams.create.label': 'New team',
   'teams.create.placeholder': 'Team name',
@@ -1125,6 +1093,7 @@ export const en = {
   'ssh.loadFailed': 'Could not load SSH servers.',
   'ssh.statusReady': 'Ready',
   'ssh.statusPending': 'Not checked',
+  'ssh.statusFailed': 'Check failed',
   'ssh.check': 'Check connection',
   'ssh.manage': 'Manage',
   'ssh.edit': 'Edit',

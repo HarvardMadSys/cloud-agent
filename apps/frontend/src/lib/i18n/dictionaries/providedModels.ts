@@ -32,12 +32,17 @@ export const providedModelsEn = {
     'Model connections are switched off on this deployment. Switch them on before adding, verifying or enabling a provided connection.',
   'adminModels.error.generic': 'The request failed. Try again.',
   'adminModels.invalid.name': 'Enter a name of up to 64 characters.',
+  'adminModels.invalid.keyAgain': 'Enter the API key again for the new Base URL.',
+  'adminModels.error.keyRequired':
+    'Enter the API key again to save a changed Base URL: the saved key is sent only to the Base URL it was saved with.',
   'adminModels.form.addTitle': 'New provided connection',
   'adminModels.form.editTitle': 'Edit provided connection',
   'adminModels.form.name': 'Name',
   'adminModels.form.nameHint': 'Shown to every account in the model picker.',
   'adminModels.form.keyHint':
     'Write-only: it is encrypted, never shown again and never sent to a sandbox. Use a key dedicated to this deployment: the connection offers every model the provider lists for it, and nothing here limits what accounts spend, so set the models and a budget on the key at the provider.',
+  'adminModels.form.keyAgainHint':
+    'The Base URL changed, so enter the API key again: the saved key is sent only to the Base URL it was saved with.',
   'adminModels.form.verifying':
     'Reading the provider’s models for this key and verifying each one… this can take up to four minutes. Keep this page open.',
   'adminModels.form.createNote':

@@ -2,9 +2,8 @@
 
 Each case here is one only a real database settles: two transactions racing
 for an address or a token, a sign-in that waited on a password reset or a
-suspension, two administrators acting on one version, counters shared by
-separate pools as separate workers would hold them, and the identity namespace
-two modes could each try to claim.
+suspension, two administrators acting on one version, and counters shared
+by separate pools as separate workers would hold them.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from tests.support.local_accounts import (
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
-from cloud_agent.deployment.identity_namespace import IdentityNamespaceError, ensure_local_namespace
 from cloud_agent.domain.accounts import (
     AccountTransitionRefused,
     AccountVersionConflict,
@@ -496,17 +494,3 @@ async def test_counters_are_shared_by_separate_pools(storage):
         await other.close()
     assert waits[:4] == [0.0] * 4
     assert all(wait > 0 for wait in waits[4:])
-
-
-# ── The identity namespace ──────────────────────────────────────────────
-
-
-async def test_owner_data_without_a_binding_refuses_local_mode(pool):
-    async with pool.acquire() as conn:
-        await conn.execute(
-            "INSERT INTO agent_admin_audit_log "
-            "(action, actor_id, admin_ip, target_user_id, target_type, target_id, outcome) "
-            "VALUES ('x', 'a', 'ip', 'someone', 'unknown', 'someone', 'applied')"
-        )
-    with pytest.raises(IdentityNamespaceError):
-        await ensure_local_namespace(pool)

@@ -8,9 +8,9 @@ under, and the gateway refuses anything the policy would.
 
 Its keys (``secret://NAME`` values, stored sealed) are opened here, for this
 claim only, and travel with it to the host, which hands them to the slot's
-runner alone. A new key shorter than an environment Secret may be is refused
-when it is saved (`short_key_refusal`); one stored before that rule still
-opens here, and runs unmasked.
+runner alone. A key shorter than an environment Secret may be is refused when
+it is saved (`short_key_refusal`); opening a stored key does not check its
+length again.
 """
 
 from __future__ import annotations
@@ -232,7 +232,7 @@ def short_key_refusal(location: ExecutionLocation, keys: Mapping[str, str]) -> s
     The runner masks a program's keys in the turn's durable output only from
     ``MIN_SECRET_CHARS`` up (``SandboxMcpServer.secrets``), as it masks an
     environment Secret, so a shorter key is refused on the same terms. Asked
-    only when a key is saved: a short key stored before this rule still runs.
+    only when a key is saved, not when a stored one is opened for a claim.
     """
     if location is not ExecutionLocation.SANDBOX:
         return None

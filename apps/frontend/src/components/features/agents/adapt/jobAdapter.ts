@@ -15,6 +15,7 @@ import type {
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
 import { projectKey } from '@/lib/temporaryWorkspace';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
@@ -52,19 +53,13 @@ function sandboxLabel(started: AgentJobEventApi | undefined): string {
 
   const backend = asText(started.payload, 'sandbox_backend');
   const runtime = asText(started.payload, 'sandbox_runtime');
-  return sandboxDisplayLabel(backend || runtime, runtime);
+  return sandboxDisplayLabel(backend, runtime);
 }
 
-/** Keep older runtime identifiers readable when they reach the display model. */
-function sandboxDisplayLabel(backend: string, runtime?: string): string {
-  if (
-    backend === 'kata' ||
-    backend === 'io.containerd.kata.v2' ||
-    runtime === 'io.containerd.kata.v2'
-  ) {
-    return 'Isolated VM';
-  }
-  if (backend === 'container' || backend === 'docker') return 'Container';
+/** Kata reports itself as a container whose runtime is a VM. */
+function sandboxDisplayLabel(backend: string, runtime: string): string {
+  if (runtime === 'io.containerd.kata.v2') return 'Isolated VM';
+  if (backend === 'container') return 'Container';
   if (backend === 'process') return 'Host process';
   return backend;
 }
@@ -229,6 +224,19 @@ function sameValue(left: unknown, right: unknown): boolean {
   );
 }
 
+/**
+ * What sending the turn's message again needs to know: how many files it
+ * carried, and whether this record is a transcript page's bounded copy, whose
+ * prompt may be cut short and whose files are left out.
+ */
+function messageFields(job: AgentJobApi): Pick<AgentJob, 'attachmentCount' | 'threadPreview'> {
+  const count = job.attachments?.length ?? 0;
+  return {
+    ...(count > 0 ? { attachmentCount: count } : {}),
+    ...(job.thread_preview ? { threadPreview: true } : {}),
+  };
+}
+
 export function toDisplayJob(job: AgentJobApi, options: AdaptOptions = {}): AgentJob {
   return adaptJob(job, options);
 }
@@ -260,6 +268,8 @@ function adaptJob(
     projectHistory,
   );
   const publishedPrUrl = thread.publishedPrUrl;
+  // A link on the page, like the published one: a web address or none.
+  const workspacePrUrl = recordedResultUrl(job.workspace_pr_url);
 
   return {
     id: job.id,
@@ -276,6 +286,7 @@ function adaptJob(
     conversationState: job.conversation_state,
     stateNote: job.detail ? ownerFailureMessage(job.detail) : undefined,
     ...(failureCause ? { failureCause } : {}),
+    ...messageFields(job),
     // A temporary workspace has no repository; it is keyed and grouped under
     // the reserved project key instead (see `temporaryWorkspace`).
     repo: projectKey(job.repo),
@@ -306,7 +317,7 @@ function adaptJob(
     ...(job.workspace_shared ? { workspaceShared: true } : {}),
     ...(job.native_state ? { nativeState: job.native_state } : {}),
     ...(job.native_fork_available ? { nativeForkAvailable: true } : {}),
-    ...(job.workspace_pr_url ? { workspacePrUrl: job.workspace_pr_url } : {}),
+    ...(workspacePrUrl ? { workspacePrUrl } : {}),
     ...(typeof job.workspace_epoch === 'number' ? { workspaceEpoch: job.workspace_epoch } : {}),
     ...(typeof job.duration_ms === 'number' ? { durationMs: job.duration_ms } : {}),
     ...(job.resources ? { resources: toTurnResources(job.resources) } : {}),

@@ -12,6 +12,8 @@
  * expires, so an abandoned trip does not surface in a task started much later.
  */
 
+import { safeReturnTo } from '@/lib/auth/signin';
+
 const RETURN_KEY = 'agents.github.return';
 const DRAFT_KEY = 'agents.composer.draft';
 const draftKey = (userId?: string) =>
@@ -61,9 +63,14 @@ function remove(key: string): void {
   }
 }
 
-/** A path inside this app, and nothing that could leave it. */
+/**
+ * A path inside this app, and nothing that could leave it: what sign-in
+ * accepts as a return path. `router.replace` resolves the path as a URL, where
+ * a backslash reads as a slash and a tab or newline is dropped, so `/\host`
+ * and `/<tab>/host` would leave for `host` as surely as `//host`.
+ */
 function isAppPath(path: unknown): path is string {
-  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//');
+  return typeof path === 'string' && safeReturnTo(path) === path;
 }
 
 /** Note where to come back to, and the composer's draft if there is one. */

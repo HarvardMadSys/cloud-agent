@@ -1,4 +1,4 @@
-"""Preactivation imports legacy settings without replacing saved configuration."""
+"""Preactivation seeds a missing settings row and never replaces saved configuration."""
 
 from __future__ import annotations
 
@@ -58,8 +58,8 @@ async def _run_readiness(
         "Storage",
         lambda _: SimpleNamespace(settings=repository, host_pool=host_pool),
     )
-    # No new API exists to seed settings during preactivation. The old
-    # seed=False path must fail immediately rather than hiding a 30s deadlock.
+    # No new API exists to seed settings during preactivation, so readiness
+    # seeds the row itself: waiting for a writer would hide a 30s deadlock.
     monkeypatch.setattr(
         settings.asyncio,
         "sleep",
@@ -91,24 +91,22 @@ async def _run_readiness(
 
 
 async def test_preactivation_bootstraps_settings_before_the_new_api_starts(monkeypatch):
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "legacy-sandbox-manager-token")
-    monkeypatch.setenv("GATEWAY_GRANT_DISPATCH_TOKEN", "legacy-gateway-token")
-    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "legacy/repo")
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "env-sandbox-manager-token")
+    monkeypatch.setenv("GATEWAY_GRANT_DISPATCH_TOKEN", "env-gateway-token")
+    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "env/repo")
     repository = _SettingsRepository()
 
-    await _run_readiness(monkeypatch, repository, expected_token="legacy-sandbox-manager-token")
+    await _run_readiness(monkeypatch, repository, expected_token="env-sandbox-manager-token")
 
     assert len(repository.seeds) == 1
     assert repository.revision == 1
-    assert all(
-        definition.storage_key in repository.values for definition in settings.MIGRATED_SETTINGS
-    )
-    assert settings.setting_env("GATEWAY_GRANT_DISPATCH_TOKEN") == "legacy-gateway-token"
-    assert settings.text_setting("repo_allowlist") == "legacy/repo"
-    assert repository.values["workspace_broker_token"] != "legacy-sandbox-manager-token"
+    assert set(repository.values) == set(settings.SETTINGS_BY_KEY)
+    assert settings.setting_env("GATEWAY_GRANT_DISPATCH_TOKEN") == "env-gateway-token"
+    assert settings.text_setting("repo_allowlist") == "env/repo"
+    assert repository.values["sandbox_manager_token"] != "env-sandbox-manager-token"
 
 
-async def test_preactivation_preserves_complete_saved_settings_over_stale_env(monkeypatch):
+async def test_preactivation_preserves_saved_settings_over_stale_env(monkeypatch):
     values = settings.initial_settings()
     values.update(
         settings.encode_changes(
@@ -128,35 +126,3 @@ async def test_preactivation_preserves_complete_saved_settings_over_stale_env(mo
     assert repository.revision == 7
     assert repository.values == values
     assert settings.text_setting("repo_allowlist") == "saved/repo"
-
-
-async def test_preactivation_imports_missing_fields_without_replacing_saved_values(monkeypatch):
-    saved = settings.encode_changes(
-        {
-            "sandbox_manager_token": "saved-sandbox-manager-token",
-            "repo_allowlist": "saved/repo",
-        }
-    )
-    migrated = {definition.storage_key for definition in settings.MIGRATED_SETTINGS}
-    legacy = {
-        key: value for key, value in settings.initial_settings().items() if key not in migrated
-    }
-    repository = _SettingsRepository(revision=7, values={**legacy, **saved})
-    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "stale-sandbox-manager-token")
-    monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "stale/repo")
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "newly-imported-control-token-of-32-bytes")
-
-    await _run_readiness(monkeypatch, repository, expected_token="saved-sandbox-manager-token")
-
-    assert len(repository.seeds) == 1
-    assert not repository.seeds[0].keys() & saved.keys()
-    assert repository.revision == 8
-    assert repository.values.items() >= saved.items()
-    assert all(
-        definition.storage_key in repository.values for definition in settings.MIGRATED_SETTINGS
-    )
-    assert settings.text_setting("repo_allowlist") == "saved/repo"
-    assert (
-        settings.setting_env("AGENT_CONTROL_TOKEN_SECRET")
-        == "newly-imported-control-token-of-32-bytes"
-    )

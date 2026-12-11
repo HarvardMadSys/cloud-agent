@@ -267,7 +267,11 @@ def inherited_manifest(context: Mapping[str, Any]) -> RunManifest | None:
 def inherited_admissions(
     context: Mapping[str, Any], *, continuous: bool
 ) -> tuple[AdmissionInstance, ...] | None:
-    """Fail softly while normalizing a legacy handoff's admission owners."""
+    """Fail softly while normalizing the admission owners a handoff carries.
+
+    Used where the local run, not a carried manifest, is the authority: the
+    environment-mode handoff keeps its parent's admission owners.
+    """
     try:
         return _admissions(
             context.get("admission_instances"),

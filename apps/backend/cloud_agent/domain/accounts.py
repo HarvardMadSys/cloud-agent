@@ -118,6 +118,9 @@ class AccountRecord:
     #: The email was proven by a link sent to it, or set by the operator, not
     #: merely accepted because email verification is off.
     email_proven: bool = False
+    #: ``<issuer> <subject>`` of the identity provider account it is linked to,
+    #: if any (``domain.sign_in_provider``).
+    provider_key: str | None = None
 
     @property
     def label(self) -> str:
@@ -157,6 +160,22 @@ def permissions_for(record: AccountRecord) -> list[str]:
 def may_sign_in(record: AccountRecord) -> bool:
     """Whether the account may hold a session: verified, and neither suspended nor deleted."""
     return record.identity_verified and record.status == "active"
+
+
+def keeps_a_way_in(record: AccountRecord, *, without: Literal["phone", "provider"]) -> bool:
+    """Whether the account could still sign in once its phone, or its provider link, is gone.
+
+    A password signs in only with a login name or a verified email to give
+    with it. An owner may remove one way in only while another remains:
+    without one, nobody could sign in to the account again.
+    """
+    if record.has_password and (
+        record.login_name is not None or (record.email is not None and record.email_verified)
+    ):
+        return True
+    if without == "phone":
+        return record.provider_key is not None
+    return record.phone is not None
 
 
 def _refuse(message: str, code: str = "invalid_transition") -> AccountTransitionRefused:
@@ -378,6 +397,7 @@ __all__ = [
     "SelfDeleteRefused",
     "WaitlistNotResubmittable",
     "deletion_edit",
+    "keeps_a_way_in",
     "may_sign_in",
     "permissions_for",
     "plan_admin_action",

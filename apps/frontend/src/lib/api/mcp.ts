@@ -21,7 +21,7 @@ import { config } from '@/config/env';
 const API_BASE = config.apiBase;
 
 /** How the platform speaks to one server. */
-export type McpTransport = 'streamable-http' | 'http-sse' | 'stdio';
+export type McpTransport = 'streamable-http' | 'stdio';
 
 /**
  * Where a server runs, decided by what was added: `remote` for an address,

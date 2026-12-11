@@ -119,7 +119,7 @@ export interface ComputeAllocation {
   connection_id?: string | null;
   ssh_connection_id?: string | null;
   sandbox_storage_path?: string | null;
-  ssh_host_key_policy?: 'unchecked' | 'known_hosts' | 'registration' | null;
+  ssh_host_key_policy?: 'known_hosts' | 'registration' | null;
   name: string;
   provider_id: string;
   state: string;
@@ -262,9 +262,17 @@ export interface ComputeServerSnapshot {
 
 export const getComputeServers = (signal?: AbortSignal) =>
   get<ComputeServerSnapshot>('/servers', signal);
-export const removeComputeServer = (id: string, expectedRevision: number) =>
+/**
+ * `force` is for a machine its provider cannot confirm gone: the control plane
+ * takes the administrator's word that it is, then removes the records.
+ */
+export const removeComputeServer = (
+  id: string,
+  expectedRevision: number,
+  { force = false }: { force?: boolean } = {},
+) =>
   write<{ removed: true }>(
-    `/servers/${encodeURIComponent(id)}`,
+    `/servers/${encodeURIComponent(id)}${force ? '?force=true' : ''}`,
     { expected_revision: expectedRevision },
     'DELETE',
   );
@@ -294,6 +302,26 @@ export const saveComputeConnection = (
 
 export const createComputeServer = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/servers', body);
+
+// Server setup's read-only checks of an existing SSH machine, before it is added.
+export interface ServerCheck {
+  ready: boolean;
+  // False when the machine could not be checked at all, for example over SSH.
+  reachable: boolean;
+  operating_system: string | null;
+  architecture: string | null;
+  blocked_reasons: BlockedReason[];
+}
+export const checkComputeServer = (
+  body: Pick<
+    ServerRequest,
+    | 'provider_id'
+    | 'connection_id'
+    | 'configuration'
+    | 'deployment_profile'
+    | 'sandbox_storage_path'
+  >,
+) => write<{ check: ServerCheck }>('/servers/check', body);
 export const importComputeResource = (body: ServerRequest) =>
   write<{ operation: ComputeOperation }>('/compute-allocations/import', {
     request_id: body.request_id,

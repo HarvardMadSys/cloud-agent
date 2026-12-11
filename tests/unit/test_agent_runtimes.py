@@ -998,6 +998,7 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
         model="glm-5.1",
         model_base_url="https://gateway.example.com/v1",
         credential="ajt.a.b",
+        cli_version="2.1.337",
     )
     # Prompts arrive on stdin, as stream-json, and each is echoed when read.
     assert argv[:5] == ["claude", "-p", "--input-format", "stream-json", "--replay-user-messages"]
@@ -1006,6 +1007,13 @@ def test_claude_points_at_the_gateway_and_disables_telemetry():
     # supplied explicitly later; the effective set here must stay empty.
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == "user"
+    # Nothing but the driver writes into the session (2.1.337's messaging socket).
+    assert json.loads(argv[argv.index("--settings") + 1]) == {"crossSessionInbound": "refuse"}
+    # A resumed session takes this launch's instructions, not the first one's.
+    assert argv[argv.index("--system-prompt-snapshot") + 1] == "off"
+    # Every tool up front, the task list included, as before 2.1.337.
+    assert env["ENABLE_TOOL_SEARCH"] == "false"
+    assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
     assert env["ANTHROPIC_BASE_URL"] == "https://gateway.example.com"
     assert env["ANTHROPIC_API_KEY"] == "ajt.a.b"
     assert env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] == "1"
@@ -1137,10 +1145,10 @@ class _Unmediated(AgentRuntime):
     name = "unmediated"
 
     def prepare_live(
-        self, *, mcp_config: RuntimeMCPConfig, model_base_url: str, **_: object
+        self, *, mcp_config: RuntimeMCPConfig, **_: object
     ) -> tuple[list[str], dict[str, str]]:
         env: dict[str, str] = {}
-        self._accept_mcp(mcp_config, model_base_url=model_base_url, env=env)
+        self._accept_mcp(mcp_config, env=env)
         return ["unmediated"], env
 
 
@@ -1376,6 +1384,8 @@ _KNOWN_SILENT_LINES = [
         "elapsed_time_seconds": 30,
         "heartbeat": True,
     },
+    # The CLI's own heartbeat, from the pinned 2.1.337's SDK types.
+    {"type": "keep_alive"},
     {
         "type": "control_request",
         "request_id": "r1",
@@ -1869,9 +1879,11 @@ def test_only_runtimes_with_a_verified_flag_are_advertised():
     advertised = runtime_reasoning_efforts()
 
     # Every registered runtime was captured against the pinned CLI; see
-    # tests/fixtures/agent_runtime_streams/effort_wire_shapes.md.
-    assert set(advertised) == {"claude-code", "codex", "pi", "opencode", "kilo"}
+    # tests/fixtures/agent_runtime_streams/effort_wire_shapes.md. Antigravity's
+    # level is its ACP session's own thinking-level option, captured there too.
+    assert set(advertised) == {"claude-code", "codex", "pi", "opencode", "kilo", "antigravity"}
     assert advertised["claude-code"] == ["low", "medium", "high", "xhigh", "max"]
+    assert advertised["antigravity"] == ["low", "medium", "high", "xhigh"]
     # pi is the short list, and deliberately: two of its six flag levels do not
     # survive the trip to the wire.
     assert advertised["pi"] == ["minimal", "low", "medium", "high"]

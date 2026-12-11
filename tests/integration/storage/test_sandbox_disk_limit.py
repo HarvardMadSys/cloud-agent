@@ -1,10 +1,7 @@
 """Disk quotas persist with the group's identity through upgrades and admin edits."""
 
-import asyncpg
 import pytest
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.storage.repositories.admin.sandboxes import PostgresAdminSandboxQueries
 
@@ -43,24 +40,3 @@ async def test_disk_limit_is_immutable_and_admin_inventory_reads_the_reserved_va
         cursor=None, limit=10, state="all"
     )
     assert page.sandboxes[0].disk_limit_mib == 16384
-
-
-async def test_disk_limit_upgrade_keeps_legacy_groups_unlimited_and_preserves_every_other_field(
-    job_pool, job_store
-):
-    await _reserve_shared_chat(job_store)
-    config = db_config()
-    downgrade_to(config, "0040_pr_merge_archive")
-    try:
-        async with job_pool.acquire() as conn:
-            before = [dict(row) for row in await conn.fetch("SELECT * FROM agent_sandboxes")]
-        assert before
-        apply_migrations(config, "0041_sandbox_disk_limit")
-        async with job_pool.acquire() as conn:
-            after = [dict(row) for row in await conn.fetch("SELECT * FROM agent_sandboxes")]
-            assert after == [{**row, "disk_limit_mib": 0} for row in before]
-            for invalid in [-1, 16777217]:
-                with pytest.raises(asyncpg.CheckViolationError):
-                    await conn.execute("UPDATE agent_sandboxes SET disk_limit_mib = $1", invalid)
-    finally:
-        apply_migrations(config)

@@ -43,6 +43,13 @@ export interface RuntimeUpgradeItem {
   latest_error: string | null;
   update_available: boolean;
   upgrade: RuntimeUpgradeProgress | null;
+  /**
+   * Where its versions come from: npm, or its vendor's own releases, which no
+   * image carries and servers hold only once an admin installs one.
+   */
+  source?: 'npm' | 'release';
+  /** Who publishes a vendor release. */
+  publisher?: string | null;
 }
 
 export interface RuntimeUpgrades {

@@ -1,26 +1,25 @@
 """Bounded S3 storage for compressed sandbox archives.
 
 The sandbox manager is the trust boundary for this module.  It may export an
-already-built ``tar.gz`` stream, but a sandbox never receives the S3 client or
-its workload credentials.  Object names are generated here instead of being
-accepted from a caller, and a key read back or deleted is checked against
-them.  Nothing lists the bucket.  Object bodies are read only to restore a
-checkpoint or load an environment snapshot, at the version their record
-names, and the only delete removes an environment snapshot's object.
+already-built ``tar.gz`` stream, but a sandbox never receives the S3 client.
+Object names are generated here instead of being accepted from a caller, and
+a key read back or deleted is checked against them.  Nothing lists the
+bucket.  Object bodies are read only to restore a checkpoint or load an
+environment snapshot, at the version their record names, and the only delete
+removes an environment snapshot's object.
 
-``boto3`` is imported only when an upload needs a default client.  Tests and
-other callers can inject the small protocol below.  A deployed sandbox manager uses a
-saved access key when the policy has one, and otherwise the SDK's ordinary
-workload-identity/default credential chain.  There is still no custom endpoint
-option: archive bytes go to the AWS bucket the policy names, under the fixed
-prefix.
+The uploader is given its client: the sandbox manager's is
+:class:`~cloud_agent_host.archive.sandbox_archive_presigned.PresignedS3ArchiveClient`,
+which holds no S3 credential and has the control plane sign each request.
+The control plane also confirms that the bucket keeps object versions before
+it signs a write.  There is no endpoint option: archive bytes go to the AWS
+bucket the policy names, under the fixed prefix.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
-import importlib
 import math
 import os
 import queue
@@ -28,7 +27,8 @@ import re
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, FIRST_EXCEPTION, ThreadPoolExecutor, wait
-from dataclasses import dataclass, field, replace
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, Literal, Protocol, cast
 
@@ -38,8 +38,14 @@ from cloud_agent_host.archive.sandbox_archive_ranges import (
     RangeTruncated,
     download_ranges,
     empty_file,
+    planned_ranges,
 )
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
+from cloud_agent_shared.sandbox_archive_keys import (
+    IMMUTABLE_PHASES,
+    object_format,
+    parse_archive_key,
+)
 from cloud_agent_shared.sandbox_archive_settings import (
     DEFAULT_MULTIPART_PART_BYTES,
     MAX_MULTIPART_PARTS,
@@ -48,8 +54,9 @@ from cloud_agent_shared.sandbox_archive_settings import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from concurrent.futures import Future
+    from contextlib import AbstractContextManager
 
 S3_CONNECT_TIMEOUT_S: Final = 5
 S3_READ_TIMEOUT_S: Final = 30
@@ -59,18 +66,14 @@ S3_INITIAL_CONFLICT_MAX_ATTEMPTS: Final = 3
 ArchivePhase = Literal["initial", "final", "checkpoint"]
 _ARCHIVE_PHASES: Final = frozenset(("initial", "final"))
 # Phases written exactly once: a retry may only find byte-identical content.
-_IMMUTABLE_PHASES: Final = frozenset(("initial", "checkpoint"))
+_IMMUTABLE_PHASES: Final = IMMUTABLE_PHASES
 _CHECKPOINT_ID_RE: Final = re.compile(r"[0-9a-f]{32}")
-_CHECKPOINT_KEY_RE: Final = re.compile(
-    re.escape(SANDBOX_ARCHIVE_PREFIX) + r"/v2/([0-9a-f]{64})/g[1-9][0-9]*/[0-9a-f]{32}\.oci\.tar"
-)
 _DOWNLOAD_CHUNK_BYTES: Final = 1024 * 1024
 # Parts of one multipart upload in flight at once. Each stays in memory until
 # S3 answers it, so an upload holds at most eight parts: 64 MiB at the default
-# part size, 512 MiB at the largest. Eight connections also fit botocore's
-# default pool of ten.
+# part size, 512 MiB at the largest. Several uploads' parts share the S3
+# client's connection pool.
 _PART_UPLOAD_WORKERS: Final = 8
-CHECKPOINT_FORMAT: Final = "oci-layer-archive-v1"
 _SHA256_RE: Final = re.compile(r"[0-9a-f]{64}")
 _MAX_IDENTITY_BYTES: Final = 1024
 
@@ -101,10 +104,14 @@ class SandboxArchiveAlreadyExists(SandboxArchiveUploadError):
 
 
 class S3ArchiveClient(Protocol):
-    """The narrow subset of the boto3 S3 client used by the uploader."""
+    """The calls the uploader makes, with boto3's S3 client's names and answers.
 
-    def get_bucket_versioning(self, **kwargs: Any) -> Mapping[str, Any]:
-        """Read versioning state for the policy's archive bucket."""
+    A client that signs requests ahead may also offer ``planned(calls)``, a
+    context manager told the calls about to be made (see :func:`_planned`).
+    """
+
+    def close(self) -> None:
+        """Release the client's connections; its giver calls this, never an uploader."""
 
     def head_object(self, **kwargs: Any) -> Mapping[str, Any]:
         """Read metadata for one exact immutable-initial key."""
@@ -133,53 +140,25 @@ class S3ArchiveClient(Protocol):
 
 @dataclass(frozen=True)
 class SandboxArchiveS3Config:
-    """An enabled archive policy, and the credentials its uploads use.
+    """An enabled archive policy, as the uploader serves it.
 
-    The policy was validated when it was parsed, so the only rule here is the
-    one the resolved credentials add: without an access key, uploads use the
-    host's workload identity, which needs the KMS key and the bucket owner.
-    ``policy`` is kept with those credentials, as markers record it.
+    The policy was validated when it was parsed. It is kept without an access
+    key: the control plane signs every request with its own S3 identity, so
+    the key, which a policy may still carry, is never used here. A live policy
+    and the same policy read back from a marker, which never records the key,
+    then make equal configs.
     """
 
     policy: SandboxArchivePolicy
-    # A credential left as None is the policy's own.
-    aws_access_key_id: str | None = field(default=None, repr=False)
-    aws_secret_access_key: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
-        """Refuse a disabled policy, or workload identity without its KMS key and owner."""
+        """Refuse a disabled policy, and keep the policy without its access key."""
         if not isinstance(self.policy, SandboxArchivePolicy) or not self.policy.enabled:
             raise SandboxArchiveConfigError("sandbox archive policy is disabled")
-        key_id = (
-            self.policy.aws_access_key_id
-            if self.aws_access_key_id is None
-            else self.aws_access_key_id
-        )
-        secret = (
-            self.policy.aws_secret_access_key
-            if self.aws_secret_access_key is None
-            else self.aws_secret_access_key
-        )
-        if not key_id and not self.policy.expected_bucket_owner:
-            raise SandboxArchiveConfigError(
-                "sandbox archive expected bucket owner must be a 12-digit AWS account id"
-            )
-        if not key_id and not self.policy.kms_key_arn:
-            raise SandboxArchiveConfigError(
-                "sandbox archive KMS key must be a key ARN, not an alias"
-            )
-        object.__setattr__(self, "aws_access_key_id", key_id)
-        object.__setattr__(self, "aws_secret_access_key", secret)
-        # Validated by the policy's own rules, and compared with the config.
         object.__setattr__(
             self,
             "policy",
-            replace(
-                self.policy,
-                access_key_auth=False,
-                aws_access_key_id=key_id,
-                aws_secret_access_key=secret,
-            ),
+            replace(self.policy, aws_access_key_id="", aws_secret_access_key=""),
         )
 
     @property
@@ -228,22 +207,12 @@ class SandboxArchiveS3Config:
         return self.policy.revision
 
     @classmethod
-    def from_policy(
-        cls,
-        policy: SandboxArchivePolicy,
-        *,
-        aws_access_key_id: str | None = None,
-        aws_secret_access_key: str | None = None,
-    ) -> SandboxArchiveS3Config:
-        """Build the config for one enabled policy, with its own or the given credentials."""
-        return cls(
-            policy=policy,
-            aws_access_key_id=aws_access_key_id,
-            aws_secret_access_key=aws_secret_access_key,
-        )
+    def from_policy(cls, policy: SandboxArchivePolicy) -> SandboxArchiveS3Config:
+        """Build the config for one enabled policy."""
+        return cls(policy=policy)
 
     def as_policy(self) -> SandboxArchivePolicy:
-        """Return the policy with this config's credentials, as markers record it."""
+        """Return the policy, without an access key, as markers record it."""
         return self.policy
 
 
@@ -269,31 +238,23 @@ class SandboxArchiveS3Uploader:
         self,
         config: SandboxArchiveS3Config,
         *,
-        client: S3ArchiveClient | None = None,
+        client: S3ArchiveClient | None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        """Send every request through ``client``, which stays its giver's to close."""
+        if client is None:
+            raise SandboxArchiveConfigError("sandbox archives need an S3 client")
         if not callable(clock):
             raise TypeError("sandbox archive clock must be callable")
         self.config = config
-        self._client = client
-        self._owns_client = client is None
+        self._client: S3ArchiveClient | None = client
         self._client_lock = threading.Lock()
-        self._closed = False
         self._clock = clock
 
     def close(self) -> None:
-        """Close an SDK client created by this uploader, including its pools."""
+        """Make no further request; the client itself is left open for its giver."""
         with self._client_lock:
-            if self._closed:
-                return
-            self._closed = True
-            client, self._client = self._client, None
-            owned = self._owns_client
-        if client is None or not owned:
-            return
-        close = getattr(client, "close", None)
-        if callable(close):
-            close()
+            self._client = None
 
     def upload(
         self,
@@ -395,8 +356,12 @@ class SandboxArchiveS3Uploader:
         self._check_deadline(deadline)
         _validate_upload_size(size, maximum=self.config.max_archive_bytes)
         _validate_sha256(sha256)
-        matched = _CHECKPOINT_KEY_RE.fullmatch(key)
-        if matched is None or matched.group(1) != _identity_hash("sandbox id", sandbox_id):
+        parsed = parse_archive_key(key)
+        if (
+            parsed is None
+            or parsed.kind != "checkpoint"
+            or parsed.sandbox_sha256 != _identity_hash("sandbox id", sandbox_id)
+        ):
             raise SandboxArchiveDownloadError("sandbox checkpoint key does not name this sandbox")
         self._download_exact(
             key=key,
@@ -431,16 +396,22 @@ class SandboxArchiveS3Uploader:
         client = self._get_client()
         fd = empty_file(output)
         if fd is not None and size >= RANGED_DOWNLOAD_MIN_BYTES:
+            # A pinned download's ranges are known before the first is read;
+            # an unpinned one's later ranges carry the first one's ETag.
+            ranges = planned_ranges(size) if version_id else []
             try:
-                download_ranges(
-                    partial(client.get_object, **arguments),
-                    fd=fd,
-                    size=size,
-                    sha256=digest,
-                    pinned=bool(version_id),
-                    check_deadline=partial(self._check_deadline, deadline),
-                    what=what,
-                )
+                with _planned(
+                    client, [("get_object", {**arguments, "Range": span}) for span in ranges]
+                ):
+                    download_ranges(
+                        partial(client.get_object, **arguments),
+                        fd=fd,
+                        size=size,
+                        sha256=digest,
+                        pinned=bool(version_id),
+                        check_deadline=partial(self._check_deadline, deadline),
+                        what=what,
+                    )
             except (RangeMismatch, RangeTruncated) as exc:
                 raise SandboxArchiveDownloadError(str(exc)) from None
             return
@@ -626,7 +597,6 @@ class SandboxArchiveS3Uploader:
             raise SandboxArchiveUploadError(
                 f"archive would require more than {MAX_MULTIPART_PARTS} multipart chunks"
             )
-        self._require_bucket_versioning(deadline)
         attempts = S3_INITIAL_CONFLICT_MAX_ATTEMPTS if checked_phase in _IMMUTABLE_PHASES else 1
         for attempt in range(1, attempts + 1):
             try:
@@ -652,8 +622,8 @@ class SandboxArchiveS3Uploader:
                 # handled by exact-key HEAD above) from a concurrent operation
                 # (409). AWS requires retrying PutObject, or re-initiating and
                 # fully re-uploading an MPU. Keep that race bounded by both an
-                # attempt ceiling and the caller's work deadline. A synchronous
-                # SDK request already in flight retains its own transport bound.
+                # attempt ceiling and the caller's work deadline. A request
+                # already in flight keeps its own transport bound.
                 if not is_sandbox_archive_conditional_conflict(exc) or attempt == attempts:
                     raise
                 self._check_deadline(deadline)
@@ -696,7 +666,6 @@ class SandboxArchiveS3Uploader:
             generation=generation,
             phase="initial",
         )
-        self._require_bucket_versioning(deadline)
         try:
             existing = self._get_client().head_object(
                 Bucket=self.config.bucket,
@@ -718,27 +687,10 @@ class SandboxArchiveS3Uploader:
     def _check_deadline(self, deadline: float | None) -> None:
         _check_deadline(deadline, self._clock)
 
-    def _require_bucket_versioning(self, deadline: float | None) -> None:
-        """Fail closed before a write could replace stop history in place."""
-        self._check_deadline(deadline)
-        response = self._get_client().get_bucket_versioning(
-            Bucket=self.config.bucket,
-            **self._owner_arguments(),
-        )
-        self._check_deadline(deadline)
-        if response.get("Status") != "Enabled":
-            raise SandboxArchiveUploadError("sandbox archive bucket versioning must be enabled")
-
     def _get_client(self) -> S3ArchiveClient:
         with self._client_lock:
-            if self._closed:
-                raise SandboxArchiveUploadError("sandbox archive S3 uploader is closed")
             if self._client is None:
-                self._client = _default_s3_client(
-                    self.config.region,
-                    aws_access_key_id=self.config.policy.aws_access_key_id,
-                    aws_secret_access_key=self.config.policy.aws_secret_access_key,
-                )
+                raise SandboxArchiveUploadError("sandbox archive S3 uploader is closed")
             return self._client
 
     def _owner_arguments(self) -> dict[str, str]:
@@ -845,6 +797,10 @@ class SandboxArchiveS3Uploader:
     ) -> SandboxArchiveReceipt:
         self._check_deadline(deadline)
         client = self._get_client()
+        source = _PartReader(body)
+        checksums = self._part_checksums(
+            source, size=size, expected_digest=expected_digest, deadline=deadline
+        )
         self._check_deadline(deadline)
         created = client.create_multipart_upload(
             **self._base_object_arguments(
@@ -858,37 +814,45 @@ class SandboxArchiveS3Uploader:
         upload_id = _required_response_string(created, "UploadId")
         completed = False
         try:
-            self._check_deadline(deadline)
-            parts, completed_digest = self._upload_parts(
-                client, key=key, upload_id=upload_id, body=body, size=size, deadline=deadline
-            )
-            if completed_digest.hex() != expected_digest:
-                raise SandboxArchiveUploadError("sandbox archive SHA-256 changed before upload")
-            try:
+            plan = self._upload_plan(key, upload_id, phase=phase, checksums=checksums, size=size)
+            with _planned(client, plan):
                 self._check_deadline(deadline)
-                response = client.complete_multipart_upload(
-                    Bucket=self.config.bucket,
-                    Key=key,
-                    UploadId=upload_id,
-                    MultipartUpload={"Parts": parts},
-                    **self._owner_arguments(),
-                    **_initial_write_condition(phase),
-                )
-                # Mark the MPU complete before checking time: a successful S3
-                # commit cannot be aborted even when the response arrives late.
-                completed = True
-                self._check_deadline(deadline)
-            except Exception as exc:
-                self._check_deadline(deadline)
-                self._raise_if_matching_initial(
-                    exc,
-                    phase=phase,
+                parts, completed_digest = self._upload_parts(
+                    client,
                     key=key,
+                    upload_id=upload_id,
+                    source=source,
+                    checksums=checksums,
                     size=size,
-                    digest=expected_digest,
                     deadline=deadline,
                 )
-                raise
+                if completed_digest.hex() != expected_digest:
+                    raise SandboxArchiveUploadError("sandbox archive SHA-256 changed before upload")
+                try:
+                    self._check_deadline(deadline)
+                    response = client.complete_multipart_upload(
+                        Bucket=self.config.bucket,
+                        Key=key,
+                        UploadId=upload_id,
+                        MultipartUpload={"Parts": parts},
+                        **self._owner_arguments(),
+                        **_initial_write_condition(phase),
+                    )
+                    # Mark the MPU complete before checking time: a successful S3
+                    # commit cannot be aborted even when the response arrives late.
+                    completed = True
+                    self._check_deadline(deadline)
+                except Exception as exc:
+                    self._check_deadline(deadline)
+                    self._raise_if_matching_initial(
+                        exc,
+                        phase=phase,
+                        key=key,
+                        size=size,
+                        digest=expected_digest,
+                        deadline=deadline,
+                    )
+                    raise
             return self._receipt(
                 phase=phase,
                 key=key,
@@ -914,26 +878,88 @@ class SandboxArchiveS3Uploader:
                     pass
             raise
 
+    def _part_checksums(
+        self,
+        source: _PartReader,
+        *,
+        size: int,
+        expected_digest: str,
+        deadline: float | None,
+    ) -> list[str]:
+        """Each part's SHA-256 checksum, from one read of the body before the upload begins.
+
+        A part's checksum is signed into its request, so it is known before
+        the part is sent, and a client that signs ahead can sign many parts
+        at once. The same read checks the body against its digest and its
+        declared size, so a body unlike its record is refused before S3 is
+        asked for anything. One part is held at a time.
+        """
+        part_bytes = self.config.multipart_part_bytes
+        digest = hashlib.sha256()
+        checksums: list[str] = []
+        for offset in range(0, size, part_bytes):
+            self._check_deadline(deadline)
+            chunk = source.read(offset, min(part_bytes, size - offset))
+            digest.update(chunk)
+            checksums.append(_checksum(chunk))
+        source.require_end(size)
+        if digest.hexdigest() != expected_digest:
+            raise SandboxArchiveUploadError("sandbox archive SHA-256 changed before upload")
+        return checksums
+
+    def _upload_plan(
+        self,
+        key: str,
+        upload_id: str,
+        *,
+        phase: ArchivePhase,
+        checksums: Sequence[str],
+        size: int,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        """The parts and the completion an upload is about to send, as they will be called."""
+        part_bytes = self.config.multipart_part_bytes
+        upload = {
+            "Bucket": self.config.bucket,
+            "Key": key,
+            "UploadId": upload_id,
+            **self._owner_arguments(),
+        }
+        calls: list[tuple[str, dict[str, Any]]] = [
+            (
+                "upload_part",
+                {
+                    **upload,
+                    "PartNumber": number,
+                    "ContentLength": min(part_bytes, size - (number - 1) * part_bytes),
+                    "ChecksumSHA256": checksum,
+                },
+            )
+            for number, checksum in enumerate(checksums, start=1)
+        ]
+        calls.append(("complete_multipart_upload", {**upload, **_initial_write_condition(phase)}))
+        return calls
+
     def _upload_parts(
         self,
         client: S3ArchiveClient,
         *,
         key: str,
         upload_id: str,
-        body: BinaryIO,
+        source: _PartReader,
+        checksums: Sequence[str],
         size: int,
         deadline: float | None,
     ) -> tuple[list[dict[str, object]], bytes]:
-        """Send ``body`` as numbered parts, several at once; return them in order.
+        """Send the body as numbered parts, several at once; return them in order.
 
-        Each worker reads its own part by offset, then checksums and sends it.
-        This thread hashes every part as it is read, in order, so the object's
+        Each worker reads its own part by offset again, then sends it only if
+        it still has the checksum read for it before the upload began. This
+        thread hashes every part as it is read, in order, so the object's
         SHA-256 is of exactly the bytes sent. A part starts only while fewer
         than ``_PART_UPLOAD_WORKERS`` are in flight. After a failure no further
         part starts, and the ones in flight finish before this raises, so an
         abort never races a part upload.
         """
-        source = _PartReader(body)
         part_bytes = self.config.multipart_part_bytes
         digest = hashlib.sha256()
         handoff: queue.SimpleQueue[bytes | BaseException] = queue.SimpleQueue()
@@ -963,6 +989,7 @@ class SandboxArchiveS3Uploader:
                         upload_id=upload_id,
                         number=number,
                         read=partial(source.read, offset, min(part_bytes, size - offset)),
+                        checksum=checksums[number - 1],
                         handoff=handoff.put,
                         deadline=deadline,
                         stop=stop,
@@ -985,18 +1012,21 @@ class SandboxArchiveS3Uploader:
         upload_id: str,
         number: int,
         read: Callable[[], bytes],
+        checksum: str,
         handoff: Callable[[bytes | BaseException], None],
         deadline: float | None,
         stop: threading.Event,
     ) -> tuple[int, dict[str, object]]:
-        """Read one part, hand it over to be hashed, then checksum and send it."""
+        """Read one part, hand it over to be hashed, then send it if it is the part planned."""
         try:
             chunk = read()
         except BaseException as exc:
             handoff(exc)
             raise
         handoff(chunk)
-        part_checksum = base64.b64encode(hashlib.sha256(chunk).digest()).decode("ascii")
+        part_checksum = _checksum(chunk)
+        if part_checksum != checksum:
+            raise SandboxArchiveUploadError(f"sandbox archive part {number} changed before upload")
         if stop.is_set():
             raise SandboxArchiveUploadError("sandbox archive multipart upload already failed")
         self._check_deadline(deadline)
@@ -1096,49 +1126,14 @@ class SandboxArchiveS3Uploader:
             size=size,
             sha256=digest.hex(),
             etag=_required_response_string(response, "ETag"),
-            # Bucket versioning was checked immediately before this write. A
-            # missing VersionId means S3 did not provide proof that replacing
-            # the deterministic final key retained the previous stop.
+            # The control plane confirmed bucket versioning before it signed
+            # this write. A missing VersionId means S3 did not provide proof
+            # that replacing the deterministic final key retained the
+            # previous stop.
             version_id=_required_version_id(response),
             s3_checksum_sha256=_optional_response_string(response, "ChecksumSHA256"),
             multipart=multipart,
         )
-
-
-def _default_s3_client(
-    region: str,
-    *,
-    aws_access_key_id: str = "",
-    aws_secret_access_key: str = "",
-) -> S3ArchiveClient:
-    try:
-        boto3 = importlib.import_module("boto3")
-        botocore_config = importlib.import_module("botocore.config")
-    except ModuleNotFoundError as exc:
-        raise SandboxArchiveUploadError(
-            "boto3 and botocore are required when no sandbox archive S3 client is injected"
-        ) from exc
-    # Without a saved access key, credentials come from the SDK's
-    # workload-identity / default chain. Explicit transport bounds prevent one
-    # S3 request from outliving the sandbox manager's shutdown window indefinitely;
-    # service-level retries remain separately bounded.
-    sdk_config = botocore_config.Config(
-        connect_timeout=S3_CONNECT_TIMEOUT_S,
-        read_timeout=S3_READ_TIMEOUT_S,
-        retries={"mode": "standard", "total_max_attempts": S3_TOTAL_MAX_ATTEMPTS},
-        tcp_keepalive=True,
-        # The archive destination is an AWS security boundary, not merely a
-        # bucket/key convention.  Ignore AWS_ENDPOINT_URL[_S3] and shared
-        # config endpoint overrides inherited from the host; otherwise an
-        # unrelated development setting could redirect session archives to an
-        # arbitrary S3-compatible service that accepts these request fields.
-        ignore_configured_endpoint_urls=True,
-    )
-    client_kwargs: dict[str, Any] = {"region_name": region, "config": sdk_config}
-    if aws_access_key_id:
-        client_kwargs["aws_access_key_id"] = aws_access_key_id
-        client_kwargs["aws_secret_access_key"] = aws_secret_access_key
-    return cast("S3ArchiveClient", boto3.client("s3", **client_kwargs))
 
 
 def _validate_phase(phase: str) -> ArchivePhase:
@@ -1209,11 +1204,29 @@ def _initial_write_condition(phase: ArchivePhase) -> dict[str, str]:
     return {"IfNoneMatch": "*"} if phase in _IMMUTABLE_PHASES else {}
 
 
+def _checksum(chunk: bytes) -> str:
+    """The base64 SHA-256 checksum S3 is given for ``chunk``."""
+    return base64.b64encode(hashlib.sha256(chunk).digest()).decode("ascii")
+
+
+def _planned(
+    client: S3ArchiveClient, calls: Sequence[tuple[str, Mapping[str, Any]]]
+) -> AbstractContextManager[object]:
+    """Tell a client that signs requests ahead which calls are about to be made.
+
+    Each call is ``(method, keyword arguments)``, exactly as it will be made,
+    its body aside. A client without ``planned`` signs nothing ahead, and
+    nothing changes for it.
+    """
+    plan = getattr(client, "planned", None)
+    if not calls or not callable(plan):
+        return nullcontext()
+    return cast("AbstractContextManager[object]", plan(calls))
+
+
 def _object_format(phase: ArchivePhase) -> tuple[str, str]:
     """Return the content type and format tag a phase's objects carry."""
-    if phase == "checkpoint":
-        return "application/x-tar", CHECKPOINT_FORMAT
-    return "application/gzip", "tar-gzip-v1"
+    return object_format(phase)
 
 
 def lifecycle_object_key(

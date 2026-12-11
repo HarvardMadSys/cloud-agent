@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,9 +26,15 @@ from cloud_agent_host.container.chat_sandbox import (
     ENVIRONMENT_TEST_LABEL,
     ChatSandboxManager,
 )
-from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+from cloud_agent_host.container.sandbox import (
+    SANDBOX_GID,
+    SANDBOX_UID,
+    ContainerBackend,
+    SandboxError,
+)
 from cloud_agent_host.environment_preparation import EnvironmentPreparation
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_host.turn.source_preparation import SANDBOX_GIT_ENV
 from cloud_agent_shared.environment import (
     BoundEnvironment,
     EnvironmentVariable,
@@ -359,7 +368,7 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
             ("marker", json.loads(payload), kw["expected_container_id"])
         ),
         exec_capture=lambda spec, argv, **kw: (
-            events.append(("exec", argv[-1], kw["user_uid"]))
+            events.append(("exec", argv[-1], kw["user_uid"], kw["user_gid"], kw["env"]))
             or subprocess.CompletedProcess(argv, 0, b"", b"")
         ),
         stop=lambda spec, **kw: events.append(("stop", kw["expected_container_id"])),
@@ -390,7 +399,10 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
     assert [event[0] for event in events] == ["marker", "exec", "stop", "capture"]
     assert events[0][1]["snapshot_id"] == SNAPSHOT and events[0][2] == "container-1"
     assert "git ls-files" in events[1][1] and "rm -rf .git" in events[1][1]
-    assert events[1][2] == 1000
+    # As the installer the setup script ran as, in the sandbox group: never as
+    # the sandbox user, and under the overrides of the repository's own config.
+    assert events[1][2:4] == (30000, 1000)
+    assert events[1][4] == SANDBOX_GIT_ENV
     assert captured["run_id"] == "run-1" and captured["owner"] == OWNER
     assert receipt["lockfiles"] == {"uv.lock": "d" * 40} and receipt["source_sha"] == "c" * 40
     with pytest.raises(RuntimeError, match="manifests"):
@@ -404,6 +416,171 @@ def test_a_snapshot_is_marked_emptied_of_the_repository_stopped_then_uploaded(mo
             source_sha="c" * 40,
             lockfiles=None,
         )
+
+
+def _git_here(workspace, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(workspace), "-c", "user.email=a@b", "-c", "user.name=t", *args],
+        check=True,
+        capture_output=True,
+        env={
+            "PATH": os.environ["PATH"],
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        },
+    )
+
+
+def _set_up_checkout(workspace) -> None:
+    """A checkout as its setup script left it: tracked files, and what it installed."""
+    workspace.mkdir()
+    _git_here(workspace, "init", "-q")
+    for name in ("app.py", "dotfiles/.bashrc", "src/lib/util.py"):
+        (workspace / name).parent.mkdir(parents=True, exist_ok=True)
+        (workspace / name).write_text(f"{name}\n")
+    _git_here(workspace, "add", "-A")
+    _git_here(workspace, "commit", "-q", "-m", "base")
+    (workspace / "node_modules" / "pkg").mkdir(parents=True)
+    (workspace / "node_modules" / "pkg" / "index.js").write_text("installed\n")
+
+
+def _files(root) -> list[str]:
+    return sorted(
+        str(path.relative_to(root))
+        for path in root.rglob("*")
+        if path.is_file() or path.is_symlink()
+    )
+
+
+class _SnapshotContainer:
+    """An environment run's container for ``_save_snapshot``, over a directory here.
+
+    Its exec runs in ``workspace`` for ``/workspace``. With ``as_user`` it first
+    takes the exec's user and group, as ``docker exec --user`` does: only root
+    can.
+    """
+
+    def __init__(self, workspace, *, as_user: bool = False) -> None:
+        self.workspace = workspace
+        self.as_user = as_user
+        self.backend = SimpleNamespace(uid=SANDBOX_UID, gid=SANDBOX_GID)
+
+    def write_environment_setup_marker(self, spec, payload, **kw):
+        pass
+
+    def exec_capture(self, spec, argv, *, env, workdir, user_uid, user_gid, **kw):
+        assert workdir == "/workspace"
+        user = ["setpriv", f"--reuid={user_uid}", f"--regid={user_gid}", "--clear-groups", "--"]
+        return subprocess.run(
+            [*(user if self.as_user else []), *argv],
+            cwd=self.workspace,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": "/",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                **env,
+            },
+            capture_output=True,
+            check=False,
+        )
+
+    def stop(self, spec, **kw):
+        pass
+
+
+def _save_snapshot_of(container: _SnapshotContainer, monkeypatch) -> dict[str, Any]:
+    from cloud_agent_host import environment_tests
+
+    monkeypatch.setattr(
+        "cloud_agent_host.sandbox_manager_client.sandbox_manager_from_env",
+        lambda **_: SimpleNamespace(
+            capture_environment_snapshot=lambda **kw: {"snapshot_id": kw["snapshot_id"]}
+        ),
+    )
+    return environment_tests._save_snapshot(
+        container,
+        _spec(),
+        _bound(),
+        {"id": "run-1", "lease_generation": 3},
+        {"snapshot_id": SNAPSHOT, "owner": OWNER},
+        container_id="container-1",
+        source_sha="c" * 40,
+        lockfiles={},
+    )
+
+
+def test_removing_the_repository_runs_nothing_its_setup_configured(monkeypatch, tmp_path):
+    """The setup script can write ``.git``; the removal reads it, and runs none of it."""
+    workspace = tmp_path / "workspace"
+    _set_up_checkout(workspace)
+    marker = tmp_path / "fsmonitor-ran"
+    _git_here(workspace, "config", "core.fsmonitor", f"touch {marker}; false")
+
+    _save_snapshot_of(_SnapshotContainer(workspace), monkeypatch)
+
+    assert not marker.exists(), "the setup script's fsmonitor ran"
+    # What setup installed stays; the repository's files and history go.
+    assert _files(workspace) == ["node_modules/pkg/index.js"]
+    assert not (workspace / ".git").exists()
+
+
+@pytest.fixture
+def imported_checkout():
+    """A set-up checkout owned as in the container, and the sandbox user's home beside it.
+
+    The import is the sandbox user's, opened to its group as
+    ``prepare_shared_workspace`` opens it; the installer is in that group. The
+    home is the sandbox user's own, which the group can read but not change.
+    Both are where the installer can reach them, as in the container: pytest's
+    own temporary directories are private to root.
+    """
+    if os.geteuid() != 0 or shutil.which("setpriv") is None:
+        pytest.skip("switching to the sandbox user and the installer needs root and setpriv")
+    base = Path(tempfile.mkdtemp(prefix="snapshot-removal-"))
+    try:
+        base.chmod(0o755)
+        workspace = base / "workspace"
+        _set_up_checkout(workspace)
+        for path in (workspace, *workspace.rglob("*")):
+            os.chown(path, SANDBOX_UID, SANDBOX_GID)
+            path.chmod(path.stat().st_mode | (0o2070 if path.is_dir() else 0o060))
+        home = base / "agent"
+        home.mkdir(mode=0o755)
+        (home / ".bashrc").write_text("# the sandbox user's\n")
+        for path in (home, home / ".bashrc"):
+            os.chown(path, SANDBOX_UID, SANDBOX_GID)
+        yield workspace, home
+    finally:
+        shutil.rmtree(base)
+
+
+def test_the_installer_removes_an_imported_repository(monkeypatch, imported_checkout):
+    workspace, _home = imported_checkout
+
+    _save_snapshot_of(_SnapshotContainer(workspace, as_user=True), monkeypatch)
+
+    assert _files(workspace) == ["node_modules/pkg/index.js"]
+    assert not (workspace / ".git").exists()
+
+
+def test_a_tracked_directory_swapped_for_a_link_reaches_nothing_beyond_the_installer(
+    monkeypatch, imported_checkout
+):
+    """``rm`` follows a link among a tracked path's directories.
+
+    A setup script that swaps a tracked directory for a link to the sandbox
+    user's home has the removal reach into it. As the installer, the removal
+    can delete nothing there, so the snapshot is refused and the home kept.
+    """
+    workspace, home = imported_checkout
+    shutil.rmtree(workspace / "dotfiles")
+    (workspace / "dotfiles").symlink_to("../agent")
+
+    with pytest.raises(RuntimeError, match="could not be removed"):
+        _save_snapshot_of(_SnapshotContainer(workspace, as_user=True), monkeypatch)
+
+    assert (home / ".bashrc").read_text() == "# the sandbox user's\n"
 
 
 # -- which environment runs save a snapshot ---------------------------------------

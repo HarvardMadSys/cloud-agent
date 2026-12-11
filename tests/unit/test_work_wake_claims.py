@@ -128,7 +128,7 @@ async def test_a_pinned_new_chat_taken_leaves_a_restore_chain_running(wait_clien
     """Review of #1253: a pinned host's new chat is its own work, not any host's.
 
     Under a placement pin the trigger names the pinned host for a conversation
-    with no group (``0129``). Its claim of that chat must not settle a cold
+    with no group. Its claim of that chat must not settle a cold
     group's restore, which ignores the pin and is announced to every host: when
     the host woken for the restore finds nothing, the next host is woken.
     """

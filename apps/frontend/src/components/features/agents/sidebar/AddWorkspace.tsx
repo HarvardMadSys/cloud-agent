@@ -20,6 +20,13 @@ import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 
+/** The panel's own tab stops, in the order Tab walks them. */
+function tabStops(panel: HTMLElement): HTMLElement[] {
+  return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
+    (element) => !element.matches(':disabled'),
+  );
+}
+
 /** Add an accessible repository to this account's sidebar without creating a task. */
 export function AddWorkspace({
   userId,
@@ -137,6 +144,17 @@ export function AddWorkspace({
             style={style}
             className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)]`}
             onKeyDown={(event) => {
+              if (event.key === 'Tab') {
+                // The panel is portalled, away from its button. Tab past its
+                // last control, or Shift+Tab before its first, leaves it as the
+                // composer's pickers do: it closes, and the tab order resumes
+                // from the button (Shift+Tab stops on the button itself).
+                const stops = tabStops(panel.current!);
+                if (document.activeElement !== (event.shiftKey ? stops[0] : stops.at(-1))) return;
+                if (event.shiftKey) event.preventDefault();
+                close();
+                return;
+              }
               if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
               event.preventDefault();
               const choices = [

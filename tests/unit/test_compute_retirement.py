@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.domain.compute import public_operation, reserved_start_pending
+from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
@@ -85,59 +85,11 @@ def _marks_absent(h) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_server_waiting_for_its_reserved_start_is_released_before_it(monkeypatch):
-    """CloudLab makes no machine before a reserved start: there is no node scope to
-    complete and nothing to scan. Retiring deletes the experiment, and with it the
-    reservation, without waiting for the start."""
+async def test_a_pending_experiment_without_its_complete_scope_is_not_released(monkeypatch):
+    """CloudLab may still place a node for a pending experiment: retiring it
+    needs the complete node scope first, rather than releasing it unscanned."""
     h = harness(monkeypatch, kind="retire", identified=True)
-    start = NOW + timedelta(hours=47)
-    reserved = REF.model_copy(
-        update={
-            "config": {
-                **REF.config,
-                "reservation_id": "reservation-a",
-                "scheduled_start_at": start.isoformat(),
-            }
-        }
-    )
-    h.allocation.update(
-        configuration=reserved.config,
-        nodes=[],
-        hosts=[],
-        scope_complete=False,
-        observed_state="pending",
-    )
-    _marks_absent(h)
-    h.provider.inspect.return_value = observed(state="pending").model_copy(
-        update={"ref": reserved, "nodes": (), "scope_complete": False, "scheduled_start_at": start}
-    )
-
-    await h.reconciler.execute(h.operation)
-
-    assert (h.operation["state"], h.operation["step"]) == ("succeeded", "released")
-    first = h.repository.observe_allocation.await_args_list[0].kwargs["observation"]
-    assert first["observed_state"] == "pending"
-    assert first["nodes"] is None
-    h.repository.record_inventory.assert_not_awaited()
-    h.bootstrap.inventory.assert_not_awaited()
-    h.repository.commit_release.assert_awaited_once()
-    h.provider.release.assert_awaited_once()
-    assert h.provider.release.await_args.args[0].config["reservation_id"] == "reservation-a"
-
-
-@pytest.mark.asyncio
-async def test_a_reserved_server_whose_start_passed_still_needs_its_scope(monkeypatch):
-    """Once the start has come, CloudLab may have made the machine: the usual
-    complete-scope check applies again."""
-    h = harness(monkeypatch, kind="retire", identified=True)
-    start = NOW - timedelta(minutes=5)
-    h.allocation.update(
-        configuration={**REF.config, "scheduled_start_at": start.isoformat()},
-        nodes=[],
-        hosts=[],
-        scope_complete=False,
-        observed_state="pending",
-    )
+    h.allocation.update(nodes=[], hosts=[], scope_complete=False, observed_state="pending")
     _marks_absent(h)
     h.provider.inspect.return_value = observed(state="pending").model_copy(
         update={"nodes": (), "scope_complete": False}
@@ -149,52 +101,6 @@ async def test_a_reserved_server_whose_start_passed_still_needs_its_scope(monkey
     assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_identity_changed"
     h.repository.commit_release.assert_not_awaited()
     h.provider.release.assert_not_awaited()
-
-
-_LATER = (NOW + timedelta(hours=47)).isoformat()
-
-
-@pytest.mark.parametrize(
-    ("allocation", "pending"),
-    [
-        ({"external_id": "e", "configuration": {"scheduled_start_at": _LATER}}, True),
-        # CloudLab writes UTC with a Z.
-        (
-            {"external_id": "e", "configuration": {"scheduled_start_at": "2999-01-01T00:00:00Z"}},
-            True,
-        ),
-        # The start has come: CloudLab may have made the machine.
-        ({"external_id": "e", "configuration": {"scheduled_start_at": NOW.isoformat()}}, False),
-        # No experiment, a known node or Host, or no start: not this case.
-        ({"external_id": None, "configuration": {"scheduled_start_at": _LATER}}, False),
-        (
-            {
-                "external_id": "e",
-                "nodes": [{"id": "n"}],
-                "configuration": {"scheduled_start_at": _LATER},
-            },
-            False,
-        ),
-        (
-            {
-                "external_id": "e",
-                "hosts": [{"host": "h"}],
-                "configuration": {"scheduled_start_at": _LATER},
-            },
-            False,
-        ),
-        ({"external_id": "e", "configuration": {}}, False),
-        # A start that cannot be read, or has no zone, proves nothing.
-        ({"external_id": "e", "configuration": {"scheduled_start_at": "soon"}}, False),
-        (
-            {"external_id": "e", "configuration": {"scheduled_start_at": "2999-01-01T00:00:00"}},
-            False,
-        ),
-        (None, False),
-    ],
-)
-def test_only_a_known_future_start_marks_a_server_as_not_started(allocation, pending):
-    assert reserved_start_pending(allocation, now=NOW) is pending
 
 
 @pytest.mark.asyncio

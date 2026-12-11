@@ -98,6 +98,20 @@ async def test_stored_hashes_are_keyed_and_purpose_separated():
     assert tokens.rate_limit_key("a", "x") != tokens.rate_limit_key("b", "x")
 
 
+async def test_a_verification_code_is_six_digits_kept_as_a_keyed_hash_bound_to_its_account():
+    codes = [tokens.new_email_code() for _ in range(200)]
+    assert all(re.fullmatch(r"[0-9]{6}", code) for code in codes)
+    assert all(tokens.looks_like_email_code(code) for code in codes)
+    for value in ("12345", "1234567", "12345a", "\uff11" * 6, "", None):
+        assert not tokens.looks_like_email_code(value)
+    stored = tokens.email_code_hash("01ACCOUNTA", "012345")
+    assert len(stored) == 32
+    # Another account's code, or the same digits under another key, never match it.
+    assert stored != tokens.email_code_hash("01ACCOUNTB", "012345")
+    assert stored != tokens.email_code_hash("01ACCOUNTA", "012346")
+    assert stored != tokens.phone_code_hash("01ACCOUNTA", "verify_email", None, "012345")
+
+
 async def test_the_local_secret_is_required_and_long(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, "short")
     with pytest.raises(config.LocalAuthNotConfigured):
@@ -149,6 +163,22 @@ async def test_every_message_carries_its_link_and_escapes_it(kind):
     assert "Cloud Agent" in subject
     assert link in text
     assert "abc&lt;&amp;&gt;" in body and "abc<&>" not in body
+
+
+async def test_a_verification_mail_shows_its_code_above_the_link_and_only_in_its_body():
+    link = "https://agents.example/verify-email#token=abc"
+    mail = AccountMail(kind="verify_email", to="p@example.org", link=link, code="012345")
+    subject, text, body = render(mail)
+    assert "012345" not in subject
+    assert text.index("Your verification code is:\n\n012345\n\n") < text.index(link)
+    assert "Enter it in the browser you signed up with" in text
+    assert "The code and the link expire in 24 hours." in text
+    assert re.search(r'<p style="[^"]*letter-spacing[^"]*">012345</p>', body)
+    assert "012345" not in repr(mail)
+    # Without a code the mail is the link's alone, as before.
+    plain = render(AccountMail(kind="verify_email", to="p@example.org", link=link))[1]
+    assert "code" not in plain and "This link will expire in 24 hours." in plain
+    assert SmtpAccountMailer.carries_codes
 
 
 async def test_an_unconfigured_relay_sends_nothing_and_logs_no_link(monkeypatch, caplog):

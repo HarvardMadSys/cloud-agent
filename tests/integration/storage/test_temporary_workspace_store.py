@@ -3,8 +3,7 @@
 A conversation whose ``agent_threads.repo`` is null starts from the fixed empty
 commit, binds only its owner's global variables, never opens a workspace
 snapshot (so nothing is ever published), and is the one project the lists can
-select by its absence of a repository. Migration ``0071`` allows the null and
-refuses to go back while such a conversation exists.
+select by its absence of a repository.
 """
 
 from __future__ import annotations
@@ -15,8 +14,6 @@ from tests.support.agent_jobs import (
     create_job as _create_job,
     reserve_shared_chat as _reserve_shared_chat,
 )
-from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.storage.repositories.environments import EnvironmentNotFound
@@ -180,30 +177,3 @@ async def test_a_title_search_still_finds_a_temporary_workspace(job_store):
     )
 
     assert [item["job"]["id"] for item in found["conversations"]] == [temporary["id"]]
-
-
-async def test_the_migration_refuses_to_go_back_while_a_temporary_workspace_exists(
-    job_store, job_pool
-):
-    """0071's downgrade would have to delete owners' conversations, so it refuses."""
-    config = db_config()
-    await _temporary(job_store)
-    try:
-        with pytest.raises(Exception, match="Delete temporary workspace conversations"):
-            downgrade_to(config, "0070_memory_cutover")
-
-        async with job_pool.acquire() as conn:
-            await reset_agent_tables(conn)
-        downgrade_to(config, "0070_memory_cutover")
-        async with job_pool.acquire() as conn:
-            nullable = {
-                row["table_name"]: row["is_nullable"]
-                for row in await conn.fetch(
-                    "SELECT table_name, is_nullable FROM information_schema.columns "
-                    "WHERE column_name = 'repo' "
-                    "AND table_name IN ('agent_threads', 'agent_environment_bindings')"
-                )
-            }
-        assert nullable == {"agent_threads": "NO", "agent_environment_bindings": "NO"}
-    finally:
-        apply_migrations(config)

@@ -186,7 +186,9 @@ class SandboxArchiveRuntimeSettings:
         before = self.invalidate()
         if self._sandbox_manager is None:
             raise RuntimeError("sandbox manager is unavailable for sandbox archive policy")
-        answer = self._sandbox_manager(policy.as_sandbox_manager_dict())
+        # Without an access key, whatever a control plane sends: the sandbox
+        # manager's S3 requests are signed by the control plane.
+        answer = self._sandbox_manager(policy.as_dict())
         applied = answer.get("applied_revision")
         if isinstance(applied, bool) or not isinstance(applied, int):
             raise RuntimeError("sandbox manager returned no sandbox archive policy revision")

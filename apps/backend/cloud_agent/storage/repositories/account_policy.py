@@ -23,7 +23,17 @@ if TYPE_CHECKING:
 
 #: The purposes a code may be spent on that belong to a signed-in account,
 #: which must still be active when the code is sent and when it is spent.
-ACCOUNT_PURPOSES = frozenset({"bind", "delete_account", "bind_email", "set_password"})
+ACCOUNT_PURPOSES = frozenset(
+    {
+        "bind",
+        "delete_account",
+        "bind_email",
+        "set_password",
+        "link_provider",
+        "unlink_provider",
+        "remove_phone",
+    }
+)
 
 
 async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bool:

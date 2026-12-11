@@ -110,6 +110,42 @@ describe('one scope of durable memories', () => {
     expect(getMemories).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps focus in the new-memory field through an add, ready for the next one', async () => {
+    let save!: (saved: AgentMemory) => void;
+    vi.mocked(addMemory).mockReturnValueOnce(
+      new Promise<AgentMemory>((resolve) => {
+        save = resolve;
+      }),
+    );
+    render(panel());
+    await screen.findByText(saved.content);
+    const input = screen.getByRole('textbox', { name: 'New memory' });
+    input.focus();
+    fireEvent.change(input, { target: { value: 'Run make check.' } });
+    // Enter in the field: a disabled field would lose focus while the memory
+    // is sent, and the next memory typed with it.
+    fireEvent.submit(input.closest('form')!);
+    await waitFor(() => expect(addMemory).toHaveBeenCalledTimes(1));
+    expect(input).toHaveAttribute('readonly');
+    expect(input).toBeEnabled();
+    expect(input).toHaveFocus();
+    save(memory({ id: 'm3', content: 'Run make check.' }));
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(input).not.toHaveAttribute('readonly');
+    expect(input).toHaveFocus();
+
+    // Pressing Add, which is disabled while the memory is sent, hands focus
+    // back to the field once it is saved.
+    vi.mocked(addMemory).mockResolvedValueOnce(memory({ id: 'm4', content: 'Use tabs.' }));
+    fireEvent.change(input, { target: { value: 'Use tabs.' } });
+    const add = screen.getByRole('button', { name: 'Add' });
+    add.focus();
+    fireEvent.click(add);
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(addMemory).toHaveBeenLastCalledWith('alice/api', 'Use tabs.', expect.any(AbortSignal));
+    expect(input).toHaveFocus();
+  });
+
   it('uses the toggle response without fetching the scope again', async () => {
     vi.mocked(setMemoryEnabled).mockResolvedValue({ ...scope, enabled: false });
     render(panel());

@@ -238,8 +238,6 @@ async def test_exact_actions_filter_the_read(
         ("deployment-bootstrap", "break_glass"),
         ("first-run-setup", "break_glass"),
         ("operator:realtmxi", "break_glass"),
-        ("admin:staging-cleanup", "service"),
-        ("codex-ops-stale-cleanup", "service"),
         ("service:deploy-pipeline", "service"),
         ("sandbox-deletion-worker", "system"),
         ("signup-policy", "system"),

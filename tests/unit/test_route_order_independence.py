@@ -3,8 +3,9 @@
 FastAPI 0.141.1 keeps each included router as a lazy wrapper and tries routes in
 registration order until one fully matches: once to find the router, and again
 inside it. ``api/routes.py`` and ``app.create_app`` therefore register the
-busiest routers first. A host's event batch, sent about five times a second per
-streaming turn, was compared with 84 other routes, twice, before reaching its own.
+busiest routers first: a host's event batch, sent about five times a second per
+streaming turn, would otherwise be compared with every route registered ahead of
+it, twice, before reaching its own.
 
 Reordering is only safe if no request is fully matched (path and method) by
 routes of two different routers. If one were, the router registered first would

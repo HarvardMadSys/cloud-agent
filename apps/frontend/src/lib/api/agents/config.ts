@@ -34,6 +34,16 @@ export interface ModelConnectionOptionApi {
 export type ProvidedModelSourceApi = ModelConnectionOptionApi;
 
 /**
+ * An agent this deployment lets the owner run on their own vendor subscription
+ * (`sub_<runtime>`), signed in inside each chat's sandbox: the same shape, plus
+ * the agent's name. `name` is the account the owner signs in with (Claude,
+ * ChatGPT). Every model runs that one agent, at Auto only.
+ */
+export interface SubscriptionModelSourceApi extends ModelConnectionOptionApi {
+  agent: string;
+}
+
+/**
  * What the model's provider declared for the API one agent's turn calls.
  * `supported`: `levels` are the declared ones that agent can send, weakest
  * first. `unsupported`: none (declared, or none the agent can send).
@@ -82,6 +92,22 @@ export interface AgentConfigApi {
    * chosen from one is submitted with the source's id as `model_connection_id`.
    */
   provided_sources: ProvidedModelSourceApi[];
+  /**
+   * Agents the owner may run on their own vendor subscription. A model chosen
+   * from one is submitted with the source's id as `model_connection_id`.
+   */
+  subscription_sources: SubscriptionModelSourceApi[];
+  /**
+   * The agents among `runtimes` that run only on their owner's own vendor
+   * subscription (Grok Build): no connection can run them.
+   */
+  sign_in_only_runtimes: string[];
+  /**
+   * The agents among `subscription_sources` whose owner sign-in this
+   * deployment keeps across the owner's chats: signed in once, in any chat,
+   * the others start signed in.
+   */
+  kept_sign_in_runtimes: string[];
   /** Whether this deployment lets owners add and run on their own connections. */
   model_connections_enabled: boolean;
   /**
@@ -89,6 +115,12 @@ export interface AgentConfigApi {
    * of their own, saved as a new connection; null when none is offered.
    */
   model_sign_in: ModelSignInOffer | null;
+  /**
+   * Whether one of the owner's enabled connections is to the sign-in provider
+   * while the deployment's secret is set, so the provider may keep models for
+   * this service that it could add (`listKeptModels`). Asked only then.
+   */
+  kept_models: boolean;
   /**
    * Neither an enabled connection of the owner's nor a provided one can run
    * anything yet; setup is gated separately.

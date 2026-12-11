@@ -8,6 +8,7 @@ import { forkAgentJob, getAgentJob, getAgentJobThread, type AgentJobApi } from '
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { APIError } from '@/lib/utils/errors';
 import type { AgentJob } from '../types';
+import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { useSideChatSession } from './useSideChatSession';
 import { sideChatKeys } from './sideChatStorage';
 
@@ -45,6 +46,9 @@ const copied = {
   fork_anchor_job_id: anchor.id,
 } as AgentJobApi;
 const userId = 'side-test-user';
+/** The tab a test's side chat runs in, where the test names none of its own. */
+const sideTab: SideChatTab = { id: 'side-chat-1', number: 1 };
+const receiptKey = sideChatKeys(userId, 'main', sideTab.id).session;
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
@@ -69,7 +73,7 @@ async function flush() {
 }
 
 describe('native side chat session', () => {
-  it('uses a new tab’s pinned boundary and keeps its receipt apart from the original tab’s', async () => {
+  it('uses a new tab’s pinned boundary and keeps its receipt apart from another tab’s', async () => {
     const pinned = { ...anchor, id: 'source-1', turn_no: 1 };
     vi.mocked(getAgentJob).mockResolvedValue(pinned);
     vi.mocked(forkAgentJob).mockResolvedValue({ ...copied, fork_anchor_job_id: pinned.id });
@@ -87,12 +91,12 @@ describe('native side chat session', () => {
     expect(localStorage.getItem(sideChatKeys(userId, 'main', 'side-chat-new').session)).toContain(
       'side-copy',
     );
-    expect(localStorage.getItem(sideChatKeys(userId, 'main').session)).toBeNull();
+    expect(localStorage.getItem(receiptKey)).toBeNull();
   });
 
   it('does nothing until selected and coalesces StrictMode creation', async () => {
     const { result, rerender } = renderHook(
-      ({ active }) => useSideChatSession(source, userId, active, [anchor]),
+      ({ active }) => useSideChatSession(source, userId, active, [anchor], sideTab),
       {
         initialProps: { active: false },
         wrapper: ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>,
@@ -118,7 +122,7 @@ describe('native side chat session', () => {
       }),
     );
     const { result, rerender } = renderHook(
-      ({ jobs }) => useSideChatSession({ ...source, id: 'source-1' }, userId, true, jobs),
+      ({ jobs }) => useSideChatSession({ ...source, id: 'source-1' }, userId, true, jobs, sideTab),
       { initialProps: { jobs: [anchor] } },
     );
     const later = { ...anchor, id: 'source-3', turn_no: 3 };
@@ -141,7 +145,7 @@ describe('native side chat session', () => {
     };
     vi.mocked(getAgentJob).mockResolvedValue(running);
     const { result, rerender } = renderHook(
-      ({ active, jobs }) => useSideChatSession(source, userId, active, jobs),
+      ({ active, jobs }) => useSideChatSession(source, userId, active, jobs, sideTab),
       { initialProps: { active: true, jobs: [running] } },
     );
     await flush();
@@ -176,9 +180,10 @@ describe('native side chat session', () => {
         resolve = r;
       }),
     );
-    const { rerender } = renderHook(({ active }) => useSideChatSession(source, userId, active), {
-      initialProps: { active: true },
-    });
+    const { rerender } = renderHook(
+      ({ active }) => useSideChatSession(source, userId, active, [], sideTab),
+      { initialProps: { active: true } },
+    );
     await waitFor(() => expect(getAgentJob).toHaveBeenCalledTimes(1));
     rerender({ active: false });
     await act(async () => {
@@ -193,7 +198,7 @@ describe('native side chat session', () => {
       state: 'failed',
       native_fork_available: false,
     });
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.status).toBe('error'));
     expect(result.current.error).toBe('sideChat.unfinished');
     expect(forkAgentJob).not.toHaveBeenCalled();
@@ -201,7 +206,7 @@ describe('native side chat session', () => {
 
   it('recovers an ambiguous issued fork even after the source becomes busy', async () => {
     vi.mocked(forkAgentJob).mockRejectedValueOnce(new Error('Response lost'));
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.status).toBe('error'));
     vi.mocked(getAgentJob).mockResolvedValue({
       ...anchor,
@@ -216,7 +221,7 @@ describe('native side chat session', () => {
   it('retries the same request after a server-side source-busy race', async () => {
     vi.useFakeTimers();
     vi.mocked(forkAgentJob).mockRejectedValueOnce(new APIError('sandbox_busy', 'Busy', 409));
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await flush();
     expect(result.current.status).toBe('waiting');
     await act(async () => {
@@ -233,7 +238,7 @@ describe('native side chat session', () => {
         resolve = r;
       }),
     );
-    const first = renderHook(() => useSideChatSession(source, userId, true));
+    const first = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(forkAgentJob).toHaveBeenCalledTimes(1));
     first.unmount();
     await act(async () => {
@@ -245,7 +250,7 @@ describe('native side chat session', () => {
       jobs: [copied, next],
       messages: [],
     });
-    const second = renderHook(() => useSideChatSession(source, userId, true));
+    const second = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(second.result.current.status).toBe('ready'));
     expect(second.result.current.session?.jobId).toBe('side-3');
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
@@ -255,7 +260,7 @@ describe('native side chat session', () => {
     'rejects a saved child with the wrong %s',
     async (mismatch) => {
       localStorage.setItem(
-        sideChatKeys(userId, 'main').session,
+        receiptKey,
         JSON.stringify({
           anchorJobId: anchor.id,
           sandboxId: 'sandbox',
@@ -275,7 +280,7 @@ describe('native side chat session', () => {
         jobs: [foreign],
         messages: [],
       });
-      const { result } = renderHook(() => useSideChatSession(source, userId, true));
+      const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
       await waitFor(() => expect(result.current.status).toBe('error'));
       expect(result.current.session).toBeNull();
       expect(forkAgentJob).not.toHaveBeenCalled();
@@ -292,26 +297,24 @@ describe('side chat durable recovery', () => {
     operation: { id: 'durable-id', state: 'unknown' },
   });
   it('restores a valid localStorage receipt without any in-memory state', async () => {
-    localStorage.setItem(sideChatKeys(userId, 'main').session, JSON.stringify(record()));
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    localStorage.setItem(receiptKey, JSON.stringify(record()));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.session?.jobId).toBe(copied.id);
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
   it('serializes two independent windows and shares the same durable child', async () => {
-    const first = renderHook(() => useSideChatSession(source, userId, true));
-    const second = renderHook(() => useSideChatSession(source, userId, true));
+    const first = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
+    const second = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(second.result.current.status).toBe('ready'));
     expect(first.result.current.session?.jobId).toBe(second.result.current.session?.jobId);
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
   });
   it('retains the receipt when validation fails, then recovers without another POST', async () => {
     vi.mocked(forkAgentJob).mockResolvedValueOnce({ ...copied, sandbox_id: 'wrong' });
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.error).toBe('sideChat.invalidChild'));
-    expect(JSON.parse(localStorage.getItem(sideChatKeys(userId, 'main').session)!).jobId).toBe(
-      copied.id,
-    );
+    expect(JSON.parse(localStorage.getItem(receiptKey)!).jobId).toBe(copied.id);
     act(() => result.current.retry());
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(forkAgentJob).toHaveBeenCalledTimes(1);
@@ -320,7 +323,7 @@ describe('side chat durable recovery', () => {
     vi.mocked(forkAgentJob).mockRejectedValueOnce(
       new APIError('native_fork_failed', 'Failed', 409),
     );
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.status).toBe('error'));
     vi.mocked(getAgentJob).mockResolvedValue({ ...anchor, archived_at: '2026-09-17' });
     act(() => result.current.retry());
@@ -336,7 +339,7 @@ describe('side chat durable recovery', () => {
   it('GET-polls a known busy response with backoff and keeps the waiting status stable', async () => {
     vi.useFakeTimers();
     vi.mocked(forkAgentJob).mockRejectedValueOnce(new APIError('sandbox_busy', 'Busy', 409));
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await flush();
     vi.mocked(getAgentJob).mockResolvedValue({ ...anchor, conversation_state: 'running' });
     await act(async () => {
@@ -364,17 +367,17 @@ describe('side chat durable recovery', () => {
     expect(result.current.status).toBe('ready');
   });
   it('recovers a deleted child on retry instead of keeping a dead locator', async () => {
-    localStorage.setItem(sideChatKeys(userId, 'main').session, JSON.stringify(record()));
+    localStorage.setItem(receiptKey, JSON.stringify(record()));
     vi.mocked(getAgentJobThread).mockResolvedValueOnce(null);
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.error).toBe('sideChat.deleted'));
-    expect(localStorage.getItem(sideChatKeys(userId, 'main').session)).toBeNull();
+    expect(localStorage.getItem(receiptKey)).toBeNull();
     act(() => result.current.retry());
     await waitFor(() => expect(result.current.status).toBe('ready'));
   });
   it('offers explicit recovery for corrupt storage and does not leak JSON parser errors', async () => {
-    localStorage.setItem(sideChatKeys(userId, 'main').session, '{bad');
-    const { result } = renderHook(() => useSideChatSession(source, userId, true));
+    localStorage.setItem(receiptKey, '{bad');
+    const { result } = renderHook(() => useSideChatSession(source, userId, true, [], sideTab));
     await waitFor(() => expect(result.current.error).toBe('sideChat.invalidRecord'));
     expect(result.current.recoverable).toBe(true);
     expect(forkAgentJob).not.toHaveBeenCalled();

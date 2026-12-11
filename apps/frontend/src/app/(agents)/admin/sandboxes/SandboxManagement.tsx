@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { accessDenied, BUTTON, dateTime, ErrorNotice } from '../runs/shared';
+import { accessDenied, BUTTON, dateTime, ErrorNotice, number } from '../runs/shared';
 
 import {
   applySandboxAction,
@@ -247,9 +247,9 @@ export function SandboxManagement({
               the host to confirm that the container has stopped.
             </p>
           )}
-          {(sandbox.state === 'stopped' || sandbox.state === 'stopped_dirty') && (
+          {sandbox.state === 'stopped' && (
             <p role="status" className="mt-2 text-sm text-gray-700 dark:text-gray-200">
-              The host reports this sandbox as {sandbox.state.replaceAll('_', ' ')}.
+              The host reports this sandbox as stopped.
             </p>
           )}
           {sandbox.state === 'cold' && (
@@ -317,7 +317,7 @@ export function SandboxManagement({
                 </p>
               )}
               {sandbox.deletion_size_bytes != null && (
-                <p>Archive size: {sandbox.deletion_size_bytes.toLocaleString()} bytes</p>
+                <p>Archive size: {number(sandbox.deletion_size_bytes)} bytes</p>
               )}
             </div>
           )}

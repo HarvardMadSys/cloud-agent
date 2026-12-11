@@ -15,8 +15,6 @@ from urllib.parse import SplitResult, urlsplit
 
 from pydantic import AnyHttpUrl, ValidationError
 
-from cloud_agent_shared.sandbox_manager_compat import STORED_SETTING_KEYS
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -38,6 +36,14 @@ class InvalidSetting(ValueError):
 
 class SettingTooShort(InvalidSetting):
     """A value shorter than its setting's minimum length; otherwise acceptable."""
+
+
+class RefusedSettingKept(InvalidSetting):
+    """A saved value its setting now refuses, kept because its default is elsewhere.
+
+    Raised only for a setting with ``keep_refused_saved_value``: its reader
+    refuses the kept value, so nothing is sent until it is replaced.
+    """
 
 
 class SettingsRevisionConflict(Exception):
@@ -68,11 +74,6 @@ class Setting:
     secret: bool = False
     url: bool = False
     minimum_bytes: int = 0
-    #: The floor arrived after deployments had already saved this value. A
-    #: shorter saved or imported value still loads, and startup warns about
-    #: it: refusing it would stop the control plane before the settings page
-    #: that replaces it could open. Every new value is held to the floor.
-    minimum_bytes_new_values_only: bool = False
     #: An empty environment value is imported as empty instead of meaning
     #: "unset". Only for a text setting whose empty value is itself a choice;
     #: its compose entry then defaults with ``${NAME-value}``, never ``:-``.
@@ -93,15 +94,17 @@ class Setting:
     #: Which component must restart (``apply_mode="restart"``), or what else
     #: the administrator should know about when the value is used.
     apply_description: str = ""
-    #: The reader this setting replaced used its default for a missing,
-    #: unparsable or out-of-range environment value. The import keeps doing
-    #: that rather than stopping the control plane on an old value.
-    invalid_env_uses_default: bool = False
-
-    @property
-    def storage_key(self) -> str:
-        """Keep existing saved secrets readable across the service rename."""
-        return STORED_SETTING_KEYS.get(self.key, self.key)
+    #: A saved value this registry now refuses is kept, and reported, rather
+    #: than replaced by the default. For a destination its reader sends
+    #: credentials to, whose default is another destination: the default would
+    #: send them somewhere the administrator never chose. The reader refuses
+    #: the kept value instead, so nothing is sent until it is replaced.
+    keep_refused_saved_value: bool = False
+    #: For a secret: the settings that say where, and how, it is sent. While
+    #: the secret is saved, an update that changes one of them must replace or
+    #: clear it as well, so a write-only value never goes to a destination it
+    #: was not entered for.
+    sent_to: tuple[str, ...] = ()
 
     def validate(self, value: Any, *, saved: bool = False) -> SettingValue:
         """Return a checked value, raising a message that contains no supplied data.
@@ -137,15 +140,13 @@ class Setting:
             )
         if not valid:
             hint = f". {self.refusal_hint}" if self.refusal_hint else ""
-            raise InvalidSetting(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
-        # Last, and its own error: a stored key saved before its minimum
-        # existed is still the key everything was signed or encrypted with.
-        if (
-            isinstance(value, str)
-            and value
-            and len(value.encode()) < self.minimum_bytes
-            and not (saved and self.minimum_bytes_new_values_only)
-        ):
+            refusal = (
+                RefusedSettingKept if saved and self.keep_refused_saved_value else InvalidSetting
+            )
+            raise refusal(self.key, f"Invalid value for {self.label} ({self.key}){hint}")
+        # Last, and its own error: a saved key shorter than its minimum is
+        # still the key everything was signed or encrypted with.
+        if isinstance(value, str) and value and len(value.encode()) < self.minimum_bytes:
             raise SettingTooShort(
                 self.key,
                 f"Invalid value for {self.label} ({self.key}): "
@@ -199,6 +200,8 @@ class Setting:
         result["apply_mode"] = self.apply_mode
         if self.apply_description:
             result["apply_description"] = self.apply_description
+        if self.sent_to:
+            result["sent_to"] = list(self.sent_to)
         return result
 
 
@@ -256,7 +259,7 @@ def _private_host(host: str) -> bool:
         return bool(host) and "." not in host
 
 
-# The code that uses these two refuses anything else, so the editor asks it
+# The code that uses these three refuses anything else, so the editor asks it
 # rather than keeping a second copy of the rule.
 def _github_install_url(value: str) -> bool:
     from cloud_agent.source_control.source_control import github_install_url_is_usable
@@ -268,6 +271,13 @@ def _gitlab_redirect_uri(value: str) -> bool:
     from cloud_agent.source_control.source_control import gitlab_redirect_uri_is_usable
 
     return not value or gitlab_redirect_uri_is_usable(value)
+
+
+def _github_api_url(value: str) -> bool:
+    # Never empty: the App has no request to make without an API to send it to.
+    from cloud_agent.source_control.source_control import github_api_url_is_usable
+
+    return github_api_url_is_usable(value)
 
 
 def _numeric(
@@ -282,7 +292,6 @@ def _numeric(
     description: str = "Applies to subsequent operations after settings synchronize.",
     apply_mode: ApplyMode = "unverified",
     apply_description: str = "",
-    invalid_env_uses_default: bool = False,
 ) -> Setting:
     return Setting(
         key,
@@ -296,7 +305,6 @@ def _numeric(
         description=description,
         apply_mode=apply_mode,
         apply_description=apply_description,
-        invalid_env_uses_default=invalid_env_uses_default,
     )
 
 

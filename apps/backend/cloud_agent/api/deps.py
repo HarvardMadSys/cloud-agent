@@ -26,9 +26,7 @@ property worth re-reading a diff of this file for.
 from __future__ import annotations
 
 import hmac
-import ipaddress
 import os
-import re
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -40,6 +38,7 @@ from cloud_agent.accounts.directory import (
     OwnerDirectoryError,
 )
 from cloud_agent.api._database_unavailable import RETRY_AFTER_SECONDS
+from cloud_agent.api.client_address import EDGE, forwarded_address, is_local
 from cloud_agent.api.errors import AgentConfigurationError, typed_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting, setting_env
@@ -498,7 +497,11 @@ async def _read_local_session(
                 raise _account_switched()
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
-                owner = SessionOwner(session_id=member.session_id, account=member.account)
+                owner = SessionOwner(
+                    session_id=member.session_id,
+                    account=member.account,
+                    session_started_at=member.session_started_at,
+                )
     except HTTPException:
         raise
     except LocalAuthNotConfigured:
@@ -549,37 +552,29 @@ async def _local_admin(
 
 # ── The admin audit trail ──────────────────────────────────────────────
 
-#: An ``X-Forwarded-For`` entry that carries the caller's port as well:
-#: ``198.51.100.7:40001``, or ``[2001:db8::7]:40001``. A bracketed address may
-#: come without one.
-_ENTRY_WITH_PORT = re.compile(r"\[(?P<bracketed>[^\]]+)\](?::[0-9]+)?|(?P<host>[^:\[\]]+):[0-9]+")
 
+def _believes_forwarded(peer: str) -> bool:
+    """Whether the proxy at ``peer`` is one whose ``X-Forwarded-For`` is believed.
 
-def _forwarded_address(entry: str) -> str | None:
-    """The IP address an ``X-Forwarded-For`` entry names, in one spelling; ``None`` if none.
-
-    Without its port, compressed and in lower case, and an IPv4 address mapped
-    into IPv6 (``::ffff:198.51.100.7``) as the IPv4 address: one caller is
-    recorded one way, as the abuse limits already key it (``client_bucket``).
+    Every peer with ``AGENT_TRUST_PROXY_HEADERS`` on; otherwise only the
+    shipped edge, which is on the deployment's own network, so a peer
+    elsewhere is never looked up (:mod:`cloud_agent.api.client_address`).
     """
-    with_port = _ENTRY_WITH_PORT.fullmatch(entry)
-    address = entry if with_port is None else with_port["bracketed"] or with_port["host"]
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return None
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        return str(ip.ipv4_mapped)
-    return str(ip)
+    if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
+        return True
+    address = forwarded_address(peer)
+    return address is not None and is_local(address) and EDGE.include(address)
 
 
 def get_client_ip(request: Request) -> str:
     """Return the best-effort originating client IP for a request.
 
-    The socket peer, unless this deployment says a proxy in front of it
-    rewrites ``X-Forwarded-For`` — see ``AGENT_TRUST_PROXY_HEADERS``. Believing
-    the header unconditionally would let any caller write any address into the
-    audit trail, which is worse than recording the proxy's address honestly.
+    The socket peer, unless it is a proxy whose ``X-Forwarded-For`` is
+    believed: the shipped edge, which overwrites the header with the address
+    it derived, or, with ``AGENT_TRUST_PROXY_HEADERS`` on, any peer at all.
+    Believing the header from anyone else would let any caller write any
+    address into the audit trail and choose its abuse-limit windows, which is
+    worse than recording the proxy's address honestly.
 
     Even then only the **rightmost** entry is believed: it is the one the
     nearest proxy wrote, whether that proxy overwrites the header or appends
@@ -601,13 +596,14 @@ def get_client_ip(request: Request) -> str:
     pass through untouched, so a request without ``X-Forwarded-For`` records
     the socket peer.
     """
-    if (setting_env(ENV_TRUST_PROXY_HEADERS) or "").strip().lower() in ("1", "true", "yes"):
-        forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
-        nearest_hop = _forwarded_address(forwarded.split(",")[-1].strip())
+    client = getattr(request, "client", None)
+    peer = getattr(client, "host", None) or "unknown"
+    forwarded = request.headers.getlist("x-forwarded-for")
+    if forwarded and _believes_forwarded(peer):
+        nearest_hop = forwarded_address(",".join(forwarded).split(",")[-1].strip())
         if nearest_hop:
             return nearest_hop
-    client = getattr(request, "client", None)
-    return getattr(client, "host", None) or "unknown"
+    return peer
 
 
 async def log_admin_action(
@@ -623,7 +619,7 @@ async def log_admin_action(
     """Append one admin action to this service's audit trail.
 
     Rows go to the ``agent_admin_audit_log`` table, created with the rest of the schema by
-    ``apps/backend/migrations/versions/0001_schema_baseline.py``. The
+    ``apps/backend/migrations/versions/0141_schema_baseline.py``. The
     actions logged here revoke a machine's credential, retarget every future
     claim and remove hosts from the pool; a service that owns that surface and
     keeps no record of who used it has no answer to the only question asked

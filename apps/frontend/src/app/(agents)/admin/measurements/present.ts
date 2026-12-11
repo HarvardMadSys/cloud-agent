@@ -35,9 +35,9 @@ export const SERVER_SIDE_NOTE =
 /** The minimum eligible sample a percentile needs before it is worth reading. */
 export const MIN_PERCENTILE_SAMPLES = 20;
 
-/** Present the stable telemetry ID using the service's current name. */
+/** A producer's telemetry ID as people read it: `sandbox_manager` is the Sandbox Manager. */
 export function producerLabel(producer: string): string {
-  return producer === 'broker' || producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;
+  return producer === 'sandbox_manager' ? 'Sandbox Manager' : producer;
 }
 
 // ---------------------------------------------------------------------------
@@ -183,7 +183,7 @@ export function operationLabel(item: {
 /** A stage or span name as words: `supervisor_acquire` reads as `Supervisor acquire`. */
 export function stageName(name: string): string {
   const words = name
-    .replace(/^(?:broker|sandbox_manager)(?=[_.]|$)/, 'Sandbox Manager')
+    .replace(/^sandbox_manager(?=[_.]|$)/, 'Sandbox Manager')
     .replace(/[_.]+/g, ' ')
     .trim();
   return words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : name;

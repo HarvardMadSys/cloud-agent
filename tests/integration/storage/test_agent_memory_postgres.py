@@ -7,8 +7,6 @@ import json
 
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
-from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.memory.agent_memory import (
@@ -360,34 +358,6 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(job_store, jo
     assert index.get("Rows Removed by Filter", 0) == 0
 
 
-async def test_migration_round_trip(job_store, job_pool):
-    config = db_config()
-    try:
-        downgrade_to(config, "0068_sandbox_checkpoints")
-        async with job_pool.acquire() as conn:
-            assert await conn.fetchval("SELECT to_regclass('agent_memories')") is None
-        apply_migrations(config, "0069_agent_memories")
-        async with job_pool.acquire() as conn:
-            assert await conn.fetchval("SELECT count(*) FROM agent_memories") == 0
-            with pytest.raises(Exception, match="ck_agent_memories_archived"):
-                await conn.execute(
-                    "INSERT INTO agent_memories (id, user_id, content, description, origin, "
-                    "status) VALUES ('x', 'alice', 'Rule', 'Rule', 'manual', 'archived')"
-                )
-            with pytest.raises(Exception, match="ck_agent_memories_origin"):
-                await conn.execute(
-                    "INSERT INTO agent_memories (id, user_id, content, description, origin) "
-                    "VALUES ('z', 'alice', 'Rule', 'Rule', 'inferred')"
-                )
-            with pytest.raises(Exception, match="ck_agent_memories_repo"):
-                await conn.execute(
-                    "INSERT INTO agent_memories (id, user_id, repo, content, description, "
-                    "origin) VALUES ('y', 'alice', ' ', 'Rule', 'Rule', 'manual')"
-                )
-    finally:
-        apply_migrations(config)
-
-
 async def _job(store, *, user_id="alice", repo="owner/api"):
     """A task with a running attempt, and the fence its token would carry."""
     job = await _create_job(store, user_id=user_id, repo=repo)
@@ -581,109 +551,3 @@ async def test_insights_read_only_the_owners_own_recent_requests(job_store, job_
         "First request",
     ]
     assert await job_store.work_insights.recent_requests("alice", 1) == ["Second request"]
-
-
-async def test_the_cutover_copies_switches_and_the_preferences_tasks_received(job_store, job_pool):
-    config = db_config()
-
-    def entry(content, *, kind="preference", scope=None, edited=False, repo=None):
-        value = {"id": content, "kind": kind, "content": content, "source_job_id": "job-1"}
-        if scope:
-            value["scope"] = scope
-        if repo:
-            value["source_repo"] = repo
-        if edited:
-            value["user_edited"] = True
-        return value
-
-    user_view = [
-        entry("Always reply in Chinese.", scope="user"),
-        entry("Never use emoji.", edited=True),
-        entry("always reply in chinese", scope="user"),
-        entry("Fix the login page", kind="task"),
-        entry("Always use pnpm.", scope="repo", repo="owner/api"),
-        entry("x" * 241, scope="user"),
-    ]
-    project_view = [
-        entry("Always use pnpm.", scope="repo", repo="owner/api"),
-        entry("Never force-push.", scope="user", repo="owner/api"),
-    ]
-    try:
-        downgrade_to(config, "0069_agent_memories")
-        async with job_pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_memories")
-            await conn.execute(
-                "INSERT INTO agent_user_memories (user_id, enabled, portrait, memories) "
-                "VALUES ('alice', FALSE, '{}'::jsonb, $1::jsonb)",
-                json.dumps(user_view),
-            )
-            await conn.execute(
-                "INSERT INTO agent_project_memories (user_id, repo, enabled, portrait, memories) "
-                "VALUES ('alice', 'owner/api', TRUE, '{}'::jsonb, $1::jsonb)",
-                json.dumps(project_view),
-            )
-        apply_migrations(config, "0070_memory_cutover")
-        # A second pass after a downgrade copies nothing twice.
-        downgrade_to(config, "0069_agent_memories")
-        apply_migrations(config, "0070_memory_cutover")
-        async with job_pool.acquire() as conn:
-            settings = await conn.fetch(
-                "SELECT repo, enabled FROM agent_memory_settings WHERE user_id = 'alice' "
-                "ORDER BY repo"
-            )
-            copied = await conn.fetch(
-                "SELECT repo, content, origin, source_job_ids, description FROM agent_memories "
-                "WHERE user_id = 'alice' ORDER BY repo NULLS FIRST, content"
-            )
-    finally:
-        async with job_pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_user_memories")
-            await conn.execute("DELETE FROM agent_project_memories")
-        apply_migrations(config)
-    assert [(row["repo"], row["enabled"]) for row in settings] == [("", False), ("owner/api", True)]
-    assert [(row["repo"], row["content"], row["origin"]) for row in copied] == [
-        (None, "Always reply in Chinese.", "agent"),
-        (None, "Never use emoji.", "manual"),
-        ("owner/api", "Always use pnpm.", "agent"),
-    ]
-    assert all(list(row["source_job_ids"]) == ["job-1"] for row in copied)
-
-
-_OLD_TABLES = (
-    "agent_user_memory_edits",
-    "agent_project_memory_edits",
-    "agent_user_memories",
-    "agent_project_memories",
-)
-
-
-async def test_the_retired_memory_tables_are_dropped_and_come_back_empty(job_store, job_pool):
-    config = db_config()
-
-    async def present(conn):
-        return [await conn.fetchval("SELECT to_regclass($1)::text", table) for table in _OLD_TABLES]
-
-    try:
-        async with job_pool.acquire() as conn:
-            assert await present(conn) == [None] * 4
-        downgrade_to(config, "0071_temporary_workspaces")
-        async with job_pool.acquire() as conn:
-            assert await present(conn) == list(_OLD_TABLES)
-            await conn.execute(
-                "INSERT INTO agent_user_memories (user_id, portrait) VALUES ('alice', '{}'::jsonb)"
-            )
-            await conn.execute(
-                "INSERT INTO agent_user_memory_edits (user_id, memory_id, source_job_id) "
-                "VALUES ('alice', 'm1', 'job-1')"
-            )
-        apply_migrations(config)
-        async with job_pool.acquire() as conn:
-            assert await present(conn) == [None] * 4
-            # The durable memory tables are untouched.
-            assert await conn.fetchval("SELECT to_regclass('agent_memory_settings')") is not None
-        downgrade_to(config, "0071_temporary_workspaces")
-        async with job_pool.acquire() as conn:
-            assert await conn.fetchval("SELECT count(*) FROM agent_user_memories") == 0
-            assert await conn.fetchval("SELECT count(*) FROM agent_user_memory_edits") == 0
-    finally:
-        apply_migrations(config)

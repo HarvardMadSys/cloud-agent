@@ -1948,27 +1948,6 @@ def test_a_declining_child_does_not_emit_or_refund_the_parent_selection(monkeypa
     forget_profiling()
 
 
-def test_a_poll_that_claimed_nothing_spends_no_slot(monkeypatch):
-    """An idle poll is not a startup, so it must not consume the experiment."""
-
-    _run_descriptor(monkeypatch, max_operations=1)
-
-    # The first selection is the experiment's only slot.
-    first = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert first is not None
-    operation_profiling.discard(first)
-
-    # Discarded, so the slot came back and an idle poll can still be measured.
-    second = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-    assert second is not None
-    operation_profiling.discard(second)
-    forget_profiling()
-
-
 # ── The exporter runtime ───────────────────────────────────────────────
 
 
@@ -2005,7 +1984,6 @@ def _frozen(measurement_id: str = "msm_1", **overrides: Any) -> dict[str, Any]:
         "interaction_id": measurement_id,
         "profiling_run_id": "run-1",
         "operation": "attempt.startup",
-        "request_kind": "attempt.startup",
         "boundary_version": 1,
         "coverage_scope": "host_startup",
         "producer": "runner",
@@ -2014,9 +1992,8 @@ def _frozen(measurement_id: str = "msm_1", **overrides: Any) -> dict[str, Any]:
         "outcome": "dispatched",
         "collection_complete": True,
         "end_to_end_complete": False,
-        "startup_path": "new_group",
         "observed_at": datetime.now(UTC).isoformat(),
-        "facts": {"operation": "attempt.startup"},
+        "facts": {"operation": "attempt.startup", "request_kind": "attempt.startup"},
     }
     record.update(overrides)
     return record
@@ -2608,21 +2585,3 @@ def test_the_startup_record_is_delivered_while_the_turn_is_still_running(monkeyp
         release_turn.set()
         turn.join(timeout=2)
         forget_profiling()
-
-
-def test_profiling_off_sends_nothing_at_all(monkeypatch, tmp_path):
-    """The switch is the promise: off means no request, no sink, no record."""
-
-    monkeypatch.delenv(operation_profiling.ENV_PROFILING_MODE, raising=False)
-    monkeypatch.delenv(schema.ENV_PROFILING_RUN, raising=False)
-    sink = tmp_path / "records.jsonl"
-    monkeypatch.setenv(schema.ENV_PROFILING_SINK, str(sink))
-    forget_profiling()
-
-    measurement = operation_profiling.start_operation(
-        operation=operation_profiling.STARTUP_OPERATION, host="host-a"
-    )
-
-    assert measurement is None, "off must not select an operation"
-    assert not sink.exists(), "off must not write a sink"
-    forget_profiling()

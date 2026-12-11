@@ -40,8 +40,6 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
-import os
-import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -70,10 +68,10 @@ from cloud_agent.domain.model_connections import FAILED, SUPPORTED, UNSUPPORTED
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.net_policy import (
-    EgressPolicy,
     EndpointRejected,
     check_addresses,
     dial_host,
+    protected_policy,
     validate_endpoint,
 )
 from cloud_agent.mcp.transports import pinned_transport
@@ -216,15 +214,6 @@ async def _system_resolve(host: str, port: int) -> list[str]:
     return [str(info[4][0]).split("%", 1)[0] for info in infos]
 
 
-def _extra_protected() -> tuple[ipaddress.IPv4Network, ...]:
-    """The deployment's additions to the sandbox's protected space."""
-    networks = []
-    for item in re.split(r"[\s,]+", os.environ.get("AGENT_EGRESS_PROTECTED_CIDRS") or ""):
-        if item:
-            networks.append(ipaddress.IPv4Network(item, strict=False))
-    return tuple(networks)
-
-
 async def guard_base_url(
     base_url: str,
     *,
@@ -233,12 +222,13 @@ async def guard_base_url(
     """Refuse a Base URL whose host a sandbox could not, or must not, reach.
 
     Every resolved address must pass the MCP connection policy (public only,
-    never metadata or platform ranges) and, for IPv4, the sandbox's protected
-    ranges; at least one must be IPv4. The dial that follows in this task is
-    pinned to the checked IPv4 addresses only.
+    never metadata, platform or the deployment's protected ranges) and, for
+    IPv4, the sandbox's protected ranges; at least one must be IPv4. The dial
+    that follows in this task is pinned to the checked IPv4 addresses only.
     """
+    policy = protected_policy()
     try:
-        endpoint = validate_endpoint(base_url, EgressPolicy())
+        endpoint = validate_endpoint(base_url, policy)
     except EndpointRejected:
         raise CheckStop("blocked_address") from None
     try:
@@ -246,10 +236,9 @@ async def guard_base_url(
     except (OSError, TimeoutError):
         raise CheckStop("unreachable") from None
     try:
-        check_addresses(endpoint.host, addresses, EgressPolicy())
-        extra = _extra_protected()
+        check_addresses(endpoint.host, addresses, policy)
         ipv4 = [
-            require_public_ipv4(address, extra)
+            require_public_ipv4(address, policy.protected)
             for address in addresses
             if ipaddress.ip_address(address).version == 4
         ]
@@ -258,10 +247,12 @@ async def guard_base_url(
     if not ipv4:
         raise CheckStop("blocked_address")
     # Pin the dial to the IPv4 addresses alone, which is all a sandbox reaches.
-    check_addresses(endpoint.host, ipv4, EgressPolicy())
+    check_addresses(endpoint.host, ipv4, policy)
 
 
-def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
+def _client(
+    transport: httpx.AsyncBaseTransport | None, *, secret: bool = True
+) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=transport or pinned_transport(),
         follow_redirects=False,
@@ -271,7 +262,9 @@ def _client(transport: httpx.AsyncBaseTransport | None) -> httpx.AsyncClient:
         # A request to the sign-in provider carries the deployment's secret,
         # as a turn's does through the model relay: a model the provider keeps
         # for this deployment must verify and list here as it will run there.
-        event_hooks={"request": [add_secret]},
+        # Only the second listing of the kept-model read goes without it
+        # (``application.kept_models``), to see what the key reaches alone.
+        event_hooks={"request": [add_secret] if secret else []},
     )
 
 
@@ -781,12 +774,20 @@ async def verify_models(
 
 
 async def bounded_get(
-    *, client_transport: httpx.AsyncBaseTransport | None, url: str, headers: dict[str, str]
+    *,
+    client_transport: httpx.AsyncBaseTransport | None,
+    url: str,
+    headers: dict[str, str],
+    secret: bool = True,
 ) -> bytes:
-    """One authenticated GET, read only up to the model-list bound."""
+    """One authenticated GET, read only up to the model-list bound.
+
+    ``secret=False`` leaves out the sign-in provider's secret, which every
+    other request to its origin carries.
+    """
     chunks: list[bytes] = []
     total = 0
-    async with _client(client_transport) as client:
+    async with _client(client_transport, secret=secret) as client:
         try:
             async with client.stream("GET", url, headers=headers) as response:
                 category = _status_category(response.status_code)
@@ -804,11 +805,12 @@ async def bounded_get(
     return b"".join(chunks)
 
 
-def _models_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
+def listing_requests(base_url: str, api_key: str) -> list[tuple[str, dict[str, str]]]:
     """Where to list models, and how to authenticate, in the order to try.
 
     An OpenAI-style ``GET /models`` under the Base URL, then the way the
-    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``.
+    Anthropic CLI would ask, ``GET /v1/models`` with ``x-api-key``. The model
+    relay asks the same to learn whether the provider refuses a key itself.
     """
     return [
         (base_url + "/models", _bearer(api_key)),
@@ -835,19 +837,24 @@ async def discover_listing(
     api_key: str,
     resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    secret: bool = True,
 ) -> list[ListedModel]:
     """What the provider lists for this key, in its order, each with its listed pricing.
 
     At most two requests, the second only when the first API's listing is
-    missing; the same bounds as verification. Raises ``CheckStop``.
+    missing; the same bounds as verification. ``secret=False`` asks without
+    the sign-in provider's secret (``application.kept_models``). Raises
+    ``CheckStop``.
     """
-    attempts = _models_requests(base_url, api_key)
+    attempts = listing_requests(base_url, api_key)
     async with asyncio.timeout(_CONNECT_TIMEOUT_S + _READ_TIMEOUT_S):
         await guard_base_url(base_url, resolve=resolve)
         for position, (url, headers) in enumerate(attempts):
             try:
                 return _listed_entries(
-                    await bounded_get(client_transport=transport, url=url, headers=headers)
+                    await bounded_get(
+                        client_transport=transport, url=url, headers=headers, secret=secret
+                    )
                 )
             except CheckStop as stop:
                 if position + 1 == len(attempts) or stop.category not in _TRY_NEXT_LISTING:
@@ -902,6 +909,7 @@ __all__ = [
     "discover_listing",
     "discover_models",
     "guard_base_url",
+    "listing_requests",
     "streamed_answer",
     "verify_model",
     "verify_models",

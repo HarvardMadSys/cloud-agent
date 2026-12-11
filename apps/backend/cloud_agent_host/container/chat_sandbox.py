@@ -86,7 +86,10 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost as RetainedChatLost,
     SandboxActionFacts as SandboxActionFacts,
     SandboxRestoreFailed as SandboxRestoreFailed,
+    antigravity_member_home as antigravity_member_home,
     claude_member_config_dir as claude_member_config_dir,
+    grok_member_home as grok_member_home,
+    muse_member_home as muse_member_home,
 )
 from cloud_agent_host.container.chat_sandbox_observation import GuestObserverMixin
 from cloud_agent_host.container.chat_sandbox_terminal import (
@@ -898,13 +901,28 @@ class ChatSandboxManager(
         cols: int,
         argv: builtins.list[str] | None = None,
         user_uid: int | None = None,
+        member_slot: int | None = None,
     ) -> TerminalProcess:
-        """Attach a PTY to one shell without creating or killing a container."""
+        """Attach a PTY to one shell without creating or killing a container.
+
+        ``member_slot`` runs ``argv`` as that member instead, with the
+        environment given and nothing prepared: a member's sign-in, which
+        writes its login into the member's own private home. Its pidfile is in
+        the member's own tmpfs, and only that member's UID signals it.
+        """
         current, env = spawn_target(
             self, spec, env, not_running="chat sandbox must be started before terminal exec"
         )
         token = secrets.token_hex(16)
-        if user_uid is not None:
+        member_uid: int | None = None
+        if member_slot is not None:
+            if user_uid is not None or not argv:
+                raise SandboxError("a member terminal runs one command as that member only")
+            if not 0 <= member_slot < spec.resident_slot_capacity:
+                raise SandboxError("member terminal slot is outside sandbox capacity")
+            member_uid = MEMBER_UID_BASE + member_slot
+            pidfile = f"{MEMBER_TMPFS_ROOT}/{member_slot}/terminal-{token}.pid"
+        elif user_uid is not None:
             from cloud_agent_host.environment_process import (
                 prepare_home,
                 prepare_tool_home,
@@ -976,8 +994,8 @@ class ChatSandboxManager(
             workdir=workdir,
             interactive=True,
             tty=True,
-            user_uid=user_uid,
-            user_gid=self.backend.gid if user_uid is not None else None,
+            user_uid=member_uid if member_uid is not None else user_uid,
+            user_gid=(self.backend.gid if user_uid is not None or member_uid is not None else None),
             container_id=current.container_id,
         )
         master_fd, slave_fd = os.openpty()
@@ -1011,6 +1029,7 @@ class ChatSandboxManager(
             pidfile=pidfile,
             input_fd=master_fd,
             operation_uid=user_uid,
+            member_uid=member_uid,
         )
 
 

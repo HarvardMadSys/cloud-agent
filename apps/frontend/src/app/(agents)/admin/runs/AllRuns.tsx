@@ -12,7 +12,7 @@ import {
   type ResourceCompleteness,
   type TurnResourceCells,
 } from './presentTurnResources';
-import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, RunState } from './shared';
+import { accessDenied, ago, BUTTON, dateTime, ErrorNotice, number, RunState } from './shared';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
 // field the runs endpoint already returns. Resources are three columns rather
@@ -253,8 +253,8 @@ function RunsTable({ runs }: { runs: AdminRunsPage['runs'] }) {
                   <RunHosts hosts={run.physical_hosts} />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums text-gray-700 dark:text-gray-200">
-                  <span className="block truncate" title={run.tool_calls.toLocaleString()}>
-                    {run.tool_calls.toLocaleString()}
+                  <span className="block truncate" title={number(run.tool_calls)}>
+                    {number(run.tool_calls)}
                   </span>
                 </td>
                 {[cells.cpu, cells.memory].map((cell, index) => (

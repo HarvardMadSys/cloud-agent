@@ -172,6 +172,55 @@ describe('ProtectedRoute and the reader’s language', () => {
   });
 });
 
+// Every signed-in page opens through this gate, so what it says when it cannot
+// open one (an outage, a deployment set up wrong) is the whole page.
+describe('what the gate says when it cannot open the page', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  it.each([
+    ['unavailable', 'Agent 暂时不可用', '暂时无法确认你的访问权限，请稍后重试。', 'button', '重试'],
+    [
+      'configuration',
+      'Agent 不可用',
+      'Agent 的登录配置有误。请联系服务管理员。',
+      'link',
+      '管理员设置',
+    ],
+    [
+      'invalid_response',
+      'Agent 不可用',
+      'Agent 返回了无法识别的响应。请联系服务管理员。',
+      null,
+      null,
+    ],
+  ] as const)(
+    'explains the %s failure in Chinese',
+    async (error, heading, reason, control, name) => {
+      auth.state = { ...SIGNED_OUT, error };
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+      const page = await mount();
+      await page.deliver();
+      expect(screen.getByRole('heading')).toHaveTextContent(heading);
+      expect(screen.getByRole('alert')).toHaveTextContent(reason);
+      if (control) expect(screen.getByRole(control, { name })).toBeInTheDocument();
+      expect(page.seen).toEqual([]);
+    },
+  );
+
+  it('says in Chinese that this deployment cannot sign anyone in', async () => {
+    auth.state = SIGNED_OUT;
+    window.history.replaceState(null, '', '/settings?sign_in_error=unavailable');
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    const page = await mount();
+    await page.deliver();
+    expect(screen.getByRole('heading')).toHaveTextContent('无法登录');
+    expect(screen.getByRole('alert')).toHaveTextContent('此部署尚未配置登录。');
+    expect(screen.getByRole('link', { name: '管理员设置' })).toHaveAttribute('href', '/setup');
+  });
+});
+
 describe('the limit on the hold', () => {
   afterEach(() => {
     vi.useRealTimers();

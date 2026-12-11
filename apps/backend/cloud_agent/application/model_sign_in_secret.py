@@ -14,7 +14,10 @@ made:
 
 - **The control plane sends the secret with its own calls**: verification, the
   model listing and the reasoning-level read (:func:`add_secret`, on the
-  client those calls share).
+  client those calls share). One listing goes without it on purpose: the
+  second of the two that find which models the provider keeps for this
+  deployment (``application.kept_models``), which compares what the key is
+  listed with the secret and without it.
 - **A turn on the connection is relayed.** The member's CLI is launched at the
   host's model relay with its residency's placeholder, exactly as on a
   connection the deployment provides, and the relay adds the owner's key and
@@ -90,8 +93,10 @@ def keeps_key_from_sandbox(base_url: str) -> bool:
 async def add_secret(request: httpx.Request) -> None:
     """An ``httpx`` request hook: add the secret to a request bound for the provider.
 
-    Decided from the URL about to be dialled, so no caller can leave it out
-    or send it elsewhere. The client it is installed on follows no redirects.
+    Decided from the URL about to be dialled, so no caller can send it
+    elsewhere, and none leaves it out but by asking for a client without the
+    hook (the kept-model read's second listing). The client it is installed on
+    follows no redirects.
     """
     for name, value in secret_headers(str(request.url)).items():
         request.headers[name] = value

@@ -180,8 +180,10 @@ function contextOf(threadId: string, peak: number): ThreadContextApi {
       points_omitted: 0,
       unparsed_raw: 0,
     },
+    category_keys: [],
+    tokens: null,
     events: [],
-    event_counts: {},
+    event_counts: { injection: 0, compaction: 0, prune: 0, model_switch: 0, mode: 0 },
     events_omitted: 0,
     event_capabilities: [],
   };
@@ -230,6 +232,17 @@ it('/context opens the main Context view and sends nothing', async () => {
   expect(submitThreadMessage).not.toHaveBeenCalled();
   expect(createAgentJob).not.toHaveBeenCalled();
   expect(box).toHaveValue('');
+});
+
+it('offers in its placeholder only what the box does: / commands, no @ mentions', async () => {
+  render(<JobDetail job={job('job-a', 'thread-a')} />);
+  const box = await screen.findByLabelText('Add a follow-up');
+  expect(box).toHaveAttribute('placeholder', 'Message or run a task, / commands');
+  fireEvent.change(box, { target: { value: '/' } });
+  expect(screen.getByRole('option', { name: /Context/ })).toBeInTheDocument();
+  // Nothing completes files or sessions after an @, so the box does not offer it.
+  fireEvent.change(box, { target: { value: '@' } });
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
 });
 
 it('keeps the draft that followed the command for the chat', async () => {

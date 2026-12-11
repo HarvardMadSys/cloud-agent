@@ -281,7 +281,15 @@ export function ArchiveDeleteDialog({
           id={descriptionId}
           className="mt-3 space-y-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400"
         >
-          <p>{count ? t('archive.deleteBody') : t('archive.noDeletable')}</p>
+          <p>
+            {t(
+              count === 0
+                ? 'archive.noDeletable'
+                : count === 1
+                  ? 'archive.deleteBodyOne'
+                  : 'archive.deleteBody',
+            )}
+          </p>
           <p className="break-words font-medium text-gray-700 dark:text-gray-200">{scope}</p>
           {skipped > 0 ? <p>{t('archive.deleteSkipped', { count: skipped })}</p> : null}
           {limitExceeded ? (

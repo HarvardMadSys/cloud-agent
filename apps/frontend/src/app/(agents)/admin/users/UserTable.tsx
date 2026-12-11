@@ -8,8 +8,9 @@
 
 import Link from 'next/link';
 import { Fragment, type MouseEvent, type ReactNode } from 'react';
-import { useT } from '@/components/providers/LocaleProvider';
+import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
+import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import type { Density } from './density';
 import { FILTERS, STATES, stateLabel } from './options';
@@ -60,8 +61,9 @@ const OWN_CLICKS = 'a, button, input, textarea, select, label, [role="combobox"]
 const CELL = 'whitespace-nowrap px-2.5 py-1.5';
 const DATE = `${CELL} text-[12px] tabular-nums text-muted`;
 
-function date(value: string | null | undefined, t: Translator): string {
-  return value ? new Date(value).toLocaleDateString() : t('adminAccounts.never');
+/** A day in the administrator's language, as the words around it are, not the browser's. */
+function date(value: string | null | undefined, t: Translator, locale: Locale): string {
+  return value ? new Date(value).toLocaleDateString(locale) : t('adminAccounts.never');
 }
 
 function labelOf(account: AccountEntry): string {
@@ -261,7 +263,7 @@ function UserRow({
   controls: string;
   onToggle: () => void;
 }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const compact = density === 'compact';
   // A click on the row opens it, as the chevron does; a link, a button or a
   // text selection keeps its own meaning.
@@ -300,18 +302,18 @@ function UserRow({
       <td className={CELL}>
         <TeamsCell teams={account.teams ?? []} shown={compact ? 2 : 3} />
       </td>
-      <td className={DATE}>{date(account.last_login_at, t)}</td>
-      <td className={`${DATE} pr-4`}>{date(account.created_at, t)}</td>
+      <td className={DATE}>{date(account.last_login_at, t, locale)}</td>
+      <td className={`${DATE} pr-4`}>{date(account.created_at, t, locale)}</td>
     </tr>
   );
 }
 
 /** Who decided the application, and when, if anyone has. */
-function reviewedBy(account: AccountEntry, t: Translator): string {
+function reviewedBy(account: AccountEntry, t: Translator, locale: Locale): string {
   const actor = account.reviewed_by;
   const at = account.waitlist.reviewed_at;
   if (!actor) return '';
-  return at ? t('adminAccounts.fact.reviewedBy', { actor, date: date(at, t) }) : actor;
+  return at ? t('adminAccounts.fact.reviewedBy', { actor, date: date(at, t, locale) }) : actor;
 }
 
 function teamList(account: AccountEntry, t: Translator): string {
@@ -325,7 +327,7 @@ function teamList(account: AccountEntry, t: Translator): string {
 
 /** Who the account is and how it came in, in full: what its row leaves out. */
 export function AccountFacts({ account }: { account: AccountEntry }) {
-  const t = useT();
+  const { locale, t } = useLocale();
   const identity = account.identity;
   const facts = (
     [
@@ -336,7 +338,7 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
         'adminAccounts.fact.verification',
         t(verified(account) ? 'adminAccounts.identityVerified' : 'adminAccounts.emailUnverified'),
       ],
-      ['adminAccounts.fact.reviewed', reviewedBy(account, t)],
+      ['adminAccounts.fact.reviewed', reviewedBy(account, t, locale)],
       ['adminAccounts.fact.accountId', account.id],
     ] as [TranslationKey, string][]
   ).filter(([, value]) => value);

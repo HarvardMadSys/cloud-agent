@@ -6,7 +6,7 @@ import type { LiveNote } from './trajectory/agentLiveStatus';
 // The normalized event kinds mirror the agent_job_events schema decided in the
 // roadmap — thinking | message | tool_use | tool_result | diff | usage |
 // error | lifecycle. Tool results are folded into their matching activity when
-// possible, but remain renderable on their own for older/partial event logs.
+// possible, but remain renderable on their own for partial event logs.
 
 export type AgentJobState = 'queued' | 'running' | 'needs_review' | 'done' | 'failed' | 'cancelled';
 export type ConversationState = 'queued' | 'running' | 'idle' | 'failed';
@@ -19,7 +19,7 @@ export interface AgentAttempt {
   note?: string;
   /** Metrics from this attempt only; absent when it recorded none. */
   telemetry?: {
-    continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+    continuityMode?: 'hot' | 'warm_native';
     contextStatus?: 'new' | 'live' | 'restored' | 'lost';
     durationMs?: number;
     resources?: TurnResources;
@@ -322,7 +322,7 @@ export interface AgentJob {
   pinnedAt?: string | null;
   archivedAt?: string | null;
   title: string;
-  /** Complete current-turn prompt. Older fixtures may only have `title`. */
+  /** Complete current-turn prompt; a fixture may set only `title`. */
   prompt?: string;
   state: AgentJobState;
   /** A cancelled live turn must no longer request an answer or approval. */
@@ -335,9 +335,18 @@ export interface AgentJob {
    * Why a failed turn failed, when the cause outlives the attempt: a follow-up
    * would meet it again, so the run guidance must not suggest one. A
    * `site_misconfigured` turn is the deployment's fault, which only an admin
-   * can clear, so it is shown as an alert rather than a run outcome.
+   * can clear, so it is shown as an alert rather than a run outcome. A
+   * `subscription_sign_in_required` turn found its agent not signed in to the
+   * owner's own subscription: its card offers the sign-in.
    */
-  failureCause?: 'repository_too_large' | 'site_misconfigured';
+  failureCause?: 'repository_too_large' | 'site_misconfigured' | 'subscription_sign_in_required';
+  /** How many files the owner attached to this turn's message; absent for none. */
+  attachmentCount?: number;
+  /**
+   * A transcript page's bounded copy of the turn: its prompt may be cut short,
+   * and its files and goal are left out.
+   */
+  threadPreview?: true;
   repo: string;
   baseRef?: string;
   baseSha: string;
@@ -383,8 +392,8 @@ export interface AgentJob {
   diffFileDetails?: AgentDiffFile[];
   diffStat?: { add: number; del: number };
   gates: AgentGate[];
-  /** Attempt continuity telemetry; `replay` can occur only on historical rows. */
-  continuityMode?: 'hot' | 'warm_native' | 'cold_native' | 'replay';
+  /** Attempt continuity telemetry. */
+  continuityMode?: 'hot' | 'warm_native';
   /** Canonical user-facing context state; independent of process-id reuse. */
   contextStatus?: 'new' | 'live' | 'restored' | 'lost';
   /** Process residency is distinct from context correctness. */

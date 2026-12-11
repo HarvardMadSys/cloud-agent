@@ -8,6 +8,7 @@ import {
   AGENT_IDS,
   AGENT_MODELS,
   AGENT_NAMES,
+  MEMORY_RULE,
   visibleTerminal,
   type DemoExample,
   type DemoFrame,
@@ -15,28 +16,37 @@ import {
   type DemoStep,
   type TermTone,
 } from './demoScript';
+import { NewTaskScreen, PromptText, RewriteRow, useFollowLatest } from './ProductWindowParts';
 import styles from './ProductDemo.module.css';
+
+function localizeResult(result: string | undefined, t: Translator): string | undefined {
+  if (result === 'saved') return t('landing.learnMemorySaved');
+  const failed = result && /^(\d+) failed$/.exec(result);
+  if (failed) return t('landing.demo.stepFailed', { count: Number(failed[1]) });
+  const passed = result && /^(\d+) passed$/.exec(result);
+  if (passed) return t('landing.demo.stepPassed', { count: Number(passed[1]) });
+  return result;
+}
 
 function localizeStep(step: DemoStep, t: Translator): DemoStep {
   const path = step.path === '3 callers' ? t('landing.demo.callers', { count: 3 }) : step.path;
-  let result = step.result;
-  if (result) {
-    const failed = /^(\d+) failed$/.exec(result);
-    const passed = /^(\d+) passed$/.exec(result);
-    if (failed) result = t('landing.demo.stepFailed', { count: Number(failed[1]) });
-    else if (passed) result = t('landing.demo.stepPassed', { count: Number(passed[1]) });
-  }
-  return { ...step, path, result };
+  const note = step.note === MEMORY_RULE ? t('landing.learnMemoryRule1') : step.note;
+  return { ...step, path, note, result: localizeResult(step.result, t) };
 }
 
+/** The text of each example that starts from a draft. */
+const DRAFTS: Partial<Record<DemoExample['id'], TranslationKey>> = {
+  agentability: 'landing.demo.agentability.draft',
+};
+
 function localizeExample(example: DemoExample, t: Translator): DemoExample {
-  const key =
-    example.agent === 'claude' ? 'example1' : example.agent === 'codex' ? 'example2' : 'example3';
+  const draft = DRAFTS[example.id];
   return {
     ...example,
-    title: t(`landing.demo.${key}.title`),
-    prompt: t(`landing.demo.${key}.prompt`),
-    answer: t(`landing.demo.${key}.answer`),
+    title: t(`landing.demo.${example.id}.title`),
+    prompt: t(`landing.demo.${example.id}.prompt`),
+    draft: example.draft !== undefined && draft ? t(draft) : undefined,
+    answer: t(`landing.demo.${example.id}.answer`),
     steps: example.steps.map((step) => localizeStep(step, t)),
   };
 }
@@ -46,6 +56,14 @@ function localizeTyped(rawPrompt: string, localizedPrompt: string, typed: string
   if (localizedPrompt === rawPrompt || !rawPrompt.length) return typed;
   const count = Math.max(1, Math.round((typed.length / rawPrompt.length) * localizedPrompt.length));
   return localizedPrompt.slice(0, count);
+}
+
+/** What the composer holds: part of the draft until Rewrite prompt replaces it, else the prompt. */
+function composerText(example: DemoExample, localized: DemoExample, frame: DemoFrame): string {
+  const drafting = example.draft !== undefined && frame.rewrite !== 'done';
+  return drafting
+    ? localizeTyped(example.draft ?? '', localized.draft ?? '', frame.typed)
+    : localizeTyped(example.prompt, localized.prompt, frame.typed);
 }
 
 /** Show `value`, fading the old one out first when it changes. */
@@ -160,7 +178,7 @@ function Sidebar({ frame, example, instant }: WindowProps) {
 function StepRow({ step, started, done }: { step: DemoStep; started: boolean; done: boolean }) {
   const tone = step.tone === 'ok' ? styles.ok : step.tone === 'bad' ? styles.bad : '';
   return (
-    <li className={styles.step} data-started={started} data-done={done}>
+    <li className={styles.step} data-started={started} data-done={done} data-shown={started}>
       <span className={styles.stepKind}>{step.kind}</span>
       <span className={styles.stepPath}>{step.path}</span>
       <span className={styles.stepResult}>
@@ -169,18 +187,40 @@ function StepRow({ step, started, done }: { step: DemoStep; started: boolean; do
           {step.diff ? <Diffstat {...step.diff} /> : step.result}
         </span>
       </span>
+      {step.note ? <span className={styles.stepNote}>{step.note}</span> : null}
     </li>
   );
 }
 
 function Thread({ frame, example }: WindowProps) {
   const t = useT();
+  const shown = [frame.sent, frame.worked, frame.stepsStarted, frame.answer, frame.row];
+  const [thread, shift] = useFollowLatest([example.prompt, ...shown].join('|'));
+  // What has moved above the top edge fades out, as in a scrolled chat.
+  const fade = `linear-gradient(to bottom, transparent ${shift - 16}px, #000 ${shift + 8}px)`;
   return (
-    <div className={styles.thread}>
-      <p className={styles.message} data-in={frame.sent} data-demo="message">
-        {example.prompt}
+    <div
+      ref={thread}
+      className={styles.thread}
+      style={
+        shift
+          ? { transform: `translateY(-${shift}px)`, maskImage: fade, WebkitMaskImage: fade }
+          : undefined
+      }
+    >
+      <p
+        className={styles.message}
+        data-in={frame.sent}
+        data-shown={frame.sent}
+        data-demo="message"
+      >
+        <PromptText text={example.prompt} sections={example.draft !== undefined} />
       </p>
-      <span className={styles.worked} data-state={frame.worked}>
+      <span
+        className={styles.worked}
+        data-state={frame.worked}
+        data-shown={frame.worked !== 'hidden'}
+      >
         <span className={styles.workedRunning}>
           <span className={styles.spin} />
           {t('landing.demo.working')}
@@ -190,7 +230,7 @@ function Thread({ frame, example }: WindowProps) {
           {t('landing.demo.workedFor', { time: workedFor(example.seconds) })}
         </span>
       </span>
-      <ol className={styles.steps}>
+      <ol className={styles.steps} data-on={frame.worked !== 'hidden'}>
         {example.steps.map((step, index) => (
           <StepRow
             key={index}
@@ -200,10 +240,15 @@ function Thread({ frame, example }: WindowProps) {
           />
         ))}
       </ol>
-      <p className={styles.answer} data-in={frame.answer}>
+      <p className={styles.answer} data-in={frame.answer} data-shown={frame.answer}>
         {withCode(example.answer)}
       </p>
-      <div className={styles.row} data-state={frame.row} data-demo="pr-row">
+      <div
+        className={styles.row}
+        data-state={frame.row}
+        data-shown={frame.row !== 'hidden'}
+        data-demo="pr-row"
+      >
         <span className={styles.rowAsk}>
           <span>{t('landing.demo.notInPr')}</span>
           <span
@@ -233,17 +278,20 @@ function Composer({ frame, instant }: WindowProps) {
   const t = useT();
   const modelName = AGENT_MODELS[frame.agent].split(' · ')[0] ?? AGENT_MODELS[frame.agent];
   return (
-    <div className={styles.composer} data-focus={frame.focus}>
-      <p className={styles.composerText}>
+    <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
+      <p className={styles.composerText} data-demo="composer">
         {frame.focus ? (
           <>
-            <span className={styles.typed}>{frame.typed}</span>
+            <span className={styles.typed}>
+              <PromptText text={frame.typed} sections={frame.rewrite === 'done'} />
+            </span>
             <span className={styles.caret} />
           </>
         ) : (
           t('landing.demo.placeholder')
         )}
       </p>
+      <RewriteRow state={frame.rewrite} ready={frame.typed.length > 0} />
       <div className={styles.composerBar}>
         <span className={`${styles.pill} ${styles.pillIcon}`}>
           <PlusIcon />
@@ -251,7 +299,7 @@ function Composer({ frame, instant }: WindowProps) {
         <span className={styles.pill}>
           <AgentPill agent={frame.agent} instant={instant} />
         </span>
-        <span className={styles.pill}>
+        <span className={`${styles.pill} ${styles.pillModel}`}>
           <Crossfade value={t('landing.demo.myKey', { model: modelName })} instant={instant} />
         </span>
         <span
@@ -547,10 +595,7 @@ interface WindowProps {
 export function ProductWindow({ example, frame, instant }: WindowProps) {
   const t = useT();
   const localized = localizeExample(example, t);
-  const localizedFrame: DemoFrame = {
-    ...frame,
-    typed: localizeTyped(example.prompt, localized.prompt, frame.typed),
-  };
+  const localizedFrame: DemoFrame = { ...frame, typed: composerText(example, localized, frame) };
   const props = { example: localized, frame: localizedFrame, instant };
   const title = localizedFrame.sent ? localized.title : t('landing.demo.newTask');
   return (
@@ -584,10 +629,7 @@ export function ProductWindow({ example, frame, instant }: WindowProps) {
           <Sidebar {...props} />
           <section aria-hidden="true" className={styles.conversation}>
             <div className={styles.body}>
-              <div className={styles.empty} data-out={frame.sent}>
-                <span className={styles.mono}>your-org/web · main</span>
-                <strong>{t('landing.demo.emptyTitle')}</strong>
-              </div>
+              <NewTaskScreen frame={frame} />
               <Thread {...props} />
             </div>
             <Composer {...props} />

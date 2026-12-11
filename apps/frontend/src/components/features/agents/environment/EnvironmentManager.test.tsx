@@ -101,6 +101,17 @@ it('groups environments by repository with their default and test state', async 
   expect(screen.getByText('environment.globalVariables')).toBeInTheDocument();
 });
 
+it('counts a single variable in the singular, for an environment and for globals', async () => {
+  const one = [{ name: 'REGION', secret: false, phase: 'both' as const, value: 'east' }];
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global', variables: one }),
+    environments: [environment({ variables: one })],
+  });
+  render(<EnvironmentManager />);
+  expect(await screen.findAllByText(/environment\.variableCountOne/)).toHaveLength(2);
+  expect(screen.queryByText(/environment\.variableCount\b/)).toBeNull();
+});
+
 it('says a failed read that came with no words of its own, instead of loading for ever', async () => {
   // An error body without a message: shown as its text, the page stayed on Loading.
   vi.mocked(listEnvironments).mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));

@@ -12,7 +12,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'composer.steerHint': '发送到当前轮次 — {keys}',
   'composer.options': '提示词选项',
   'composer.followUp': '添加后续消息',
-  'composer.followUpPlaceholder': '发送消息或运行任务；/ 输入命令，@ 引用文件或会话',
+  'composer.followUpPlaceholder': '发送消息或运行任务；/ 输入命令',
   'composer.contextLost': '无法重新连接此聊天',
   'composer.runtimeNew': '请开始新聊天 · {runtime}',
   'composer.runtimeRestores': '恢复所有已保存的更改 · {runtime}',
@@ -38,4 +38,9 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.waitingToStart': '等待开始',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
+  'jobPage.loading': '正在加载任务…',
+  'jobPage.loadFailed': '无法加载此任务',
+  'jobPage.notFound': '未找到此任务',
+  'jobPage.notFoundBody': '它可能已被清理，或者链接已过期。',
+  'jobPage.backHome': '返回 Agents',
 };

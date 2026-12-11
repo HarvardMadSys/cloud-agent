@@ -20,6 +20,7 @@ from cloud_agent_host.manager_api.models import (
     EnvironmentSnapshotCaptureRequest,
     SharedAbandonRequest,
     SharedIdleStopRequest,
+    SharedKeptLoginRequest,
     SharedLeaseRequest,
     SharedResidencyLostRequest,
     SharedSettleRequest,
@@ -167,13 +168,25 @@ def _group_identity(
     }
 
 
+#: The sandbox manager's uvicorn closes a connection after five idle seconds
+#: (``timeout_keep_alive`` at its default, which ``sandbox_manager.main``
+#: leaves), and a request sent on a connection as the server closes it is lost
+#: with it. Kept a second shorter, it is always this side that lets a connection
+#: go, as the host's control-plane clients do. The sizes are httpx's own.
+_SANDBOX_MANAGER_LIMITS = httpx.Limits(
+    max_connections=100, max_keepalive_connections=20, keepalive_expiry=4.0
+)
+
+
 class SandboxManagerClient:
     """Use the sandbox manager credential without ever exposing it to a chat container."""
 
     def __init__(self, base_url: str, token: str, *, timeout: float = 60) -> None:
         self._base_url = base_url.rstrip("/")
         self._headers = {"X-Agent-Workspace-Token": token}
-        self._client = httpx.Client(timeout=timeout, headers=self._headers)
+        self._client = httpx.Client(
+            timeout=timeout, headers=self._headers, limits=_SANDBOX_MANAGER_LIMITS
+        )
 
     def prepare_environment(
         self,
@@ -499,14 +512,19 @@ class SandboxManagerClient:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        borrow_only: bool = False,
     ) -> dict[str, Any]:
-        """Open or reuse one member's supervisor-owned live process."""
+        """Open or reuse one member's supervisor-owned live process.
+
+        ``borrow_only`` is a probe's: reuse the live process or refuse.
+        """
         return self._shared_request(
             "POST",
             thread_id,
             "resident",
             payload={
                 "token": token,
+                "borrow_only": borrow_only,
                 "launch": {
                     **asdict(launch),
                     "environment": launch.environment.model_dump(mode="json")
@@ -517,6 +535,11 @@ class SandboxManagerClient:
                         server.model_dump(mode="json")
                         for server in launch.sandbox_mcp_servers
                     ],
+                    # The owner's kept sign-in, for the supervisor to take in
+                    # before the CLI starts.
+                    "kept_login": launch.kept_login.model_dump(mode="json")
+                    if launch.kept_login
+                    else None,
                 },
                 "profiling": profiling,
             },
@@ -662,6 +685,30 @@ class SandboxManagerClient:
                     token=token, job_id=job_id, context_status=context_status
                 )
             ),
+        )
+
+    def capture_kept_login(self, thread_id: str, *, token: str) -> dict[str, Any]:
+        """The member's login, when it changed since its marker: the owner's credential.
+
+        ``{"changed": False}``, or ``changed`` with the file in base64
+        (``content``), its ``digest`` and the marker it changed from (``base``).
+        """
+        return self._shared_request(
+            "POST",
+            thread_id,
+            "kept-login",
+            timeout=30.0,
+            payload=_body(SharedKeptLoginRequest.model_construct(token=token, mark=None)),
+        )
+
+    def mark_kept_login(self, thread_id: str, *, token: str, digest: str) -> None:
+        """Record ``digest`` as the login the member last gave the control plane."""
+        self._shared_request(
+            "POST",
+            thread_id,
+            "kept-login",
+            timeout=30.0,
+            payload=_body(SharedKeptLoginRequest.model_construct(token=token, mark=digest)),
         )
 
     def abandon_shared(self, thread_id: str, *, token: str, lost: bool) -> dict[str, Any]:

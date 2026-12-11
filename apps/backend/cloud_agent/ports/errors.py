@@ -48,6 +48,7 @@ class ConflictCode(StrEnum):
     HOST_IDENTITY_CONFLICT = "host_identity_conflict"
     HOST_NOT_FOUND = "host_not_found"
     HOST_RELEASE_NOT_RECORDED = "host_release_not_recorded"
+    HOST_STILL_REPORTING = "host_still_reporting"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     INVALID_OPERATION_STATE = "invalid_operation_state"
     NOT_A_CANDIDATE = "not_a_candidate"

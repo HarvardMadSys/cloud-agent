@@ -74,7 +74,7 @@ function ModelChip({
 interface ModelSuggest {
   suggestions: Suggestions | null;
   /** What the form still needs before it can ask; `null` when it can. */
-  missing: 'details' | 'newKey' | null;
+  missing: 'details' | 'url' | 'newKey' | null;
   onLoad: () => void;
 }
 

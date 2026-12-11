@@ -20,10 +20,7 @@ from cloud_agent.application.model_connections import (
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.tokens import ENV_SIGNING_SECRET, parse_residency_model_token
-from cloud_agent_shared.model_connections import (
-    HOST_MODEL_CONNECTION_CAPABILITIES,
-    MODEL_RELAY_CAPABILITY,
-)
+from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY
 
 pytestmark = pytest.mark.asyncio
 
@@ -179,9 +176,7 @@ def _claim_store(connections) -> SimpleNamespace:
 
 async def test_a_host_that_reaches_the_relay_is_handed_the_turn() -> None:
     store = _claim_store(_connections())
-    access = await claim_model_connection(
-        store, _job(), [*HOST_MODEL_CONNECTION_CAPABILITIES, MODEL_RELAY_CAPABILITY]
-    )
+    access = await claim_model_connection(store, _job(), [MODEL_RELAY_CAPABILITY])
     assert access.relayed
     store.attempt_commands.release_claim.assert_not_awaited()
 
@@ -189,7 +184,7 @@ async def test_a_host_that_reaches_the_relay_is_handed_the_turn() -> None:
 async def test_a_host_without_the_relay_gets_the_claim_back() -> None:
     store = _claim_store(_connections())
     with pytest.raises(Unavailable):
-        await claim_model_connection(store, _job(), list(HOST_MODEL_CONNECTION_CAPABILITIES))
+        await claim_model_connection(store, _job(), [])
     store.attempt_commands.release_claim.assert_awaited_once()
     store.attempt_commands.transition.assert_not_awaited()
 

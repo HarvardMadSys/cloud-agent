@@ -1,4 +1,4 @@
-"""The signed-in account's Agent application: ``/v1/waitlist`` (local mode).
+"""The signed-in account's Agent application: ``/v1/waitlist``.
 
 Identity only: a verified account reads and submits its application whatever
 its admission says, which is the point of the page. Submitting changes the

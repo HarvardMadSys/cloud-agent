@@ -9,6 +9,8 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
+import struct
 import sys
 import tempfile
 import time
@@ -214,6 +216,148 @@ def test_each_process_starts_only_as_its_own_user(paths, monkeypatch):
         gateway.service_start(paths)
     with pytest.raises(gateway.GatewayError, match="runs as uid"):
         gateway.runner_start(paths, 0, idle_s=60)
+
+
+# -- the gateway's address -----------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _listening(monkeypatch, address="127.0.0.1"):
+    """A socket of this test's user listening at ``address``, on the gateway's port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind((address, 0))
+        listener.listen()
+        monkeypatch.setattr(gateway, "PORT", listener.getsockname()[1])
+        yield
+
+
+def _row(family, address, port, *, uid, state="0A"):
+    """One line of a kernel socket table: each 32-bit word of the address in host order."""
+    packed = socket.inet_pton(family, address)
+    words = "".join(
+        f"{struct.unpack('=I', packed[start : start + 4])[0]:08X}"
+        for start in range(0, len(packed), 4)
+    )
+    return (
+        f"   0: {words}:{port:04X} {'0' * len(words)}:0000 {state} 00000000:00000000 "
+        f"00:00000000 00000000 {uid:5d}        0 4242 1 0000000000000000 100 0 0 10 0"
+    )
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "0.0.0.0"])
+def test_a_listener_where_the_gateways_address_is_reached_is_found_with_its_uid(
+    monkeypatch, address
+):
+    with _listening(monkeypatch, address):
+        assert gateway.port_holders(gateway.PORT) == {(address, os.getuid())}
+    assert gateway.port_holders(gateway.PORT) == set()
+
+
+def test_only_a_listener_that_may_take_the_gateways_connections_counts(tmp_path):
+    port = gateway.PORT
+    tcp, tcp6 = tmp_path / "tcp", tmp_path / "tcp6"
+    rows = [
+        _row(socket.AF_INET, "127.0.0.1", port, uid=11002),
+        _row(socket.AF_INET, "0.0.0.0", port, uid=11003),
+        _row(socket.AF_INET, "127.0.0.2", port, uid=11004),
+        _row(socket.AF_INET, "127.0.0.1", port + 1, uid=11005),
+        _row(socket.AF_INET, "127.0.0.1", port, uid=11006, state="01"),  # a connection
+    ]
+    tcp.write_text("  sl  local_address ...\n" + "\n".join(rows) + "\n")
+    rows6 = [
+        _row(socket.AF_INET6, "::", port, uid=11007),
+        _row(socket.AF_INET6, "::ffff:127.0.0.1", port, uid=11008),
+        _row(socket.AF_INET6, "::1", port, uid=11009),
+    ]
+    tcp6.write_text("  sl  local_address ...\n" + "\n".join(rows6) + "\n")
+
+    holders = gateway.port_holders(port, ((socket.AF_INET, str(tcp)), (socket.AF_INET6, str(tcp6))))
+
+    assert holders == {
+        ("127.0.0.1", 11002),
+        ("0.0.0.0", 11003),
+        # The table does not say whether an IPv6 wildcard takes IPv4 too.
+        ("::", 11007),
+        ("::ffff:127.0.0.1", 11008),
+    }
+
+
+def test_who_holds_the_address_is_never_guessed(tmp_path):
+    with pytest.raises(gateway.GatewayError, match="cannot read"):
+        gateway.port_holders(gateway.PORT, ((socket.AF_INET, str(tmp_path / "absent")),))
+
+
+def test_another_user_listening_on_the_gateways_address_is_named(monkeypatch):
+    """Whoever listens there would receive each member CLI's MCP credential."""
+    monkeypatch.setattr(gateway, "GATEWAY_UID", os.getuid() + 1)
+    with _listening(monkeypatch):
+        for started in (False, True):
+            with pytest.raises(
+                gateway.GatewayError, match=rf"held by uid {os.getuid()}, not the gateway's"
+            ):
+                gateway.require_gateway_holds_port(started=started)
+
+
+def test_a_started_gateways_own_listener_is_confirmed(monkeypatch):
+    monkeypatch.setattr(gateway, "GATEWAY_UID", os.getuid())
+    with _listening(monkeypatch):
+        gateway.require_gateway_holds_port(started=True)
+    with pytest.raises(gateway.GatewayError, match="does not listen"):
+        gateway.require_gateway_holds_port(started=True)
+
+
+def test_the_gateway_does_not_start_where_another_user_listens(paths, monkeypatch):
+    spawned = []
+    monkeypatch.setattr(gateway, "_spawn", lambda argv, log: spawned.append(argv))
+    stranger = os.getuid() + 1
+    monkeypatch.setattr(gateway, "port_holders", lambda port: {("::", stranger)})
+
+    with pytest.raises(gateway.GatewayError, match=rf"held by uid {stranger}"):
+        gateway.service_start(paths)
+    assert spawned == []
+
+
+def test_the_gateway_does_not_share_its_address_with_a_socket_bound_there_first(paths, monkeypatch):
+    """A socket bound first fails the start, even one no socket table shows.
+
+    Bound beside the gateway's listener, a socket of another member's could take
+    a CLI's connection, and with it the CLI's MCP credential, by opening the
+    connection from its own end at the same moment. One that never listens is
+    in no socket table, so only the gateway's own bind can refuse it.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as earlier:
+        earlier.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        earlier.bind((gateway.HOST, 0))
+        monkeypatch.setattr(gateway, "PORT", earlier.getsockname()[1])
+        assert gateway.port_holders(gateway.PORT) == set()
+        ready_r, ready_w = os.pipe()
+        try:
+            started = asyncio.run(asyncio.wait_for(gateway.Gateway(paths).run(ready_w), 10))
+            report = os.read(ready_r, 4096).decode()
+        finally:
+            os.close(ready_r)
+    assert started == 1
+    assert report.startswith(f"error cannot listen on {gateway.HOST}:{gateway.PORT}:")
+    assert not os.path.exists(paths.record)
+
+
+def test_a_running_gateway_is_confirmed_on_its_address(paths, monkeypatch):
+    record = {"pid": 4242, "endpoint": gateway.ENDPOINT}
+    monkeypatch.setattr(gateway, "_running", lambda path, role: record)
+    me, stranger = os.getuid(), os.getuid() + 1  # this test's user plays the gateway
+
+    # Beside the gateway's listener, the kernel lets an IPv6-only wildcard bind,
+    # which takes none of its connections.
+    monkeypatch.setattr(gateway, "port_holders", lambda port: {("127.0.0.1", me), ("::", stranger)})
+    assert gateway.service_start(paths) == record
+
+    for holders, refusal in (
+        ({("127.0.0.1", stranger)}, rf"held by uid {stranger}"),
+        (set(), "does not listen"),
+    ):
+        monkeypatch.setattr(gateway, "port_holders", lambda port, held=holders: held)
+        with pytest.raises(gateway.GatewayError, match=refusal):
+            gateway.service_start(paths)
 
 
 # -- a slot's runner ----------------------------------------------------------------

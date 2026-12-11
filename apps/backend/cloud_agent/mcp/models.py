@@ -42,20 +42,8 @@ class Transport(StrEnum):
 
     #: One endpoint that answers JSON or SSE per request. The current spec.
     STREAMABLE_HTTP = "streamable-http"
-    #: The 2024-11-05 HTTP+SSE shape. The database still allows it, so a
-    #: stored connection reads; the platform refuses to connect one or to
-    #: save a new one (:data:`HTTP_SSE_UNSUPPORTED`).
-    HTTP_SSE = "http-sse"
     #: A child process speaking JSON-RPC on stdin/stdout.
     STDIO = "stdio"
-
-
-#: Why a connection on :attr:`Transport.HTTP_SSE` is refused, in the words the
-#: owner reads. Streamable HTTP replaced that transport in MCP 2025-03-26.
-HTTP_SSE_UNSUPPORTED = (
-    "This server uses the HTTP+SSE transport of MCP 2024-11-05, which this platform does "
-    "not support. Connect the server's Streamable HTTP address instead."
-)
 
 
 class ExecutionLocation(StrEnum):
@@ -159,6 +147,10 @@ class CapabilityKind(StrEnum):
 #: in a tool name the model then cannot call.
 ALIAS_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$"
 
+#: The most characters a connection's label may have, however the server is
+#: named: added or edited by hand, or imported from a pasted configuration.
+MAX_LABEL_CHARS = 120
+
 #: Version negotiation outcome for one optional capability.
 SupportState = Literal["native", "platform-bridge", "unsupported"]
 
@@ -251,17 +243,17 @@ class AuthProfile:
             raise ValueError("OAuth settings are only valid on an oauth auth profile")
 
 
-@dataclass(frozen=True)
-class Mount:
-    """A path a stored launch asks to be given.
+class InvalidEnvironmentName(ValueError):
+    """An environment variable name no process can be started with: empty, or holding ``=``.
 
-    Only the never-shipped managed worker would have honoured one. A row
-    saved for it keeps its mounts, and the sandbox refuses a launch with any.
+    The message repeats the name whole. ``name`` carries it, so a caller can
+    show it short, as its other refusals show a value.
     """
 
-    source: str
-    target: str
-    read_only: bool = True
+    def __init__(self, name: str) -> None:
+        """Record the refused name alongside the message."""
+        super().__init__(f"invalid environment variable name: {name!r}")
+        self.name = name
 
 
 @dataclass(frozen=True)
@@ -279,9 +271,8 @@ class LaunchSpec:
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     #: As stored. The sandbox runs a server in the workspace and refuses a
-    #: launch that names either.
+    #: launch that names one.
     cwd: str | None = None
-    mounts: tuple[Mount, ...] = ()
     #: The resolved package and version, once a dependency plan exists.
     pinned_package: str | None = None
     pinned_version: str | None = None
@@ -297,7 +288,7 @@ class LaunchSpec:
             raise ValueError("a stdio launch spec cannot carry an empty argument")
         for name in self.env:
             if not name or "=" in name:
-                raise ValueError(f"invalid environment variable name: {name!r}")
+                raise InvalidEnvironmentName(name)
 
     def argv(self) -> tuple[str, ...]:
         """The full argument vector, command first."""
@@ -591,7 +582,7 @@ class McpServer:
 
 __all__ = [
     "ALIAS_PATTERN",
-    "HTTP_SSE_UNSUPPORTED",
+    "MAX_LABEL_CHARS",
     "PREFERRED_PROTOCOL_VERSION",
     "STATELESS_PROTOCOL_VERSIONS",
     "SUPPORTED_PROTOCOL_VERSIONS",
@@ -605,12 +596,12 @@ __all__ = [
     "ConnectionStatus",
     "ExecutionLocation",
     "HeaderAuth",
+    "InvalidEnvironmentName",
     "Invocation",
     "InvocationStatus",
     "LaunchSpec",
     "McpConnection",
     "McpServer",
-    "Mount",
     "OAuthProfile",
     "SupportState",
     "ThreadBinding",

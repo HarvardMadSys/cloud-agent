@@ -138,6 +138,16 @@ describe('compute API contracts', () => {
     expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
   });
 
+  it('forces a removal only when asked, at the same reviewed revision', async () => {
+    const fetch = stub(200, { removed: true });
+
+    await removeComputeServer('resource/one', 4, { force: true });
+
+    expect(fetch.mock.calls[0][1]).toBe('/admin/agent/servers/resource%2Fone?force=true');
+    expect(fetch.mock.calls[0][2]?.method).toBe('DELETE');
+    expect(JSON.parse(String(fetch.mock.calls[0][2]?.body))).toEqual({ expected_revision: 4 });
+  });
+
   it('checks automatic setup availability without caching deployment readiness', async () => {
     const readiness = { available: true, deployment_sha: 'c'.repeat(40), blocked_reasons: [] };
     const fetch = stub(200, readiness);

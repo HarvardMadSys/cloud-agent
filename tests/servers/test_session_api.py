@@ -115,7 +115,7 @@ async def test_an_ended_session_is_a_401(client: AsyncClient, accounts: SessionA
     assert (await client.get("/v1/session/me")).status_code == 401
 
 
-async def test_the_retired_gateway_cookie_is_not_read(
+async def test_the_gateway_sign_in_cookie_is_not_read(
     client: AsyncClient, accounts: SessionAccounts
 ):
     """Even holding a live session's value, that name authenticates nothing."""

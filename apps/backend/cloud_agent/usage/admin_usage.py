@@ -175,13 +175,17 @@ def resolve_usage_window(
         selects the same jobs.
 
     Raises:
-        ValueError: If the window is empty or longer than the allowed span.
+        ValueError: If the window is empty, longer than the allowed span, or
+            reaches past the calendar's edges in UTC.
     """
     until = until or now or datetime.now(UTC)
-    since = since or until - timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
-    if since.tzinfo is None or until.tzinfo is None:
-        raise ValueError("Time window boundaries must include a time zone.")
-    since, until = since.astimezone(UTC), until.astimezone(UTC)
+    try:
+        since = since or until - timedelta(days=DEFAULT_USAGE_WINDOW_DAYS)
+        if since.tzinfo is None or until.tzinfo is None:
+            raise ValueError("Time window boundaries must include a time zone.")
+        since, until = since.astimezone(UTC), until.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("Use a time window between the years 1 and 9999, in UTC.") from None
     if not since < until:
         raise ValueError("Use a time window whose start is before its end.")
     if until - since > timedelta(days=MAX_USAGE_WINDOW_DAYS):
@@ -204,10 +208,13 @@ def day_buckets(*, since: datetime, until: datetime) -> list[DayBucket]:
     last = _day_start(until - timedelta(microseconds=1))
     buckets: list[DayBucket] = []
     day = first
-    while day <= last:
-        buckets.append((day, day + timedelta(days=1)))
-        day += timedelta(days=1)
-    return [(max(start, since), min(end, until)) for start, end in buckets]
+    # The last day ends at ``until``: the calendar may have no day after it.
+    while day < last:
+        next_day = day + timedelta(days=1)
+        buckets.append((max(day, since), next_day))
+        day = next_day
+    buckets.append((max(last, since), until))
+    return buckets
 
 
 def day_key(created_at: datetime) -> str:

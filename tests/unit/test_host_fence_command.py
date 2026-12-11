@@ -90,7 +90,8 @@ async def test_drain_acquires_the_fence_and_is_audited_as_the_deployment():
             "details": {"host": "runner-a"},
         }
     ]
-    # An automation, as migration 0114 classifies it: never break-glass access.
+    # An automation, as the audit trail's ``actor_type`` classifies it: never
+    # break-glass access.
     assert ACTOR.startswith("service:")
 
 

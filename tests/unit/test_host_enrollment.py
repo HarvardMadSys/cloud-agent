@@ -1,10 +1,9 @@
 """Joining the pool, staying in it, and being told to leave.
 
-The control plane has had `/v1/agent/host/register` and `/heartbeat` since
-phase G; nothing on the host side called either. Everything hanging off a host
-row was therefore inert — capacity unreported, `drain` unread, `offline`
-meaningless, and the `sandbox_manager_url` from which files and terminals are served
-never supplied.
+A host joins with `/v1/agent/host/register` and stays with `/heartbeat`.
+Everything hanging off a host row comes from these two calls: its capacity,
+whether it drains, whether it is offline, and the `sandbox_manager_url` from
+which files and terminals are served.
 
 What is checked here is the part that decides whether work is taken, because
 that is where a wrong answer costs an attempt:
@@ -12,7 +11,7 @@ that is where a wrong answer costs an attempt:
 * draining stops claims and does not exit — the operator may undrain;
 * a rejected credential stops claims permanently, and is distinguished from
   an unreachable control plane, which must not;
-* a deployment with no pool keeps working exactly as before.
+* a machine with neither a credential nor a token does not start.
 """
 
 from __future__ import annotations
@@ -67,14 +66,18 @@ def credential_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_a_deployment_with_no_pool_is_left_alone(credential_file) -> None:
-    """No credential and no token means the single-host shape, not an error.
+def test_a_machine_with_no_credential_and_no_token_is_refused(credential_file, monkeypatch) -> None:
+    """Every host runs in the pool, so a runner that cannot join it does not start."""
 
-    This predates the pool and is still the supported way to run one machine.
-    A runner that refused to start without enrolling would break every
-    existing deployment on upgrade.
-    """
-    assert enrollment.ensure_enrolled(base_url="http://cp", host="h1") is None
+    def refuse(request, timeout=None):  # pragma: no cover - must not be called
+        raise AssertionError("registered without an enrollment token")
+
+    monkeypatch.setattr(enrollment.urllib.request, "urlopen", refuse)
+
+    with pytest.raises(RuntimeError, match="requires an enrolled host identity"):
+        enrollment.ensure_enrolled(base_url="http://cp", host="h1")
+
+    assert not credential_file.exists()
 
 
 def test_a_token_is_spent_for_a_credential(credential_file, monkeypatch) -> None:
@@ -189,7 +192,7 @@ def test_a_stored_credential_is_not_spent_again(credential_file, monkeypatch) ->
 def test_registration_without_a_credential_in_the_answer_is_an_error(
     credential_file, monkeypatch
 ) -> None:
-    """Returning `None` here would look like the no-pool shape and run on."""
+    """The token is spent, but this machine holds nothing to heartbeat or claim with."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     monkeypatch.setattr(
         enrollment.urllib.request,
@@ -1046,6 +1049,43 @@ def test_an_answer_without_the_downloader_fields_is_refused() -> None:
                 enrollment.heartbeat(base_url="http://cp", identity=identity)
         assert identity.runtime_downloads is None
         assert identity.runtime_registry_url is None
+
+
+def test_a_host_keeps_the_archive_policy_and_drops_an_access_key_sent_with_it(
+    monkeypatch,
+) -> None:
+    """A control plane that predates signing sends its key; the host keeps none of it."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    key_id, secret = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    sent = {
+        "enabled": True,
+        "s3_uri": "s3://archive-bucket/cloud-agent/sandbox",
+        "region": "us-east-1",
+        "aws_access_key_id": key_id,
+        "aws_secret_access_key": secret,
+        "revision": 6,
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    monkeypatch.setattr(
+        enrollment,
+        "_post",
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "sandbox_archive_settings": sent,
+        },
+    )
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+
+    kept = identity.sandbox_archive_settings
+    assert kept is not None
+    assert key_id not in json.dumps(kept)
+    assert secret not in json.dumps(kept)
+    assert kept["access_key_auth"] is True
+    assert kept["s3_uri"] == sent["s3_uri"]
+    assert kept["revision"] == 6
+    assert kept["updated_at"] == sent["updated_at"]
 
 
 def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:

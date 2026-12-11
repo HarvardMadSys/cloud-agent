@@ -1,9 +1,6 @@
-"""Plugin request limits and compatibility of existing idempotency keys."""
+"""Plugin request limits, and what a plugin selection adds to an idempotency key."""
 
 from __future__ import annotations
-
-import hashlib
-import json
 
 import pytest
 from pydantic import ValidationError
@@ -12,15 +9,12 @@ from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.schemas import AgentJobCreate
 
 
-def test_omitted_plugins_preserve_historical_request_fingerprints():
+def test_omitted_plugins_leave_the_request_fingerprint_as_it_is():
     original = {"repo": "owner/repo", "task_prompt": "Fix it", "mcp_bindings": None}
-    legacy = hashlib.sha256(
-        json.dumps({"kind": "create", **original}, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    unset = request_fingerprint("create", original)
 
-    assert request_fingerprint("create", original) == legacy
-    assert request_fingerprint("create", {**original, "plugins": None}) == legacy
-    assert request_fingerprint("create", {**original, "plugins": []}) != legacy
+    assert request_fingerprint("create", {**original, "plugins": None}) == unset
+    assert request_fingerprint("create", {**original, "plugins": []}) != unset
     assert (
         request_fingerprint(
             "create",
@@ -29,7 +23,7 @@ def test_omitted_plugins_preserve_historical_request_fingerprints():
                 "plugins": [{"plugin": "reviewer@team-tools", "marketplace": "owner/plugins"}],
             },
         )
-        != legacy
+        != unset
     )
 
 

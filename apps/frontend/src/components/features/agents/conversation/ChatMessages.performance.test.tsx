@@ -93,7 +93,10 @@ describe('transcript disclosure rendering work', () => {
   it('does not serialize or mount closed tool details while the surrounding draft changes', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     render(<Conversation events={events} presentation="standard" />);
-    expect(screen.getAllByRole('listitem')).toHaveLength(events.length);
+    // The run shows its latest two chips and folds the rest into one chip,
+    // while every call keeps its reading anchor.
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
     const show = screen.getByRole('button', { name: 'Show tool calls' });
     const detailsId = show.getAttribute('aria-controls')!;
     expect(document.getElementById(detailsId)).toHaveAttribute('hidden');
@@ -276,5 +279,57 @@ describe('transcript disclosure rendering work', () => {
     expect([...drawn.summarized]).toEqual([answered]);
     expect(screen.getByText('Reply 60')).toBeVisible();
     expect(screen.getAllByRole('listitem')).toHaveLength(60);
+  });
+  it('draws again only the subagent whose call a streamed event changed', () => {
+    const start = (id: string, description: string, sourceEventId: number): AgentEvent => ({
+      kind: 'tool_use',
+      tool: 'Agent',
+      id,
+      detail: description,
+      input: { description, prompt: description },
+      resultState: 'waiting',
+      sourceEventId,
+    });
+    const read = (parentToolUseId: string, sourceEventId: number): AgentEvent => ({
+      kind: 'tool_use',
+      tool: 'Read',
+      detail: `${parentToolUseId} ${sourceEventId}`,
+      input: { file_path: `${parentToolUseId}-${sourceEventId}.ts` },
+      resultState: 'waiting',
+      parentToolUseId,
+      sourceEventId,
+    });
+    const rows = [
+      start('be', 'Review the backend', 1),
+      start('fe', 'Review the frontend', 2),
+      ...[3, 5, 7].map((id) => read('be', id)),
+      ...[4, 6, 8].map((id) => read('fe', id)),
+    ];
+    const list = (events: AgentEvent[]) => (
+      <EventList
+        events={events}
+        jobId="job"
+        presentation="standard"
+        showActivityDetails={false}
+        renderEvent={renderEvent}
+      />
+    );
+    const view = render(list(rows));
+    drawn.summarized.clear();
+
+    // The frontend subagent's latest call returns.
+    const last = rows.length - 1;
+    const answered = { ...rows[last], resultState: 'received', output: ['ok'] } as AgentEvent;
+    view.rerender(list([...rows.slice(0, last), answered]));
+
+    // The frontend subagent's run draws again; the backend's is left as it was.
+    const backend = rows.filter(
+      (event) => event.kind === 'tool_use' && (event.id === 'be' || event.parentToolUseId === 'be'),
+    );
+    expect(drawn.summarized.has(answered)).toBe(true);
+    expect([...drawn.summarized].filter((event) => backend.includes(event as AgentEvent))).toEqual(
+      [],
+    );
+    expect(screen.getByTitle('Read: fe-8.ts · Result received')).toBeInTheDocument();
   });
 });

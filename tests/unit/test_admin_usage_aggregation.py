@@ -153,6 +153,14 @@ def test_a_job_without_a_report_contributes_coverage_and_no_zero_usage():
     assert summarize_runtime_job(silent, terminal=True).attempts[0].reason == NO_RUNTIME_REPORT
 
 
+def test_a_queued_turn_is_as_unfinished_as_a_running_one():
+    """What the page names "queued or running": every turn in neither final state."""
+    queued = job(job_id="ajob_queued", state="queued", usage=[])
+    running = job(job_id="ajob_running", state="running", usage=[attempt(saw_usage=False)])
+    ended = [job(job_id=f"ajob_{state}", state=state) for state in TERMINAL]
+    assert aggregate([queued, running, *ended]).active_runs == 2
+
+
 def test_a_reported_zero_is_a_real_zero():
     summary = aggregate(
         [job(usage=[attempt(input_tokens=0, output_tokens=0, cache_read_tokens=0)])]
@@ -185,6 +193,15 @@ def test_day_buckets_cover_every_intersecting_utc_day_without_overlap():
         datetime(2026, 9, 10, tzinfo=UTC),
         datetime(2026, 9, 11, tzinfo=UTC),
     )
+
+
+def test_day_buckets_end_on_the_calendars_last_day():
+    since = datetime(9999, 12, 30, 12, tzinfo=UTC)
+    until = datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
+    assert day_buckets(since=since, until=until) == [
+        (since, datetime(9999, 12, 31, tzinfo=UTC)),
+        (datetime(9999, 12, 31, tzinfo=UTC), until),
+    ]
 
 
 def test_a_run_keeps_its_whole_usage_on_its_creation_day():
@@ -357,6 +374,14 @@ def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
         (
             datetime(2026, 9, 1, tzinfo=UTC),
             datetime(2026, 9, 1, tzinfo=UTC) + timedelta(days=MAX_USAGE_WINDOW_DAYS + 1),
+        ),
+        # Past the calendar's edges in UTC: no default week before the year 1,
+        # no UTC instant for a boundary whose offset crosses an edge.
+        (None, datetime(1, 1, 3, tzinfo=UTC)),
+        (datetime(1, 1, 1, tzinfo=timezone_offset(1)), datetime(1, 1, 2, tzinfo=UTC)),
+        (
+            datetime(9999, 12, 31, tzinfo=UTC),
+            datetime(9999, 12, 31, 23, tzinfo=timezone_offset(-5)),
         ),
     ):
         try:

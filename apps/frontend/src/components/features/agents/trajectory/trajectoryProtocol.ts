@@ -8,41 +8,13 @@ export function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
-function rawRecord(event: StoredEvent): Record<string, unknown> | null {
+/** The Codex app-server notification a `raw` record stores; null for any other record. */
+export function rawNotification(event: StoredEvent): Record<string, unknown> | null {
   if (event.event_type !== 'raw') return null;
   const payload = record(event.payload);
-  let value = record(payload.notification);
-  if (payload.protocol !== 'codex-app-server' || !value.method) {
-    const text = payload.line ?? payload.text;
-    if (typeof text !== 'string') return null;
-    try {
-      value = record(JSON.parse(text));
-    } catch {
-      return null;
-    }
-  }
-  return value;
-}
-
-export function rawNotification(event: StoredEvent): Record<string, unknown> | null {
-  const value = rawRecord(event);
-  return value && typeof value.method === 'string' && value.method && value.id === undefined
-    ? value
-    : null;
-}
-
-/** Claude retains its first counter as a raw diagnostic, including in old runs. */
-export function isRuntimeTelemetry(event: StoredEvent): boolean {
-  const value = rawRecord(event);
-  if (value?.type !== 'system' || value.subtype !== 'thinking_tokens') return false;
-  // An explicit failure must remain visible even on an otherwise known counter.
-  return ![record(event.payload), value].some(
-    (payload) =>
-      Boolean(payload.error) ||
-      payload.is_error === true ||
-      payload.status === 'failed' ||
-      payload.status === 'error',
-  );
+  if (payload.protocol !== 'codex-app-server') return null;
+  const value = record(payload.notification);
+  return typeof value.method === 'string' && value.method && value.id === undefined ? value : null;
 }
 
 export function notificationHasError(notification: Record<string, unknown>): boolean {
@@ -142,10 +114,6 @@ function collabResult(item: Record<string, unknown>): string {
 
 /** What a log's events say about the whole log, kept while its events are projected. */
 interface ProjectionState {
-  /** Native items some record names, which makes their notifications readable. */
-  identified: Set<string>;
-  /** Items an event was projected without, because no record had named them yet. */
-  unidentified: Set<string>;
   /** Each collaboration call's arguments, merged from every snapshot of it. */
   collabSnapshots: Map<string, Record<string, unknown>>;
   /** Calls already given their merged arguments. */
@@ -158,12 +126,11 @@ interface ProjectionState {
  * Projects one log's events in order, without projecting the earlier ones
  * again for each event appended.
  *
- * A later event can change how an earlier one reads in two ways: a record
- * naming a native item makes that item's notifications readable, and a
- * collaboration snapshot completes the arguments of the call it belongs to.
- * `observe` reads a batch for both before its events are projected, and
- * returns false when the batch changes an event already projected; the caller
- * then projects the whole log again.
+ * A later event can change how an earlier one reads: a collaboration snapshot
+ * completes the arguments of the call it belongs to. `observe` reads a batch
+ * for its snapshots before its events are projected, and returns false when
+ * the batch changes an event already projected; the caller then projects the
+ * whole log again.
  */
 export interface ProtocolProjection {
   observe(events: readonly StoredEvent[]): boolean;
@@ -172,8 +139,6 @@ export interface ProtocolProjection {
 
 export function createProtocolProjection(): ProtocolProjection {
   const state: ProjectionState = {
-    identified: new Set(),
-    unidentified: new Set(),
     collabSnapshots: new Map(),
     collabInputs: new Set(),
     collabCalls: new Set(),
@@ -187,12 +152,6 @@ export function createProtocolProjection(): ProtocolProjection {
 function observeLog(state: ProjectionState, events: readonly StoredEvent[]): boolean {
   let consistent = true;
   for (const event of events) {
-    const nativeId = record(event.payload).native_item_id;
-    if (typeof nativeId === 'string') {
-      const key = scope(event, nativeId);
-      if (state.unidentified.has(key)) consistent = false;
-      state.identified.add(key);
-    }
     const notification = rawNotification(event);
     const item = record(record(notification?.params).item);
     if (
@@ -209,7 +168,7 @@ function observeLog(state: ProjectionState, events: readonly StoredEvent[]): boo
   return consistent;
 }
 
-/** Old normalized replies omitted item IDs. Do not guess their stream owner. */
+/** A log's Codex notifications and answer previews as the events they stand for. */
 export function projectProtocolEvents(events: StoredEvent[]): StoredEvent[] {
   const projection = createProtocolProjection();
   projection.observe(events);
@@ -234,7 +193,7 @@ function projectEvent(state: ProjectionState, event: StoredEvent): StoredEvent {
   return (
     planUpdate(event, notification) ??
     collabCall(state, event, notification) ??
-    itemNotification(state, event, notification)
+    itemNotification(event, notification)
   );
 }
 
@@ -372,19 +331,7 @@ function collabCompletion(
   };
 }
 
-/** Whether a record names this item, remembering an item that none has named yet. */
-function isIdentified(state: ProjectionState, event: StoredEvent, id: string): boolean {
-  const key = scope(event, id);
-  if (state.identified.has(key)) return true;
-  state.unidentified.add(key);
-  return false;
-}
-
-function itemNotification(
-  state: ProjectionState,
-  event: StoredEvent,
-  notification: Record<string, unknown>,
-): StoredEvent {
+function itemNotification(event: StoredEvent, notification: Record<string, unknown>): StoredEvent {
   if (notificationHasError(notification)) return event;
   const payload = record(event.payload);
   const params = record(notification.params);
@@ -406,9 +353,7 @@ function itemNotification(
     item.type === 'userMessage' &&
     ['item/started', 'item/updated', 'item/completed'].includes(String(method))
       ? userInput(item)
-      : payload.protocol === 'codex-app-server' || isIdentified(state, event, id)
-        ? streamedText(method, item, params)
-        : null;
+      : streamedText(method, item, params);
   if (!read) return event;
   return {
     ...event,

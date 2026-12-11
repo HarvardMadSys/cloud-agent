@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/accounts';
 import { APIError } from '@/lib/utils/errors';
+import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { MailTokenForm } from './MailTokenForm';
 import { EmailRequestForm } from './EmailRequestForm';
 import { LocalLogin } from './LocalLogin';
@@ -15,11 +17,26 @@ vi.mock('@/lib/api/accounts', () => ({
   getAuthConfig: vi.fn(),
   getAuthOptions: vi.fn(),
   verifyAccountEmail: vi.fn(),
+  verifyAccountEmailCode: vi.fn(),
   resetPassword: vi.fn(),
   forgotPassword: vi.fn(),
   resendVerification: vi.fn(),
 }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
+/** A deployment whose verification mail shows its code. */
+const CODE_OPTIONS: api.AuthOptions = {
+  signup_enabled: true,
+  phone_signup_enabled: false,
+  email_delivery: true,
+  email_code: true,
+  require_email_verification: true,
+  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
+  turnstile_site_key: '',
+  terms_url: '',
+  terms_text: '',
+  setup_required: false,
+  max_accounts_per_browser: 5,
+};
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -54,12 +71,107 @@ describe('independent account forms', () => {
       '/resend-verification',
     );
   });
+  it('asks for the password when the link was opened away from the signing-up browser', async () => {
+    vi.mocked(api.verifyAccountEmail)
+      .mockRejectedValueOnce(
+        new APIError('verification_needs_password', 'Enter the password of the account.', 403),
+      )
+      .mockResolvedValueOnce({ ok: true });
+    window.history.replaceState(null, '', '/verify-email#token=mail-secret');
+    render(<MailTokenForm purpose="verify" />);
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }));
+    const asked = await screen.findByRole('alert');
+    expect(asked).toHaveTextContent('Enter the password you chose for this account');
+    expect(asked).toHaveTextContent('open the link in the email in the browser you signed up');
+    expect(asked).toHaveTextContent('the reset link works in any browser');
+    expect(api.verifyAccountEmail).toHaveBeenCalledWith('mail-secret');
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+    fill('Password', 'Goodpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmail).toHaveBeenLastCalledWith('mail-secret', 'Goodpass123');
+    expect(api.verifyAccountEmail).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the password field and says so when the password is wrong', async () => {
+    vi.mocked(api.verifyAccountEmail)
+      .mockRejectedValueOnce(new APIError('verification_needs_password', 'Enter it.', 403))
+      .mockRejectedValueOnce(
+        new APIError('wrong_password', 'That is not the password of the account.', 400),
+      );
+    window.history.replaceState(null, '', '/verify-email#token=mail-secret');
+    render(<MailTokenForm purpose="verify" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify email' }));
+    await screen.findByLabelText('Password');
+    fill('Password', 'Wrongpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('not the password of the account'),
+    );
+    expect(screen.getByLabelText('Password')).toHaveValue('Wrongpass123');
+    expect(screen.queryByText(/Email verified/)).not.toBeInTheDocument();
+  });
   it('does not accept a token from a query parameter or storage', () => {
     window.history.replaceState(null, '', '/verify-email?token=unsafe-query');
     render(<MailTokenForm purpose="verify" />);
     expect(screen.getByRole('alert')).toHaveTextContent('incomplete');
     expect(screen.queryByRole('button', { name: 'Verify email' })).toBeNull();
     expect(api.verifyAccountEmail).not.toHaveBeenCalled();
+  });
+  it('takes the code from the mail when the verify page was opened without its link', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(CODE_OPTIONS);
+    vi.mocked(api.verifyAccountEmailCode)
+      .mockRejectedValueOnce(new APIError('invalid_code', 'That code is not valid.', 400))
+      .mockRejectedValueOnce(new APIError('verification_needs_password', 'Enter it.', 403))
+      .mockResolvedValueOnce({ ok: true });
+    window.history.replaceState(null, '', '/verify-email');
+    render(<MailTokenForm purpose="verify" />);
+    expect(
+      await screen.findByText(
+        'This link is incomplete. Enter the code from the email instead, or request a new email.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fill('Email', ' ada@example.edu ');
+    fill('Code from the email', '654 321');
+    expect(screen.getByLabelText('Code from the email')).toHaveValue('654321');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code is not valid. Enter the code from the latest verification email',
+    );
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByLabelText('Password');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'enter the code in the browser you signed up or signed in with',
+    );
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+    fill('Password', 'Goodpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenNthCalledWith(1, 'ada@example.edu', '654321');
+    expect(api.verifyAccountEmailCode).toHaveBeenLastCalledWith(
+      'ada@example.edu',
+      '654321',
+      'Goodpass123',
+    );
+    expect(api.verifyAccountEmail).not.toHaveBeenCalled();
+  });
+  it('keeps the incomplete-link notice where the mail shows no code', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...CODE_OPTIONS, email_code: false });
+    window.history.replaceState(null, '', '/verify-email');
+    render(<MailTokenForm purpose="verify" />);
+    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Request a new email and open its link',
+    );
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
   });
   it('resets the password without retaining the token or password in browser storage', async () => {
     vi.mocked(api.resetPassword).mockResolvedValue({ ok: true });
@@ -116,5 +228,73 @@ describe('independent account forms', () => {
       '/resend-verification',
     );
     expect(screen.queryByText(/identity provider/)).toBeNull();
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+  });
+  it('takes the code from the mail where a sign-in was refused for the unverified address', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(CODE_OPTIONS);
+    vi.mocked(api.loginAccount).mockRejectedValue(
+      new APIError('email_not_verified', 'Verify your email.', 403),
+    );
+    vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
+    render(<LocalLogin signupEnabled />);
+    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
+    fill('Email or username', ' user@example.test ');
+    fill('Password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
+    expect(
+      await screen.findByText(
+        'Enter the 6-digit code from the verification email here, or open its link.',
+      ),
+    ).toBeInTheDocument();
+    fill('Code from the email', '123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('user@example.test', '123456');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+});
+
+describe('a refused sign-in', () => {
+  afterEach(() => localStorage.clear());
+  /** Sign in with a password; the options name a phone tab, so their arrival shows. */
+  async function refusedWith(code: string, status: number) {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({
+      max_accounts_per_browser: 5,
+      phone: { enabled: true, default_country_code: '86', allowed_prefixes: ['+86'] },
+    } as api.AuthOptions);
+    vi.mocked(api.loginAccount).mockRejectedValue(
+      new APIError(code, 'The server’s words.', status),
+    );
+    render(
+      <LocaleProvider>
+        <LocalLogin signupEnabled />
+      </LocaleProvider>,
+    );
+    const zh = localStorage.getItem(LOCALE_STORAGE_KEY) === 'zh-CN';
+    await screen.findByRole('tab', { name: zh ? '手机验证码' : 'Phone code' });
+    fill(zh ? '邮箱或用户名' : 'Email or username', 'ada');
+    fill(zh ? '密码' : 'Password', 'Goodpass123');
+    fireEvent.submit(
+      screen.getByRole('button', { name: zh ? '登录' : 'Sign in' }).closest('form')!,
+    );
+    return screen.findByRole('alert');
+  }
+  it('names the username too when the password is wrong', async () => {
+    expect(await refusedWith('invalid_credentials', 401)).toHaveTextContent(
+      'The email, username or password is incorrect.',
+    );
+  });
+  it.each([
+    ['invalid_credentials', 401, '邮箱、用户名或密码不正确。'],
+    ['rate_limited', 429, '尝试次数过多，请稍后再试。'],
+    ['email_not_verified', 403, '邮箱尚未验证。请打开验证邮件中的链接。'],
+    ['account_deleted', 403, '此账号已被删除。'],
+    ['browser_full', 409, '本浏览器已登录的账号数已达上限（5）。请先退出一个。'],
+  ])('says %s in the page’s language', async (code, status, said) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+    expect(await refusedWith(code, status)).toHaveTextContent(said);
+  });
+  it('says any other refusal in the server’s words', async () => {
+    expect(await refusedWith('account_suspended', 403)).toHaveTextContent('The server’s words.');
   });
 });

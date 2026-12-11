@@ -1091,3 +1091,25 @@ it('opens the notified job on click without requesting permission automatically'
   expect(push).toHaveBeenCalledTimes(1);
   focus.mockRestore();
 });
+
+it('names a chat with no title or repository in the reader’s language', async () => {
+  const notification = vi.fn(
+    class {
+      close = vi.fn();
+    },
+  );
+  Object.assign(notification, { permission: 'granted' });
+  vi.stubGlobal('Notification', notification);
+  // A temporary workspace has no repository; this one has no title yet either.
+  const untitled = page([job({ repo: null })]);
+  untitled.jobs[0].title = '';
+  list.mockResolvedValue(untitled);
+  questions.mockResolvedValue(snapshot());
+  await act(async () => {
+    render(<AgentNotifications />);
+  });
+  expect(notification).toHaveBeenCalledWith(
+    'notifications.question',
+    expect.objectContaining({ body: 'notifications.untitled' }),
+  );
+});

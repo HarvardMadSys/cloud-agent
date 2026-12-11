@@ -37,11 +37,12 @@ import {
   recordedAt,
   recordedCount,
 } from './StepDetailParts';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import { formatDuration } from '../conversation/TurnFooter';
 import { usageSourceKey } from '../composer/providedModels';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
-import { isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
+import { failureCauseOf, isRepositoryTooLarge, ownerFailureMessage } from '../adapt/jobState';
 import { hasLostContext, ownerRunNote } from '../conversationJob';
 
 import type { RunTab } from './trajectoryInspectorTabs';
@@ -235,6 +236,26 @@ function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0]
   );
 }
 
+/** What to do about a turn that failed, by why it failed. */
+function failedGuidance(
+  detail: string | null | undefined,
+  cause: AgentJob['failureCause'],
+):
+  | 'runDetails.repositoryLimit'
+  | 'runDetails.siteMisconfigured'
+  | 'runDetails.signInRequired'
+  | 'runDetails.followUp' {
+  if (isRepositoryTooLarge(detail) || cause === 'repository_too_large') {
+    return 'runDetails.repositoryLimit';
+  }
+  if (/^Site misconfigured:/i.test(detail ?? '') || cause === 'site_misconfigured') {
+    return 'runDetails.siteMisconfigured';
+  }
+  return (failureCauseOf(detail) ?? cause) === 'subscription_sign_in_required'
+    ? 'runDetails.signInRequired'
+    : 'runDetails.followUp';
+}
+
 export function RunDetails({
   jobId,
   turnNo,
@@ -288,7 +309,9 @@ export function RunDetails({
   const finishedAt = job ? (job.finished_at ?? null) : (turnFallback?.finishedAt ?? null);
   const attemptRows = job?.attempt_telemetry ?? [];
   const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
-  const openUrl = job ? job.published_pr_url : (turnFallback?.prUrl ?? null);
+  // The row is the API's own, not the adapter's projection: it is a link only
+  // if it is a web address.
+  const openUrl = recordedResultUrl(job ? job.published_pr_url : turnFallback?.prUrl);
   const contextLost = job
     ? job.native_state === 'lost' || job.context_status === 'lost'
     : Boolean(turnFallback && hasLostContext(turnFallback));
@@ -305,12 +328,7 @@ export function RunDetails({
   const guidance = contextLost
     ? t('runDetails.contextLost')
     : state === 'failed'
-      ? isRepositoryTooLarge(job?.detail) || turnFallback?.failureCause === 'repository_too_large'
-        ? t('runDetails.repositoryLimit')
-        : /^Site misconfigured:/i.test(job?.detail ?? '') ||
-            turnFallback?.failureCause === 'site_misconfigured'
-          ? t('runDetails.siteMisconfigured')
-          : t('runDetails.followUp')
+      ? t(failedGuidance(job?.detail, turnFallback?.failureCause))
       : state === 'cancelled'
         ? t('runDetails.stoppedFollowUp')
         : null;

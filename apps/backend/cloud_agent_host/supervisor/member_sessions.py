@@ -26,6 +26,11 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.drivers import DialectRuntime, InputOutcome, PendingInput
+from cloud_agent_host.kept_logins import (
+    KeptLoginCopy,
+    mark_kept_login,
+    read_kept_login,
+)
 from cloud_agent_host.observe.guest_observer import (
     GUEST_OBSERVER_SOURCE,
     GuestObservation,
@@ -301,8 +306,14 @@ class MemberSessions:
         token: str,
         launch: ResidentLaunch,
         profiling: dict[str, Any] | None = None,
+        *,
+        borrow_only: bool = False,
     ) -> SharedSessionDescriptor:
-        """Open or reuse the member transport after workspace preparation."""
+        """Open or reuse the member transport after workspace preparation.
+
+        ``borrow_only`` is a runner's probe: it reuses the live process or is
+        refused, and never opens one (:meth:`ensure_transport`).
+        """
         # Only durations are gated: the member's action is reported either way,
         # because the runner needs it to classify the startup path.
         recorder = start_stage_recording(profiling)
@@ -318,7 +329,12 @@ class MemberSessions:
         # while it waited or launched must not install its process.
         with member.turn_lock:
             resident_action = self.ensure_transport(
-                group, member, launch, observer=recorder, lease_token=token
+                group,
+                member,
+                launch,
+                observer=recorder,
+                lease_token=token,
+                borrow_only=borrow_only,
             )
         with self._state.lock:
             return self._state.descriptor(
@@ -802,6 +818,48 @@ class MemberSessions:
             return None
         return receipt[1]
 
+    def kept_login(
+        self, thread_id: str, token: str, *, mark: str | None = None
+    ) -> KeptLoginCopy | None:
+        """A leased member's login when it changed since its marker; or mark ``mark``.
+
+        Only between turns, while the turn that ended holds the member's
+        lease, and only for a process on its owner's subscription. The file is
+        read and the marker written as the member, outside the lock: the
+        lease keeps every other turn off the member meanwhile.
+        """
+        with self._state.lock:
+            group, member = self._state.leased_member(thread_id, token)
+            if member.current_turn is not None:
+                raise SessionBusy("cannot copy a member's login while its turn is running")
+            transport = member.transport
+            if transport is None or not transport.launch.inference_subscription:
+                raise SandboxError("no process of this member runs on its owner's sign-in")
+            launch = transport.launch
+            spec = group.spec
+        slot_id = launch.slot_id
+        uid, gid = MEMBER_UID_BASE + slot_id, self._manager.backend.gid
+        if mark is not None:
+            mark_kept_login(
+                self._manager,
+                spec,
+                slot_id=slot_id,
+                thread_id=thread_id,
+                digest=mark,
+                user_uid=uid,
+                user_gid=gid,
+            )
+            return None
+        return read_kept_login(
+            self._manager,
+            spec,
+            runtime_id=launch.runtime_id,
+            slot_id=slot_id,
+            thread_id=thread_id,
+            user_uid=uid,
+            user_gid=gid,
+        )
+
     def settle(
         self,
         thread_id: str,
@@ -1131,12 +1189,18 @@ class MemberSessions:
         *,
         observer: StageRecorder | None = None,
         lease_token: str | None = None,
+        borrow_only: bool = False,
     ) -> str:
         """Open or reuse this member's transport, reporting which one it was.
 
         ``lease_token`` names the activation a leased caller opens it for; the
         process is installed only while that lease is still the member's. A
         fork opens its unleased source and target without one.
+
+        ``borrow_only`` marks a probe. A probe carries none of the residency's
+        credentials (model, MCP, GitHub), so it reuses the live process or is
+        refused: a process it opened would run without them. The caller then
+        obtains a grant, and the launch carrying it may replace the process.
         """
         with self._state.lock:
             current_group, current_member = self._state.member(member.thread_id)
@@ -1172,12 +1236,9 @@ class MemberSessions:
                 if lease_token is not None:
                     member.lease_residency = (lease_token, member.residency_generation)
                 return "reuse"
-            if current is not None and current.alive and not launch.credential:
-                # A probe from a new turn intentionally omits credentials so a
-                # HOT hit never rotates the residency grant. Preserve the
-                # existing process until the caller explicitly obtains a
-                # replacement grant. The message names what differs, never values.
-                raise SandboxError(probe_refusal_message(current, launch, same_residency))
+            self._refuse_unearned_replacement(
+                current, launch, same_residency=same_residency, borrow_only=borrow_only
+            )
             member.transport = None
             member.resident_state = "restarting" if member.native_session_id else "starting"
         if current is not None:
@@ -1211,6 +1272,34 @@ class MemberSessions:
         # to resume, and a new CLI otherwise. It is never a reuse: the HOT
         # process returned above.
         return "resume" if launch.native_session_id else "new"
+
+    @staticmethod
+    def _refuse_unearned_replacement(
+        current: ResidentTransport[DialectRuntime] | None,
+        launch: ResidentLaunch,
+        *,
+        same_residency: bool,
+        borrow_only: bool,
+    ) -> None:
+        """Refuse a launch that may not open a process in place of the member's.
+
+        A probe from a new turn intentionally omits credentials so a HOT hit
+        never rotates the residency grant, so it borrows the live process or
+        nothing: the existing process is kept until the caller explicitly
+        obtains a replacement grant, and a process opened for a probe would run
+        without the residency's credentials. A launch that carries neither a
+        key nor its owner's own sign-in cannot open a process either (the
+        transport refuses it), so it is refused here, before the live process
+        is closed. A launch on its owner's sign-in carries no key by design: the
+        grant it holds is the residency generation it was opened under. Each
+        message names what differs, never its value.
+        """
+        if current is None or not current.alive:
+            if borrow_only:
+                raise SandboxError("no live resident process to borrow")
+            return
+        if borrow_only or not (launch.credential or launch.inference_subscription):
+            raise SandboxError(probe_refusal_message(current, launch, same_residency))
 
     @staticmethod
     def _refuse_unfenced_process(

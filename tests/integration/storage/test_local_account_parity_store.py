@@ -11,6 +11,7 @@ leaves no session behind, and first-run setup succeeding exactly once.
 from __future__ import annotations
 
 import asyncio
+from typing import TYPE_CHECKING
 
 import asyncpg
 import pytest
@@ -19,14 +20,12 @@ from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
     act,
-    db_config,
     finish_termination as _stopped,
     make_account,
     pool as pool,
     storage as storage,
     termination_open as _termination_open,
 )
-from tests.support.migrations import apply_migrations, downgrade_to
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -39,7 +38,9 @@ from cloud_agent.domain.accounts import (
 )
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.storage._sql.accounts import local_access_ended
-from cloud_agent.storage.assembly import Storage
+
+if TYPE_CHECKING:
+    from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -70,87 +71,6 @@ async def _hash(storage: Storage, account_id: str) -> str:
     stored = await storage.local_accounts.stored_password_hash(account_id)
     assert stored is not None
     return stored
-
-
-# ── The migration keeps every account ────────────────────────────────────
-
-
-async def test_the_migration_carries_accounts_over_and_refuses_a_lossy_downgrade(pool):
-    database = db_config()
-    async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM agent_local_accounts")
-    downgrade_to(database, "0108_local_accounts")
-    try:
-        async with pool.acquire() as conn:
-            for account_id, email, verified in (
-                (_ULID_A, "Kept@Example.edu", True),
-                (_ULID_B, "pending@example.edu", False),
-            ):
-                await conn.execute("INSERT INTO agent_local_accounts (id) VALUES ($1)", account_id)
-                await conn.execute(
-                    "INSERT INTO agent_local_password_logins "
-                    "(account_id, email, email_normalized, password_hash, email_verified_at) "
-                    "VALUES ($1, $2, lower($2), '$argon2id$kept', "
-                    "CASE WHEN $3 THEN NOW() END)",
-                    account_id,
-                    email,
-                    verified,
-                )
-                await conn.execute(
-                    "INSERT INTO agent_local_admissions (account_id, status, submitted_at, "
-                    "reviewed_at) VALUES ($1, 'approved', NOW(), NOW())",
-                    account_id,
-                )
-        apply_migrations(database)
-        accounts = Storage(pool).local_accounts
-        kept = await accounts.get_account(_ULID_A)
-        waiting = await accounts.get_account(_ULID_B)
-        assert kept is not None and waiting is not None
-        assert (kept.email, kept.identity_verified, kept.has_password) == (
-            "Kept@Example.edu",
-            True,
-            True,
-        )
-        assert permissions_for(kept) == ["agent.use"]
-        # 0107 verified an email only by its link, so a carried-over one is proven.
-        assert (kept.email_proven, waiting.email_proven) == (True, False)
-        async with pool.acquire() as conn:
-            sources = await conn.fetch(
-                "SELECT account_id, verified_by FROM agent_local_login_identities "
-                "ORDER BY account_id"
-            )
-        assert [(r["account_id"], r["verified_by"]) for r in sources] == [
-            (_ULID_A, "link"),
-            (_ULID_B, None),
-        ]
-        # An approved row whose email never verified still holds nothing.
-        assert (waiting.identity_verified, permissions_for(waiting)) == (False, [])
-        assert await accounts.stored_password_hash(_ULID_A) == "$argon2id$kept"
-
-        # A phone identity has nowhere to go in the old table: refused, not dropped.
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "INSERT INTO agent_local_login_identities "
-                "(account_id, kind, value, value_normalized, verified_at, verified_by) "
-                "VALUES ($1, 'phone', '+8613800138000', '+8613800138000', NOW(), 'code')",
-                _ULID_A,
-            )
-        with pytest.raises(Exception, match="refusing to downgrade"):
-            downgrade_to(database, "0108_local_accounts")
-        async with pool.acquire() as conn:
-            await conn.execute("DELETE FROM agent_local_login_identities WHERE kind = 'phone'")
-        downgrade_to(database, "0108_local_accounts")
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT account_id, email, password_hash, email_verified_at IS NOT NULL AS v "
-                "FROM agent_local_password_logins ORDER BY account_id"
-            )
-        assert [(r["account_id"], r["email"], r["password_hash"], r["v"]) for r in rows] == [
-            (_ULID_A, "Kept@Example.edu", "$argon2id$kept", True),
-            (_ULID_B, "pending@example.edu", "$argon2id$kept", False),
-        ]
-    finally:
-        apply_migrations(database)
 
 
 # ── One access rule, fail closed ─────────────────────────────────────────
@@ -224,6 +144,76 @@ async def test_two_accounts_racing_for_one_number_bind_it_once(storage):
     assert owner in (first, second)
     # A bound number is never replaced.
     assert not await storage.local_accounts.bind_phone(account_id=owner, phone="+8613800138009")
+
+
+async def test_one_account_racing_to_bind_two_numbers_keeps_one(storage):
+    """The binding locks the account and reads it afresh, and an account holds one number."""
+    account_id = await make_account(storage, "racer@example.edu")
+    numbers = ("+8613800138010", "+8613800138011")
+    results = await asyncio.gather(
+        *(
+            storage.local_accounts.bind_phone(account_id=account_id, phone=number)
+            for number in numbers
+        )
+    )
+    assert sorted(results) == [False, True]
+    owners = [await storage.local_accounts.identifier_owner("phone", number) for number in numbers]
+    assert sorted(owners, key=lambda owner: owner is None) == [account_id, None]
+    record = await storage.local_accounts.get_account(account_id)
+    assert record is not None and record.phone == numbers[results.index(True)]
+
+
+async def test_removing_a_number_frees_it_and_ends_every_other_session(storage, pool):
+    accounts = storage.local_accounts
+    account_id = await make_account(storage, "numbered@example.edu")
+    assert await accounts.bind_phone(account_id=account_id, phone="+8613800138000")
+    kept_token, kept_id, _ = await _session(
+        storage, account_id, password_hash=await _hash(storage, account_id)
+    )
+    coded_token, _coded_id, _ = await _session(storage, account_id, phone="+8613800138000")
+    before = await accounts.get_account(account_id)
+    assert before is not None
+
+    assert await accounts.remove_phone(account_id=account_id, keep_session_id=kept_id) == "removed"
+
+    after = await accounts.get_account(account_id)
+    assert after is not None and after.phone is None and after.version == before.version + 1
+    assert await live_session_account(pool, tokens.session_hash(kept_token)) == account_id
+    assert await live_session_account(pool, tokens.session_hash(coded_token)) is None
+    assert await accounts.remove_phone(account_id=account_id, keep_session_id=None) == "not_bound"
+    other = await make_account(storage, "next@example.edu")
+    assert await accounts.bind_phone(account_id=other, phone="+8613800138000")
+
+
+async def test_the_last_way_into_an_account_is_never_removed(storage):
+    accounts = storage.local_accounts
+    assert await accounts.create_phone_account(
+        account_id=_ULID_A, phone="+8613800138000", user_name=None, tos_accepted=True, purpose=""
+    )
+    assert await accounts.remove_phone(account_id=_ULID_A, keep_session_id=None) == "last_method"
+    # Linked to the provider as well, either way in may go, but not both.
+    assert await accounts.link_provider(
+        account_id=_ULID_A, subject="gateway-a", identity_key="https://gateway.example gateway-a"
+    )
+    assert await accounts.remove_phone(account_id=_ULID_A, keep_session_id=None) == "removed"
+    assert await accounts.unlink_provider(account_id=_ULID_A, keep_session_id=None) == (
+        "last_method"
+    )
+    suspended = await make_account(storage, "paused@example.edu")
+    assert await accounts.bind_phone(account_id=suspended, phone="+8613800138001")
+    await act(storage, suspended, "suspend")
+    assert await accounts.remove_phone(account_id=suspended, keep_session_id=None) == (
+        "unavailable"
+    )
+
+
+@pytest.mark.parametrize("purpose", ["unlink_provider", "remove_phone"])
+async def test_a_code_confirming_the_removal_of_a_way_in_is_kept(storage, purpose):
+    account_id = await make_account(storage, "removing@example.edu")
+    challenge, retry = await _reserve(storage, purpose=purpose, account=account_id)
+    assert retry == 0
+    assert await storage.local_accounts.activate_phone_code(challenge)
+    assert await _consume(storage, "123456", purpose=purpose, account=account_id)
 
 
 async def _bind_token(storage: Storage, account_id: str, email: str) -> bytes:

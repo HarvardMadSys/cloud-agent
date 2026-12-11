@@ -364,8 +364,7 @@ def test_a_host_advertises_the_relay_only_when_its_sandboxes_reach_one(monkeypat
 
     monkeypatch.setenv("AGENT_SANDBOX_MODEL_RELAY_URL", _RELAY)
     with_relay = host_capabilities.claim_attestation(backend)["runner_capabilities"]
-    # The second says it also launches an owner's connection through the relay.
-    assert with_relay == [*without, "model-relay-v1", "model-relay-owner-v1"]
+    assert with_relay == [*without, "model-relay-v1"]
 
 
 def test_group_bridges_carry_the_model_relay_only_when_it_is_configured() -> None:

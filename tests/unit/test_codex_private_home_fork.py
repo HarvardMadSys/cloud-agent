@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shlex
+import shutil
 import sqlite3
 import stat
 from dataclasses import replace
@@ -21,7 +25,7 @@ from test_shared_session_supervisor import (
 from cloud_agent_host.container.chat_sandbox import MEMBER_UID_BASE
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.member_setup.member_homes import member_state_dir
-from cloud_agent_host.resident_transport import ResidentTransportFactory
+from cloud_agent_host.resident_transport import FORK_JOURNAL_MAX_BYTES, ResidentTransportFactory
 from cloud_agent_host.runtimes.codex import member as codex_member
 
 
@@ -182,6 +186,33 @@ def test_codex_rollout_rebase_rejects_parent_traversal(tmp_path: Path):
     child_index.close()
 
 
+def _link_once_unpacked(
+    monkeypatch: pytest.MonkeyPatch, stubs: Path, link: Path, target: Path
+) -> None:
+    """Make ``link`` lead to ``target`` once the child's home is unpacked, before the rebase.
+
+    The sandbox's GNU tar unpacks a source member's link into the child's home
+    as it is. A tar that keeps an archive's links inside the folder it unpacks
+    into saves one that leads out as a plain file instead, and the rebase then
+    meets nothing to refuse. The unpack runs the rebase with the ``python3`` on
+    ``PATH``: this one first puts the link where GNU tar leaves it, then runs
+    the real interpreter on the real script.
+    """
+    interpreter = shutil.which("python3")
+    assert interpreter is not None
+    stubs.mkdir()
+    stub = stubs / "python3"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "set -eu\n"
+        f"rm -f -- {shlex.quote(str(link))}\n"
+        f"ln -s -- {shlex.quote(str(target))} {shlex.quote(str(link))}\n"
+        f'exec {shlex.quote(interpreter)} "$@"\n'
+    )
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stubs}:{os.environ['PATH']}")
+
+
 def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
     tmp_path: Path, monkeypatch
 ):
@@ -261,8 +292,13 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
         ),
         close=lambda: lifecycle.append("close"),
     )
+    child = manager.local(member_state_dir(target_launch))
+    _link_once_unpacked(monkeypatch, tmp_path / "stubs", child / "sessions/escape", external_dir)
 
-    with pytest.raises(DriverError, match="state could not be materialized"):
+    # Refused by the containment check, not by any other failure of the unpack.
+    with pytest.raises(
+        DriverError, match=r"(?s)state could not be materialized.*escaped its private home"
+    ):
         factory.fork_native(
             _spec(), fork_source, "fork-symlink-escape", target_launch, source_native_turn_no=1
         )
@@ -277,7 +313,6 @@ def test_codex_rollout_rebase_rejects_symlink_escape_after_partial_update(
     assert (source / "sessions/escape").resolve() == external_dir
     assert external_rollout.read_bytes() == external_before
 
-    child = manager.local(member_state_dir(target_launch))
     child_symlink_rollout = child / "sessions/escape/rollout.jsonl"
     assert child_symlink_rollout.is_relative_to(child)
     assert child_symlink_rollout.resolve() == external_rollout
@@ -425,3 +460,49 @@ def test_codex_rollout_rebase_ignores_the_member_python_environment(tmp_path: Pa
 
     assert not marker.exists()
     assert _child_rollout_path(child) == str(child / "sessions/rollout.jsonl")
+
+
+def test_the_rollout_inventory_and_its_journal_hold_every_child_it_may_name():
+    """An inventory names up to 4,096 children; Codex's ids are ASCII.
+
+    The inventory's exec holds every one at the longest id it accepts, and so
+    does the journal that carries them into a recovery.
+    """
+    children = sorted(f"{index:04d}" + "x" * 252 for index in range(4096))
+    inventory = json.dumps(children, separators=(",", ":")).encode()
+    calls: list[dict[str, object]] = []
+
+    class _Inventory:
+        backend = SimpleNamespace(gid=MEMBER_UID_BASE)
+
+        def exec_capture(self, _spec, _argv, **options):
+            calls.append(options)
+            return SimpleNamespace(returncode=0, stdout=inventory, stderr=b"")
+
+    source_launch = replace(
+        _launch("athr_source", native_session_id="native-source", slot=0), runtime_id="codex"
+    )
+    found = codex_member.fork_children(
+        _Inventory(),  # type: ignore[arg-type]
+        _spec(),
+        source_launch,
+        source_id="native-source",
+    )
+    journal = {
+        "operation_id": "o" * 256,
+        "sandbox_id": "s" * 256,
+        "sandbox_generation": 2**31,
+        "runtime_id": "codex",
+        "runtime_version": "v" * 256,
+        "source_session_id": "n" * 256,
+        "source_native_turn_no": 2**31,
+        "target_thread_id": "t" * 256,
+        "target_slot_id": 63,
+        "state": "preparing",
+        "source_child_session_ids": children,
+    }
+
+    assert found == set(children)
+    assert len(inventory) <= calls[0]["max_stdout_bytes"] == codex_member.INVENTORY_MAX_BYTES
+    encoded = json.dumps(journal, sort_keys=True, separators=(",", ":")).encode()
+    assert len(encoded) <= FORK_JOURNAL_MAX_BYTES

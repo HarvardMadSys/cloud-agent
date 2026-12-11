@@ -14,9 +14,12 @@ as nobody. GraphQL, which can name any repository, is refused (``REFUSE``), and
 so is a request about the conversation's repository that is not allowed:
 deleting a branch or a tag, or pushing or creating any ref but a branch
 (:func:`check_push_commands`, :func:`check_ref_creation`); an API write the
-allowlist does not hold (``_WRITE_ALLOWLIST``); a read of the repository's
-administration and secrets, or of its security alerts and advisories
-(``_DENIED_READS``); an API path with an empty segment or a backslash, which
+allowlist does not hold (``_WRITE_ALLOWLIST``), or one whose body the relay
+checks sent with a query string; a read of the repository's administration and
+secrets, or of its security alerts and advisories, or a comparison with
+another repository (``_DENIED_READS``); an API path with an empty or a dot
+segment, also as a router that trims a segment or drops its ``;`` parameters
+would read it, or a backslash, and any path with a control character, which
 GitHub could route differently from these rules; and anything but git's smart
 HTTP protocol at its Git address.
 
@@ -27,6 +30,7 @@ GitHub cannot narrow a user token to one repository, so this module does.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from enum import Enum
 from urllib.parse import parse_qs
@@ -68,6 +72,11 @@ class Decision:
     #: ``POST /repos/{owner}/{repo}/git/refs``: the body's ``ref`` must be a branch.
     inspect_ref_creation: bool = False
 
+    @property
+    def inspect_json(self) -> bool:
+        """Whether the relay reads the JSON body, and sends GitHub only what it read."""
+        return self.records_pull_request or self.inspect_ref_creation
+
 
 _NAME = r"[A-Za-z0-9_.-]{1,100}"
 _SMART_HTTP = re.compile(
@@ -80,6 +89,11 @@ _API_REPO = re.compile(rf"^/repos/(?P<owner>{_NAME})/(?P<repo>{_NAME})(?P<rest>/
 #: work of opening, updating, reviewing, checking and merging a pull request,
 #: and of the issues around it. Matched against the path after
 #: ``/repos/{owner}/{repo}``. Anything not listed is refused.
+#:
+#: Rerunning or cancelling a workflow run is listed; dispatching a workflow is
+#: not. A rerun acts on a run that already exists, with the workflow file that
+#: run already used. A dispatch starts any workflow that takes one, a deploy or
+#: a release, on whatever ref the caller names, with that workflow's secrets.
 _N = r"[0-9]+"
 _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
     (frozenset(methods), re.compile(f"^{pattern}$"))
@@ -106,7 +120,6 @@ _WRITE_ALLOWLIST: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
         ({"POST"}, rf"/check-suites/{_N}/rerequest"),
         ({"POST"}, rf"/actions/runs/{_N}/(rerun|rerun-failed-jobs|cancel)"),
         ({"POST"}, rf"/actions/jobs/{_N}/rerun"),
-        ({"POST"}, r"/actions/workflows/[^/]+/dispatches"),
         ({"POST"}, r"/git/(blobs|trees|commits|refs)"),
         ({"PATCH"}, r"/git/refs/heads/.+"),
         ({"POST"}, r"/merges"),
@@ -158,12 +171,34 @@ _DENIED_READS: tuple[tuple[re.Pattern[str], str], ...] = (
         _denied(r"security-advisories", r"code-scanning", r"dependabot", r"vulnerability-alerts"),
         "a repository's security alerts and advisories are not relayed",
     ),
+    (
+        # ``main...user:branch`` and ``main...user:repo:branch`` compare with a
+        # branch of another repository in the fork network, which the owner's
+        # token may read where this session may not. A ref name cannot hold
+        # ``:``, so no comparison within the repository is lost.
+        re.compile(r"^/compare(\.[^/]*)?/.*:", re.IGNORECASE | re.DOTALL),
+        "comparing with another repository is not relayed",
+    ),
 )
 
 
 def _denied_read(rest: str) -> str | None:
     """Why a read of ``rest`` in the conversation's repository is refused; ``None`` if not."""
     return next((reason for denied, reason in _DENIED_READS if denied.match(rest)), None)
+
+
+def _as_lenient_router_reads(rest: str) -> str:
+    """``rest`` as a router would read it that trims a segment and drops its ``;`` parameters.
+
+    GitHub's router most likely answers ``hooks%20`` or ``hooks;x`` with a 404,
+    but these rules must not depend on that, so a path is also read this way:
+    for its empty and dot segments, and for the reads denied. Whitespace and
+    ``;`` themselves are not refused: a label (``good first issue``), a file in
+    the contents API and a branch (``a;b``) may hold them. A write the
+    allowlist holds is matched as sent; where a segment may hold them, a
+    lenient router reads another label or branch in the same place.
+    """
+    return "/".join(segment.split(";", 1)[0].strip() for segment in rest.split("/"))
 
 
 #: Non-repository endpoints answered with the owner's token: who am I, and how
@@ -182,14 +217,20 @@ def _same_repo(owner: str, repo: str, session_repo: str | None) -> bool:
 def decide(*, host: str, method: str, path: str, query: str, session_repo: str | None) -> Decision:
     """Classify one request the relay received for ``host``.
 
+    ``path`` is the decoded path and ``query`` the query string as it is sent.
     ``session_repo`` is the conversation's ``owner/name``, or ``None`` for a
     conversation without a repository, which therefore never speaks as anyone.
     """
     method = method.upper()
+    if any(unicodedata.category(char) == "Cc" for char in path):
+        # No name GitHub routes by holds one. A server that drops one reads
+        # ``hoo\x00ks`` as ``hooks``, and the rules' ``$`` matches before a
+        # final line feed, which GitHub would then receive.
+        return Decision(Outcome.REFUSE, "a control character in a path is not relayed")
     if host == WEB_HOST:
         return _decide_web(method=method, path=path, query=query, session_repo=session_repo)
     if host == API_HOST:
-        return _decide_api(method=method, path=path, session_repo=session_repo)
+        return _decide_api(method=method, path=path, query=query, session_repo=session_repo)
     return Decision(Outcome.REFUSE, f"the GitHub relay does not serve {host!r}")
 
 
@@ -214,7 +255,7 @@ def _decide_web(*, method: str, path: str, query: str, session_repo: str | None)
     return Decision(Outcome.CREDENTIAL)
 
 
-def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision:
+def _decide_api(*, method: str, path: str, query: str, session_repo: str | None) -> Decision:
     if path.rstrip("/") == "/graphql":
         return Decision(Outcome.REFUSE, GRAPHQL_REFUSAL)
     if path in _ACCOUNT_READS and method in {"GET", "HEAD"}:
@@ -223,10 +264,16 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
     if match is None or not _same_repo(match["owner"], match["repo"], session_repo):
         return Decision(Outcome.ANONYMOUS)
     rest = match["rest"] or ""
-    if "//" in rest:
+    lenient = _as_lenient_router_reads(rest)
+    if "//" in rest or "//" in lenient:
         # GitHub's router collapses an empty segment, so ``//hooks`` would reach
         # ``/hooks`` there while matching nothing denied here.
         return Decision(Outcome.REFUSE, "an empty path segment is not relayed")
+    if any(segment in {".", ".."} for segment in lenient.split("/")):
+        # The relay refuses a dot segment before any of this (``api.github_relay``),
+        # but read leniently, ``..;x`` and ``.. `` are one: a branch's
+        # ``git/refs/heads/..;x/tags/v1`` would update a tag.
+        return Decision(Outcome.REFUSE, "a dot segment is not relayed")
     if "\\" in rest:
         # Every rule here splits on ``/`` alone. A server that also splits on
         # ``\`` and resolves dot segments reads ``x\..\hooks`` as ``hooks``, and
@@ -234,21 +281,31 @@ def _decide_api(*, method: str, path: str, session_repo: str | None) -> Decision
         # names cannot hold one, so this is every backslash in the path.
         return Decision(Outcome.REFUSE, "a backslash in a path is not relayed")
     if method in {"GET", "HEAD"}:
-        refusal = _denied_read(rest)
+        refusal = _denied_read(rest) or _denied_read(lenient)
         if refusal is not None:
             return Decision(Outcome.REFUSE, refusal)
         return Decision(Outcome.CREDENTIAL)
     for methods, pattern in _WRITE_ALLOWLIST:
         if method in methods and pattern.match(rest):
-            return Decision(
-                Outcome.CREDENTIAL,
-                records_pull_request=(method == "POST" and rest == "/pulls"),
-                inspect_ref_creation=(method == "POST" and rest == "/git/refs"),
-            )
+            return _allowed_write(method, rest, query)
     return Decision(
         Outcome.REFUSE,
         f"{method} {rest or '/'} is not something this session may do to its repository",
     )
+
+
+def _allowed_write(method: str, rest: str, query: str) -> Decision:
+    """An allowlisted write, with what of its body the relay must check first."""
+    decision = Decision(
+        Outcome.CREDENTIAL,
+        records_pull_request=(method == "POST" and rest == "/pulls"),
+        inspect_ref_creation=(method == "POST" and rest == "/git/refs"),
+    )
+    if query and decision.inspect_json:
+        # GitHub may read a parameter from the query string as from the body,
+        # so a query could say what the body the relay checked does not.
+        return Decision(Outcome.REFUSE, f"a query string is not relayed with {method} {rest}")
+    return decision
 
 
 # -- git push ---------------------------------------------------------------
@@ -261,7 +318,7 @@ MAX_PUSH_COMMAND_BYTES = 1 << 20
 
 
 class PushRefused(Exception):
-    """A push the relay will not forward, with the reason git shows the agent."""
+    """A push or request body the relay will not forward, with the reason the agent is shown."""
 
 
 @dataclass(frozen=True)

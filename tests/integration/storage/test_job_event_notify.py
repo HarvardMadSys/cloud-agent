@@ -1,8 +1,8 @@
 """Waking an owner's event streams and change streams, against Postgres.
 
 A job's change of state is notified on ``agent_job_events`` by a trigger, as
-the transaction commits (migration ``0030``). A stored event is not (``0130``):
-the transaction that stores it notifies nothing, so it commits without
+the transaction commits. A stored event is not: the transaction that stores
+it notifies nothing, so it commits without
 Postgres's notify lock. Once it has committed, the store wakes the job's
 streams in its own process at once, and the listening connection of that
 process sends the other processes one notification per job on the same
@@ -30,7 +30,6 @@ from tests.support.agent_jobs import (
 )
 from tests.support.change_wakes import RecordedWakes
 from tests.support.db import db_config
-from tests.support.migrations import apply_migrations, downgrade_to
 from tests.support.observers import held_notifications
 
 from cloud_agent.ports.change_wakes import (
@@ -51,7 +50,7 @@ _SENTINEL = "sentinel"
 _TOOL_CALL = ("tool_use", {"name": "ls", "usage": {"input_tokens": 3, "output_tokens": 1}})
 #: The main agent's answer: the transcript mirror moves its conversation's
 #: ``updated_at``, which the conversation's owner trigger would notify from
-#: inside the upload (migration ``0139``).
+#: inside the upload if it did not leave that row out.
 _ANSWER = ("message", {"text": "The fixture's clock is the culprit."})
 
 
@@ -355,73 +354,6 @@ async def test_every_writer_of_an_event_wakes_its_job_once_it_has_committed(job_
     assert [action["job_id"] for action in reaped] == [job["id"]]
     assert wakes.job_events == [job["id"]]
     assert wakes.owner_changes == []
-
-
-async def test_the_event_trigger_is_gone_and_comes_back_with_a_downgrade(job_store, job_pool):
-    """``0130`` drops the event trigger and keeps the state one; ``0030`` made both."""
-    config = db_config()
-
-    async def installed() -> set[str]:
-        async with job_pool.acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT tgname FROM pg_trigger WHERE tgrelid IN "
-                "('agent_jobs'::regclass, 'agent_job_events'::regclass) AND NOT tgisinternal"
-            )
-            functions = await conn.fetch(
-                "SELECT proname FROM pg_proc WHERE proname IN "
-                "('agent_notify_job_event_stored', 'agent_notify_job_state_changed')"
-            )
-        return {row["tgname"] for row in rows} | {row["proname"] for row in functions}
-
-    events = {"agent_job_events_stored", "agent_notify_job_event_stored"}
-    states = {"agent_jobs_state_changed", "agent_notify_job_state_changed"}
-    # Claimed at head: the store reads columns a downgraded schema lacks, so
-    # once downgraded the event and the state change are written directly.
-    job = await _create_job(job_store)
-    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None
-
-    async def an_event_row_notifies(seq: int) -> bool:
-        heard = await _listen()
-        try:
-            async with job_pool.acquire() as conn:
-                await conn.execute(
-                    "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type) "
-                    "VALUES ($1, $2, $3, 'message')",
-                    job["id"],
-                    claim["attempt_id"],
-                    seq,
-                )
-            return not await _nothing_heard_since(heard, job_pool)
-        finally:
-            await heard.connection.close()
-
-    found = await installed()
-    assert states <= found and not events & found
-    assert not await an_event_row_notifies(1)
-    try:
-        downgrade_to(config, "0129_work_wake_targets")
-        assert events | states <= await installed()
-        assert await an_event_row_notifies(2)
-
-        # Without 0030 nothing notifies at all: the code before it read on a clock.
-        downgrade_to(config, "0029_work_available_notify")
-        assert not (events | states) & await installed()
-        assert {"agent_jobs_work_queued", "agent_jobs_work_released"} <= await installed()
-        heard = await _listen()
-        try:
-            async with job_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE agent_jobs SET state = 'failed' WHERE id = $1", job["id"]
-                )
-            assert await _nothing_heard_since(heard, job_pool)
-        finally:
-            await heard.connection.close()
-        assert not await an_event_row_notifies(3)
-    finally:
-        apply_migrations(config)
-    found = await installed()
-    assert states <= found and not events & found
 
 
 async def test_a_stored_event_wakes_its_stream_through_the_shared_listener(job_store):

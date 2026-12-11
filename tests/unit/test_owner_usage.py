@@ -26,7 +26,6 @@ MIDNIGHT = datetime(2026, 10, 15, tzinfo=UTC)
         ("running", "none", "running"),
         ("stopping", "none", "stopping"),
         ("stopped", "none", "stopped"),
-        ("stopped_dirty", "none", "stopped"),
         ("cold", "none", "stored"),
         ("lost", "none", "unavailable"),
         ("running", "pending", "deleting"),

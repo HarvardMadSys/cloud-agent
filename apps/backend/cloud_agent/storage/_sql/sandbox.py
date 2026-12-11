@@ -234,8 +234,7 @@ WORKSPACE_READY_SQL = f"""(
     m.context_status <> 'lost'
     AND m.native_state <> 'lost'
     AND g.state NOT IN (
-        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql},
-        {GroupState.STOPPED_DIRTY.sql}, {GroupState.LOST.sql}
+        {GroupState.PROVISIONING.sql}, {GroupState.STOPPING.sql}, {GroupState.LOST.sql}
     )
     AND g.stop_requested_at IS NULL
     AND {UNDELETED_GROUP_SQL}
@@ -316,6 +315,23 @@ async def lock_memberships(conn: Any, thread_ids: Sequence[str]) -> None:
     )
 
 
+#: Whether chat ``t`` runs a team's environment whose owner is no longer the
+#: member who bound it, as ``_require_team_binding_access`` decides it: no
+#: active membership of that active team at the binding's access generation.
+TEAM_BINDING_REVOKED_SQL = """EXISTS (
+    SELECT 1 FROM agent_environment_bindings b
+    WHERE b.id = t.environment_binding_id AND b.team_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM agent_teams team
+          JOIN agent_team_members member
+            ON member.team_id = team.id AND member.user_id = b.user_id
+           AND member.state = 'active'
+          WHERE team.id = b.team_id AND team.state = 'active'
+            AND member.access_generation = b.team_access_generation
+      )
+)"""
+
+
 async def read_terminal_control_route(
     conn: Any, *, job_id: str, user_id: str
 ) -> TerminalControlRoute | None:
@@ -325,9 +341,10 @@ async def read_terminal_control_route(
     the whole job with every sandbox subquery, then the thread's readiness,
     then the job's host, and fences the group's start between them. This reads
     the same answers from one row and writes nothing: ownership as ``owns_job``
-    decides it, readiness as :data:`WORKSPACE_READY_SQL` does, and the host
-    ``host_for_job`` routes to (:data:`JOB_HOST_SQL`). ``None`` when the job is
-    not this owner's or its conversation is deleted.
+    decides it, readiness as :data:`WORKSPACE_READY_SQL` does, the host
+    ``host_for_job`` routes to (:data:`JOB_HOST_SQL`), and whether the chat's
+    team environment is still its owner's (:data:`TEAM_BINDING_REVOKED_SQL`).
+    ``None`` when the job is not this owner's or its conversation is deleted.
     """
     owner = JOB_HOST_SQL.format(attempt="a", group="g")
     row = await conn.fetchrow(
@@ -336,7 +353,8 @@ async def read_terminal_control_route(
                m.thread_id IS NOT NULL
                    AND COALESCE({WORKSPACE_READY_SQL}, FALSE) AS workspace_ready,
                {REVOKED_HOST_SQL.format(host="g.host")} AS host_revoked,
-               {owner} AS host, h.broker_url AS sandbox_manager_url
+               {owner} AS host, h.broker_url AS sandbox_manager_url,
+               {TEAM_BINDING_REVOKED_SQL} AS team_access_revoked
         FROM agent_jobs j
         LEFT JOIN agent_threads t ON t.id = j.thread_id
         LEFT JOIN agent_thread_sandbox_memberships m ON m.thread_id = j.thread_id
@@ -361,6 +379,7 @@ async def read_terminal_control_route(
             if row["host"] is None
             else {"host": row["host"], "sandbox_manager_url": row["sandbox_manager_url"]}
         ),
+        team_access_revoked=bool(row["team_access_revoked"]),
     )
 
 

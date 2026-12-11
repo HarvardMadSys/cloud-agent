@@ -9,8 +9,10 @@ nothing unless every one has an agent that can use it
 (``application.model_connection_save``). There is no unverified connection
 and no manual declaration of APIs. The key is write-only: it is encrypted
 before it is stored, no owner route answers it, and a validation failure
-answers which field was wrong without echoing what was sent. Every response
-is ``no-store``.
+answers which field was wrong without echoing what was sent. No route here
+sends a saved key to any Base URL but the one it was saved with: an edit to
+another Base URL, like a listing at one, must bring the key itself. Every
+response is ``no-store``.
 
 A verification calls the owner's provider with their key: at most three native
 checks of two requests per model, each model reserving one of the owner's
@@ -30,6 +32,14 @@ Listing a provider's model ids (``discover-models``) is a convenience for
 filling in the form, before or after a connection exists. It writes nothing,
 spends one hourly check, and says nothing about whether a listed model works:
 an id the owner picks is verified like any other when the form is saved.
+
+What the sign-in provider keeps for this deployment (``kept-models``) is
+offered the same way: models its listing shows a connection's saved key with
+the deployment's secret and not without it, that none of the owner's
+connections lists yet (``application.kept_models``). Reading it writes
+nothing, runs no model and spends no hourly check. The owner adds one with
+``POST /{connection_id}/models``, an edit that verifies that one model like
+any added model.
 """
 
 from __future__ import annotations
@@ -43,8 +53,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api._sensitive_routes import SensitiveRoute
+from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
 from cloud_agent.api.deps import get_storage, require_store
+from cloud_agent.application.kept_models import kept_model_offers
 from cloud_agent.application.model_connection_check import (
     CHECK_MESSAGES,
     CHECKS_PER_HOUR,
@@ -69,6 +80,7 @@ from cloud_agent.application.model_connections import (
     new_connection_id,
 )
 from cloud_agent.application.model_sign_in import sign_in_offer
+from cloud_agent.application.model_sign_in_secret import keeps_key_from_sandbox
 from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.model_connections import (
     ModelConnectionAccessEnded,
@@ -120,15 +132,15 @@ class _ConnectionRoute(SensitiveRoute):
             }
             for error in errors[:10]
         ]
-        return JSONResponse(
-            status_code=422,
-            content={
+        return encodable_json_response(
+            {
                 "error": {
                     "type": "invalid_model_connection",
                     "message": fields[0]["message"] if fields else "Check the connection fields.",
                     "fields": fields,
                 }
             },
+            status_code=422,
         )
 
 
@@ -199,6 +211,7 @@ class ModelConnectionUpdate(_Fields):
     """Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.
 
     A new key or Base URL, or an added model, is verified before it is saved.
+    A new Base URL needs ``api_key`` too: a saved key never goes to another Base URL.
     """
 
     name: str | None = Field(None, max_length=200)
@@ -293,6 +306,12 @@ class ModelConnectionView(BaseModel):
     model_status: list[ModelStatusView]
     created_at: str
     updated_at: str
+    #: Whether turns on it go through the model relay with the deployment's
+    #: secret: its Base URL is on the sign-in provider's origin while the
+    #: secret is set. Only such a connection, enabled, is offered the models
+    #: the provider keeps for this deployment (``kept-models``), so every
+    #: answer that changes a connection says whether it now may be.
+    relayed: bool = False
 
 
 class RefreshedConnectionView(ModelConnectionView):
@@ -332,6 +351,35 @@ class DiscoveredModels(BaseModel):
     models: list[str]
 
 
+class KeptModelOfferView(BaseModel):
+    """Models the sign-in provider keeps for this deployment that a connection could add."""
+
+    connection_id: str
+    connection_name: str
+    models: list[str]
+    #: How many more models the connection can list now.
+    room: int
+
+
+class KeptModelOffers(BaseModel):
+    """What the owner's connections could add; empty when there is nothing to offer."""
+
+    offers: list[KeptModelOfferView]
+
+
+class AddModelRequest(BaseModel):
+    """One model id to add to a connection's list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(..., max_length=256)
+
+    @field_validator("model")
+    @classmethod
+    def _model(cls, value: str) -> str:
+        return str(_clean(clean_models, [value])[0])
+
+
 class DiscoverModelsRequest(_Fields):
     """Where to list model ids, with which key: the form's, before anything is saved.
 
@@ -365,6 +413,7 @@ def _view(row: dict[str, Any]) -> ModelConnectionView:
         model_status=[ModelStatusView(**status) for status in statuses],
         created_at=row["created_at"].isoformat(),
         updated_at=row["updated_at"].isoformat(),
+        relayed=keeps_key_from_sandbox(str(row["base_url"])),
     )
 
 
@@ -451,7 +500,13 @@ async def list_connections(
         configured=configured,
         enabled=model_connections_enabled(),
         connections=[_view(row) for row in rows],
-        sign_in=ModelSignInOffer(name=offer.name, base_url=offer.base_url) if offer else None,
+        sign_in=ModelSignInOffer(
+            name=offer.name,
+            base_url=offer.base_url,
+            creates_account=offer.creates_account,
+        )
+        if offer
+        else None,
     )
 
 
@@ -560,8 +615,12 @@ async def update_connection(
     added models are verified; the edit is committed only if all pass and the
     connection did not change meanwhile (409), so a failure leaves the
     previous configuration, key, results and running processes as they were.
-    A field sent with the value it already has is not a change: a rename keeps
-    the credential, every running process and every model's verification.
+    A new Base URL needs ``api_key`` in the same request, the saved key or
+    another: the saved key never goes to an endpoint it was not saved with,
+    so without one the edit is refused before any check or provider call
+    (422 ``model_connection_key_required``). A field sent with the value it
+    already has is not a change: a rename keeps the credential, every running
+    process and every model's verification.
     """
     store = require_store(store)
     user_id = user["user_id"]
@@ -574,6 +633,15 @@ async def update_connection(
         requested=body.model_dump(exclude_unset=True, exclude={"api_key"}),
         new_key=new_key,
     )
+    if "base_url" in plan.changes and body.api_key is None:
+        # An edited Base URL is a different endpoint: the saved key never goes
+        # there, not even to verify it (as in ``_saved_key_for``). Refused
+        # before any check is reserved or any provider is called.
+        raise _refused(
+            422,
+            "model_connection_key_required",
+            "Enter the API key to save a changed Base URL. Nothing was saved.",
+        )
     if "models" in plan.changes:
         added = [model for model in plan.changes["models"] if model not in row["models"]]
         await _model_taken(store, user_id, added, other_than=connection_id)
@@ -750,6 +818,81 @@ async def discover_for_form(
     return DiscoveredModels(
         models=await _listing(store, user_id, base_url=body.base_url, api_key=api_key)
     )
+
+
+def _stored_key(row: dict[str, Any]) -> str:
+    """The connection's saved key; raises ``CredentialCipherError`` when it cannot be read."""
+    return str(model_connection_cipher().decrypt(str(row["api_key_ciphertext"])))
+
+
+@router.get("/kept-models", response_model=KeptModelOffers)
+async def kept_models(
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _Storage | None = Depends(get_storage),
+) -> KeptModelOffers:
+    """The models the sign-in provider keeps for this deployment that the owner could add.
+
+    For the owner's live, enabled connections on the provider's origin while
+    the deployment's secret is set: each model the provider lists for the
+    saved key with the secret and not without it, and that none of the
+    owner's connections lists (``application.kept_models``). Writes nothing,
+    runs no model and spends no hourly check; each connection's provider is
+    read at most once in a while, and a provider that cannot be read offers
+    nothing. Adding one is ``POST /{connection_id}/models``.
+    """
+    rows = await require_store(store).model_connections.list_model_connections(
+        user_id=user["user_id"]
+    )
+    offers = await kept_model_offers(rows, key_for=_stored_key)
+    return KeptModelOffers(
+        offers=[
+            KeptModelOfferView(
+                connection_id=offer.connection_id,
+                connection_name=offer.connection_name,
+                models=list(offer.models),
+                room=offer.room,
+            )
+            for offer in offers
+        ]
+    )
+
+
+@router.post(
+    "/{connection_id}/models", response_model=ModelConnectionView, responses=_VERIFY_RESPONSES
+)
+async def add_model(
+    connection_id: str,
+    body: AddModelRequest,
+    user: dict[str, Any] = Depends(require_agent_owner),
+    store: _Storage | None = Depends(get_storage),
+) -> ModelConnectionView:
+    """Add one model to the connection's list: an edit that verifies it with the saved key.
+
+    What an offered model's Add button sends (``kept-models``). It is the edit
+    that sends the list with this model added, made against the list as it is
+    now, so it never undoes a change made meanwhile. A model already listed
+    changes nothing and calls no provider. Otherwise the model is verified at
+    the connection's saved Base URL with its saved key, which spends one
+    hourly check, and added only if an agent can use it; a list already full
+    is refused before any check (422 ``model_connection_full``).
+    """
+    store = require_store(store)
+    user_id = user["user_id"]
+    row = await _live(store, user_id, connection_id)
+    if body.model in row["models"]:
+        return _view(row)
+    _require_enabled()
+    if len(row["models"]) >= MAX_MODELS:
+        raise _refused(
+            422,
+            "model_connection_full",
+            f"This connection already lists {MAX_MODELS} models. Remove one to add another.",
+        )
+    plan = plan_edit(row, requested={"models": [*row["models"], body.model]}, new_key=None)
+    await _model_taken(store, user_id, plan.verify, other_than=connection_id)
+    updated = await _commit_verified(store, user_id, row, plan)
+    await invalidate_connection(store, user_id=user_id, connection_id=connection_id)
+    return _view(updated)
 
 
 #: What a verified commit compares besides the connection being live

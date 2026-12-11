@@ -64,6 +64,7 @@ function header() {
         activityVisible={false}
         activityToggleRef={createRef()}
         toggleActivity={vi.fn()}
+        subagentPane={{ count: 2, visible: false, toggle: vi.fn() }}
         stopping={false}
         onStop={vi.fn()}
       />
@@ -87,6 +88,10 @@ it('names the views, Stop, the workspace toggle and Changes in Chinese', async (
   expect(screen.getByRole('button', { name: '停止' })).toHaveAttribute('title', '停止运行（Esc）');
   expect(screen.getByRole('button', { name: '打开工作区' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '显示任务和子 Agent' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '显示子 Agent（2）' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   expect(screen.getByRole('button', { name: /更改/ })).toBeInTheDocument();
 });
 
@@ -102,4 +107,5 @@ it('keeps the English names people and the page tests already use', async () => 
   ).toEqual(['chat', 'trajectory', 'context']);
   expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('title', 'Stop run (Esc)');
   expect(screen.getByRole('button', { name: 'Open workspace' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Show subagents (2)' })).toHaveTextContent('2');
 });

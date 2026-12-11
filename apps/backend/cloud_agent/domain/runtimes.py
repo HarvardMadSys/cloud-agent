@@ -40,8 +40,7 @@ def resolve_runtime_version(
        failing the claim — an image rebuilt with a shorter menu drops versions
        out from under a stored choice, and a queue that parks on that is a
        worse outcome than a job running the default.
-    3. **The host's default**, which is what every claim did before selection
-       existed.
+    3. **The host's default**, when neither of those applies.
 
     ``None`` means the host has never reported a version for this runtime, and
     is stamped as-is: "unknown" is a truthful record, and inventing one would

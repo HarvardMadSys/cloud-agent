@@ -16,6 +16,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { APIError } from '@/lib/utils/errors';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -355,7 +356,6 @@ describe('sandbox member visibility and control', () => {
   it.each([
     { state: 'running' },
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
@@ -381,7 +381,6 @@ describe('sandbox member visibility and control', () => {
     { state: 'provisioning', host_last_heartbeat_at: null, container_id: null },
     { state: 'starting', host_last_heartbeat_at: null },
     { state: 'stopping', host_last_heartbeat_at: null },
-    { state: 'stopped_dirty', host_last_heartbeat_at: null },
     { state: 'lost', host_last_heartbeat_at: null, container_id: null },
   ] as const)(
     'removes an idle stale entry without requesting physical deletion: %j',
@@ -781,7 +780,6 @@ describe('archive before physical sandbox deletion', () => {
 
   it.each([
     { state: 'stopping' },
-    { state: 'stopped_dirty' },
     { state: 'lost' },
     { state: 'stopped', active_attempt_count: 1 },
     { state: 'stopped', active_operation_count: 1 },
@@ -907,6 +905,22 @@ describe('archive before physical sandbox deletion', () => {
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('href', archiveKey);
     }
+  });
+
+  it('says the archive size in English, as the page is, in a German browser', async () => {
+    setBrowserNumberLocale('de-DE');
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({
+        state: 'lost',
+        container_id: null,
+        deletion_state: 'deleted',
+        deletion_archive_key: 'sandbox-archives/sandbox-one.tar.gz',
+        deletion_size_bytes: 1_048_576,
+        deleted_at: observedAt,
+      }),
+    );
+    mount();
+    expect(await screen.findByText('Archive size: 1,048,576 bytes')).toBeInTheDocument();
   });
 
   it('hides a restored deleted record again while preserving its S3 receipt', async () => {

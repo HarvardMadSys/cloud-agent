@@ -1,4 +1,4 @@
-"""Local account administration: ``/v1/admin/accounts`` (local mode).
+"""Local account administration: ``/v1/admin/accounts``.
 
 Who may sign in and who may use Agent, nothing else: no API keys, billing,
 model roles or Gateway operations. An administrator is an account holding

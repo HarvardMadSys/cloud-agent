@@ -10,6 +10,7 @@ path, 100-300 ms under Kata.
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -176,7 +177,9 @@ def _stamp(**_: object) -> dict[str, Any]:
     }
 
 
-def _run_turn(monkeypatch, *, resident_state: str, has_binary: bool) -> tuple[Mock, Mock]:
+def _run_turn(
+    monkeypatch, *, resident_state: str, has_binary: bool, runtime: str = "claude-code"
+) -> tuple[Mock, Mock]:
     """Run one shared-live attempt against mocks; return the retained backend and finish."""
     backend = ContainerBackend(image="img")
     monkeypatch.setattr(backend, "version_stamp", _stamp)
@@ -228,8 +231,8 @@ def _run_turn(monkeypatch, *, resident_state: str, has_binary: bool) -> tuple[Mo
     )
     finish = Mock()
     shared_live_attempt._run_shared_live_attempt(
-        runtime=get_runtime("claude-code"),
-        job=_JOB,
+        runtime=get_runtime(runtime),
+        job=replace(_JOB, runtime=runtime),
         control=control,
         heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
@@ -255,3 +258,13 @@ def test_a_cli_that_must_be_opened_still_needs_its_binary(monkeypatch, resident_
     (outcome, detail), _kwargs = finish.call_args
     assert outcome == "failed"
     assert "is not installed" in detail
+
+
+def test_a_vendor_release_is_on_no_path_until_its_member_copies_it_in(monkeypatch):
+    """Muse Code is in no image: `runtime_install` puts the version on its member's PATH."""
+    retained, finish = _run_turn(
+        monkeypatch, resident_state="stopped", has_binary=False, runtime="muse"
+    )
+
+    retained.has_binary.assert_not_called()
+    assert not any("is not installed" in str(call) for call in finish.call_args_list)

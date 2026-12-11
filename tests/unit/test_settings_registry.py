@@ -254,14 +254,13 @@ _KEYS_WITH_A_MINIMUM = (
 
 @pytest.mark.parametrize("key", _KEYS_WITH_A_MINIMUM)
 def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when_saved(
-    key, monkeypatch
+    key, monkeypatch, caplog
 ):
     """The HMAC key's tokens sit inside every sandbox, a ready offline oracle.
 
-    The editor and the API refuse a value a person could have typed; the editor
-    reads the floor from the definition. A value the environment supplied
-    before the floor existed still loads, as a saved one does, and is reported
-    by name until it is replaced.
+    The editor, the API and a new deployment's environment refuse a value a
+    person could have typed; the editor reads the floor from the definition. A
+    saved one still loads, and is reported by name until it is replaced.
     """
     definition = settings.SETTINGS_BY_KEY[key]
     assert definition.definition()["minimum_bytes"] == 32
@@ -270,19 +269,29 @@ def test_a_short_signing_key_or_credential_is_refused_when_new_and_reported_when
     assert settings.encode_changes({key: "k" * 32})[key]
     assert definition.env
     monkeypatch.setenv(definition.env, "k" * 31)
-    settings.apply_settings(1, settings.initial_settings())
+    with pytest.raises(ValueError, match="at least 32 bytes") as refused:
+        settings.initial_settings()
+    assert definition.env in str(refused.value)
+    assert "k" * 31 not in str(refused.value)
+    monkeypatch.delenv(definition.env)
+    stored = {**settings.initial_settings(), key: settings._encode(definition, "k" * 31)}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+    settings.apply_settings(1, stored)
     assert settings.text_setting(key) == "k" * 31
-    assert definition.env in settings.weak_credentials()
+    logged = _warnings(caplog)
+    assert len(logged) == 1
+    assert key in logged[0]
+    assert "k" * 31 not in logged[0]
 
 
-def test_a_short_signing_key_saved_before_the_minimum_keeps_its_hosts_working():
+def test_a_saved_short_signing_key_keeps_its_hosts_working():
     """Refusing it on load would invalidate every host and worker credential."""
     from cloud_agent import tokens
 
     definition = settings.SETTINGS_BY_KEY["control_signing_secret"]
     stored = {
         **settings.initial_settings(),
-        "control_signing_secret": settings._encode(definition, "a-short-legacy-key"),
+        "control_signing_secret": settings._encode(definition, "a-short-saved-key"),
     }
     settings.apply_settings(1, stored)
     minted = tokens.mint_worker_token(job_id="ajob_1", attempt_id=1, lease_generation=1)
@@ -355,7 +364,8 @@ async def test_a_secret_that_cannot_be_decrypted_is_named_in_the_log(monkeypatch
 
 
 @pytest.mark.parametrize(
-    "key", ["compute.cloudlab_api_url", "compute.registration_url", "mcp_registry_url"]
+    "key",
+    ["compute.cloudlab_api_url", "compute.registration_url", "mcp_registry_url", "github_api_url"],
 )
 @pytest.mark.parametrize("url", ["http://example.com", "https://example.com?token=sensitive"])
 def test_https_integrations_refuse_unusable_urls(key, url):
@@ -419,6 +429,11 @@ def test_a_refused_link_names_its_setting_and_says_what_would_save(key):
             "https://example.com/apps",
             "Use an https://github.com address.",
         ),
+        (
+            "github_api_url",
+            "http://github.example.org/api/v3",
+            "Use an https:// address without a user name, password, query or fragment.",
+        ),
     ],
 )
 def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
@@ -426,6 +441,80 @@ def test_a_refused_link_says_which_links_its_setting_takes(key, value, hint):
     with pytest.raises(ValueError) as cause:
         settings.encode_changes({key: value})
     assert str(cause.value) == f"Invalid value for {label} ({key}). {hint}"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://api.github.com",
+        "https://x-access-token:sensitive@api.github.com",
+        "https://sensitive@api.github.com",
+        "https://api.github.com?",
+        "https://api.github.com#sensitive",
+        "https://api.github.com\\@example.com",
+        "https:///api/v3",
+        "https://github.example.org:sensitive/api/v3",
+        "",
+    ],
+)
+def test_the_github_api_url_takes_https_and_nothing_its_credentials_could_leak_through(url):
+    """Every request to it carries the App's JWT, an installation token or an owner's token."""
+    with pytest.raises(settings.InvalidSetting) as cause:
+        settings.encode_changes({"github_api_url": url})
+    assert cause.value.key == "github_api_url"
+    assert "sensitive" not in str(cause.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://api.github.com",
+        "https://github.example.org/api/v3",
+        "https://github.example.org:8443/api/v3/",
+    ],
+)
+def test_the_github_api_url_takes_github_and_github_enterprise_server(url):
+    encoded = settings.encode_changes({"github_api_url": url})
+    settings.apply_settings(1, {**settings.initial_settings(), **encoded})
+    assert settings.setting_env("AGENT_GITHUB_API") == url
+
+
+def test_a_saved_github_api_url_this_release_refuses_is_kept_and_refused_by_the_app(caplog):
+    """Its default is github.com: replacing it would send the App's credentials there.
+
+    The value is kept and reported by key, never by value, and the App refuses
+    to load with it, so nothing is sent until an administrator replaces it.
+    """
+    from cloud_agent.source_control.github_app import AppConfig, GitHubApiUrlUnusable
+
+    stored = {**settings.initial_settings(), "github_api_url": "http://github.example.org/api/v3"}
+    caplog.set_level(logging.WARNING, logger=settings.__name__)
+
+    settings.apply_settings(1, stored)
+
+    assert settings.setting_env("AGENT_GITHUB_API") == "http://github.example.org/api/v3"
+    [logged] = _warnings(caplog)
+    assert "github_api_url" in logged and "github.example.org" not in logged
+    with pytest.raises(GitHubApiUrlUnusable):
+        AppConfig.from_env(
+            {
+                **settings.settings_environment(),
+                "AGENT_GITHUB_APP_ID": "12345",
+                "AGENT_GITHUB_APP_PRIVATE_KEY": "a configured key",
+            }
+        )
+    # Another setting still saves; this one only as a URL the App can use.
+    settings.validate_settings_update(
+        stored, {**stored, **settings.encode_changes({"max_attempts": 3})}
+    )
+    with pytest.raises(settings.InvalidSetting):
+        settings.validate_settings_update(stored, {**stored, "github_api_url": ""})
+
+
+def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
+    monkeypatch.setenv("AGENT_GITHUB_API", "http://github.example.org/api/v3")
+    with pytest.raises(ValueError, match=r"Invalid initial configuration for GitHub API URL"):
+        settings.initial_settings()
 
 
 def test_what_an_operator_reads_names_no_one_deployment():
@@ -545,25 +634,18 @@ async def test_relay_never_seeds_a_partial_environment(monkeypatch):
     assert settings.text_setting("github_api_url") == "https://main-import.example"
 
 
-async def test_upgrade_imports_new_fields_once_without_reimporting_old_settings(monkeypatch):
+async def test_an_existing_row_never_imports_the_environment(monkeypatch):
+    """A setting the row lacks reads its default, not its environment variable."""
     repository = Repository()
     repository.revision = 4
     repository.values = {"github_api_url": "https://saved.example", "max_attempts": 3}
     monkeypatch.setenv("AGENT_GITHUB_API", "https://stale-env.example")
-    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://original.example")
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "private-host-signing-key-of-32-bytes")
+    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://unsaved.example")
     await settings.initialize_settings(repository)
-    assert repository.revision == 5
+    assert repository.seeds == 0
+    assert repository.revision == 4
     assert settings.text_setting("github_api_url") == "https://saved.example"
-    assert settings.text_setting("public_api_url") == "https://original.example"
-    assert (
-        settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == "private-host-signing-key-of-32-bytes"
-    )
-    assert "private-host-signing-key-of-32-bytes" not in json.dumps(repository.values)
-    monkeypatch.setenv("AGENT_PUBLIC_API_URL", "https://stale-new-env.example")
-    await settings.initialize_settings(repository)
-    assert repository.seeds == 1
-    assert settings.text_setting("public_api_url") == "https://original.example"
+    assert settings.text_setting("public_api_url") == ""
 
 
 def test_missing_required_setup_is_reported_without_exposing_saved_secrets(monkeypatch):
@@ -610,6 +692,106 @@ def test_existing_credential_encryption_keys_cannot_be_reset_or_replaced(key):
         replacement = {**encoded, **settings.encode_changes({key: change})}
         with pytest.raises(ValueError, match="re-encrypting stored credentials"):
             settings.validate_settings_update(encoded, replacement)
+
+
+def _saved_smtp() -> dict[str, Any]:
+    """A mail transport saved with its password, as the editor's first save leaves it."""
+    return {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "accounts.smtp_host": "smtp.example.edu",
+                "accounts.smtp_port": 587,
+                "accounts.smtp_username": "mailer",
+                "accounts.smtp_password": "test-smtp-password",
+            }
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        ({"accounts.smtp_host": "smtp.elsewhere.example"}, "SMTP host"),
+        ({"accounts.smtp_port": 2525}, "SMTP port"),
+        ({"accounts.smtp_security": "none"}, "SMTP security"),
+        ({"accounts.smtp_host": None}, "SMTP host"),
+        (
+            {"accounts.smtp_host": "smtp.elsewhere.example", "accounts.smtp_port": 465},
+            "SMTP host and SMTP port",
+        ),
+    ],
+)
+def test_a_saved_smtp_password_is_not_sent_to_a_new_destination_unentered(change, named):
+    """It is write-only: a new host, port or security needs it entered again, or cleared."""
+    stored = _saved_smtp()
+    moved = {**stored, **settings.encode_changes(change)}
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "accounts.smtp_password"
+    assert f"to change {named}:" in str(refused.value)
+    assert "smtp.elsewhere.example" not in str(refused.value)
+    for password in ("test-smtp-password", None):
+        entered = {
+            **moved,
+            **settings.encode_changes({"accounts.smtp_password": password}),
+        }
+        settings.validate_settings_update(stored, entered)
+
+
+def test_an_smtp_password_never_saved_or_not_sent_elsewhere_asks_for_nothing():
+    stored = _saved_smtp()
+    for change in ({"accounts.smtp_username": "other"}, {"accounts.smtp_from": "a@b.example"}):
+        settings.validate_settings_update(stored, {**stored, **settings.encode_changes(change)})
+    unsent = {**stored, **settings.encode_changes({"accounts.smtp_password": None})}
+    settings.validate_settings_update(
+        unsent, {**unsent, **settings.encode_changes({"accounts.smtp_host": "smtp.new.example"})}
+    )
+
+
+def test_a_saved_provider_application_secret_stays_with_its_base_url():
+    stored = {
+        **settings.initial_settings(),
+        **settings.encode_changes(
+            {
+                "model_sign_in.base_url": "https://models.example/v1",
+                "model_sign_in.secret": "test-application-secret-of-32-bytes-or-more",
+            }
+        ),
+    }
+    moved = {
+        **stored,
+        **settings.encode_changes({"model_sign_in.base_url": "https://elsewhere.example/v1"}),
+    }
+    with pytest.raises(settings.InvalidSetting) as refused:
+        settings.validate_settings_update(stored, moved)
+    assert refused.value.key == "model_sign_in.secret"
+    entered = {
+        **moved,
+        **settings.encode_changes(
+            {"model_sign_in.secret": "test-application-secret-of-32-bytes-or-more"}
+        ),
+    }
+    settings.validate_settings_update(stored, entered)
+
+
+def test_a_secret_names_only_settings_that_exist_and_the_editor_is_told():
+    bound = [definition for definition in settings.SETTINGS if definition.sent_to]
+    assert {definition.key for definition in bound} >= {
+        "accounts.smtp_password",
+        "model_sign_in.secret",
+    }
+    for definition in bound:
+        assert definition.secret
+        assert set(definition.sent_to) <= set(settings.SETTINGS_BY_KEY)
+    view = settings.settings_response(1, settings.initial_settings())
+    definitions = {definition["key"]: definition for definition in view["definitions"]}
+    assert definitions["accounts.smtp_password"]["sent_to"] == [
+        "accounts.smtp_host",
+        "accounts.smtp_port",
+        "accounts.smtp_security",
+    ]
+    assert "sent_to" not in definitions["accounts.smtp_host"]
 
 
 async def test_public_site_settings_expose_only_display_allowlist():
@@ -706,26 +888,30 @@ def test_a_new_control_signing_key_must_be_at_least_32_bytes():
     }
 
 
-async def test_a_short_control_signing_key_saved_before_the_floor_still_loads_and_warns(
-    monkeypatch, caplog
-):
-    """An upgrade must not lock a deployment out of the page that would replace it."""
-    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "legacy-host-signing-key")
-    monkeypatch.setenv("ADMIN_TOKEN", "legacy-admin-token")
+async def test_a_new_deployment_refuses_a_short_control_signing_key(monkeypatch):
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "short-host-signing-key")
+    repository = Repository()
+    with pytest.raises(ValueError, match="AGENT_CONTROL_TOKEN_SECRET") as refused:
+        await settings.initialize_settings(repository)
+    assert repository.seeds == 0
+    assert "short-host-signing-key" not in str(refused.value)
+
+
+async def test_a_short_admin_token_still_loads_and_warns(monkeypatch, caplog):
+    """Refusing the recovery credential would lock a deployment out of the page that replaces it."""
+    monkeypatch.setenv("ADMIN_TOKEN", "short-admin-token")
     repository = Repository()
     with caplog.at_level("WARNING", logger="cloud_agent.settings"):
         await settings.initialize_settings(repository)
-    assert settings.setting_env("AGENT_CONTROL_TOKEN_SECRET") == "legacy-host-signing-key"
-    # The saved value is decoded again on every synchronization.
+    # The saved row is decoded again on every synchronization.
     settings.apply_settings(repository.revision + 1, repository.values)
     warned = {
         getattr(record, "credential", None)
         for record in caplog.records
         if getattr(record, "event", None) == "agent_weak_credential"
     }
-    assert warned == {"AGENT_CONTROL_TOKEN_SECRET", "ADMIN_TOKEN"}
-    assert "legacy-host-signing-key" not in caplog.text
-    assert "legacy-admin-token" not in caplog.text
+    assert warned == {"ADMIN_TOKEN"}
+    assert "short-admin-token" not in caplog.text
 
 
 async def test_credentials_at_the_floor_are_not_reported(monkeypatch, caplog):

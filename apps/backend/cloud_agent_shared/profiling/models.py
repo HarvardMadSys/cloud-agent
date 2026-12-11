@@ -126,11 +126,6 @@ class ProfilingRun:
         return self.manifest.operations
 
     @property
-    def expires_at(self) -> str:
-        """Return the normalized configured expiry for compatibility."""
-        return self.manifest.expires_at.isoformat() if self.manifest.expires_at else ""
-
-    @property
     def max_operations(self) -> int:
         """Return the local admission budget."""
         return self.manifest.max_operations

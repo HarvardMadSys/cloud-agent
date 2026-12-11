@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
+from cloud_agent_shared.subscriptions import CODEX_SUBSCRIPTION
 
 from ..base import (
     COMPAT_ORIGIN,
@@ -16,7 +17,9 @@ from ..base import (
     AgentRuntime,
     ResponsesViaChatUrl,
     RuntimeCapabilities,
+    RuntimeConnectionUnsupportedError,
     RuntimeMCPConfig,
+    SubscriptionBaseUrl,
     compat_cli_credential,
     compat_launch,
     openai_base_url,
@@ -75,6 +78,12 @@ REVIEWED_SHIMS = (
     ReviewedShim(
         "e14fc83739c13c1074b12bd1acce4010c893c7f6fbfc1593b4a31d74cabb57af",
         ("0.166.0", "0.166.0"),
+        clears=_MANAGED_BY,
+    ),
+    # Against 0.166.0's, only how it forwards signals to the child changed.
+    ReviewedShim(
+        "2df5872e22d0da48d1a4bcc4791ce30ae7e00f9b9214b2dd261ba6d9baae590b",
+        ("0.174.0", "0.174.0"),
         clears=_MANAGED_BY,
     ),
 )
@@ -179,7 +188,7 @@ class CodexRuntime(AgentRuntime):
         resume_session_id: str | None = None,
         activation_dir: str | None = None,
     ) -> tuple[list[str], dict[str, str]]:
-        """Build the pinned 0.145.0 stdio app-server transport.
+        """Build the stdio app-server transport.
 
         Thread creation/resume is an RPC after the initialize handshake, so
         ``model``, ``workdir`` and ``resume_session_id`` intentionally do not
@@ -191,6 +200,12 @@ class CodexRuntime(AgentRuntime):
         native binary without its npm shim when it can.
         """
         _ = (workdir, provides_isolation, resume_session_id, activation_dir)
+        if isinstance(model_base_url, SubscriptionBaseUrl):
+            return self._subscription_launch(
+                mcp_config=mcp_config,
+                reasoning_effort=reasoning_effort,
+                session_state_dir=session_state_dir,
+            )
         # An owner connection's exact URL, or the Gateway's normalized one. The
         # provider id stays the one ``CodexAppServerSession`` names in its
         # thread RPC; only where it points changes. Both speak Responses,
@@ -204,8 +219,9 @@ class CodexRuntime(AgentRuntime):
             *NATIVE_LAUNCHER,
             self.binary,
             *self.effort_args(reasoning_effort),
+            *self.LAUNCH_ARGS,
             *(self.TRANSLATED_ARGS if translated else ()),
-            *self._mcp_args(mcp_config, model_base_url=model_base_url),
+            *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{provider}"',
             "-c",
@@ -237,6 +253,56 @@ class CodexRuntime(AgentRuntime):
             )
         return argv, env
 
+    #: The provider a ChatGPT sign-in runs on: Codex's own, which reads the
+    #: login from ``$CODEX_HOME/auth.json``. The session's thread RPCs name it.
+    SUBSCRIPTION_PROVIDER = "openai"
+
+    def _subscription_launch(
+        self,
+        *,
+        mcp_config: RuntimeMCPConfig,
+        reasoning_effort: str | None,
+        session_state_dir: str | None,
+    ) -> tuple[list[str], dict[str, str]]:
+        """The app-server on its owner's own ChatGPT sign-in.
+
+        No provider override, key or URL: the built-in ``openai`` provider
+        uses the login ``codex login --device-auth`` stored in the member's
+        own ``CODEX_HOME``, and reaches OpenAI itself. Every variable that
+        would outrank that login (``CODEX_SUBSCRIPTION.clear_env``) is left
+        unset.
+        """
+        if not session_state_dir:
+            raise RuntimeConnectionUnsupportedError(
+                "a turn on a ChatGPT subscription needs its member's own Codex home"
+            )
+        argv = [
+            *NATIVE_LAUNCHER,
+            self.binary,
+            *self.effort_args(reasoning_effort),
+            *self.LAUNCH_ARGS,
+            *self._mcp_args(mcp_config),
+            "-c",
+            f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',
+            # The login method stays the stored one even if a key is ever set.
+            "-c",
+            'forced_login_method="chatgpt"',
+            "app-server",
+        ]
+        env = {MCP_TOKEN_ENV: mcp_config.credential, "CODEX_HOME": session_state_dir}
+        for name in CODEX_SUBSCRIPTION.clear_env:
+            env.pop(name, None)
+        return argv, env
+
+    #: What every launch sets. From 0.174.0 Codex retries a request whose
+    #: connection failed without end (``unbounded_connection_retries``, on by
+    #: default), saying only "Reconnecting... waiting for network" in an error
+    #: it marks for retry: a turn whose upstream is down would wait out the
+    #: whole turn limit. Off, a failed connection gets the bounded retries
+    #: every other failure gets and then fails the turn. An earlier Codex an
+    #: administrator installs only warns of the key it does not know.
+    LAUNCH_ARGS = ("-c", "features.unbounded_connection_retries=false")
+
     #: What a translated Codex leaves out of its requests: 0.145.0 otherwise
     #: offers the hosted ``web_search`` tool, which only a Responses provider
     #: runs; a Chat Completions upstream has no such tool, and the helper
@@ -244,9 +310,9 @@ class CodexRuntime(AgentRuntime):
     #: tool stays, namespaced ones (sub-agents, MCP) included.
     TRANSLATED_ARGS = ("-c", 'web_search="disabled"')
 
-    def _mcp_args(self, config: RuntimeMCPConfig, *, model_base_url: str) -> list[str]:
+    def _mcp_args(self, config: RuntimeMCPConfig) -> list[str]:
         """The authenticated relay entry, as a ``-c`` override; empty without servers."""
-        endpoints = self.relay_urls(config, model_base_url=model_base_url)
+        endpoints = self.relay_urls(config)
         entries = []
         for name, url in endpoints.items():
             # The sandbox gateway is optional: a server the user chose that

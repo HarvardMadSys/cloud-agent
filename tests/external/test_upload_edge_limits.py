@@ -56,6 +56,11 @@ server {
         default_type text/event-stream;
         return 200 'data: $uri PAD';
     }
+    # An admin route, with the request line exactly as the edge sent it.
+    location /admin/agent/ {
+        default_type application/json;
+        return 200 '{"path":"$request_uri"}';
+    }
     location / { return 404; }
 }
 server { listen 3000; return 200 'web'; }
@@ -196,3 +201,28 @@ def test_the_standalone_edge_gzips_json_and_no_event_stream(edge):
         assert stream.status_code == 200, route
         assert "content-encoding" not in stream.headers, route
         assert stream.text.startswith(f"data: {route} "), "the /api prefix is stripped"
+
+
+def test_shipped_edges_refuse_a_dot_segment_hidden_by_an_escape(edge):
+    """nginx resolves one after decoding the path; a browser and its CSP do not.
+
+    Under pgAdmin's path, such a request would reach another API route than the
+    one the page's Content-Security-Policy allowed, with the prefix escaped too.
+    """
+    client, base = edge
+    origin = httpx.URL(base.removesuffix("/api"))
+    for path in (
+        "/api/admin/agent/pgadmin/..%2Fsettings",
+        "/api/admin/agent/pgadmin/..%2fsettings",
+        "/api/admin/agent/pgadmin/%2E%2E%2Fsettings",
+        "/api/admin/agent/pgadmin/..%5Csettings",
+        "/api/admin/agent/pgadmin%2F..%2Fsettings",
+        "/api/admin/agent/pgadmi%6E/..%2Fsettings",
+        "/api%2Fadmin%2Fagent%2Fpgadmin%2F..%2Fsettings",
+    ):
+        response = client.get(origin.copy_with(raw_path=path.encode()))
+        assert response.status_code == 400, (path, response.text)
+    page = "/api/admin/agent/pgadmin/browser/?next=%2F..%2Fsettings"
+    response = client.get(origin.copy_with(raw_path=page.encode()))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"path": page.removeprefix("/api")}

@@ -343,10 +343,13 @@ describe('a streamed answer renders what its whole text renders', () => {
     for (const sample of Object.values(SAMPLES)) {
       root.unmount();
       root = createRoot(host);
+      // Every prefix is checked one character at a time above; here what
+      // matters is mounting with half the text, then growing from there.
       const half = Math.floor(sample.length / 2);
-      for (let end = half; end <= sample.length; end += 1) {
+      for (let end = half; ; end = Math.min(end + 7, sample.length)) {
         const prefix = sample.slice(0, end);
         expect(renderStreamed(prefix, false), JSON.stringify(prefix)).toBe(renderWhole(prefix));
+        if (end === sample.length) break;
       }
     }
   });

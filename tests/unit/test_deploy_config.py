@@ -277,38 +277,6 @@ def test_local_up_stops_before_full_stack_when_retained_database_auth_fails(
     assert "cannot authenticate to the existing Postgres volume" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "retired", ["GATEWAY_ISSUER", "AGENT_AUTH_MODE", "AGENT_SESSION_REDIRECT_URI"]
-)
-def test_a_stack_from_before_the_account_system_stops_with_directions(
-    tmp_path: Path, retired: str
-) -> None:
-    script = tmp_path / "repo/deploy/local/dev.sh"
-    script.parent.mkdir(parents=True)
-    shutil.copy2(_LOCAL_DEV_SCRIPT, script)
-    dotenv = script.parent / ".env.local"
-    dotenv.write_text(f"{retired}=freeinference-local\nAGENT_POSTGRES_PASSWORD=keep\n")
-    before = dotenv.read_text()
-    fake_bin = tmp_path / "bin"
-    fake_bin.mkdir()
-    for name in ("docker", "docker-compose"):
-        (fake_bin / name).write_text("#!/bin/sh\nexit 1\n" if name == "docker" else "#!/bin/sh\n")
-        (fake_bin / name).chmod(0o755)
-
-    result = subprocess.run(
-        ["sh", str(script), "config"],
-        env={**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}"},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode != 0
-    assert retired in result.stderr
-    assert "Nothing was deleted" in result.stderr
-    assert dotenv.read_text() == before
-
-
 def test_complete_local_stack_exposes_only_its_loopback_edge(local_compose: dict):
     services = local_compose["services"]
 
@@ -391,7 +359,7 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
     control = local_compose["services"]["control-plane"]
     assert control["environment"]["AGENT_GITHUB_APP_PRIVATE_KEY_PATH"] == ""
     assert control["volumes"] == ["local-empty-github-key:/etc/cloud-agent/github-app.pem:ro"]
-    for service_name in ("runner", "sandbox-manager"):
+    for service_name in ("runner", "sandbox-manager", "archive-relay"):
         for mount in local_compose["services"][service_name]["volumes"]:
             source = _split_mount(mount)[0]
             if "docker.sock" in source:
@@ -403,7 +371,7 @@ def test_complete_local_host_data_is_docker_owned(local_compose: dict):
 def test_complete_local_stack_runs_every_native_session_driver(local_compose: dict):
     from cloud_agent_host.runtimes import registered_runtimes
 
-    expected = {"claude-code", "codex", "pi", "opencode", "kilo"}
+    expected = {"claude-code", "codex", "pi", "opencode", "kilo", "grok", "muse", "antigravity"}
     assert set(registered_runtimes()) == expected
     for service_name in ("runner", "sandbox-manager"):
         configured = local_compose["services"][service_name]["environment"]
@@ -820,7 +788,10 @@ def test_only_the_control_tunnel_key_may_listen_and_only_where_it_must(compose: 
     (`permitlisten="none"` is not something OpenSSH accepts on a key line).
     """
     control = _tunnel_remote_port(compose, "control-plane-tunnel")
-    relays = {_tunnel_remote_port(compose, name) for name in ("mcp-tunnel", "model-tunnel")}
+    relays = {
+        _tunnel_remote_port(compose, name)
+        for name in ("mcp-tunnel", "model-tunnel", "github-tunnel")
+    }
     documented_controls = set()
     for path in _KEY_LINE_DOCS:
         rel = path.relative_to(REPO_ROOT)
@@ -854,8 +825,9 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
 
     Automatic setup writes one ``Match User`` block per tunnel account and
     reads it back. The reference an operator copies instead must not drift
-    from it: relay accounts forward locally only and listen nowhere, and the
-    control account's single listener is the one its key line also names.
+    from it: relay accounts (the GitHub relay's, which only an operator makes,
+    included) forward locally only and listen nowhere, and the control
+    account's single listener is the one its key line also names.
     """
     namespace: dict = {"__name__": "reference_sshd_policy"}
     exec(compile(_REMOTE_SCRIPT, "setup_tunnels", "exec"), namespace)
@@ -872,13 +844,17 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
             f"{_SSHD_REFERENCE.name}: {account} differs from the generated policy"
         )
         if listen == "none":
+            # One local forward: no Unix socket, no shell.
             assert settings["allowtcpforwarding"] == "local"
+            assert settings["allowstreamlocalforwarding"] == "no"
+            assert settings["forcecommand"] == "/usr/sbin/nologin"
             relay_ports.add(port)
         else:
             reverse[port] = listen
 
-    assert relay_ports == {_tunnel_remote_port(compose, "mcp-tunnel")}, (
-        "the relay account needs its own block refusing remote forwards"
+    relays = ("mcp-tunnel", "model-tunnel", "github-tunnel")
+    assert relay_ports == {_tunnel_remote_port(compose, name) for name in relays}, (
+        "each relay account (MCP, model, GitHub) needs its own block refusing remote forwards"
     )
     control = _tunnel_remote_port(compose, "control-plane-tunnel")
     assert list(reverse) == [control], "exactly one account, the control one, may listen"
@@ -893,6 +869,11 @@ def test_the_reference_sshd_policy_is_what_automatic_setup_writes(compose: dict)
     assert (
         "deploy/host/sshd-tunnels.conf.example"
         in (REPO_ROOT / "docs/developer/operations.md").read_text()
+    )
+    github = f"127.0.0.1:{_tunnel_remote_port(compose, 'github-tunnel')}"
+    keys = _key_lines(REPO_ROOT / "docs/developer/operations.md")
+    assert any(key.get("permitopen") == github and "restrict" in key for key in keys), (
+        "operations.md must give the GitHub relay's key `restrict` and its one forward"
     )
 
 
@@ -1110,33 +1091,6 @@ def test_agent_runtimes_are_pinned_not_floating():
     for name, value in versions.items():
         assert value != "latest", f"{name} must be pinned, not 'latest'"
         assert re.fullmatch(r"\d+\.\d+\.\d+", value), f"{name}={value} is not an exact version"
-
-
-_RETIRED_NETWORK_SETTINGS = (
-    "AGENT_EGRESS_SETUP_TIER",
-    "AGENT_EGRESS_AGENT_TIER",
-    "AGENT_EGRESS_NETWORK_",
-    "AGENT_EGRESS_PROXY",
-    "AGENT_EGRESS_ALLOWLIST",
-    "AGENT_EGRESS_STOP_GRACE",
-    "AGENT_SANDBOX_ALLOW_OPEN_NETWORK",
-    "AGENT_SANDBOX_NETWORK",
-)
-
-
-@pytest.mark.parametrize("path", [_COMPOSE, _LOCAL_COMPOSE, _CONTROL_PLANE_COMPOSE])
-def test_there_is_no_network_mode_to_select(path: Path):
-    """One network, so no setting may choose another one.
-
-    Each of these once picked a tier, a proxy or an open network. A deployment
-    file that still passes one along reads as a choice that no longer exists,
-    and one that the runner would silently ignore.
-    """
-    text = path.read_text()
-    for name in _RETIRED_NETWORK_SETTINGS:
-        assert name not in text, f"{path.name} still passes {name}"
-    services = yaml.safe_load(text)["services"]
-    assert not [name for name in services if "proxy" in name], "no proxy service remains"
 
 
 def test_runner_and_sandbox_manager_build_group_networks_from_the_same_settings(compose: dict):
@@ -1907,6 +1861,8 @@ def test_remote_compose_starts_only_the_host_stack(remote_compose: dict):
         "github-tunnel",
         "model-tunnel",
         "sandbox-manager",
+        # The sandbox manager's archive requests, signed for the host's credential.
+        "archive-relay",
         "runner",
     }
     for name, service in remote_compose["services"].items():
@@ -1975,8 +1931,8 @@ def test_deployment_builds_disable_provenance_attestations() -> None:
     host = (REPO_ROOT / "deploy/host/sandbox_host.sh").read_text()
     control = _CONTROL_PLANE_DEPLOY.read_text()
 
-    # `in`, not `startswith`: the host passes its image and replica count as a
-    # command prefix, so the line can legitimately read
+    # `in`, not `startswith`: the host passes its image as a command prefix,
+    # so the line can legitimately read
     # `AGENT_SANDBOX_IMAGE=… compose build …`. It happens to be a continuation
     # line today, which is the only reason `startswith` finds it — joining those
     # two lines, an ordinary tidy-up, would retire this assertion in silence.

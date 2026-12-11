@@ -52,3 +52,22 @@ def test_recovered_inventory_timestamp_is_not_a_provider_observation_timestamp()
     assert evidence["source"] == "provider_terminal"
     assert "observed_at" not in evidence
     assert evidence["recorded_at"] == NOW.isoformat()
+
+
+def test_an_administrators_statement_is_never_passed_off_as_the_providers():
+    """A server forced out ended on an administrator's word, and its evidence says so."""
+    evidence = recorded_evidence(
+        {"id": "release-1"},
+        {
+            "external_id": "resource-1",
+            "observed_state": "terminated",
+            "provider_state": "administrator_stated_gone",
+            "observed_at": NOW,
+        },
+    )
+    assert evidence == {
+        "source": "administrator_stated_gone",
+        "external_id": "resource-1",
+        "recorded_at": NOW.isoformat(),
+    }
+    assert public_release_evidence(evidence) == evidence

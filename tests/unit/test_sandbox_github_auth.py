@@ -84,10 +84,10 @@ def test_github_authentication_is_in_the_members_process_environment(runtime_id)
     assert calls[0]["env"]["GH_PROMPT_DISABLED"] == "1"
     assert "GITHUB_TOKEN" not in context.base_env
     assert inherited == {"GH_TOKEN": "host-account-token", "GITHUB_TOKEN": "host-other-token"}
-    # The owner authors and commits; the agent is named as co-author.
+    # The owner authors and commits; the platform instructions name the agent
+    # as co-author.
     assert calls[0]["env"]["GIT_AUTHOR_NAME"] == "octo"
     assert calls[0]["env"]["GIT_COMMITTER_EMAIL"] == "7+octo@users.noreply.github.com"
-    assert calls[0]["env"]["FREEINFERENCE_GIT_COAUTHOR"].startswith("FreeInference <")
 
 
 def test_without_a_relay_the_placeholder_is_not_presented_to_github(monkeypatch):

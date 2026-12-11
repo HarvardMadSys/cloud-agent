@@ -51,6 +51,7 @@ export const modelConnectionsEn = {
   'connections.showKey': 'Show API key',
   'connections.hideKey': 'Hide API key',
   'connections.keyKept': 'Leave blank to keep the saved key',
+  'connections.keyForChangedUrl': 'Enter the API key for the changed Base URL',
   'connections.secretHint':
     'The agent and the code it runs can read this key inside your sandbox. Use a dedicated key with limits set at your provider.',
   'connections.models': 'Model IDs',
@@ -120,6 +121,8 @@ export const modelConnectionsEn = {
   'connections.suggest.needsDetails':
     'Enter the Base URL and API key to load your provider’s models.',
   'connections.suggest.needsKey': 'Enter the API key to load models from the changed Base URL.',
+  'connections.suggest.needsUrl':
+    'To load models, use an HTTPS Base URL without a username, password, query or fragment.',
   'connections.suggest.loading': 'Loading your provider’s models…',
   'connections.suggest.listed': 'Your provider lists {total}. Pick one to add, or type any ID.',
   'connections.suggest.narrow': 'Showing {shown} of {total}. Type above to narrow the list.',
@@ -142,4 +145,19 @@ export const modelConnectionsEn = {
     'Enter the API key to load models from the changed Base URL.',
   'connections.suggest.problem.failed':
     'Couldn’t load the model list. You can still type the model ID.',
+  'connections.kept.noticeTitle': 'New models are available',
+  'connections.kept.title': 'Also available on {name}',
+  'connections.kept.hint':
+    'Your provider keeps these models for this service. Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
+  'connections.kept.full':
+    'This connection lists as many models as it can. Remove one to add another.',
+  'connections.kept.add': 'Add {model}',
+  'connections.kept.adding': 'Adding {model}…',
+  'connections.kept.verifying': 'Checking {model} with your key. This can take a minute.',
+  'connections.kept.unusable': '{model} could not be verified for any agent, so it was not added.',
+  'connections.kept.limited':
+    'Too many verifications in the last hour. Nothing was added; try again later.',
+  'connections.kept.failed': 'Could not add {model}. Nothing was changed; try again later.',
+  'connections.kept.manage': 'Open model settings',
+  'connections.kept.dismiss': 'Not now',
 } as const;

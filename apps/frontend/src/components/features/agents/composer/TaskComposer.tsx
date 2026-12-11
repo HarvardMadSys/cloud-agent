@@ -20,7 +20,6 @@ import {
   rememberReturn,
 } from '../githubReturn';
 import { useComposerConfig } from './useComposerConfig';
-import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { useOfferedEffort } from './effort';
 import { EffortPicker } from './EffortPicker';
 import { useAuth, useT } from '@/components/providers';
@@ -47,6 +46,8 @@ import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { validPluginForRuntime } from '@/lib/pluginConfiguration';
 import { readNewTaskDraft } from './newTaskDraft';
+import { ComposerModeNotices, SubscriptionModeOffer } from './SubscriptionMode';
+import { useComposerMode } from './useComposerMode';
 import { useComposerModel } from './useComposerModel';
 import { useEnvironmentStatus } from './useEnvironmentStatus';
 import { EnvironmentPicker, type EnvironmentSelection } from '../environment/EnvironmentPicker';
@@ -54,7 +55,6 @@ import { UserAvatar } from './UserAvatar';
 import { UserHomeInsights } from './UserHomeInsights';
 import { useUserHomeProfile } from './useUserHomeProfile';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import {
   TemporaryWorkspaceConfirm,
   useTemporaryWorkspaceAcknowledgement,
@@ -85,13 +85,6 @@ export function TaskComposer({ initialRepo }: { initialRepo?: string }) {
  */
 function selectableRepos(config: AgentConfigApi | null): string[] {
   return config?.github_connected ? config.repos : [];
-}
-
-/** Product names for the agent picker; the submitted runtime stays its id. */
-function runtimeLabels(config: AgentConfigApi | null): Record<string, string> {
-  return Object.fromEntries(
-    (config?.runtimes ?? []).map((runtime) => [runtime, connectionAgentName(runtime)]),
-  );
 }
 
 /** A refreshed config must still admit this workspace before a task can run. */
@@ -181,8 +174,10 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [branches, setBranches] = useState<string[]>([]);
   const [branch, setBranch] = useState(draft?.branch ?? '');
   const [branchOptionsRepo, setBranchOptionsRepo] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState(draft?.runtime ?? '');
-  const composerModel = useComposerModel(draft, runtime);
+  // Models on a connection, or the owner's own plan with an agent's vendor.
+  const modes = useComposerMode(config, draft, taskBox);
+  const { mode, runtime, setRuntime } = modes;
+  const composerModel = useComposerModel(draft, runtime, mode);
   const { draftFields, requestFields, adoptModels, missingModel, picker, modelControl } =
     composerModel;
   const { model, connectionId } = composerModel.choice;
@@ -200,6 +195,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     JSON.stringify({
       task,
       repo: where,
+      ...modes.draftFields,
       runtime,
       ...draftFields,
       effort,
@@ -245,7 +241,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         current && cfg.runtimes.includes(current) ? current : (cfg.runtimes[0] ?? ''),
       );
     },
-    [adoptModels],
+    [adoptModels, setRuntime],
   );
 
   // The one place a repository is chosen for the owner: they opened the page
@@ -297,7 +293,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       setRepoPickerFromTask(true);
       setRepoPickerOpen(true);
     }
-  }, [config, draft, initialRepo]);
+  }, [config, draft, initialRepo, setRuntime]);
 
   useEffect(() => {
     if (draft) forgetComposerDraft(userId);
@@ -627,7 +623,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         </p>
       </div>
 
-      <ModelConnectionNotice config={config} />
+      <ComposerModeNotices config={config} modes={modes} />
 
       {locked ? (
         <div className="mt-5">
@@ -727,7 +723,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
           id={NEW_TASK_PROMPT_ID}
           disabled={locked}
           aria-labelledby={headingId}
-          aria-describedby={keyboardHintId}
+          aria-describedby={modes.describedBy(keyboardHintId)}
           className="block min-h-[88px] w-full resize-y rounded-t-xl border-0 bg-transparent px-4 pb-2 pt-3 text-sm leading-6 text-foreground focus:outline-none focus:ring-0 disabled:cursor-not-allowed sm:min-h-[104px]"
         />
 
@@ -813,8 +809,8 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
               compact
               label={t('composer.agent')}
               value={runtime}
-              options={config?.runtimes ?? []}
-              optionLabels={runtimeLabels(config)}
+              options={modes.agents}
+              optionLabels={modes.agentLabels}
               onChange={setRuntime}
             />
             <Picker
@@ -870,6 +866,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <p id={keyboardHintId} className="mt-3 text-center text-xs leading-5 text-muted">
         {t('composer.keyboardHint')}
       </p>
+
+      {/* Few owners bring their own plan: the way in is one quiet line. */}
+      <SubscriptionModeOffer modes={modes} hidden={locked} />
 
       {userId ? (
         <UserHomeInsights
@@ -948,9 +947,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
 
       {skillLibrary.error ? (
         <div className="mt-3 text-center text-sm text-red-600 dark:text-red-400" role="alert">
-          {skillLibrary.error} You can still start a task with your account defaults.{' '}
+          {t('skills.startWithDefaults', { reason: say(t, skillLibrary.error) })}{' '}
           <button type="button" onClick={() => void skillLibrary.reload()} className="underline">
-            Retry loading skills
+            {t('skills.retryLoading')}
           </button>
         </div>
       ) : null}

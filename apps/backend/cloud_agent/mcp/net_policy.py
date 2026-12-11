@@ -19,7 +19,9 @@ redirect -- or a compromised metadata document -- from collecting it.
 
 **Private space is closed unless the operator opens it.** A deployment may
 allow private ranges, or specific hosts, by configuration, and nothing else.
-The default is public-only.
+The default is public-only. The blocks the deployment protects for its
+sandboxes (``AGENT_EGRESS_PROTECTED_CIDRS``), such as an institution's services
+on public addresses, are refused like the metadata service: nothing opens them.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
+
+from cloud_agent_shared.egress import PROTECTED_CIDRS_ENV, SandboxNetworkError, protected_cidrs
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -168,8 +172,14 @@ class EgressPolicy:
     allow_plain_http: bool = False
     #: Extra hosts, exact matches only, that may resolve to private addresses.
     #: For a private server the operator has decided to trust. These remain
-    #: bounded by ALWAYS_BLOCKED_NETWORKS.
+    #: bounded by ALWAYS_BLOCKED_NETWORKS and ``protected``.
     allowed_hosts: frozenset[str] = frozenset()
+    #: The deployment's protected IPv4 blocks, refused as ALWAYS_BLOCKED_NETWORKS
+    #: are: neither ``allow_private`` nor ``allowed_hosts`` opens them.
+    protected: tuple[ipaddress.IPv4Network, ...] = ()
+    #: The protected blocks could not be read, so every address is refused:
+    #: a list nobody could read says nothing about which addresses are safe.
+    protection_unreadable: bool = False
 
     @property
     def schemes(self) -> frozenset[str]:
@@ -267,12 +277,18 @@ def _delivered_to(
 
 
 def _blocked_reason(
-    address: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_private: bool
+    address: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    *,
+    allow_private: bool,
+    protected: tuple[ipaddress.IPv4Network, ...] = (),
 ) -> str | None:
     """Why one address is refused, or ``None`` when it may be dialled."""
     for network in ALWAYS_BLOCKED_NETWORKS:
         if address.version == network.version and address in network:
             return f"{address} is in a range this platform never dials ({network})"
+    for block in protected:
+        if address.version == block.version and address in block:
+            return f"{address} is in a range this deployment protects ({block})"
     if allow_private:
         return None
     for network in PRIVATE_NETWORKS:
@@ -306,6 +322,11 @@ def check_addresses(
     resolved = tuple(addresses)
     if not resolved:
         raise EndpointRejected(f"{host} did not resolve to any address", kind="unreachable")
+    if policy.protection_unreadable:
+        raise EndpointRejected(
+            f"this deployment's protected address ranges ({PROTECTED_CIDRS_ENV}) cannot be "
+            "read, so it dials nothing until its operator corrects them"
+        )
     for raw in resolved:
         try:
             address = ipaddress.ip_address(raw)
@@ -317,7 +338,9 @@ def check_addresses(
         # is checked alongside the IPv6 one.
         allow_private = policy.allow_private or host.lower() in policy.allowed_hosts
         for candidate in _delivered_to(address):
-            reason = _blocked_reason(candidate, allow_private=allow_private)
+            reason = _blocked_reason(
+                candidate, allow_private=allow_private, protected=policy.protected
+            )
             if reason is not None:
                 raise EndpointRejected(reason)
     _pin(host, resolved)
@@ -486,18 +509,42 @@ def resource_covers(resource: str | None, target: str) -> bool:
     return actual.path.startswith(declared.path.rstrip("/") + "/") or actual.path == declared.path
 
 
+def protected_policy(
+    *, allow_private: bool = False, allow_plain_http: bool = False
+) -> EgressPolicy:
+    """A policy that also refuses the deployment's protected blocks.
+
+    They are read with the hosts' own parser (``protected_cidrs``), so a
+    check here refuses what a sandbox could not reach. A value that does not
+    parse refuses every address rather than some.
+    """
+    try:
+        protected = protected_cidrs()
+    except SandboxNetworkError:
+        return EgressPolicy(
+            allow_private=allow_private,
+            allow_plain_http=allow_plain_http,
+            protection_unreadable=True,
+        )
+    return EgressPolicy(
+        allow_private=allow_private, allow_plain_http=allow_plain_http, protected=protected
+    )
+
+
 def policy_from_environment() -> EgressPolicy:
-    """Build the deployment's egress policy from its two switches.
+    """Build the deployment's MCP egress policy from its two switches and protected blocks.
 
     Read here rather than at each call site because there are now two of them --
     the connection API that tests a server and the relay host that dials one --
-    and a policy applied at one of two doors is not a policy. Both default off:
-    a private address may be this service itself, and plain HTTP would put the
-    credential on the wire in the clear.
+    and a policy applied at one of two doors is not a policy. Both switches
+    default off: a private address may be this service itself, and plain HTTP
+    would put the credential on the wire in the clear. Every request built from
+    this policy is checked against it: the server's own traffic, and the OAuth
+    metadata, registration and token endpoints it names.
     """
     from cloud_agent.settings import setting_env
 
-    return EgressPolicy(
+    return protected_policy(
         allow_private=(setting_env("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "") or "").lower()
         in ("1", "true", "yes"),
         allow_plain_http=(setting_env("AGENT_MCP_ALLOW_PLAIN_HTTP", "") or "").lower()
@@ -523,6 +570,7 @@ __all__ = [
     "normalize_url",
     "pinned_addresses",
     "policy_from_environment",
+    "protected_policy",
     "resource_covers",
     "sanitize_headers",
     "validate_endpoint",

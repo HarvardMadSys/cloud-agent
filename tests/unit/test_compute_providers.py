@@ -27,7 +27,6 @@ from cryptography.x509.oid import NameOID
 from pydantic import ValidationError
 
 from cloud_agent.ports.external.compute_provider import (
-    UNCHECKED_CLOUDLAB_HOST_KEY_REF,
     AcquireRequest,
     ExtendRequest,
     NodeRegistration,
@@ -111,48 +110,26 @@ def _profile_list() -> httpx.Response:
     )
 
 
-def _reservation_search(handler, fits: dict[str, object] | None, searched: list[str] | None):
-    """Answer CloudLab's reservation search; every type fits now unless ``fits`` says otherwise.
-
-    ``fits`` maps a node type to its earliest start, or to the response the
-    search returns instead. ``searched`` collects the types searched, in order.
-    """
+def _never_reserves(handler):
+    """Fail a test whose adapter calls CloudLab's reservation API at all."""
 
     def respond(request):
-        if request.method == "POST" and request.url.path.endswith("/resgroups/search"):
-            node_type = json.loads(request.content)["nodetypes"]["nodetypes"][0]["nodetype"]
-            if searched is not None:
-                searched.append(node_type)
-            answer = (fits or {}).get(node_type)
-            if isinstance(answer, httpx.Response):
-                return answer
-            start = answer if isinstance(answer, datetime) else datetime.now(UTC)
-            return httpx.Response(
-                200,
-                json={
-                    "start_at": start.isoformat(),
-                    "expires_at": (start + timedelta(hours=4)).isoformat(),
-                },
+        if "/resgroups" in request.url.path:
+            raise AssertionError(
+                "the adapter never searches, makes or deletes CloudLab reservations"
             )
         return handler(request)
 
     return respond
 
 
-def provider(
-    handler: object,
-    *,
-    fits: dict[str, object] | None = None,
-    searched: list[str] | None = None,
-) -> CloudLabProvider:
+def provider(handler: object) -> CloudLabProvider:
     resolver = AsyncMock()
     resolver.resolve.return_value = TOKEN
     return CloudLabProvider(
         api_url="https://cloudlab-api.example.org/v1",
         resolver=resolver,
-        client=httpx.AsyncClient(
-            transport=httpx.MockTransport(_reservation_search(handler, fits, searched))
-        ),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(_never_reserves(handler))),
     )
 
 
@@ -252,48 +229,12 @@ async def test_cloudlab_attach_collects_full_node_scope_and_manifest_vm_ssh_port
     connection = receipt.observation.nodes[0].connection
     assert connection.port == 2207
     assert connection.known_hosts_ref == "ssh-1:known_hosts"
-    assert connection.verify_host_key and "verify_host_key" not in connection.model_dump(
-        mode="json"
-    )
     assert (
         receipt.observation.nodes[0].instance_identity
         == EXPERIMENT + ":urn:aggregate:vm1:urn:node:1"
     )
     assert all(request.method == "GET" for request in requests)
     assert TOKEN not in receipt.model_dump_json()
-
-
-@pytest.mark.asyncio
-async def test_cloudlab_explicitly_allows_ssh_without_host_key_verification():
-    def respond(request):
-        if request.url.path.endswith("/manifests"):
-            return httpx.Response(
-                200,
-                json={
-                    "urn:aggregate": '<rspec xmlns="http://www.geni.net/resources/rspec/3"><node client_id="vm1"><services><login authentication="ssh-keys" username="agent" hostname="node.example.org" port="2207"/></services></node></rspec>'
-                },
-            )
-        return httpx.Response(200, json=resource())
-
-    observation = await provider(respond).inspect(
-        ResourceRef(
-            external_id=EXPERIMENT,
-            config={
-                **CONFIG,
-                "ssh_username": "agent",
-                "ssh_credential_ref": "ssh-1",
-                "host_key_source": "known_hosts",
-                "ssh_known_hosts_ref": UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-            },
-        )
-    )
-    connection = observation.nodes[0].connection
-    assert connection.credential_ref == "ssh-1"
-    assert connection.port == 2207
-    assert connection.known_hosts_ref == UNCHECKED_CLOUDLAB_HOST_KEY_REF
-    assert connection.host_key is None
-    assert connection.verify_host_key is False
-    assert "verify_host_key" not in connection.model_dump(mode="json")
 
 
 @pytest.mark.asyncio
@@ -1096,44 +1037,6 @@ async def test_openssh_uses_pinned_host_keys_and_does_not_place_key_in_arguments
 
 
 @pytest.mark.asyncio
-async def test_openssh_explicitly_unchecked_mode_uses_no_host_key_files(monkeypatch):
-    resolver = AsyncMock()
-    resolver.resolve.return_value = "PRIVATE KEY\n"
-    process = _ssh_process(b"identity")
-    captured = {}
-
-    async def launch(*args, **_kwargs):
-        captured["args"] = args
-        return process
-
-    monkeypatch.setattr("asyncio.create_subprocess_exec", launch)
-    connection = SshConnection(
-        address="node.example.org",
-        username="agent",
-        credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-    )
-    assert await OpenSshTransport(resolver).run(connection, "cat /etc/machine-id") == "identity"
-    resolver.resolve.assert_awaited_once_with("ssh-1")
-    args = captured["args"]
-    assert "StrictHostKeyChecking=no" in args
-    assert "UserKnownHostsFile=/dev/null" in args
-    assert "GlobalKnownHostsFile=/dev/null" in args
-    assert not any(str(argument).startswith("UserKnownHostsFile=/tmp/") for argument in args)
-
-
-def test_unchecked_marker_does_not_override_a_registered_host_key():
-    connection = SshConnection(
-        address="node.example.org",
-        username="agent",
-        credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
-        host_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k=",
-    )
-    assert connection.verify_host_key
-
-
-@pytest.mark.asyncio
 async def test_openssh_strict_mode_refuses_missing_host_material_before_launch(monkeypatch):
     resolver = AsyncMock()
     resolver.resolve.return_value = "PRIVATE KEY\n"
@@ -1148,12 +1051,13 @@ async def test_openssh_strict_mode_refuses_missing_host_material_before_launch(m
     launch.assert_not_awaited()
 
 
-def _unchecked_connection() -> SshConnection:
+def _registered_connection() -> SshConnection:
+    """A node that registered its host key: no known-hosts reference to resolve."""
     return SshConnection(
         address="node.example.org",
         username="agent",
         credential_ref="ssh-1",
-        known_hosts_ref=UNCHECKED_CLOUDLAB_HOST_KEY_REF,
+        host_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9vcHNpZGFpc3k=",
     )
 
 
@@ -1187,7 +1091,7 @@ async def test_openssh_refuses_a_remote_that_keeps_writing_without_waiting_for_e
     started = time.monotonic()
     with pytest.raises(ProviderError) as refused:
         await OpenSshTransport(resolver).run(
-            _unchecked_connection(), "cat /etc/machine-id", timeout=20
+            _registered_connection(), "cat /etc/machine-id", timeout=20
         )
     assert refused.value.code == "invalid_response"
     assert time.monotonic() - started < 15
@@ -1205,7 +1109,7 @@ async def test_openssh_delivers_a_large_stdin_while_reading_the_answer(monkeypat
     )
     archive = b"x" * (8 * 1024 * 1024)
     answer = await OpenSshTransport(resolver).run(
-        _unchecked_connection(), "deploy", stdin=archive, timeout=20
+        _registered_connection(), "deploy", stdin=archive, timeout=20
     )
     assert answer == str(len(archive))
 
@@ -1742,7 +1646,6 @@ async def test_a_registering_node_is_reached_through_its_registered_key_only():
     )
     connection = observation.nodes[0].connection
     assert connection.known_hosts_ref is None and connection.host_key is None
-    assert connection.verify_host_key is True
 
 
 def test_registration_applies_only_to_nodes_this_control_plane_creates():

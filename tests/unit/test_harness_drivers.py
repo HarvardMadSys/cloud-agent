@@ -32,6 +32,13 @@ def test_only_registered_live_drivers_resolve():
         assert capabilities.fork == "at_anchor"
         assert capabilities.concurrent_shared_workspace is True
 
+    # Grok Build is resident and shares the workspace like the others; its
+    # protocol (ACP) has no fork, and its driver says so.
+    grok = get_driver("grok").capabilities()
+    assert (grok.continuity, grok.resident_transport) == ("resume", "supervisor_live")
+    assert grok.concurrent_shared_workspace is True
+    assert grok.fork == "none"
+
     with pytest.raises(KeyError):
         get_driver("no-such-harness")
 
@@ -46,7 +53,7 @@ def test_claude_live_transport_installs_passive_hooks_in_retained_state():
         state_dir="/agent-state",
         spawn_live=lambda _argv, _env: SimpleNamespace(),
         install_tool_hooks=updates.append,
-        claude_config_dir="/home/agent-member-2/.claude",
+        member_config_dir="/home/agent-member-2/.claude",
     )
 
     session = get_driver("claude-code").launch_live(context)

@@ -8,6 +8,7 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
+import { recordedResultUrl } from '../conversation/recordedTurnOutputs';
 import type { AgentEvent, AgentHistoryTurn } from '../types';
 import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
@@ -143,14 +144,19 @@ function historyTurnsOf(
   );
 }
 
-/** The newest pull request of the conversation this turn may link to. */
+/**
+ * The newest pull request of the conversation this turn may link to.
+ *
+ * The page renders it as a link, so only a web address counts: a turn whose
+ * record holds anything else (`javascript:`, an editor's scheme) has none.
+ */
 function publishedPrUrlOf(job: AgentJobApi, thread: AgentThreadApi | null | undefined) {
-  const threadPrJob = [...(thread?.jobs ?? [])]
-    .reverse()
-    .find((threadJob) => threadJob.published_pr_url);
+  const linkOf = (turn: AgentJobApi | undefined) =>
+    recordedResultUrl(turn?.published_pr_url) ?? null;
+  const threadPrJob = [...(thread?.jobs ?? [])].reverse().find(linkOf);
   return threadPrJob && threadPrJob.turn_no > job.turn_no
-    ? threadPrJob.published_pr_url
-    : (job.published_pr_url ?? threadPrJob?.published_pr_url ?? null);
+    ? linkOf(threadPrJob)
+    : (linkOf(job) ?? linkOf(threadPrJob));
 }
 
 /** The other turns' messages and history, and this turn's own stored copy when it needs one. */

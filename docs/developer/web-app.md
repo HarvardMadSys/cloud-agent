@@ -20,6 +20,14 @@ latest turn. A completed turn shows an unread dot until it is opened. Read
 receipts are saved to the account, and open tabs sync them on focus, on
 reconnection and every 30 seconds while visible.
 
+When a run's sandbox starts, the sidebar folds away so the run has the page's
+width. It folds once for each attempt, between the attempt's `started`
+lifecycle phase and the agent's first output, so opening a run that is already
+under way leaves it alone, and so does a start while focus is inside the
+sidebar. Reopening it lasts until the next start. The fold does not change the
+remembered collapse preference, which only the toggle and its shortcut set
+(`sidebarFold.ts`).
+
 ### Creating a repository
 
 **Create repository**, in the repository pickers, creates a repository with a
@@ -185,6 +193,59 @@ its name. Trajectory links a child step to its delegating step through runtime
 ownership records: Claude Code records the delegating call, and Codex the
 subagent's thread.
 
+In the Chat column, a run of tool calls is a list of chips that wraps onto as
+many rows as it needs, so no chip sits past the column's edge; in a narrow
+column, **Show tool calls** moves below the chips. A run of three or more
+calls shows its latest two chips, which say what it did last or is waiting on,
+and every call, however far back, that starts a subagent or did not finish
+cleanly: an error, a cancellation, a call still waiting, or one with no
+recorded result. The chips between fold into chips that count them, so a kept
+call splits a fold and every chip stays where its call is in the run. A
+counting chip opens them in place, and **Show fewer** folds them again; the
+**Detailed** view starts with them open. A folded call keeps its reading
+anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
+own calls fold the same way, in its conversation and in its box.
+
+A chip starts with an icon for the kind of call: a read, a search, a command,
+an edit, the web, a subagent, a task list, an MCP tool or anything else. It
+names the tool in bold and then, muted, what the call was about: the command,
+the file, the query or address, or the task in progress; an MCP tool shows as
+`server · tool`. A call that took a second or more shows how long. A received
+result draws no mark, since receiving one does not mean the call worked. A
+failed or interrupted call, or one whose result could not be paired with it,
+says so in words on a tinted chip; a call still waiting shows a spinner, and
+one with no recorded result a dashed circle. A call that starts a subagent is
+violet (`ToolCallChip.tsx`).
+
+When Chat shows a subagent's own calls, it draws them under the call that
+started the subagent rather than among the main agent's calls: a violet header
+names the subagent's task, its type, how many calls it made, how long its
+starting call took and the subagent's recorded status, or the starting call's
+mark when no status is recorded. Its calls follow behind a violet rule and fold
+like any run; in the **Detailed** view the header is the starting call's card
+(`SubagentCall.tsx`). A subagent with no calls in Chat, such as one that failed
+before making any, keeps its starting call as a chip in the run.
+
+### The subagent pane
+
+From 1024px wide, a turn with subagents opens the **Subagents** pane beside
+Chat, with one box for each subagent of the shown turn and attempt; the
+header's toggle counts them. A box shows the subagent's title, status,
+duration, number of calls, type and model, the instructions it was given, and
+its own transcript: reasoning, messages and calls. Each box scrolls on its own
+and follows its newest record while the reader is at its end. While the pane
+shows, Chat leaves the subagents' own calls to it, keeping the calls that
+started them, and the **Tasks and subagents** window shows only the task list.
+A box's arrow opens the subagent's conversation in Chat, and the box shows
+**Current** while it is open.
+
+The workspace and the inspector take the right-hand region while they are
+open, and opening the pane closes them. Closing the pane lasts while the
+conversation stays open; the next conversation, or a reload, opens it again.
+Its width is resizable and kept in the browser (`agents.subagents.width`). On a
+narrower screen the **Tasks and subagents** window lists the subagents instead
+(`SubagentPane.tsx`, `JobSubagentPane.tsx`).
+
 ### Turn screenshots and sandbox incidents
 
 After a turn settles, the transcript shows up to six of the latest raster
@@ -246,10 +307,23 @@ overrides a provided model of the same name. A follow-up keeps its parent's
 model and connection together, and marks the selection unavailable rather
 than switch to another source with the same model name.
 
+When the sign-in provider keeps models for this deployment
+([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
+the owner's connection cards and the composer offer each one none of the
+owner's connections lists, with an **Add** button. The Models page asks
+`GET /v1/agent/model-connections/kept-models` only while one of the owner's
+enabled connections is `relayed`, which every answer about a connection
+carries, so a save that makes one eligible counts at once. The composer asks
+only while `/v1/agent/config` says `kept_models`. **Add** sends `{model}` to
+`POST /v1/agent/model-connections/{id}/models`, which verifies that model with
+the saved key and adds it as an edit would.
+
 Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
 [`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
-[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts)
-and [`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts).
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
+and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
 
 ### Prompt rewrite
 
@@ -380,11 +454,20 @@ The **Files** pane shows the retained sandbox's repository, read-only. Paths
 stay inside the repository: absolute paths, parent traversal and `.git` are
 refused, and symlinks are not followed. A long folder listing says what it
 left out. Copy and download offer only complete files within the preview
-limit; raster images get a preview, and HTML and SVG show as escaped text. In
-a conversation without a repository, **Download workspace** saves the
-workspace as one `.tar.gz` without `.git` and metadata files, and refuses a
-workspace over the server's limit
+limit; raster images get a preview, scaled down to fit the pane, and HTML and
+SVG show as escaped text. In a conversation without a repository, **Download
+workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
+files, and refuses a workspace over the server's limit
 ([Temporary workspaces](operations.md#temporary-workspaces)).
+
+A Markdown file reads as a document, rendered the way GitHub renders it, and
+**Source** shows its text. A link to a heading moves within the document, a
+relative link opens that file in the pane, and any other link opens in a new
+tab. A picture the repository holds is read like any other file; a picture
+from anywhere else is never fetched and stays a link. HTML in the file stays
+text, except that comments are dropped and `<br>` breaks the line. **Full
+screen** in the workspace's tab bar gives the workspace the whole window, and
+Esc, pressed outside a text box or the terminal, gives the page back.
 
 ## Smaller features
 

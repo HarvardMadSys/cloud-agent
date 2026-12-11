@@ -81,7 +81,11 @@ async def test_a_valid_bounded_resource_report_still_requires_a_worker_credentia
         "report_seq": 1,
         "state": "collecting",
         "window": {"duration_ms": 1, "observed_through_ms": 1},
-        "cpu": {"status": "unavailable", "method": "live_and_exit_task_counters"},
+        "cpu": {
+            "status": "unavailable",
+            "method": "live_and_exit_task_counters",
+            "capacity_cores": None,
+        },
         "memory": {
             "status": "unavailable",
             "method": "sampled_member_pss",

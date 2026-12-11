@@ -35,7 +35,8 @@ async def test_trajectory_telemetry_batches_attempt_timing_without_detail(
         {
             "attempt_id": 101,
             "attempt_no": 1,
-            "continuity_mode": "new",
+            # A first NEW turn runs on no continuity rung.
+            "continuity_mode": None,
             "context_status": "new",
             "started_at": started,
             "finished_at": started + timedelta(milliseconds=1_234),
@@ -74,7 +75,7 @@ async def test_trajectory_telemetry_batches_attempt_timing_without_detail(
     assert attempt_one == {
         "attempt_id": 101,
         "attempt_no": 1,
-        "continuity_mode": "new",
+        "continuity_mode": None,
         "context_status": "new",
         "duration_ms": 1_234,
         "tool_time_ms": 400,

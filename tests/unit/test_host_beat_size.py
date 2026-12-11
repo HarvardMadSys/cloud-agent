@@ -155,7 +155,9 @@ def _beat_rows(monkeypatch: pytest.MonkeyPatch, listing: list[dict[str, Any]]) -
             pass
 
     monkeypatch.setattr(host_service, "sandbox_manager_from_env", lambda **_kwargs: Listing())
-    rows = host_service._retained_sandbox_heartbeat_rows()
+    beat_client = host_service._HostBeatSandboxManager()
+    rows = host_service._retained_sandbox_heartbeat_rows(beat_client)
+    beat_client.close()
     assert rows is not None
     return rows
 

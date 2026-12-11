@@ -39,7 +39,10 @@ from cloud_agent.domain.source_control import is_ref_name
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import number_setting
 from cloud_agent.source_control.github_cache import RepositoryCache
-from cloud_agent.source_control.source_control import SourceControlCipher
+from cloud_agent.source_control.source_control import (
+    SourceControlCipher,
+    github_api_url_is_usable,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -121,6 +124,14 @@ class GitHubAppError(Exception):
         super().__init__(message)
         self.status = status
         self.retry_after_s = retry_after_s
+
+
+class GitHubApiUrlUnusable(GitHubAppError):
+    """The configured GitHub API URL is not one the App's credentials may be sent to.
+
+    Settled until the setting is changed: every request there would carry a
+    credential, so the App is not loaded rather than sending one.
+    """
 
 
 class UserAuthorizationRevoked(GitHubAppError):
@@ -239,7 +250,9 @@ class AppConfig:
         """Build from environment, or None when the App is not configured.
 
         Returning None rather than raising is deliberate: a deployment without
-        the App should simply go without GitHub, not fail to boot.
+        the App should simply go without GitHub, not fail to boot. A
+        configured App raises when it cannot be used: a key file that cannot
+        be read, or an API URL its credentials may not be sent to.
         """
         app_id = (env.get("AGENT_GITHUB_APP_ID") or "").strip()
         key = env.get("AGENT_GITHUB_APP_PRIVATE_KEY") or ""
@@ -254,10 +267,18 @@ class AppConfig:
         key = key.replace("\\n", "\n").strip()
         if not app_id or not key:
             return None
+        api_base = (env.get("AGENT_GITHUB_API", GITHUB_API) or "").strip()
+        if not github_api_url_is_usable(api_base):
+            # The settings editor refuses such a value; this covers one saved
+            # before it did, and the environment read before settings load.
+            raise GitHubApiUrlUnusable(
+                "AGENT_GITHUB_API must be an https:// URL without a user name, password, "
+                "query or fragment"
+            )
         return cls(
             app_id=app_id,
             private_key=key,
-            api_base=env.get("AGENT_GITHUB_API", GITHUB_API),
+            api_base=api_base,
             client_id=(env.get("AGENT_GITHUB_APP_CLIENT_ID") or "").strip(),
             client_secret=(env.get("AGENT_GITHUB_APP_CLIENT_SECRET") or "").strip(),
         )

@@ -13,7 +13,6 @@ from tests.support.owners import SESSIONS, use_session_secret
 
 from cloud_agent.api import catalog
 from cloud_agent.api.deps import get_owner_directory, get_storage
-from cloud_agent.app import create_app, create_mcp_app
 
 PATH = "/v1/agent/notifications/state"
 
@@ -111,8 +110,3 @@ async def test_rejects_bad_bounds_authentication_and_storage_cursors(app):
 
     assert invalid.status_code == 422
     assert invalid.json()["detail"] == "Invalid notification-state cursor."
-
-
-def test_notification_state_route_is_only_on_the_main_listener():
-    assert PATH in create_app().openapi()["paths"]
-    assert PATH not in create_mcp_app().openapi()["paths"]

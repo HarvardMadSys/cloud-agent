@@ -285,12 +285,39 @@ describe('editing a connection', () => {
     fireEvent.change(screen.getByLabelText('Base URL'), {
       target: { value: `${connection.base_url}/` },
     });
+    expect(screen.getByLabelText('API key')).not.toBeRequired();
     expect(screen.queryByText(/may bill/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
       expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { name: 'Renamed' }),
     );
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
+  });
+
+  it('takes focus when the form opens and gives it back to what opened it', async () => {
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'later',
+    });
+    renderSettings();
+    // Add connection goes away while the form is open: focus moves into it,
+    // and back to Add connection when it is cancelled.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus(),
+    );
+
+    // Edit is disabled while the form is open; once the edit is saved, focus
+    // is on Edit again, on the card drawn for the saved version.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const card = await screen.findByRole('article', { name: 'Renamed' });
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Edit' })).toHaveFocus());
   });
 
   it('saves nothing when nothing changed, and removing a model needs no verification', async () => {
@@ -346,6 +373,48 @@ describe('editing a connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
     expect(screen.getByRole('article', { name: connection.name })).toBeVisible();
+  });
+
+  it('saves a changed Base URL only with a key, which it sends with the new address', async () => {
+    const moved = 'https://elsewhere.example/v1';
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      base_url: moved,
+      updated_at: 'later',
+    });
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const key = screen.getByLabelText('API key');
+    expect(key).toHaveAttribute('placeholder', 'Leave blank to keep the saved key');
+
+    // The saved key is only ever used at the URL it was saved with.
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
+    expect(key).toBeRequired();
+    expect(key).toHaveAttribute('placeholder', 'Enter the API key for the changed Base URL');
+    const save = screen.getByRole('button', { name: 'Verify and save' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(key).toHaveAttribute('aria-invalid', 'true');
+    expect(api.updateModelConnection).not.toHaveBeenCalled();
+
+    // Back at the saved address, a blank key keeps the saved one again.
+    fireEvent.change(screen.getByLabelText('Base URL'), {
+      target: { value: `${connection.base_url}/` },
+    });
+    expect(key).not.toBeRequired();
+    expect(key).toHaveAttribute('placeholder', 'Leave blank to keep the saved key');
+
+    fireEvent.change(screen.getByLabelText('Base URL'), { target: { value: moved } });
+    fireEvent.change(key, { target: { value: 'key-for-elsewhere' } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
+        base_url: moved,
+        api_key: 'key-for-elsewhere',
+      }),
+    );
+    expect(await screen.findByText(moved, { exact: true })).toBeVisible();
   });
 
   it('adds a model through a verified save', async () => {

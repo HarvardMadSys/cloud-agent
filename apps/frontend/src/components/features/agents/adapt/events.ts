@@ -283,12 +283,11 @@ const LIFECYCLE_LABELS: Record<string, string> = {
 /**
  * Render one lifecycle phase, and say whether it is a milestone.
  *
- * `milestone: false` is the important half. A phase this build has never heard
- * of used to be title-cased and given a ✓ like a completed step, so a progress
- * counter the CLI happened to emit (`thinking_tokens`) read as 408 finished
- * milestones. An unrecognised phase is a diagnostic: shown, because dropping it
- * hides a real change in what the runtime reports, but never dressed up as
- * something the job accomplished.
+ * `milestone: false` is the important half. An unrecognised phase is a
+ * diagnostic: shown, because dropping it hides a real change in what the
+ * runtime reports, but never dressed up as something the job accomplished.
+ * Given a ✓, a progress counter a runtime emits many times a turn would read
+ * as hundreds of finished milestones.
  */
 export function lifecyclePhaseLabel(value: string): { text: string; milestone: boolean } {
   const phase = value.trim().toLowerCase();

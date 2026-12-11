@@ -1,6 +1,35 @@
 {
   "components": {
     "schemas": {
+      "AbortArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Abandon a multipart upload.",
+        "properties": {
+          "action": {
+            "const": "abort_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id"
+        ],
+        "title": "AbortArchiveMultipartUpload",
+        "type": "object"
+      },
       "AccountActionRequest": {
         "additionalProperties": false,
         "description": "One administrator action, at the version the administrator read.",
@@ -269,6 +298,11 @@
               }
             ],
             "title": "Phone"
+          },
+          "provider_linked": {
+            "default": false,
+            "title": "Provider Linked",
+            "type": "boolean"
           },
           "user_name": {
             "anyOf": [
@@ -560,6 +594,22 @@
           "content"
         ],
         "title": "AddMemory",
+        "type": "object"
+      },
+      "AddModelRequest": {
+        "additionalProperties": false,
+        "description": "One model id to add to a connection's list.",
+        "properties": {
+          "model": {
+            "maxLength": 256,
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "AddModelRequest",
         "type": "object"
       },
       "AddServerRequest": {
@@ -2003,7 +2053,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -2943,8 +2992,7 @@
             "enum": [
               "system",
               "admin",
-              "host",
-              "migration"
+              "host"
             ],
             "title": "Source",
             "type": "string"
@@ -3868,6 +3916,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -3926,6 +3978,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -4033,6 +4089,20 @@
           "goal_limits": {
             "$ref": "#/components/schemas/GoalLimits"
           },
+          "kept_models": {
+            "default": false,
+            "description": "Whether one of this owner's enabled connections is to the sign-in provider while the deployment's secret is set, so that the provider may keep models for this deployment that the connection could add: they are read at `/v1/agent/model-connections/kept-models`, and only then.",
+            "title": "Kept Models",
+            "type": "boolean"
+          },
+          "kept_sign_in_runtimes": {
+            "description": "The runtime ids among `subscription_sources`' agents whose owner sign-in this deployment keeps across the owner's chats: the owner signs in once, in any chat, and the others start signed in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept Sign In Runtimes",
+            "type": "array"
+          },
           "mcp_connections": {
             "description": "MCP servers this deployment offers. Empty means none are configured.",
             "items": {
@@ -4051,7 +4121,7 @@
           },
           "model_connection_required": {
             "default": false,
-            "description": "True while neither one of this owner's enabled model connections nor a connection the deployment provides has a model this owner can run: nothing can run until one is set up.",
+            "description": "True while neither one of this owner's enabled model connections nor a connection the deployment provides has a model this owner can run: nothing can run on a connection until one is set up. An agent on the owner's own subscription (`subscription_sources`) does not count.",
             "title": "Model Connection Required",
             "type": "boolean"
           },
@@ -4123,8 +4193,24 @@
             "title": "Runtimes",
             "type": "array"
           },
+          "sign_in_only_runtimes": {
+            "description": "The runtime ids among `runtimes` that run only on their owner's own vendor subscription: no model connection can run them, so they are listed only while a subscription offers them.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Sign In Only Runtimes",
+            "type": "array"
+          },
           "skill_limits": {
             "$ref": "#/components/schemas/SkillLimits"
+          },
+          "subscription_sources": {
+            "description": "Agents this deployment lets an owner run on their own vendor subscription, signed in inside the chat's sandbox. A model chosen from one is submitted with the source's id (`sub_<runtime>`) as `model_connection_id`, for that agent only.",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionModelSource"
+            },
+            "title": "Subscription Sources",
+            "type": "array"
           }
         },
         "required": [
@@ -4965,14 +5051,14 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The owner's own model connection the model runs on. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
+            "description": "Where the model runs: one of the owner's own model connections, one the deployment provides, or the agent's own subscription (`sub_<runtime>`) where the deployment offers it. A task without one is refused with `model_connection_required`. Together with `model` this names the source unambiguously: the same id may exist on several connections.",
             "title": "Model Connection Id"
           },
           "plugins": {
@@ -5254,6 +5340,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -6463,7 +6553,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -6946,7 +7036,7 @@
         "type": "object"
       },
       "AgentRunnerHost": {
-        "description": "One machine in the agent runner pool.\n\nMost fields below ``seconds_since_seen`` arrived with the dynamic pool\n(phase G) and retain defaults for hosts that joined by polling. The drain\nfence epoch is different: its migration backfills every host and the API\nrequires it so an automation client never mistakes a partial fence\ncontract for a safe compare-and-swap base.",
+        "description": "One machine in the agent runner pool.\n\nMost fields below ``seconds_since_seen`` have defaults, so a row missing a\ndisplay field still renders. The drain fence epoch is different: the API\nrequires it so an automation client never mistakes a partial fence\ncontract for a safe compare-and-swap base.",
         "properties": {
           "active": {
             "title": "Active",
@@ -7026,7 +7116,7 @@
           },
           "enrolled": {
             "default": false,
-            "description": "Whether this host holds a credential issued by enrollment. False means it joined by polling and is not expected to heartbeat, so the offline reaper leaves it alone.",
+            "description": "Whether this host holds a credential issued by enrollment. False for a compute node's row waiting for its machine to enroll and for a revoked host; neither heartbeats, so the offline reaper leaves them alone.",
             "title": "Enrolled",
             "type": "boolean"
           },
@@ -7060,17 +7150,6 @@
             "format": "date-time",
             "title": "Last Seen At",
             "type": "string"
-          },
-          "last_worker_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Worker Id"
           },
           "launch_error": {
             "anyOf": [
@@ -7220,7 +7299,7 @@
             "title": "Sandboxes Unmovable"
           },
           "seconds_since_seen": {
-            "description": "Age of the last claim poll, by the server's clock. A runner polls only between jobs, so a busy machine can look quiet for as long as its longest job.",
+            "description": "Age of the host's last heartbeat, by the server's clock, or of its row while it has not sent one.",
             "title": "Seconds Since Seen",
             "type": "number"
           },
@@ -7322,7 +7401,6 @@
         "required": [
           "host",
           "active",
-          "last_worker_id",
           "first_seen_at",
           "last_seen_at",
           "seconds_since_seen",
@@ -7556,6 +7634,12 @@
             "minimum": 2.0,
             "title": "Rows",
             "type": "integer"
+          },
+          "sign_in": {
+            "default": false,
+            "description": "Run the chat's agent CLI's own login command as the chat's agent, instead of a shell, for a chat on its owner's own subscription. The login is stored where that agent keeps its state in the sandbox; nothing else receives it.",
+            "title": "Sign In",
+            "type": "boolean"
           }
         },
         "title": "AgentTerminalSessionCreateRequest",
@@ -7856,7 +7940,7 @@
           "model_connection_id": {
             "anyOf": [
               {
-                "pattern": "^[mo]conn_[0-9a-f]{32}$",
+                "pattern": "^(?:[mo]conn_[0-9a-f]{32}|sub_[a-z][a-z0-9-]{0,31})$",
                 "type": "string"
               },
               {
@@ -8489,6 +8573,10 @@
           "continuity_mode": {
             "anyOf": [
               {
+                "enum": [
+                  "hot",
+                  "warm_native"
+                ],
                 "type": "string"
               },
               {
@@ -8881,6 +8969,129 @@
         "title": "AgentWorkspaceWriteRequest",
         "type": "object"
       },
+      "ArchiveObjectMetadata": {
+        "additionalProperties": false,
+        "description": "The metadata every archive object carries, signed into its write.",
+        "properties": {
+          "archive-format": {
+            "enum": [
+              "tar-gzip-v1",
+              "oci-layer-archive-v1"
+            ],
+            "title": "Archive-Format",
+            "type": "string"
+          },
+          "archive-phase": {
+            "enum": [
+              "initial",
+              "final",
+              "checkpoint"
+            ],
+            "title": "Archive-Phase",
+            "type": "string"
+          },
+          "archive-sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Archive-Sha256",
+            "type": "string"
+          },
+          "archive-size-bytes": {
+            "pattern": "^(0|[1-9][0-9]{0,18})$",
+            "title": "Archive-Size-Bytes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive-phase",
+          "archive-format",
+          "archive-size-bytes",
+          "archive-sha256"
+        ],
+        "title": "ArchiveObjectMetadata",
+        "type": "object"
+      },
+      "ArchiveRequestsRequest": {
+        "additionalProperties": false,
+        "description": "The operations one host wants signed, in the bucket its receipts will name.",
+        "properties": {
+          "bucket": {
+            "description": "The bucket the host's receipts for these objects name. A request for any other bucket than the policy's is refused, so no object is stored anywhere its receipt does not say; the bucket itself is the policy's, never the host's.",
+            "pattern": "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
+            "title": "Bucket",
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "abort_multipart_upload": "#/components/schemas/AbortArchiveMultipartUpload",
+                  "complete_multipart_upload": "#/components/schemas/CompleteArchiveMultipartUpload",
+                  "create_multipart_upload": "#/components/schemas/CreateArchiveMultipartUpload",
+                  "delete_object": "#/components/schemas/DeleteArchiveObject",
+                  "get_object": "#/components/schemas/GetArchiveObject",
+                  "head_object": "#/components/schemas/HeadArchiveObject",
+                  "put_object": "#/components/schemas/PutArchiveObject",
+                  "upload_part": "#/components/schemas/UploadArchivePart"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/HeadArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/GetArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/PutArchiveObject"
+                },
+                {
+                  "$ref": "#/components/schemas/CreateArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/UploadArchivePart"
+                },
+                {
+                  "$ref": "#/components/schemas/CompleteArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/AbortArchiveMultipartUpload"
+                },
+                {
+                  "$ref": "#/components/schemas/DeleteArchiveObject"
+                }
+              ]
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bucket",
+          "operations"
+        ],
+        "title": "ArchiveRequestsRequest",
+        "type": "object"
+      },
+      "ArchiveRequestsResponse": {
+        "description": "One signed request per operation asked for, in the same order.",
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/PresignedArchiveRequest"
+            },
+            "title": "Requests",
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "title": "ArchiveRequestsResponse",
+        "type": "object"
+      },
       "AttachmentLimits": {
         "description": "Advertise the server's upload bounds to clients.",
         "properties": {
@@ -9191,6 +9402,11 @@
       "AuthOptionsResponse": {
         "description": "What this deployment's account pages offer. Public; carries no secret.",
         "properties": {
+          "email_code": {
+            "default": false,
+            "title": "Email Code",
+            "type": "boolean"
+          },
           "email_delivery": {
             "default": false,
             "title": "Email Delivery",
@@ -9209,6 +9425,11 @@
             "title": "Phone Signup Enabled",
             "type": "boolean"
           },
+          "provider_signup_enabled": {
+            "default": false,
+            "title": "Provider Signup Enabled",
+            "type": "boolean"
+          },
           "require_email_verification": {
             "default": true,
             "title": "Require Email Verification",
@@ -9218,6 +9439,16 @@
             "default": false,
             "title": "Setup Required",
             "type": "boolean"
+          },
+          "sign_in_provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignInProviderOffer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "signup_enabled": {
             "title": "Signup Enabled",
@@ -9430,6 +9661,42 @@
           "email_verified"
         ],
         "title": "BindEmailResponse",
+        "type": "object"
+      },
+      "BindPhoneRequest": {
+        "additionalProperties": false,
+        "description": "Bind a number with the ``bind`` code sent to it, confirmed with the password.\n\nThe account has no number yet, so no code to it can confirm the change: an\naccount without a password confirms it by a recent sign-in with the\nidentity provider instead.",
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "BindPhoneRequest",
         "type": "object"
       },
       "BindingRequest": {
@@ -10056,6 +10323,59 @@
         "title": "ChangePasswordRequest",
         "type": "object"
       },
+      "CheckServerRequest": {
+        "additionalProperties": false,
+        "description": "Check an existing SSH machine against server setup before it is added.\n\nThe fields are those of the server it would add. Only a machine that\nexists before it is added can be checked: CloudLab's nodes do not.",
+        "properties": {
+          "configuration": {
+            "additionalProperties": true,
+            "title": "Configuration",
+            "type": "object"
+          },
+          "connection_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "deployment_profile": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployment Profile"
+          },
+          "provider_id": {
+            "const": "existing_ssh",
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "sandbox_storage_path": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox Storage Path"
+          }
+        },
+        "required": [
+          "provider_id",
+          "connection_id"
+        ],
+        "title": "CheckServerRequest",
+        "type": "object"
+      },
       "ClaimInvitationRequest": {
         "additionalProperties": false,
         "description": "Turn a link's token into the caller's join request.",
@@ -10074,20 +10394,12 @@
       },
       "ClaimTestInput": {
         "additionalProperties": false,
-        "description": "What the claiming host process can do, and its attestation.",
+        "description": "The claiming host process's attestation.",
         "properties": {
           "attestation": {
             "additionalProperties": true,
             "title": "Attestation",
             "type": "object"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Capabilities",
-            "type": "array"
           }
         },
         "title": "ClaimTestInput",
@@ -10277,7 +10589,7 @@
               "pattern": "^[A-Za-z0-9_-]{1,32}$",
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 40,
             "title": "Node Types",
             "type": "array"
           },
@@ -10925,6 +11237,40 @@
           "background"
         ],
         "title": "CommandSummary",
+        "type": "object"
+      },
+      "CompleteArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Finish a multipart upload. The part list is the request body, which S3 checks itself.",
+        "properties": {
+          "action": {
+            "const": "complete_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "if_none_match": {
+            "default": false,
+            "title": "If None Match",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id"
+        ],
+        "title": "CompleteArchiveMultipartUpload",
         "type": "object"
       },
       "CompositionBoundary": {
@@ -12677,6 +13023,39 @@
         "title": "CopyInput",
         "type": "object"
       },
+      "CreateArchiveMultipartUpload": {
+        "additionalProperties": false,
+        "description": "Begin a multipart upload of one object.",
+        "properties": {
+          "action": {
+            "const": "create_multipart_upload",
+            "title": "Action",
+            "type": "string"
+          },
+          "content_type": {
+            "maxLength": 64,
+            "title": "Content Type",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ArchiveObjectMetadata"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "content_type",
+          "metadata"
+        ],
+        "title": "CreateArchiveMultipartUpload",
+        "type": "object"
+      },
       "CreateBroadcastRequest": {
         "additionalProperties": false,
         "description": "Send now, or at ``scheduled_at``.",
@@ -13467,6 +13846,41 @@
         "title": "DeleteAccountRequest",
         "type": "object"
       },
+      "DeleteArchiveObject": {
+        "additionalProperties": false,
+        "description": "Delete one object version.",
+        "properties": {
+          "action": {
+            "const": "delete_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "DeleteArchiveObject",
+        "type": "object"
+      },
       "DiscoverModelsRequest": {
         "additionalProperties": false,
         "description": "Where to list model ids, with which key: the form's, before anything is saved.\n\nExactly one of ``api_key`` (the key the owner just entered) and\n``connection_id`` (the owner's saved connection, whose stored key is used\nonly while ``base_url`` is still that connection's Base URL). A key that\nwas entered is never replaced by a stored one.",
@@ -13640,6 +14054,42 @@
           "status"
         ],
         "title": "EffortFactView",
+        "type": "object"
+      },
+      "EmailCodeRequest": {
+        "additionalProperties": false,
+        "description": "Verify an address with the code its verification mail showed.\n\n``password`` is asked for as with a link (:class:`TokenRequest`): the code\nproves the mailbox, the password that whoever typed it is the account's\nown.",
+        "properties": {
+          "code": {
+            "pattern": "^[0-9]{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "EmailCodeRequest",
         "type": "object"
       },
       "EmailRequest": {
@@ -14648,6 +15098,65 @@
         "title": "FileOperationsPage",
         "type": "object"
       },
+      "GetArchiveObject": {
+        "additionalProperties": false,
+        "description": "Read one object, or one range of it.",
+        "properties": {
+          "action": {
+            "const": "get_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "if_match": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If Match"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "range": {
+            "anyOf": [
+              {
+                "pattern": "^bytes=[0-9]{1,19}-[0-9]{1,19}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Range"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "pattern": "^[!-~]{1,1024}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "GetArchiveObject",
+        "type": "object"
+      },
       "GitHubAppCreated": {
         "description": "The App this deployment now uses. No secret is answered.",
         "properties": {
@@ -15114,6 +15623,29 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HeadArchiveObject": {
+        "additionalProperties": false,
+        "description": "Read one object's metadata.",
+        "properties": {
+          "action": {
+            "const": "head_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action"
+        ],
+        "title": "HeadArchiveObject",
         "type": "object"
       },
       "HeartbeatMember": {
@@ -16134,18 +16666,13 @@
         "type": "object"
       },
       "HostSandboxArchiveSettings": {
-        "description": "Archive policy delivered to a sandbox manager. Empty access-key fields are omitted.",
+        "description": "Archive policy delivered to a sandbox manager, without an access key: the control plane signs every archive request a host makes.",
         "properties": {
-          "aws_access_key_id": {
-            "default": "",
-            "title": "Aws Access Key Id",
-            "type": "string"
-          },
-          "aws_secret_access_key": {
-            "default": "",
-            "description": "Included only when an access key is configured.",
-            "title": "Aws Secret Access Key",
-            "type": "string"
+          "access_key_auth": {
+            "default": false,
+            "description": "Whether the control plane signs with a saved access key. Included only when true.",
+            "title": "Access Key Auth",
+            "type": "boolean"
           },
           "checkpoints_enabled": {
             "default": false,
@@ -17047,6 +17574,141 @@
         "title": "JoinRequestResponse",
         "type": "object"
       },
+      "KeptLogin": {
+        "additionalProperties": false,
+        "description": "What the control plane holds of one owner's sign-in to one agent, as a claim carries it.\n\nCarried by a turn on the subscription of an agent whose sign-in a\ndeployment may keep: ``off`` while this one does not keep it. ``content``\nis the login file in base64 and ``digest`` its SHA-256, both only when a\nsign-in is kept. The file is the owner's credential: masked in every\ndurable output of the turn and written only into the member's tmpfs.",
+        "properties": {
+          "content": {
+            "default": "",
+            "maxLength": 87384,
+            "title": "Content",
+            "type": "string"
+          },
+          "digest": {
+            "default": "",
+            "pattern": "^([0-9a-f]{64})?$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "runtime": {
+            "maxLength": 32,
+            "title": "Runtime",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "kept",
+              "none",
+              "forgotten",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "state"
+        ],
+        "title": "KeptLogin",
+        "type": "object"
+      },
+      "KeptModelOfferView": {
+        "description": "Models the sign-in provider keeps for this deployment that a connection could add.",
+        "properties": {
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_name": {
+            "title": "Connection Name",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "room": {
+            "title": "Room",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "connection_name",
+          "models",
+          "room"
+        ],
+        "title": "KeptModelOfferView",
+        "type": "object"
+      },
+      "KeptModelOffers": {
+        "description": "What the owner's connections could add; empty when there is nothing to offer.",
+        "properties": {
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/KeptModelOfferView"
+            },
+            "title": "Offers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "offers"
+        ],
+        "title": "KeptModelOffers",
+        "type": "object"
+      },
+      "KeptSignIn": {
+        "description": "One agent whose sign-in is kept for the owner; never the sign-in itself.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "kept_at": {
+            "format": "date-time",
+            "title": "Kept At",
+            "type": "string"
+          },
+          "runtime": {
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "agent",
+          "account",
+          "kept_at"
+        ],
+        "title": "KeptSignIn",
+        "type": "object"
+      },
+      "KeptSignInList": {
+        "description": "The owner's kept sign-ins, in runtime order.",
+        "properties": {
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptSignIn"
+            },
+            "title": "Kept",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "KeptSignInList",
+        "type": "object"
+      },
       "LatestContext": {
         "additionalProperties": false,
         "description": "The latest observed request, and what is known about it.",
@@ -17313,33 +17975,13 @@
       },
       "LoginRequest": {
         "additionalProperties": false,
-        "description": "Sign-in with an email or a login name. ``email`` is the older name of the field.",
+        "description": "Sign-in with an email or a login name, which ``identifier`` holds.",
         "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
           "identifier": {
-            "anyOf": [
-              {
-                "maxLength": 320,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Identifier"
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Identifier",
+            "type": "string"
           },
           "password": {
             "maxLength": 1024,
@@ -17349,6 +17991,7 @@
           }
         },
         "required": [
+          "identifier",
           "password"
         ],
         "title": "LoginRequest",
@@ -17792,6 +18435,11 @@
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "subscription": {
+            "default": false,
+            "title": "Subscription",
+            "type": "boolean"
           }
         },
         "required": [
@@ -17936,7 +18584,7 @@
       },
       "ModelConnectionUpdate": {
         "additionalProperties": false,
-        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL, or an added model, is verified before it is saved.",
+        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL, or an added model, is verified before it is saved.\nA new Base URL needs ``api_key`` too: a saved key never goes to another Base URL.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -18045,6 +18693,11 @@
             "title": "Name",
             "type": "string"
           },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
+          },
           "runtimes": {
             "items": {
               "type": "string"
@@ -18138,6 +18791,11 @@
           "base_url": {
             "title": "Base Url",
             "type": "string"
+          },
+          "creates_account": {
+            "default": false,
+            "title": "Creates Account",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -18397,7 +19055,7 @@
       },
       "OperatorModelConnectionUpdate": {
         "additionalProperties": false,
-        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL reads the provider's listing again and verifies\nevery model it lists before anything is saved.",
+        "description": "Change some fields; an omitted field keeps its value. ``api_key`` rotates the key.\n\nA new key or Base URL reads the provider's listing again and verifies\nevery model it lists before anything is saved. A new Base URL needs\n``api_key`` sent with it, even when the key itself is unchanged.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -19398,7 +20056,10 @@
               "bind",
               "delete_account",
               "bind_email",
-              "set_password"
+              "set_password",
+              "link_provider",
+              "unlink_provider",
+              "remove_phone"
             ],
             "title": "Purpose",
             "type": "string"
@@ -19545,6 +20206,46 @@
           "tokens"
         ],
         "title": "PrefixTool",
+        "type": "object"
+      },
+      "PresignedArchiveRequest": {
+        "description": "One signed request: send it as is, with exactly these headers.",
+        "properties": {
+          "expires_in": {
+            "description": "Seconds the URL stays valid from when it was signed.",
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Signed headers; each must be sent unchanged.",
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "enum": [
+              "HEAD",
+              "GET",
+              "PUT",
+              "POST",
+              "DELETE"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "expires_in"
+        ],
+        "title": "PresignedArchiveRequest",
         "type": "object"
       },
       "ProcessObservation": {
@@ -19964,6 +20665,119 @@
         "title": "ProvidedModelSource",
         "type": "object"
       },
+      "ProviderFinishRequest": {
+        "additionalProperties": false,
+        "description": "What the provider sent back to the web app's callback page.",
+        "properties": {
+          "code": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "state": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state"
+        ],
+        "title": "ProviderFinishRequest",
+        "type": "object"
+      },
+      "ProviderFinishResponse": {
+        "description": "What finishing a sign-in with the identity provider did.\n\n``signed_in`` and ``created`` carry the session ``POST /v1/auth/login``\nanswers; ``linked`` leaves the browser as it was and carries none.",
+        "properties": {
+          "outcome": {
+            "enum": [
+              "signed_in",
+              "created",
+              "linked"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SessionUserResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ProviderFinishResponse",
+        "type": "object"
+      },
+      "ProviderLinkRequest": {
+        "additionalProperties": false,
+        "description": "Link the identity provider, confirmed with the password or a ``link_provider`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "ProviderLinkRequest",
+        "type": "object"
+      },
+      "ProviderRedirectResponse": {
+        "description": "Where to send the browser: the provider's page, with this flow's challenge.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url"
+        ],
+        "title": "ProviderRedirectResponse",
+        "type": "object"
+      },
+      "ProviderStartRequest": {
+        "additionalProperties": false,
+        "description": "Start signing in with the identity provider; continuing accepts the Terms.",
+        "properties": {
+          "accepted_tos": {
+            "default": false,
+            "title": "Accepted Tos",
+            "type": "boolean"
+          }
+        },
+        "title": "ProviderStartRequest",
+        "type": "object"
+      },
       "ProviderTokens": {
         "additionalProperties": false,
         "description": "What the providers reported, summed over every request (exact).",
@@ -20115,6 +20929,56 @@
           "deleted"
         ],
         "title": "PurgedResponse",
+        "type": "object"
+      },
+      "PutArchiveObject": {
+        "additionalProperties": false,
+        "description": "Write one whole object in a single request.",
+        "properties": {
+          "action": {
+            "const": "put_object",
+            "title": "Action",
+            "type": "string"
+          },
+          "checksum_sha256": {
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "title": "Checksum Sha256",
+            "type": "string"
+          },
+          "content_length": {
+            "minimum": 0.0,
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "content_type": {
+            "maxLength": 64,
+            "title": "Content Type",
+            "type": "string"
+          },
+          "if_none_match": {
+            "default": false,
+            "title": "If None Match",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/ArchiveObjectMetadata"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "content_length",
+          "content_type",
+          "metadata",
+          "checksum_sha256"
+        ],
+        "title": "PutArchiveObject",
         "type": "object"
       },
       "RebuildInput": {
@@ -20348,6 +21212,11 @@
             "title": "Name",
             "type": "string"
           },
+          "relayed": {
+            "default": false,
+            "title": "Relayed",
+            "type": "boolean"
+          },
           "runtimes": {
             "items": {
               "type": "string"
@@ -20404,6 +21273,39 @@
           "expected_revision"
         ],
         "title": "RemoveComputeRequest",
+        "type": "object"
+      },
+      "RemovePhoneRequest": {
+        "additionalProperties": false,
+        "description": "Remove the phone number, confirmed with the password or a ``remove_phone`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "RemovePhoneRequest",
         "type": "object"
       },
       "RenameTeamRequest": {
@@ -20469,7 +21371,7 @@
               "pattern": "^[A-Za-z0-9_-]{1,32}$",
               "type": "string"
             },
-            "maxItems": 20,
+            "maxItems": 40,
             "title": "Node Types",
             "type": "array"
           },
@@ -21260,11 +22162,33 @@
                 "type": "null"
               }
             ],
-            "description": "npm's latest release.",
+            "description": "npm's latest release, or the newest vendor release pinned here.",
             "title": "Latest Version"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who publishes a vendor release.",
+            "title": "Publisher"
           },
           "runtime": {
             "title": "Runtime",
+            "type": "string"
+          },
+          "source": {
+            "default": "npm",
+            "description": "Where its versions come from: npm, or its vendor's own releases, which no image carries and which servers hold only once an admin installs one.",
+            "enum": [
+              "npm",
+              "release"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "update_available": {
@@ -22562,7 +23486,7 @@
                 "type": "null"
               }
             ],
-            "description": "A host that has polled at least once, or null to unpin.",
+            "description": "A host in the pool, or null to unpin.",
             "title": "Host"
           }
         },
@@ -22847,6 +23771,20 @@
           "username"
         ],
         "title": "SetupMachine",
+        "type": "object"
+      },
+      "SignInProviderOffer": {
+        "description": "The identity provider the sign-in pages offer: the name its button shows.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SignInProviderOffer",
         "type": "object"
       },
       "SignupDomainEntry": {
@@ -24116,6 +25054,58 @@
         "title": "SshServerView",
         "type": "object"
       },
+      "SubscriptionModelSource": {
+        "description": "An agent this deployment lets an owner run on their own vendor subscription.\n\nThe shape of a provided source, so the composer lists it beside them:\n``id`` is ``sub_<runtime>``, ``name`` the account the owner signs in with\n(Claude, ChatGPT) and ``agent`` the agent's own name. Every model runs that\none agent. ``model_efforts`` holds only a model whose agent sets a level\napart from the model id and whose vendor documents its levels (Antigravity);\nevery other model runs at Auto only. Whether the owner is signed in is\nknown only inside a chat's sandbox; a turn that is not ends with\n``subscription_sign_in_required``.",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model_efforts": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ModelEffortOffer"
+              },
+              "type": "object"
+            },
+            "title": "Model Efforts",
+            "type": "object"
+          },
+          "model_runtimes": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Model Runtimes",
+            "type": "object"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agent",
+          "models"
+        ],
+        "title": "SubscriptionModelSource",
+        "type": "object"
+      },
       "SuggestInput": {
         "additionalProperties": false,
         "description": "Read lockfile facts without executing repository code.",
@@ -24869,8 +25859,21 @@
       },
       "TokenRequest": {
         "additionalProperties": false,
-        "description": "Verify an email from its link.",
+        "description": "Follow a verification or address-binding link.\n\n``password`` is the account's, asked for when the browser neither signed\nthe account up nor is signed in to it: the link proves the mailbox, the\npassword that its follower is the account's own.",
         "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
           "token": {
             "maxLength": 128,
             "minLength": 1,
@@ -25150,7 +26153,8 @@
         },
         "required": [
           "status",
-          "method"
+          "method",
+          "capacity_cores"
         ],
         "title": "TurnCpuResources",
         "type": "object"
@@ -25399,6 +26403,39 @@
           "method"
         ],
         "title": "TurnStorageIoResources",
+        "type": "object"
+      },
+      "UnlinkProviderRequest": {
+        "additionalProperties": false,
+        "description": "Unlink the identity provider, confirmed with the password or an ``unlink_provider`` code.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          },
+          "phone_code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Code"
+          }
+        },
+        "title": "UnlinkProviderRequest",
         "type": "object"
       },
       "UpdateCloudLabAutoscaling": {
@@ -25776,6 +26813,54 @@
         "title": "UpdateSkill",
         "type": "object"
       },
+      "UploadArchivePart": {
+        "additionalProperties": false,
+        "description": "Send one part of a multipart upload.",
+        "properties": {
+          "action": {
+            "const": "upload_part",
+            "title": "Action",
+            "type": "string"
+          },
+          "checksum_sha256": {
+            "pattern": "^[A-Za-z0-9+/]{43}=$",
+            "title": "Checksum Sha256",
+            "type": "string"
+          },
+          "content_length": {
+            "minimum": 1.0,
+            "title": "Content Length",
+            "type": "integer"
+          },
+          "key": {
+            "description": "The object's key, under the archive prefix.",
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "part_number": {
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Part Number",
+            "type": "integer"
+          },
+          "upload_id": {
+            "pattern": "^[!-~]{1,1024}$",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "action",
+          "upload_id",
+          "part_number",
+          "content_length",
+          "checksum_sha256"
+        ],
+        "title": "UploadArchivePart",
+        "type": "object"
+      },
       "UsageRange": {
         "additionalProperties": false,
         "description": "The interval one read covers, stated so a reader can label it.",
@@ -26145,11 +27230,15 @@
         "type": "object"
       },
       "WorkSuggestion": {
-        "description": "An actionable improvement supported by recent requests.",
+        "description": "An actionable improvement supported by recent requests.\n\nThe text is English. ``count`` is the number its reason gives, so a client\ncan word a suggestion it knows by ``id`` in its reader's language.",
         "properties": {
           "action": {
             "title": "Action",
             "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
           },
           "id": {
             "title": "Id",
@@ -26168,7 +27257,8 @@
           "id",
           "title",
           "reason",
-          "action"
+          "action",
+          "count"
         ],
         "title": "WorkSuggestion",
         "type": "object"
@@ -26514,6 +27604,16 @@
           "job_id": {
             "title": "Job Id",
             "type": "string"
+          },
+          "kept_login": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeptLogin"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mcp_bindings": {
             "description": "Aliases of the MCP connections this job may reach through the control-plane relay. The runner passes them to the runtime adapter; it never learns their addresses or their credentials.",
@@ -26918,6 +28018,55 @@
           "cancel_requested"
         ],
         "title": "WorkerHeartbeatResponse",
+        "type": "object"
+      },
+      "WorkerKeepLoginRequest": {
+        "additionalProperties": false,
+        "description": "A chat's login file, which changed since the chat last took or gave one.",
+        "properties": {
+          "base_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Digest"
+          },
+          "content": {
+            "maxLength": 87384,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "runtime": {
+            "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "content"
+        ],
+        "title": "WorkerKeepLoginRequest",
+        "type": "object"
+      },
+      "WorkerKeepLoginResponse": {
+        "description": "Whether the host marks the chat's login with the copy's digest.\n\n``true`` when the copy is now the owner's kept sign-in, or was before and\nhas since been replaced or forgotten: the chat's next start then restores\nthe kept one, or drops it. ``false`` when another chat's copy came first.",
+        "properties": {
+          "kept": {
+            "title": "Kept",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kept"
+        ],
+        "title": "WorkerKeepLoginResponse",
         "type": "object"
       },
       "WorkerMeasurementRequest": {
@@ -28102,7 +29251,6 @@
               "running",
               "stopping",
               "stopped",
-              "stopped_dirty",
               "lost",
               "cold",
               "restoring"
@@ -31561,7 +32709,7 @@
         ]
       },
       "patch": {
-        "description": "Rename, rotate the key of, move, enable or disable a provided connection.\n\nA new key or Base URL reads the provider's listing with it and verifies\nevery model it lists; the edit is committed only if that passes and the\nconnection did not change meanwhile (409). A field sent with the value it\nalready has is not a change.",
+        "description": "Rename, rotate the key of, move, enable or disable a provided connection.\n\nA new key or Base URL reads the provider's listing with it and verifies\nevery model it lists; the edit is committed only if that passes and the\nconnection did not change meanwhile (409). A new Base URL is accepted only\nwith the key sent alongside it, the stored one included (422\n``operator_model_connection_key_required`` otherwise): the stored key is\nnever sent to an endpoint it was not saved with. A field sent with the\nvalue it already has is not a change.",
         "operationId": "update_connection_admin_agent_operator_model_connections__connection_id__patch",
         "parameters": [
           {
@@ -32127,7 +33275,7 @@
     },
     "/admin/agent/runner-hosts": {
       "get": {
-        "description": "List every machine that has polled for agent work, and the pinned one.",
+        "description": "List every machine in the agent runner pool, and the pinned one.",
         "operationId": "list_agent_runner_hosts_admin_agent_runner_hosts_get",
         "parameters": [
           {
@@ -33379,7 +34527,7 @@
         "summary": "Get Sandbox Archive Settings"
       },
       "put": {
-        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. A saved access key is encrypted at rest and is not\nreturned. With no key, sandbox managers authenticate with their workload\nidentity and still require the bucket owner and KMS key.",
+        "description": "Atomically replace the archive policy; hosts apply it on their next beat.\n\nOnly the bucket of the destination is a setting; an omitted ``s3_uri``\nkeeps the stored one. The control plane signs every archive request a host\nmakes, with a saved access key, which is encrypted at rest and never\nreturned or sent to a host, or else with its own workload identity, which\nstill requires the bucket owner and KMS key.",
         "operationId": "set_sandbox_archive_settings_admin_agent_sandbox_archive_settings_put",
         "parameters": [
           {
@@ -33481,7 +34629,6 @@
                 "running",
                 "stopping",
                 "stopped",
-                "stopped_dirty",
                 "lost",
                 "cold",
                 "restoring"
@@ -34103,9 +35250,68 @@
         "summary": "Add Server"
       }
     },
+    "/admin/agent/servers/check": {
+      "post": {
+        "description": "Check a machine against server setup before it is added, recording nothing.\n\nThe check only reads the machine, so, like a connection check, it is not\naudited; a log line names the administrator and the address.",
+        "operationId": "check_server_admin_agent_servers_check_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Check Server Admin Agent Servers Check Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Server"
+      }
+    },
     "/admin/agent/servers/{allocation_id}": {
       "delete": {
-        "description": "Remove safe local inventory without orphaning provider resources or work.",
+        "description": "Remove safe local inventory without orphaning provider resources or work.\n\nA forced removal is audited as soon as the server ends, and a removal\nrefused after that answers ``server_ended_records_kept``: the server stays\nrecorded as gone, and an ordinary removal finishes once the reason clears.",
         "operationId": "remove_server_admin_agent_servers__allocation_id__delete",
         "parameters": [
           {
@@ -34115,6 +35321,18 @@
             "schema": {
               "title": "Allocation Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+              "title": "Force",
+              "type": "boolean"
             }
           },
           {
@@ -38007,6 +39225,66 @@
         ]
       }
     },
+    "/v1/agent/host/archive-requests": {
+      "post": {
+        "description": "Sign each operation for the authenticated host, or refuse the batch.\n\nEvery operation is checked against its key and the policy, then against\nwhat this host holds now; the first that fails is logged and refuses the\nwhole batch with 403, and nothing is signed. A write that could replace a\nstored version needs bucket versioning, which is confirmed here rather\nthan by the host.",
+        "operationId": "sign_archive_requests_v1_agent_host_archive_requests_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRequestsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveRequestsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign Archive Requests",
+        "tags": [
+          "agent-hosts"
+        ]
+      }
+    },
     "/v1/agent/host/heartbeat": {
       "post": {
         "description": "Report liveness, and whatever about this machine has changed.\n\nPromotes ``enrolling`` and ``offline`` hosts to ``online``: a machine that\ncomes back from a partition needs no operator to put it back to work.\nDeliberately does **not** promote a ``draining`` one — a heartbeat says \"I\nam here\", not \"I should be taking work\" — and a ``disabled`` host cannot\nget this far, because its credential no longer authenticates.",
@@ -39862,7 +41140,7 @@
         "summary": "List Agent Job Terminals"
       },
       "post": {
-        "description": "Open an interactive PTY in the agent's workspace.",
+        "description": "Open an interactive PTY in the agent's workspace.\n\nWith ``sign_in``, the PTY runs the chat's agent CLI's own login as the\nchat's agent instead of a shell (:func:`_member_sign_in`).",
         "operationId": "create_agent_job_terminal_v1_agent_jobs__job_id__terminals_post",
         "parameters": [
           {
@@ -39928,7 +41206,7 @@
     },
     "/v1/agent/jobs/{job_id}/terminals/{terminal_id}": {
       "delete": {
-        "description": "Idempotently kill an interactive terminal, even while a new job runs.",
+        "description": "Idempotently kill an interactive terminal, even while a new job runs.\n\nEven for an owner who left the team whose environment the chat runs:\nclosing the shell that holds its values is what they may still do.",
         "operationId": "delete_agent_job_terminal_v1_agent_jobs__job_id__terminals__terminal_id__delete",
         "parameters": [
           {
@@ -41583,7 +42861,7 @@
     },
     "/v1/agent/jobs/{job_id}/thread/stats": {
       "get": {
-        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nEvery number is derived from rows the platform already writes, so a\nthread that predates this endpoint answers it in full. Measures the\nthread's runtime does not report come back ``null`` rather than zero.",
+        "description": "Summarize the thread containing a job: turns, timings, tokens.\n\nEvery number is derived from the rows each turn writes anyway, with\nnothing recorded for this endpoint alone, so every thread answers it in\nfull. Measures the thread's runtime does not report come back ``null``\nrather than zero.",
         "operationId": "get_agent_thread_stats_v1_agent_jobs__job_id__thread_stats_get",
         "parameters": [
           {
@@ -43746,6 +45024,56 @@
         ]
       }
     },
+    "/v1/agent/model-connections/kept-models": {
+      "get": {
+        "description": "The models the sign-in provider keeps for this deployment that the owner could add.\n\nFor the owner's live, enabled connections on the provider's origin while\nthe deployment's secret is set: each model the provider lists for the\nsaved key with the secret and not without it, and that none of the\nowner's connections lists (``application.kept_models``). Writes nothing,\nruns no model and spends no hourly check; each connection's provider is\nread at most once in a while, and a provider that cannot be read offers\nnothing. Adding one is ``POST /{connection_id}/models``.",
+        "operationId": "kept_models_v1_agent_model_connections_kept_models_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptModelOffers"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kept Models",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
     "/v1/agent/model-connections/{connection_id}": {
       "delete": {
         "description": "Delete a connection: its key is erased and its running processes are closed.\n\nTurns that name it are refused as deleted from now on, never moved elsewhere.",
@@ -43798,7 +45126,7 @@
         ]
       },
       "patch": {
-        "description": "Edit, rotate the key of, enable or disable a connection.\n\nA new key or Base URL verifies every model the connection would list, and\nadded models are verified; the edit is committed only if all pass and the\nconnection did not change meanwhile (409), so a failure leaves the\nprevious configuration, key, results and running processes as they were.\nA field sent with the value it already has is not a change: a rename keeps\nthe credential, every running process and every model's verification.",
+        "description": "Edit, rotate the key of, enable or disable a connection.\n\nA new key or Base URL verifies every model the connection would list, and\nadded models are verified; the edit is committed only if all pass and the\nconnection did not change meanwhile (409), so a failure leaves the\nprevious configuration, key, results and running processes as they were.\nA new Base URL needs ``api_key`` in the same request, the saved key or\nanother: the saved key never goes to an endpoint it was not saved with,\nso without one the edit is refused before any check or provider call\n(422 ``model_connection_key_required``). A field sent with the value it\nalready has is not a change: a rename keeps the credential, every running\nprocess and every model's verification.",
         "operationId": "update_connection_v1_agent_model_connections__connection_id__patch",
         "parameters": [
           {
@@ -43866,6 +45194,81 @@
           }
         },
         "summary": "Update Connection",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-connections/{connection_id}/models": {
+      "post": {
+        "description": "Add one model to the connection's list: an edit that verifies it with the saved key.\n\nWhat an offered model's Add button sends (``kept-models``). It is the edit\nthat sends the list with this model added, made against the list as it is\nnow, so it never undoes a change made meanwhile. A model already listed\nchanges nothing and calls no provider. Otherwise the model is verified at\nthe connection's saved Base URL with its saved key, which spends one\nhourly check, and added only if an agent can use it; a list already full\nis refused before any check (422 ``model_connection_full``).",
+        "operationId": "add_model_v1_agent_model_connections__connection_id__models_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "title": "Connection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelConnectionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Add Model",
         "tags": [
           "model-connections"
         ]
@@ -43978,6 +45381,65 @@
           }
         },
         "summary": "Start Model Sign In",
+        "tags": [
+          "model-connections"
+        ]
+      }
+    },
+    "/v1/agent/model-sign-in/account": {
+      "post": {
+        "description": "Have the provider make the owner's account there, and save the verified connection.\n\nOne click, without leaving this service: offered only where the provider\nmakes accounts (``ModelSignInOffer.creates_account``). Every refusal that\ndoes not need a key comes before one is requested.",
+        "operationId": "create_model_account_v1_agent_model_sign_in_account_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelSignInSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Already connected, or a setup of the owner's is still running."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationRefusalBody"
+                }
+              }
+            },
+            "description": "A model has no agent that can use it; nothing was saved."
+          },
+          "429": {
+            "description": "The owner's hourly checks cannot cover the models to verify."
+          },
+          "504": {
+            "description": "Verification outlasted the save's bound; nothing was saved."
+          }
+        },
+        "summary": "Create Model Account",
         "tags": [
           "model-connections"
         ]
@@ -45703,6 +47165,108 @@
         "summary": "Verify Server",
         "tags": [
           "ssh-servers"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins": {
+      "get": {
+        "description": "The agents whose sign-in this deployment keeps for the owner, and since when.",
+        "operationId": "list_kept_sign_ins_v1_agent_subscription_logins_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptSignInList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Kept Sign Ins",
+        "tags": [
+          "subscription-logins"
+        ]
+      }
+    },
+    "/v1/agent/subscription-logins/{runtime}": {
+      "delete": {
+        "description": "Forget the owner's kept sign-in to ``runtime``.\n\nThe owner's chats stop starting with it: each one still holding it drops\nit when its agent next starts, and signs in again on its own.",
+        "operationId": "forget_kept_sign_in_v1_agent_subscription_logins__runtime__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "runtime",
+            "required": true,
+            "schema": {
+              "title": "Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Kept Sign In",
+        "tags": [
+          "subscription-logins"
         ]
       }
     },
@@ -49764,6 +51328,72 @@
         "summary": "Worker Settle Thread Sandbox"
       }
     },
+    "/v1/agent/worker/jobs/{job_id}/subscription-login": {
+      "post": {
+        "description": "Keep a chat's changed login for its owner, unless another chat's change came first.\n\n``kept: false`` too while the deployment does not keep that agent's\nsign-in or cannot encrypt it: the chat keeps its own, as before.",
+        "operationId": "worker_keep_login_v1_agent_worker_jobs__job_id__subscription_login_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerKeepLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerKeepLoginResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Worker Keep Login"
+      }
+    },
     "/v1/agent/worker/jobs/{job_id}/terminals/resume": {
       "post": {
         "description": "Resume retained PTYs, then atomically publish workspace readiness.",
@@ -50200,14 +51830,54 @@
       }
     },
     "/v1/auth/account/phone": {
+      "delete": {
+        "description": "Remove the phone number while another way to sign in remains.\n\nConfirmed as any change of how the account signs in: with the password,\nor for an account without one a ``remove_phone`` code sent to the number\nitself. Every other session of the account ends, as when the provider is\nunlinked: a session the number's codes opened cannot be told from the\nothers. An account with a password removes its number even while phone\nsign-in is off.",
+        "operationId": "remove_phone_v1_auth_account_phone_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemovePhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Phone",
+        "tags": [
+          "auth"
+        ]
+      },
       "post": {
-        "description": "Bind a phone number to an account that has none, with a ``bind`` code.",
+        "description": "Bind a phone number to an account that has none, with a ``bind`` code.\n\nA number is another way into the account, so binding one is confirmed as\nlinking the identity provider is: with the password, or for an account\nthat signs in only with the provider a recent sign-in with it. A session\nalone does not get to add one. The owner is confirmed before the code is\nspent, and an account that has a number removes it first.",
         "operationId": "bind_phone_v1_auth_account_phone_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PhoneVerifyRequest"
+                "$ref": "#/components/schemas/BindPhoneRequest"
               }
             }
           },
@@ -50236,6 +51906,48 @@
           }
         },
         "summary": "Bind Phone",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/account/provider": {
+      "delete": {
+        "description": "Unlink the identity provider while another way to sign in remains.\n\nConfirmed as linking it is: with the password, or for an account without\none an ``unlink_provider`` code sent to its number. A session alone does\nnot get to take a way in away from the owner. Every other session of the\naccount ends, as when the password changes: a session the provider opened\ncannot be told from the others, and an owner unlinks when that provider\naccount may no longer be theirs alone.",
+        "operationId": "unlink_provider_v1_auth_account_provider_delete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlinkProviderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountIdentity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unlink Provider",
         "tags": [
           "auth"
         ]
@@ -50372,7 +52084,7 @@
     },
     "/v1/auth/login": {
       "post": {
-        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name.",
+        "description": "Check the password, add the account to this browser and set the cookie.\n\nThe identifier is an email address or, for an account created without\none, its login name. The right password for an account whose address is\nnot yet verified is refused with ``email_not_verified``, which also gives\nthe browser the account's sign-up cookie entry: the verification link\nthen opens in this browser without asking for the password again.",
         "operationId": "sign_in_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -50582,9 +52294,138 @@
         ]
       }
     },
+    "/v1/auth/provider/finish": {
+      "post": {
+        "description": "Finish what ``/start`` or ``/link`` began: sign in, create the account, or link it.",
+        "operationId": "finish_provider_sign_in_v1_auth_provider_finish_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderFinishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderFinishResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Provider Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/link": {
+      "post": {
+        "description": "Start linking the provider to the signed-in account, once its owner confirmed it.\n\nLinking adds a way into the account, so it asks for the password, or a\n``link_provider`` code for an account without one, as binding an email\ndoes: a session alone does not get to add one.",
+        "operationId": "start_provider_link_v1_auth_provider_link_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "The owner started too many links in the last hour."
+          }
+        },
+        "summary": "Start Provider Link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/provider/start": {
+      "post": {
+        "description": "Start signing in with the provider in this browser; nothing is made until it returns.\n\nEvery sign-in this browser starts shares its cookie, so two tabs can each\nfinish their own. Finishing one leaves the cookie to the others, and it\nlapses ten minutes after the last start: it binds only this browser's\nown states, so keeping it grants nothing.",
+        "operationId": "start_provider_sign_in_v1_auth_provider_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderRedirectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Provider Sign In",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/auth/resend-verification": {
       "post": {
-        "description": "Mail a fresh verification link, if the address has an unverified account.",
+        "description": "Mail a fresh verification link and code, if the address has an unverified account.\n\nThe link and code mailed before stop working.",
         "operationId": "resend_verification_v1_auth_resend_verification_post",
         "requestBody": {
           "content": {
@@ -50668,7 +52509,7 @@
     },
     "/v1/auth/setup/admin": {
       "post": {
-        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out; the\ncode's 60 random bits are what make guessing it hopeless.",
+        "description": "Create the deployment's first administrator with the setup code, and sign them in.\n\nThe administrator signs in with a login name, needs no email and no SMTP,\nand is verified, approved and an administrator at once. Only a wrong code\ncounts against its own per-address limit (ten in 15 minutes), so junk sent\nfrom an address the operator shares cannot lock the operator out. A\nrequest without a client address of its own counts in no window at all:\nthe code's 60 random bits are what make guessing it hopeless.",
         "operationId": "create_setup_admin_v1_auth_setup_admin_post",
         "requestBody": {
           "content": {
@@ -50710,7 +52551,7 @@
     },
     "/v1/auth/signup": {
       "post": {
-        "description": "Create an account and mail its verification link; the same answer for a taken address.\n\nThe answer is identical whether or not the address had an account, so it\ntells nothing about who exists; the page explains what happens next from\nthe deployment's options instead.",
+        "description": "Create an account and mail its verification link; the same answer for a taken address.\n\nThe answer is identical whether or not the address had an account, so it\ntells nothing about who exists; the page explains what happens next from\nthe deployment's options instead. Where a link is mailed, the browser is\ngiven the sign-up cookie (:mod:`cloud_agent.accounts.signup_cookie`), the\nsame way for a taken address, so following the link here asks nothing more.",
         "operationId": "sign_up_v1_auth_signup_post",
         "requestBody": {
           "content": {
@@ -50794,7 +52635,7 @@
     },
     "/v1/auth/verify-email": {
       "post": {
-        "description": "Redeem a verification or address-binding link. Does not sign in.",
+        "description": "Redeem a verification or address-binding link. Does not sign in.\n\nOnly the account's own may: the browser that signed it up (a verification\nlink), a browser signed in to it, or whoever gives its ``password``.\nAnyone else is refused with ``verification_needs_password`` (403), and the\nlink stays usable.",
         "operationId": "verify_email_v1_auth_verify_email_post",
         "requestBody": {
           "content": {
@@ -50829,6 +52670,48 @@
           }
         },
         "summary": "Verify Email",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/verify-email/code": {
+      "post": {
+        "description": "Verify an address with the six-digit code its verification mail showed. Does not sign in.\n\nThe code is its link's, proves the mailbox as the link does, and only the\nsame people may use it: the browser that signed the account up, a browser\nsigned in to it, or whoever gives its ``password``. Anyone else is refused\nwith ``verification_needs_password`` (403), and the code stays usable. An\naddress with no account is answered as one whose password was not given\nor is wrong. ``invalid_code`` (400) answers a wrong, expired, used or\nsuperseded code; each code allows five checks, an account ten a day, and\nthe link keeps working. ``email_code_unavailable`` (404): this\ndeployment's mail does not show codes (``email_code`` in\n``/v1/auth/options``).",
+        "operationId": "verify_email_code_v1_auth_verify_email_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Email Code",
         "tags": [
           "auth"
         ]

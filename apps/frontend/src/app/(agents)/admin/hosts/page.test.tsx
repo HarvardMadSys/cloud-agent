@@ -173,7 +173,6 @@ function host(over: Partial<Record<string, unknown>> = {}) {
   return {
     host: 'runner-a',
     active: false,
-    last_worker_id: 'worker-1',
     first_seen_at: '2026-08-01T00:00:00Z',
     last_seen_at: '2026-08-05T00:00:00Z',
     seconds_since_seen: 12,
@@ -332,14 +331,12 @@ describe('AdminHostsPage', () => {
     expect(mocked.list).not.toHaveBeenCalled();
   });
 
-  it('renders the pool a host that joined by polling would produce', async () => {
-    // Every dynamic-pool field null or empty, as a host that joined by polling
-    // reports them. This must render rather than 500 the page an operator
-    // opens to fix that host.
+  it('renders a host whose optional pool fields are all null or empty', async () => {
+    // Every optional pool field null or empty: the page must still render this host.
     mocked.list.mockResolvedValue(
       pool([
         host({
-          host: 'polling-box',
+          host: 'bare-box',
           enrolled: false,
           capabilities: [],
           slots_total: null,
@@ -349,7 +346,7 @@ describe('AdminHostsPage', () => {
     );
     renderPage();
 
-    expect(await screen.findByText('polling-box')).toBeInTheDocument();
+    expect(await screen.findByText('bare-box')).toBeInTheDocument();
     // No ceiling declared: the quota says so instead of inventing a free count.
     expect(screen.getByText('Limit not set')).toBeInTheDocument();
     expect(screen.queryByText(/free/)).not.toBeInTheDocument();
@@ -667,6 +664,7 @@ describe('AdminHostsPage', () => {
     renderPage();
 
     expect(await screen.findByText(/may be unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/^runner-a last reported 1h ago\./)).toBeInTheDocument();
   });
 
   it('does not warn when an unpinned host is quiet — nothing depends on it', async () => {
@@ -732,11 +730,11 @@ describe('capacity columns', () => {
     expect(within(row).getByText('35% · 335 / 1000 GiB')).toBeInTheDocument();
     expect(within(row).getByText('650 GiB available')).toBeInTheDocument();
     expect(within(row).getByText('3 running · 7 stopped')).toBeInTheDocument();
-    // Sampling age and the poll-time column are both implementation details,
-    // not fleet facts that need a permanent column.
+    // Sampling age and heartbeat age are both implementation details, not
+    // fleet facts that need a permanent column.
     expect(within(row).queryByText('12s ago')).not.toBeInTheDocument();
     expect(screen.queryByText('Observed')).not.toBeInTheDocument();
-    expect(screen.queryByText('Last polled')).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /heartbeat|reported|seen/i })).toBeNull();
     // Each load figure carries a bar on the chart's own 0-100 scale, so the
     // fleet is read down the column without reading the numbers. The bar is
     // the unrounded reading, which is why it is not 37.

@@ -278,16 +278,53 @@ Every pull request, from a fork or from a branch here, runs on disposable
 GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
 otherwise), with a read-only token that checkout does not persist, anonymous
 registry pulls and no secrets. Pushes to `dev` and `main`, authorized manual
-dispatches, publication and synchronization prefer the self-hosted pools: the
-first job of each workflow asks the API whether a `chameleon` or
-`image-verify-arm64` runner is online, and jobs fall back to `ubuntu-24.04` or
-`ubuntu-24.04-arm` when none is. Listing runners needs the
-`RUNNER_POOLS_TOKEN` secret (Administration: read); without it every such job
-runs hosted. The x64 image cells and Real-Kata qualification use
-`chameleon` only. Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The only
-layers a release reuses are its own registry cache, a
+dispatches and synchronization prefer the self-hosted pools: the first job of
+each workflow asks the API whether a `chameleon` or `image-verify-arm64`
+runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
+when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
+(Administration: read); without it every such job runs hosted. CI's x64 image
+cells and Real-Kata qualification use `chameleon` only. CI holds no
+publishing credential: its token is read-only, and its one secret on those
+runners is the Docker Hub login it pulls with.
+
+Publication never uses the self-hosted pools. Every job of the
+[publish workflow](../../.github/workflows/publish.yml) runs on a
+GitHub-hosted VM, `ubuntu-24.04` or, for the ARM64 images and the acceptance
+that starts them, `ubuntu-24.04-arm`, however many self-hosted runners are
+online. Each job holds a publishing credential (the registry token, the OIDC
+token that signs the sandbox's provenance, the token that writes the release)
+or decides what a later job publishes. A `chameleon` machine runs other
+repositories' jobs, outlives each job and keeps a tool cache, and its runner
+accounts are in the `docker` group, which amounts to root on it: whatever one
+job leaves there runs in a later one, with that job's credentials. The
+sandbox's provenance attestation names the workflow that signed it, not the
+state of the machine it ran on. A hosted VM is made for one job and deleted
+after it. For the same reason, the publish jobs install the uv version CI pins
+and restore nothing from the Actions cache, which CI's jobs on the self-hosted
+pools can write. The artifact catalog keeps publication's runners apart from
+CI's (`publish_runner_labels` beside `runner_labels`) and refuses any but a
+hosted Ubuntu VM of the cell's architecture.
+
+Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. The
+only layers a release reuses are its own registry cache, a
 `buildcache-<artifact>-<ISO week>` tag that only the publish workflow writes,
 so the first release each week builds cold.
+
+The `chameleon` runners are shared: other repositories of the organization
+send jobs to the same label, and GitHub gives each job to whichever runner is
+idle.
+Their accounts have no sudo, so a job cannot install what its machine lacks,
+and fails instead. Provision every machine before it takes jobs, and again when
+a job needs something new. `sudo deploy/ci-runner/provision.sh` installs the
+job tools, Chromium's runtime libraries, Docker with buildx and compose, the
+vhost modules and Kata at its pinned version, puts the runner accounts in the
+`docker` group, and installs the job-started hook described below. It never
+restarts Docker or a runner, so it is safe on a busy machine; a runner picks up
+its new group and hook when it next starts, so restart each one once it is
+idle. `deploy/ci-runner/provision.sh --check` changes nothing: it reports what
+the machine still lacks, a missing `/dev/kvm`, less than 40 GiB of free disk or
+a runner whose `.env` does not name the hook included, and exits non-zero until
+the machine can take every job.
 
 A fork can edit workflow files, so the runner expressions checked in here are
 not a security boundary. The boundary is GitHub's runner-group configuration,
@@ -298,8 +335,9 @@ remaining administrator work:
 1. Move the persistent pools from the repository into an organization runner
    group.
 2. Allow that group only the trusted workflow references on `refs/heads/dev`
-   and `refs/heads/main`, including publication and manual synchronization.
-   Deny pull-request merge and head refs and every other workflow file.
+   and `refs/heads/main` for CI and manual synchronization. Publication needs
+   no self-hosted runner, so leave it out. Deny pull-request merge and head
+   refs and every other workflow file.
 3. Until then, require approval for fork workflows from every external
    contributor, not only first-time ones.
 4. Verify with an untrusted fork that edits a workflow to request a persistent
@@ -307,10 +345,32 @@ remaining administrator work:
 
 If the organization cannot restrict runner groups by workflow reference,
 remove the persistent runners from the repository's eligible groups and run
-trusted CI and publication in a separate restricted repository, or replace them
-with credential-free single-job disposable runners. Fork approval alone is not
-enough: approving a test run must never grant access to publication's hosts or
-credentials.
+trusted CI in a separate restricted repository, or replace them with
+credential-free single-job disposable runners. Fork approval alone is not
+enough: approving a test run must never grant access to trusted CI's hosts or
+to a credential.
+
+Until the runner groups are restricted, the runners refuse a fork's code
+themselves. Every runner that `provision.sh` set up runs
+[`deploy/ci-runner/job-started.sh`](../../deploy/ci-runner/job-started.sh), from
+a root-owned copy no job can change, before each job's first step, whichever
+repository sent the job. The hook refuses a `pull_request`,
+`pull_request_target`, `pull_request_review` or `pull_request_review_comment`
+job whose pull request comes from another repository or a deleted one, a
+`workflow_run` job that such a pull request's run triggered, and either kind
+when it cannot read the event payload. A refused job fails, and the hook ends
+the runner's worker process so that no `if: always()` step or action pre-step
+runs either. Every other job runs: pushes, dispatches, schedules, merge queues,
+and pull requests from this repository's own branches, whose authors can push
+here anyway and may send jobs to the pools by design.
+
+The hook is an interim measure and protects only the runners that load it. The
+`image-verify-arm64` runners, which `provision.sh` does not set up, need it
+installed by hand, root-owned, and named in each runner's `.env` as
+`ACTIONS_RUNNER_HOOK_JOB_STARTED`. It does not read events that run the default
+branch's workflow, such as `issue_comment`, so such a workflow must not check
+out a pull request's code on these runners. The administrator work above,
+approval for every outside contributor included, remains required.
 
 ## Changing an API
 
@@ -354,10 +414,13 @@ its dependencies; CI builds and starts selected images, and its classifier
 tests derive shared package paths from the Dockerfiles.
 
 Schema changes are explicit Alembic revisions on the chain that starts
-at `apps/backend/migrations/versions/0001_schema_baseline.py`
-([why it starts there](../../AGENTS.md#2-repo-map)). Service startup never
-creates or alters the schema, and there is no SQLAlchemy model metadata to
-autogenerate from.
+at `apps/backend/migrations/versions/0141_schema_baseline.py`
+([why it starts there](../../AGENTS.md#2-repo-map)). The baseline and its
+parts under `versions/baseline/` are never edited: a change to the schema is a
+new revision. Service startup never creates or alters the schema, and there
+is no SQLAlchemy model metadata to autogenerate from.
+[Database schema](database-schema.md) maps every table and lists the steps of
+a change.
 
 Update the guide that owns a changed configuration, command or behavior:
 

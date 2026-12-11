@@ -27,6 +27,8 @@ import type {
   TurnStorageIoResourcesApi,
 } from '@/lib/api/adminRuns';
 
+import { number } from './shared';
+
 //: The display state of a turn's resource accounting. `unavailable` is a lack
 //: of measurement, which is a different statement from a measured zero.
 export type ResourceCompleteness =
@@ -274,7 +276,7 @@ export function memoryCell(
 function attemptScope(measured = 0, total = 0): { covered: boolean; label: string } {
   return {
     covered: total > 1 && measured < total,
-    label: `${measured.toLocaleString()} of ${total.toLocaleString()} executions measured`,
+    label: `${number(measured)} of ${number(total)} executions measured`,
   };
 }
 
@@ -454,7 +456,7 @@ export function averageCpuUsage(summary: TurnResourceSummaryApi): number | null 
     cpu.usec === null ||
     !Number.isFinite(cpu.usec) ||
     cpu.usec < 0 ||
-    typeof cores !== 'number' ||
+    cores === null ||
     !Number.isFinite(cores) ||
     cores <= 0 ||
     typeof duration !== 'number' ||

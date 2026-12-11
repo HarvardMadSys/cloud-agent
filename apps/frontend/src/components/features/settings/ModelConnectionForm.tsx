@@ -19,6 +19,7 @@ import { useModelSuggestions } from './useModelSuggestions';
 import {
   connectionChanges,
   fieldProblems,
+  keyRequired,
   modelListSource,
   needsVerification,
   newConnection,
@@ -65,14 +66,17 @@ function serverProblems(cause: unknown): Problems {
   return problems;
 }
 
-/** Whether the form can be saved yet: every field filled, within the model limit. */
+/**
+ * Whether the form can be saved yet: every field filled, the key too where one
+ * is needed (`keyRequired`), within the model limit.
+ */
 function incomplete(
   fields: ConnectionFields,
   connection: ModelConnection | undefined,
   maxModels: number,
 ): boolean {
   if (!fields.name || !fields.base_url || !fields.models.length) return true;
-  return fields.models.length > maxModels || (!connection && !fields.key);
+  return fields.models.length > maxModels || (keyRequired(connection, fields) && !fields.key);
 }
 
 function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
@@ -129,7 +133,10 @@ function Field({
  * IDs. **Verify and save** verifies before anything is stored; a refusal
  * keeps every input, with each model's result on its chip, to fix and retry.
  * A rename or removing models saves without calling the provider. While a
- * save runs it cannot be cancelled: the server may still commit it.
+ * save runs it cannot be cancelled: the server may still commit it. An edit
+ * may leave the key blank to keep the saved one, but only at its saved Base
+ * URL: the saved key never goes anywhere else, so a changed Base URL is saved
+ * only with a key typed here.
  *
  * Model IDs can be picked from the provider's own list, loaded on request
  * with the Base URL and key in the form (an edit at its saved Base URL may
@@ -176,6 +183,7 @@ export function ModelConnectionForm({
     key: key.trim(),
   };
   const verify = needsVerification(connection, fields);
+  const needsKey = keyRequired(connection, fields);
   const source = modelListSource(connection, fields);
   const { suggestions, load, stop } = useModelSuggestions(
     'request' in source ? source.request : null,
@@ -196,7 +204,7 @@ export function ModelConnectionForm({
     event.preventDefault();
     if (busy) return;
     const found = fieldProblems(fields);
-    if (!connection && !fields.key) found.api_key = true;
+    if (needsKey && !fields.key) found.api_key = true;
     const invalid = Object.keys(found).length > 0;
     setProblems(found);
     setResults({});
@@ -228,7 +236,10 @@ export function ModelConnectionForm({
       noValidate
       className="mt-4 space-y-4 rounded-xl border border-border p-4"
     >
-      <fieldset disabled={busy} className="space-y-4">
+      {/* The fields are read-only while the connection is saved, not
+          disabled, and Save is only marked aria-disabled: Enter in a field
+          submits the form, and a browser takes focus from a disabled control. */}
+      <fieldset className="space-y-4">
         <legend className="sr-only">
           {t(connection ? 'connections.edit' : 'connections.add')}
         </legend>
@@ -237,10 +248,13 @@ export function ModelConnectionForm({
             {(describedBy, inputId) => (
               <input
                 id={inputId}
+                readOnly={busy}
                 className={inputClass}
                 value={name}
                 onChange={(event) => edited(setName)(event.target.value)}
                 maxLength={64}
+                // The control that opened the form is gone or disabled now.
+                autoFocus
                 autoComplete="off"
                 aria-invalid={describedBy ? true : undefined}
                 aria-describedby={describedBy}
@@ -251,6 +265,7 @@ export function ModelConnectionForm({
             {(describedBy, inputId) => (
               <input
                 id={inputId}
+                readOnly={busy}
                 className={inputClass}
                 type="url"
                 value={url}
@@ -269,6 +284,7 @@ export function ModelConnectionForm({
           {(describedBy, inputId) => (
             <PasswordInput
               id={inputId}
+              readOnly={busy}
               className={inputClass}
               toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
               value={key}
@@ -276,7 +292,12 @@ export function ModelConnectionForm({
               maxLength={4096}
               autoComplete="new-password"
               spellCheck={false}
-              placeholder={connection ? t('connections.keyKept') : undefined}
+              required={needsKey}
+              placeholder={
+                connection
+                  ? t(needsKey ? 'connections.keyForChangedUrl' : 'connections.keyKept')
+                  : undefined
+              }
               aria-invalid={describedBy ? true : undefined}
               aria-describedby={describedBy ? `${describedBy} ${keyHint}` : keyHint}
             />
@@ -312,8 +333,9 @@ export function ModelConnectionForm({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="submit"
-          disabled={busy || incomplete(fields, connection, maxModels)}
-          className="ui-button ui-button-primary min-h-11"
+          disabled={!busy && incomplete(fields, connection, maxModels)}
+          aria-disabled={busy}
+          className="ui-button ui-button-primary min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         >
           {actionLabel(busy, verify, t)}
         </button>

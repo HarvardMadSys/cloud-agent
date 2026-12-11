@@ -85,6 +85,19 @@ def test_the_owner_key_and_model_reach_only_the_environment():
     assert "mcp.local" in " ".join(argv) and "api.example.com" not in " ".join(argv)
 
 
+def test_anthropics_own_api_keeps_the_clis_tool_search():
+    """There the CLI searched its tools before 2.1.337 too; behind any other host it did not."""
+    _argv, anthropic = _prepare("https://api.anthropic.com")
+    _argv, other = _prepare("https://api.example.com")
+
+    assert "ENABLE_TOOL_SEARCH" not in anthropic
+    assert other["ENABLE_TOOL_SEARCH"] == "false"
+    # The task list and the 200K window hold on every connection.
+    for env in (anthropic, other):
+        assert env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] == "1"
+        assert env["CLAUDE_CODE_DISABLE_1M_CONTEXT"] == "1"
+
+
 def test_effort_stays_auto_on_a_connection():
     argv, _env = _prepare("https://api.example.com")
     assert "--effort" not in argv

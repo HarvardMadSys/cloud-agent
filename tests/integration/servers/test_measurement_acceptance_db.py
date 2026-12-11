@@ -119,7 +119,10 @@ STARTUP_SINK_NAME = "records.jsonl"
 LEASE_TTL_S = 600.0
 #: Frozen for the life of the process: the manifest is the experiment's
 #: identity, and a descriptor re-derived per call would state a different one.
-RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(minutes=30)).replace(microsecond=0)
+#: A day ahead, because it is fixed at import: a serial run of the whole
+#: database tier reaches this module long after, and a run that expired before
+#: its test began selects nothing.
+RUN_EXPIRES_AT = (datetime.now(UTC) + timedelta(days=1)).replace(microsecond=0)
 
 _SHARED_HOST_CAPABILITIES = [
     SHARED_SANDBOX_CAPABILITY,
@@ -143,7 +146,7 @@ async def _signed_in_owner(store: Storage, base_url: str) -> dict[str, str]:
     await make_account(store, OWNER_EMAIL, admission="approved", account_id=USER_ID)
     async with httpx.AsyncClient(base_url=base_url) as client:
         response = await client.post(
-            "/v1/auth/login", json={"email": OWNER_EMAIL, "password": PASSWORD}
+            "/v1/auth/login", json={"identifier": OWNER_EMAIL, "password": PASSWORD}
         )
     assert response.status_code == 200, response.text
     for header in response.headers.get_list("set-cookie"):

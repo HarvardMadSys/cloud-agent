@@ -33,7 +33,7 @@ function Status({
   draft,
 }: {
   suggestions: Suggestions | null;
-  missing: 'details' | 'newKey' | null;
+  missing: 'details' | 'url' | 'newKey' | null;
   shown: number;
   total: number;
   draft: string;
@@ -49,6 +49,7 @@ function Status({
     return <>{t('connections.suggest.listed', { total: suggestions.models.length })}</>;
   }
   if (missing === 'newKey') return <>{t('connections.suggest.needsKey')}</>;
+  if (missing === 'url') return <>{t('connections.suggest.needsUrl')}</>;
   if (missing === 'details') return <>{t('connections.suggest.needsDetails')}</>;
   return null;
 }
@@ -71,7 +72,7 @@ export function ModelSuggestions({
 }: {
   suggestions: Suggestions | null;
   /** What the form still needs before it can ask; `null` when it can. */
-  missing: 'details' | 'newKey' | null;
+  missing: 'details' | 'url' | 'newKey' | null;
   models: readonly string[];
   draft: string;
   max: number;

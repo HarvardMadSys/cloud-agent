@@ -1,11 +1,16 @@
+import { countsZhCN } from './counts.zh-CN';
 import { integrationsZhCN } from './integrations.zh-CN';
+import { notificationsZhCN } from './notifications.zh-CN';
+import { skillsZhCN } from './skills.zh-CN';
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
+import { environmentActionsZhCN } from './environmentActions.zh-CN';
 import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
 import { taskPageZhCN } from './taskPage.zh-CN';
+import { homeSuggestionsZhCN } from './homeSuggestions.zh-CN';
 
 import type { TranslationKey } from './en';
 
@@ -23,6 +28,7 @@ import type { TranslationKey } from './en';
 export const zhCN: Record<TranslationKey, string> = {
   ...accountsZh,
   ...landingZh,
+  ...countsZhCN,
   'environment.title': '环境',
   'environment.configure': '配置环境',
   'environment.sectionTitle': '环境',
@@ -36,7 +42,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.globalVariables': '个人全局变量',
   'environment.globalScope': '在你所有的仓库和临时工作区里可用',
   'environment.globalDescription': '在你所有的仓库和临时工作区里可用；环境里的同名变量优先。',
-  'environment.variableCount': '{count} 个变量',
   'environment.versionLabel': '版本 {revision}',
   'environment.currentVersion': '当前',
   'environment.default': '默认',
@@ -126,7 +131,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.previewImport': '预览',
   'environment.importAdd': '新增',
   'environment.importReplace': '替换已有值',
-  'environment.confirmImport': '导入 {count} 个变量',
   'environment.installScript': '安装脚本',
   'environment.installHelp':
     '每个新工作区运行一次，用来安装依赖，例如 npm ci。新工作区从已保存的安装结果启动时会跳过。最长 15 分钟。',
@@ -144,16 +148,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.platformInfo': '平台环境说明',
   'environment.platformDescription':
     'Linux 沙盒；镜像工具与资源限制由平台管理。可访问公网 IPv4 TCP 80/443 及指定 DNS；私有网络与其他出口端口保持阻止。安装 15 分钟、启动 2 分钟、验证 5 分钟超时。容器停止后运行中的进程会丢失。CLAUDE_*、PATH 等平台名称保留。',
-  'environment.actionsHelp':
-    '保存常用命令，之后在任务的「环境」面板里一键运行，例如运行测试、启动开发服务器。',
-  'environment.noActions': '还没有快捷操作。',
-  'environment.actionName': '操作名称',
-  'environment.command': '命令',
-  'environment.directory': '工作目录',
-  'environment.moveUp': '上移',
-  'environment.moveDown': '下移',
-  'environment.removeAction': '删除操作',
-  'environment.addAction': '添加操作',
+  ...environmentActionsZhCN,
   'environment.testHelp':
     '在一个临时容器里依次运行安装脚本、启动脚本和验证命令，不会启动 agent。脚本会真实执行，可能影响外部服务。',
   'environment.noTest': '这个环境还没有测试过。',
@@ -202,7 +197,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.noneDescription': '只使用平台基础镜像和你的个人全局变量。',
   'environment.details': '这个任务将使用的配置',
   'environment.sourceGlobal': '全局',
-  'environment.sourceTask': '仅此任务',
   'environment.editGlobals': '编辑个人全局变量',
   'environment.done': '完成',
   'environment.workspaceTitle': '当前工作区环境',
@@ -341,13 +335,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'sidebar.dateOtherYear': '{year}/{month}/{day}',
 
   // ── Settings ────────────────────────────────────────────────────────────
-  'home.suggestions.title': '下一次请求的改进建议',
-  'home.suggestions.description':
-    '根据你近期在各项目中的活动，提供让请求更清晰、更有效的实用建议。',
-  'home.suggestions.loading': '正在加载建议…',
-  'home.suggestions.error': '无法加载建议，你仍然可以开始任务。',
-  'home.suggestions.empty': '当任务活动提供足够背景时，系统会生成建议。',
-  'home.suggestions.retry': '重试建议',
+  ...homeSuggestionsZhCN,
   'home.avatar.title': '头像是如何生成的',
   'home.avatar.choice':
     '上传的个人图片优先作为头像；没有上传图片时，使用你的宝可梦伙伴。你可以在“我的设置”中更换或移除图片。',
@@ -517,10 +505,7 @@ export const zhCN: Record<TranslationKey, string> = {
     '通知已被阻止。请在浏览器设置中允许此网站发送通知，然后返回此处。',
   'settings.notifications.error': '无法启用通知。请检查浏览器设置后重试。',
   ...usageZhCN,
-  'notifications.question': 'Agent 需要你的回答',
-  'notifications.succeeded': 'Agent 已完成本轮任务',
-  'notifications.failed': 'Agent 本轮任务失败',
-  'notifications.cancelled': 'Agent 本轮任务已取消',
+  ...notificationsZhCN,
 
   'sessionArchive.badge': '已归档',
   'sessionArchive.back': '已归档会话',
@@ -608,8 +593,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'archive.prepareFailed': '无法获取全部匹配会话，尚未进行任何更改，请重试。',
   'archive.deleteTitleOne': '永久删除这个会话？',
   'archive.deleteTitle': '永久删除这 {count} 个会话？',
-  'archive.deleteBody':
-    '删除后你将无法再查看或恢复这些会话，正在运行的任务会被停止。此操作无法撤销。已 Fork 出的会话、已推送的分支和 PR 不受影响；与其他会话共用的工作区会保留。',
   'archive.deleteSkipped': '已排除 {count} 个正在准备 Fork 的会话。',
   'archive.noDeletableTitle': '暂时没有可删除的会话',
   'archive.noDeletable': '匹配的会话都在准备 Fork，请等待完成后再试。',
@@ -647,7 +630,7 @@ export const zhCN: Record<TranslationKey, string> = {
   // ── Composer ────────────────────────────────────────────────────────────
   'composer.avatarAlt': '你的宝可梦伙伴头像',
   'composer.avatarDescription': '宝可梦伙伴保持不变，栖息地与环绕徽章会随近期工作变化。',
-  'composer.heading': '让 Agent 做什么?',
+  'composer.heading': '让 Agent 做什么？',
   'composer.subheading': '在隔离沙箱里运行。',
   'composer.subheadingFirstVisit':
     '描述一个任务。Agent 在隔离沙箱里改你仓库的副本，你让它开 PR 时再开。',
@@ -740,7 +723,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'attach.ssh': 'SSH 服务器',
   'attach.sshEmpty': '还没有 SSH 服务器。',
   'attach.sshManage': '管理 SSH 连接',
-  'attach.sshNotChecked': '未检测',
   'attach.sshRetry': '重试',
   'attach.skills': 'Skills',
   'attach.skillsDefaults': '账户默认',
@@ -771,20 +753,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'plugins.unsupported': '{runtime} 不支持插件。请移除所选插件或选择支持插件的 Agent，再启动任务。',
   'plugins.incompatible': '所选插件不适用于 {runtime}。请移除插件或选择添加插件时使用的 Agent。',
 
-  // ── 用于单次对话的 Skills ───────────────────────────────────────────────
-  'skills.title': 'Skills',
-  'skills.forThisConversation': '用于这次对话',
-  'skills.dismiss': '关闭 Skills 弹窗',
-  'skills.manage': '管理 Skills',
-  'skills.cancel': '取消',
-  'skills.apply': '应用',
-  'skills.loading': '正在加载 Skills…',
-  'skills.tryAgain': '重试',
-  'skills.removed': '已从库中移除。关掉它才能继续。',
-  'skills.empty': '在「集成」里添加 Skills，这里才会出现。',
-  'skills.atMost': '最多选 {limit} 个 Skill。',
-  'skills.oversized': '取消一个 Skill，才能放进合计指令大小的上限。',
-  'skills.appliesNext': '从你的下一条消息开始生效。',
+  ...skillsZhCN,
   // ── Conversation goal ───────────────────────────────────────────────────
   // 目标的一切都在这条消息框上方的小状态条里,以及下面的 `/goal` 命令里。
   // 没有弹窗,也就没有弹窗文案。
@@ -926,7 +895,6 @@ export const zhCN: Record<TranslationKey, string> = {
   'teams.role.owner': 'Owner',
   'teams.role.admin': '管理员',
   'teams.role.member': '成员',
-  'teams.memberCount': '{count} 名成员',
   'teams.cancel': '取消',
   'teams.create.label': '新建团队',
   'teams.create.placeholder': '团队名称',
@@ -1044,6 +1012,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'ssh.loadFailed': '无法加载 SSH 服务器。',
   'ssh.statusReady': '可用',
   'ssh.statusPending': '待检测',
+  'ssh.statusFailed': '检测失败',
   'ssh.check': '检测连接',
   'ssh.manage': '管理',
   'ssh.edit': '编辑',

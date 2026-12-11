@@ -229,7 +229,7 @@ class SharedSupervisor:
         self.threads.update(member.thread_id for member in members)
         return []
 
-    def ensure_resident(self, thread_id, token, launch, profiling=None):
+    def ensure_resident(self, thread_id, token, launch, profiling=None, *, borrow_only=False):
         self.calls.append(("resident", thread_id, profiling))
         return session_descriptor(thread_id)
 

@@ -65,7 +65,7 @@ Section 5 forbids Gateway sign-in, admission, grants and catalogs. This flow is 
 3. No turn's start or continuation calls it, and the provider never calls Cloud Agent.
 4. It is configured by URL through this neutral contract, with no Gateway client and none of the retired `GATEWAY_*` or `IDENTITY_*` names.
 
-A change that breaks one of these is a § 5 change and needs its own review.
+A change that breaks one of these is a § 5 change and needs its own review. (One did: a provider that makes the owner's account itself is also sent a random handle per owner, under condition 1 as [setting up models in one click](2026-12-07-model-provider-accounts.md#agentsmd--5) widens it.)
 
 ## Risks accepted
 

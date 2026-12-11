@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 from deploy.host import storage_attestation as host_storage_attestation
 
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_RUNTIME_PINS
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SANDBOX_HOST = REPO_ROOT / "deploy/host/sandbox_host.sh"
 HOST_DEPLOY = REPO_ROOT / "deploy/host/deploy.sh"
@@ -166,11 +168,7 @@ def _host(
         "AGENT_HOST_STORAGE_PROBE",
         # Runtime image defaults are reviewed source pins. A launcher's own
         # CLI version must not become an operator override in this fixture.
-        "CLAUDE_CODE_VERSION",
-        "CODEX_VERSION",
-        "PI_VERSION",
-        "OPENCODE_VERSION",
-        "KILO_VERSION",
+        *(f"{name.upper().replace('-', '_')}_VERSION" for name in SHARED_SANDBOX_RUNTIME_PINS),
         "DOCKER_DAEMON_JSON",
     ):
         env.pop(name, None)
@@ -712,14 +710,14 @@ def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) ->
     assert "cannot start a turn process" in result.stderr
 
 
-def test_up_no_longer_takes_a_replica_count(tmp_path: Path) -> None:
+def test_up_refuses_a_replica_count(tmp_path: Path) -> None:
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
 
     result = _run(env, "up", "3")
 
     assert result.returncode != 0
-    assert "no longer takes a replica count" in result.stderr
+    assert "'up' takes no arguments" in result.stderr
 
 
 def test_shared_live_check_runs_the_real_sandbox_preflight_before_attesting() -> None:
@@ -1752,7 +1750,7 @@ def test_a_rollout_fence_with_no_room_left_skips_the_attestation(tmp_path: Path)
 def test_a_hung_storage_probe_is_bounded_on_a_manual_check(tmp_path: Path) -> None:
     """`check` has no rollout fence to borrow, so the per-call bound is it."""
     env = _storage_host(tmp_path, storage_hang=True)
-    _cap_fake_timeout(tmp_path, 1)
+    _cap_fake_timeout(tmp_path, 0)
 
     result = _run(env, "check")
 

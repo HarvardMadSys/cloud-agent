@@ -173,8 +173,7 @@ class TestTheMergedHostDrivesWhatAPipeCannot:
     The per-connection route posted the CLI's own body at the connection's URL,
     so it could serve only a server that speaks the CLI's own revision. The host
     reads the era first -- a stateless server's discovery, or the handshake --
-    which is what the route did not. A connection stored on the 2024-11-05
-    HTTP+SSE transport is refused by name, never forwarded.
+    which is what the route did not.
     """
 
     def _connection(self, transport: Any) -> Any:
@@ -193,9 +192,7 @@ class TestTheMergedHostDrivesWhatAPipeCannot:
             config=ConnectionConfig(
                 transport=declared,
                 location=ExecutionLocation.REMOTE,
-                url="http://127.0.0.1:9/sse"
-                if declared is Transport.HTTP_SSE
-                else "http://127.0.0.1:9/mcp",
+                url="http://127.0.0.1:9/mcp",
             ),
         )
 
@@ -217,20 +214,3 @@ class TestTheMergedHostDrivesWhatAPipeCannot:
         )
         assert opened == ("transport", "handshake")
         assert calls == ["http://127.0.0.1:9/mcp"]
-
-    @pytest.mark.asyncio
-    async def test_an_http_sse_connection_is_refused_by_name_and_never_dialled(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from cloud_agent.mcp import host as host_module
-        from cloud_agent.mcp.models import HTTP_SSE_UNSUPPORTED
-
-        async def streamable(config: Any, **kwargs: Any) -> Any:
-            pytest.fail("an HTTP+SSE connection was dialled")
-
-        monkeypatch.setattr(host_module, "connect_streamable", streamable)
-        with pytest.raises(host_module.HostError) as raised:
-            await host_module.McpHost()._connect(self._connection("http-sse"), secret="token")
-        assert str(raised.value) == HTTP_SSE_UNSUPPORTED
-        assert "Streamable HTTP" in str(raised.value)
-        assert raised.value.kind == "protocol_incompatible"

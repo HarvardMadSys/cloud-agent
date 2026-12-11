@@ -67,7 +67,7 @@ SELECT beat.position, g.origin_thread_id AS thread_id, g.generation,
                  AND COALESCE(m.context_status, '') <> 'lost'
                  AND COALESCE(m.native_state, '') <> 'lost'
            ) THEN 'lost'
-           WHEN g.state IN {sql_list(GroupState.STOPPED_DIRTY, GroupState.LOST)} THEN 'lost'
+           WHEN g.state = {GroupState.LOST.sql} THEN 'lost'
            WHEN origin.activation_generation = 0 THEN 'orphaned_attempt'
            WHEN g.state = {GroupState.STOPPING.sql} AND g.stop_requested_at IS NULL
                THEN 'orphaned_attempt'
@@ -94,7 +94,7 @@ WHERE g.host = $5
   AND (
         (g.state = {GroupState.RUNNING.sql} AND g.idle_deadline IS NOT NULL
             AND g.idle_deadline <= clock_timestamp())
-        OR g.state IN {sql_list(GroupState.STOPPING, GroupState.STOPPED_DIRTY, GroupState.LOST)}
+        OR g.state IN {sql_list(GroupState.STOPPING, GroupState.LOST)}
   )
 """
 

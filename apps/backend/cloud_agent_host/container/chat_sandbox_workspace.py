@@ -56,20 +56,17 @@ ARCHIVE_EXPORT_TIMEOUT_PER_GIB_S = ARCHIVE_IMPORT_TIMEOUT_PER_GIB_S
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
-#: Where an earlier release kept the same homes. Nothing reads them, but a
-#: sandbox it created may still hold one, private to its member, so permission
-#: normalization never enters them: it would open the member's own home to its
-#: siblings, and fail on the first sibling's home it cannot read.
-_EARLIER_MEMBER_HOME_COLLECTIONS = tuple(
-    f"{CHAT_STATE_DIR}/{runtime}-members" for runtime in ("codex", "opencode", "kilo")
-)
 #: Opens a new chat's imported tree to the shared group, run as the sandbox
 #: user before its first turn. Only the sandbox user's own files change. A
 #: workspace started from an installation snapshot already holds the
 #: installer's files (another UID, which the sandbox user may not chmod); they
 #: keep the modes the installer gave them, as in a workspace that installs in
 #: full, where installation runs after this step. A directory of theirs the
-#: sandbox user cannot search is skipped rather than failing the turn.
+#: sandbox user cannot search is skipped rather than failing the turn. The
+#: member pass skips a sibling's the same way in the workspace and the state
+#: root: ``mkdir -m 700`` in one member's turn must not fail every other
+#: member's. Not in Claude's shared ``projects/``, whose directories are
+#: conversation history a later resume reads.
 _NOT_OURS_AND_UNSEARCHABLE = '\\( -type d ! -uid "$me" ! \\( -readable -executable \\) -prune \\)'
 #: What both permission passes do to an entry they reach: open a directory to
 #: the group (rwx and setgid, ``-2070``) or a file (rw, ``-0060``) unless it
@@ -174,22 +171,32 @@ class WorkspaceFilesMixin(MemberExecMixin):
         # Claude loads settings and its sessions/ process registry from
         # /home/agent-member-N/.claude-members, outside this traversal; of
         # /agent-state/claude, only projects/ is shared, so only it is opened.
-        # Normalize shared roots while pruning every private-home collection.
+        # Normalize shared roots while pruning every private-home collection,
+        # and every directory of a sibling's this member cannot search: it is
+        # not this member's to open, and walking into it would fail the pass.
+        # Claude's shared projects/ is walked without that prune: what is
+        # there is native conversation history, and a directory of it this
+        # member cannot search is history the next member's resume would miss
+        # without a word, so the pass fails there instead.
         # This runs at the end of every turn, so it walks each root once and
         # touches only what the turn left without its group bits.
-        trusted_prunes = "".join(
-            f"-o -path {path} "
-            for path in PRIVATE_MEMBER_HOME_COLLECTIONS + _EARLIER_MEMBER_HOME_COLLECTIONS
-        )
+        # What find and its chmods print is thrown away: a tree any turn can
+        # build makes find print a line for each entry it cannot reach, at a
+        # path's length, as fast as it walks. A walk that fails still fails
+        # the step, with a message of the script's own naming its root.
+        trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
         script = (
-            "set -eu; uid=$1; "
-            f'normalize() {{ find "$@" -xdev -uid "$uid" {_OPEN_TO_GROUP}; }}; '
-            f"normalize {CHAT_WORKDIR}; "
+            "set -eu; me=$1; "
+            'failed() { echo "files under $1 could not be opened to the group" >&2; exit 1; }; '
+            f'normalize() {{ find "$1" -xdev -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null '
+            '|| failed "$1"; }; '
+            f"find {CHAT_WORKDIR} -xdev {_NOT_OURS_AND_UNSEARCHABLE} "
+            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_WORKDIR}; '
             f"find {CHAT_STATE_DIR} -xdev "
             f"\\( -path {CHAT_STATE_DIR}/.platform "
             f"-o -path {CHAT_STATE_DIR}/claude "
-            f"{trusted_prunes}\\) -prune -o "
-            f'-uid "$uid" {_OPEN_TO_GROUP}; '
+            f"{trusted_prunes}\\) -prune -o {_NOT_OURS_AND_UNSEARCHABLE} "
+            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_STATE_DIR}; '
             f"if test -d {CLAUDE_SHARED_PROJECTS_DIR}; then "
             f"normalize {CLAUDE_SHARED_PROJECTS_DIR}; fi"
         )
@@ -204,7 +211,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
         if result.returncode != 0:
             raise SandboxError(
                 "shared member permission normalization failed: "
-                + result.stderr.decode("utf-8", "replace")[:300]
+                + result.stderr[-300:].decode("utf-8", "replace")
             )
 
     def reset_unsettled_state(self, spec: ChatSandboxSpec, *, keep_workspace: bool = False) -> None:

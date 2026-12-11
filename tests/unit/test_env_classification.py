@@ -10,8 +10,8 @@ on. These tests hold the code to it:
   has exactly one entry; an entry nothing names any more is removed. A shell
   read whose variable the script computes is listed with its reason.
 * **Consistent.** The ``admin`` entries are exactly the environment names of
-  ``SETTINGS``, the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
-  host's slots), and the ``retired`` ones the removed Gateway's names startup refuses.
+  ``SETTINGS``, and the ``host_admin`` ones those of ``HOST_SETTINGS`` (plus a
+  host's slots).
 * **No bypass.** Backend code reads a registered setting through its resolver
   (``setting_env``, ``settings_environment``, ``get_setting``). A raw read of
   one is named in ``RAW_SETTING_READS`` with its reason; a host setting is read
@@ -19,8 +19,6 @@ on. These tests hold the code to it:
   whose variable the source does not name is a registry loop listed in
   ``REGISTRY_READS``; and backend code that hands its whole environment to a
   child says where.
-* **Imported.** A new registration with an environment name joins
-  ``MIGRATED_SETTINGS``, the only list an existing database imports from.
 * **Out of the template.** The managed host template
   (``deploy/control-plane/compute-host.env.example``) offers nothing Admin
   manages: such a line would only be an initial import, and the file is meant
@@ -59,9 +57,7 @@ from tests.support.env_scan import (
 )
 from tests.support.env_shell import ShellDynamic, ShellInput, scan_shell, shell_sources
 
-from cloud_agent.accounts.config import RETIRED_GATEWAY_VARIABLES
-from cloud_agent.deployment.key_files import RETIRED_SETTINGS_ROOT
-from cloud_agent.settings import MIGRATED_SETTINGS, SETTINGS
+from cloud_agent.settings import SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS
 
 if TYPE_CHECKING:
@@ -85,8 +81,6 @@ EXAMPLE_ADMIN_NAMES: dict[tuple[str, str], str] = {
 _EXAMPLE_LINE = re.compile(r"\s*#?\s*([A-Z][A-Z0-9_]*)=")
 #: The one ``host_admin`` variable that is not in HOST_SETTINGS.
 HOST_ADMIN_OUTSIDE_REGISTRY = frozenset({"AGENT_HOST_SLOTS"})
-#: Retired names: the removed Gateway integration startup refuses.
-RETIRED = frozenset((*RETIRED_GATEWAY_VARIABLES, RETIRED_SETTINGS_ROOT))
 
 SETTING_ENVS = frozenset(setting.env for setting in SETTINGS if setting.env)
 HOST_SETTING_ENVS = frozenset(setting.env for setting in HOST_SETTINGS)
@@ -251,7 +245,6 @@ def registry_mismatches(families: Iterable[inventory.Family] = inventory.FAMILIE
             HOST_SETTING_ENVS | HOST_ADMIN_OUTSIDE_REGISTRY,
             by.get("host_admin", set()),
         ),
-        ("retired", RETIRED, by.get("retired", set())),
     ):
         problems += [
             f"{name} is registered but not classified {label}" for name in expected - actual
@@ -315,23 +308,6 @@ def unexplained_reads(reads: Iterable[EnvRead]) -> list[str]:
         ):
             problems.append(f"{read}: name the variable, or read it through a resolver")
     return problems
-
-
-def unmigrated_registrations(settings: Iterable[object], migrated: Iterable[object]) -> list[str]:
-    migrated_keys = {setting.key for setting in migrated}  # type: ignore[attr-defined]
-    outside = {
-        setting.env  # type: ignore[attr-defined]
-        for setting in settings
-        if setting.env and setting.key not in migrated_keys  # type: ignore[attr-defined]
-    }
-    return [
-        f"{name} is a new environment import outside MIGRATED_SETTINGS: an existing "
-        "database would never read it. Register it in MIGRATED_SETTINGS"
-        for name in sorted(outside - inventory.UNMIGRATED_ENV_SETTINGS)
-    ] + [
-        f"{name} left UNMIGRATED_ENV_SETTINGS; remove it from the frozen list"
-        for name in sorted(inventory.UNMIGRATED_ENV_SETTINGS - outside)
-    ]
 
 
 def unused_exceptions(reads: list[EnvRead]) -> list[str]:
@@ -547,10 +523,6 @@ def test_every_read_names_its_variable(scan: Scan) -> None:
     assert problems == [], "\n".join(problems)
 
 
-def test_new_environment_imports_are_migrated() -> None:
-    assert unmigrated_registrations(SETTINGS, MIGRATED_SETTINGS) == []
-
-
 def test_production_examples_offer_nothing_admin_manages() -> None:
     examples = {path: (REPO / path).read_text() for path in PRODUCTION_EXAMPLES}
     assert admin_names_offered(examples) == []
@@ -622,11 +594,11 @@ def test_a_mapping_read_must_be_classified() -> None:
 
 
 def test_a_duplicate_or_overlapping_entry_fails() -> None:
-    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_TUNNEL_Y"))
+    first = inventory.Family("deployment", "one", names=("AGENT_X", "AGENT_MCP_TUNNEL_Y"))
     second = inventory.Family("tooling", "two", names=("AGENT_X",), prefixes=("AGENT_",))
     problems = table_problems([first, second, inventory.Family("tooling", " ", names=("Z",))])
     assert "AGENT_X is classified 2 times" in problems
-    assert "AGENT_TUNNEL_Y is also covered by prefix AGENT_" in problems
+    assert "AGENT_MCP_TUNNEL_Y is also covered by prefix AGENT_" in problems
     assert "a tooling family has no reason" in problems
     assert table_problems([*inventory.FAMILIES, first]) != []
 
@@ -715,23 +687,6 @@ def test_an_unnamed_read_or_copy_fails_outside_its_exceptions() -> None:
         unexplained_reads(_reads(copy, "apps/backend/cloud_agent_host/container/docker_engine.py"))
         != []
     )
-
-
-@dataclass(frozen=True)
-class _Setting:
-    key: str
-    env: str | None
-
-
-def test_a_new_environment_import_outside_migrated_settings_fails() -> None:
-    settings = [*SETTINGS, _Setting("example.new_import", "AGENT_EXAMPLE_NEW_IMPORT")]
-    assert unmigrated_registrations(settings, MIGRATED_SETTINGS) == [
-        "AGENT_EXAMPLE_NEW_IMPORT is a new environment import outside MIGRATED_SETTINGS: "
-        "an existing database would never read it. Register it in MIGRATED_SETTINGS"
-    ]
-    assert unmigrated_registrations(settings, [*MIGRATED_SETTINGS, settings[-1]]) == []
-    # A setting without an environment name imports nothing and may go anywhere.
-    assert unmigrated_registrations([*SETTINGS, _Setting("x", None)], MIGRATED_SETTINGS) == []
 
 
 def test_operator_templates_cannot_offer_internal_names() -> None:

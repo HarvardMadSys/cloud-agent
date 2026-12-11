@@ -1,10 +1,10 @@
 """One connection per process that listens for Postgres notifications, and sends them.
 
 Postgres is notified when something a request is waiting on may have changed:
-a job became claimable (``agent_work_available``, migration ``0029``), a job
-changed state or stored an event (``agent_job_events``, migrations ``0030`` and
-``0130``), and so on. Triggers send most of these as the writing transaction
-commits. The writers that commit most often (a turn's event uploads) wake this
+a job became claimable (``agent_work_available``), a job changed state or
+stored an event (``agent_job_events``), and so on. Triggers send most of
+these as the writing transaction commits. The writers that commit most often
+(a turn's event uploads) wake this
 process's waiters themselves once they have committed, and hold the
 notification in the process's :class:`~cloud_agent.workers.change_wakes.NotifyOutbox`
 for the other processes: this connection sends it, at most once per window,

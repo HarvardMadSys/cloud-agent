@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     import pathlib
+    from collections.abc import Sequence
 
 #: A turn against the fake gateway settles in about a second; this is the
 #: allowance for `npx` fetching a version that is not in the local cache yet.
@@ -163,6 +164,7 @@ class ClaudeCli:
         model: str = "fake-model",
         resume_session_id: str | None = None,
         extra_env: dict[str, str] | None = None,
+        extra_args: Sequence[str] = (),
     ) -> None:
         """Start the CLI. ``version`` is exact — this fetches that build."""
         self.version = version
@@ -190,6 +192,7 @@ class ClaudeCli:
             "bypassPermissions",
             "--mcp-config",
             json.dumps({"mcpServers": {}}),
+            *extra_args,
         ]
         if resume_session_id:
             argv[4:4] = ["--resume", resume_session_id]

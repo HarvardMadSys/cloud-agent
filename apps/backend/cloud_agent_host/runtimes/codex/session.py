@@ -30,6 +30,9 @@ from cloud_agent_host.runtimes import (
     TOOL_USE,
     USAGE,
     CodexRuntime,
+    SubscriptionBaseUrl,
+    cut_by_runner,
+    raw_payload,
 )
 from cloud_agent_host.runtimes.codex.app_server import (
     CodexTurnUsage,
@@ -61,20 +64,22 @@ def _codex_raw_row(
     """
     return HarnessEvent(
         RAW,
-        {
-            "text": line[:4000],
-            "protocol": "codex-app-server",
-            "notification": value,
-            **(owner or {}),
-        },
+        raw_payload(line, protocol="codex-app-server", notification=value, **(owner or {})),
         raw_line=line,
     )
 
 
 class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
-    """Codex 0.145.0 app-server, one persisted thread per live process."""
+    """Codex app-server, one persisted thread per live process."""
 
     _PROVIDER = "hybridinference"
+
+    @property
+    def _provider(self) -> str:
+        """The provider the thread RPCs name: the platform's, or Codex's own on a sign-in."""
+        if isinstance(self._context.model_base_url, SubscriptionBaseUrl):
+            return CodexRuntime.SUBSCRIPTION_PROVIDER
+        return self._PROVIDER
 
     def __init__(
         self,
@@ -134,7 +139,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         request_id = self._request_id("thread")
         params: dict[str, Any] = {
             "model": self._model,
-            "modelProvider": self._PROVIDER,
+            "modelProvider": self._provider,
             "cwd": self._context.workdir,
             "approvalPolicy": "never",
             "sandbox": "danger-full-access"
@@ -143,6 +148,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         }
         if self._resume_session_id:
             params["threadId"] = self._resume_session_id
+        else:
+            # The rollout history every fork, clone and path rewrite here reads.
+            # From 0.158.0 a thread named no mode is paginated instead, and a
+            # fork of one takes another path (0.174.0's ``thread_fork_inner``);
+            # a resumed thread and a fork keep their source's mode. 0.145.0
+            # takes the same experimental field, with legacy its default.
+            params["historyMode"] = "legacy"
         self._write_json({"id": request_id, "method": method, "params": params})
         response = self._read_until(lambda value: value.get("id") == request_id)
         if response.get("error") is not None:
@@ -267,7 +279,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             error = value["error"]
             message = error.get("message") if isinstance(error, dict) else None
             return HarnessEvent(
-                ERROR, {"text": str(message or error)[:2000], "error": error}, raw_line=line
+                ERROR,
+                cut_by_runner({"text": str(message or error), "error": error}, text=2000),
+                raw_line=line,
             )
         method = str(value.get("method") or "")
         params = value.get("params")
@@ -301,7 +315,9 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             if message:
                 return HarnessEvent(
                     ERROR,
-                    {"text": codex_error_text(str(message)), "error": error},
+                    cut_by_runner(
+                        {"text": codex_error_text(str(message)), "error": error}, text=2000
+                    ),
                     raw_line=line,
                 )
         if method == "item/tool/requestUserInput":
@@ -382,7 +398,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             )
         if method == "item/completed" and item_type == "reasoning":
             text = "\n".join(str(value) for value in item.get("summary") or [])
-            return HarnessEvent(THINKING, {"text": text[:4000], **identity, **owner}, raw_line=line)
+            return HarnessEvent(
+                THINKING,
+                cut_by_runner({"text": text, **identity, **owner}, text=4000),
+                raw_line=line,
+            )
         if method in {"item/started", "item/updated"} and item_type in {
             "commandExecution",
             "mcpToolCall",
@@ -413,19 +433,24 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             exit_code = item.get("exitCode")
             return HarnessEvent(
                 TOOL_RESULT,
-                {
-                    "tool_use_id": item.get("id"),
-                    "is_error": (isinstance(exit_code, int) and exit_code != 0)
-                    or bool(item.get("error")),
-                    "content": codex_tool_output(item)[:4000],
-                    "exit_code": exit_code,
-                    **owner,
-                },
+                cut_by_runner(
+                    {
+                        "tool_use_id": item.get("id"),
+                        "is_error": (isinstance(exit_code, int) and exit_code != 0)
+                        or bool(item.get("error")),
+                        "content": codex_tool_output(item),
+                        "exit_code": exit_code,
+                        **owner,
+                    },
+                    content=4000,
+                ),
                 raw_line=line,
             )
         if method in {"turn/diff/updated", "turn/diffUpdated"}:
             return HarnessEvent(
-                DIFF, {"text": str(params.get("diff") or "")[:4000], **owner}, raw_line=line
+                DIFF,
+                cut_by_runner({"text": str(params.get("diff") or ""), **owner}, text=4000),
+                raw_line=line,
             )
         if method == "turn/completed":
             # A subagent's turn ending is not this turn's result, so it stays a
@@ -449,8 +474,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
 
         ``turn/steer`` names the turn it expects, so a message can never land in
         a different turn than the one the owner saw running. Codex puts it in
-        the same turn's next model request (verified against the pinned
-        0.145.0); the turn's stream reports it taken where the acceptance
+        the same turn's next model request (verified against 0.145.0 and the
+        pinned 0.174.0); the turn's stream reports it taken where the acceptance
         arrives. An answer that is slow to come is still reported by the
         stream if it accepts, so waiting too long is not a refusal.
         """
@@ -551,13 +576,13 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 "params": {
                     "threadId": source_session_id,
                     "model": self._model,
-                    "modelProvider": self._PROVIDER,
+                    "modelProvider": self._provider,
                     "cwd": self._context.workdir,
                     "approvalPolicy": "never",
                     "sandbox": "danger-full-access"
                     if self._context.provides_isolation
                     else "workspace-write",
-                    # Pinned app-server 0.145.0 defines this as inclusive. The
+                    # The app-server (0.145.0, 0.174.0) defines this as inclusive. The
                     # platform resolves its stable native-turn ordinal against
                     # the source thread at mutation time instead of persisting
                     # provider ids that a later fork may rewrite.
@@ -566,7 +591,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                     # and serialize every historical turn after the native
                     # mutation makes the response slower and adds a second
                     # failure surface after the child rollout already exists.
-                    # 0.145.0 explicitly provides this fork mode for clients
+                    # 0.145.0 and 0.174.0 provide this fork mode for clients
                     # that will resume the returned thread separately.
                     "excludeTurns": True,
                 },

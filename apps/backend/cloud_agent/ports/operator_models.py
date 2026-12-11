@@ -102,18 +102,20 @@ class OperatorModelRepository(Protocol):
         ...
 
     async def resolve_model_relay_caller(
-        self, *, thread_id: str, residency_generation: int, model: str | None
+        self, *, thread_id: str, residency_generation: int
     ) -> dict[str, Any] | None:
         """Name the running turn a model relay placeholder speaks for; ``None`` when it buys nothing.
 
         Fenced like every relay's caller: the residency is the chat's hot,
         unexpired one and is serving the job's current, running, leased
         attempt on its own enrolled host, and the job has not been asked to
-        stop. Answers the job, its owner, its ``connection`` row (``None`` when
-        the turn names none, or one that is gone), the revision this residency
-        was bound to, and for ``model`` its ``prices`` (``None`` when it has
-        none). The connection is a provided one, or the owner's own read
-        scoped to that owner, with ``owned`` true and no prices.
+        stop. Answers the job, its owner, its ``connection`` row with each
+        model's verification (``None`` when the turn names none, or one that is
+        gone), the revision this residency was bound to, and ``prices``: each
+        model of the connection that has prices, mapped to them. The relay asks
+        before it reads a request's body, so this is all it reads about the
+        turn. The connection is a provided one, or the owner's own read scoped
+        to that owner, with ``owned`` true and no prices.
         """
         ...
 

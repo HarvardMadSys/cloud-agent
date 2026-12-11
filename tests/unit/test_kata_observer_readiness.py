@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.container import chat_sandbox
+from cloud_agent_host.container import chat_sandbox, chat_sandbox_members
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_PROBE_LABEL,
     MEMBER_UID_BASE,
@@ -157,7 +157,7 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
             os.close(read_fd)
             os.close(write_fd)
 
-    monkeypatch.setattr("cloud_agent_host.container.chat_sandbox.subprocess.run", docker_exec)
+    monkeypatch.setattr(chat_sandbox_members, "capture_bounded", docker_exec)
     result = manager.exec_capture(
         spec,
         [
@@ -529,15 +529,18 @@ def test_the_self_test_must_name_the_helper(monkeypatch):
         manager._check_observer_self_test("some other program\n")
 
 
-def test_a_guest_without_a_window_capability_is_accepted_but_reported(monkeypatch, caplog):
+@pytest.mark.parametrize("report", ["", "not a capability report\n"])
+def test_a_self_test_without_a_readable_capability_is_accepted_but_reported(
+    monkeypatch, caplog, report
+):
     """Lifecycle events still work; the missing capability is not silent."""
     manager = _self_test_manager(monkeypatch)
 
     with caplog.at_level(logging.WARNING):
-        manager._check_observer_self_test("freeinference-guest-observer-v2\n")
+        manager._check_observer_self_test("freeinference-guest-observer-v2\n" + report)
 
     assert any(
-        record.__dict__.get("event") == "guest_observer_window_capability_absent"
+        record.__dict__.get("event") == "guest_observer_window_capability_unreadable"
         for record in caplog.records
     )
 

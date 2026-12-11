@@ -126,9 +126,15 @@ def resolve_run_window(
             raise ValueError("The pagination cursor belongs to a different time window.")
         since, until = cursor.since, cursor.until
     until = until or now or datetime.now(UTC)
-    since = since or until - timedelta(days=7)
-    if since.tzinfo is None or until.tzinfo is None:
-        raise ValueError("Time window boundaries must include a time zone.")
+    try:
+        since = since or until - timedelta(days=7)
+        if since.tzinfo is None or until.tzinfo is None:
+            raise ValueError("Time window boundaries must include a time zone.")
+        # In UTC, as the database compares them. Near the calendar's edges a
+        # boundary has no UTC instant, or no room for the default week.
+        since, until = since.astimezone(UTC), until.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("Use a time window between the years 1 and 9999, in UTC.") from None
     if not since < until or until - since > timedelta(days=366):
         raise ValueError("Use a positive time window of at most 366 days.")
     if cursor is not None and not since <= cursor.created_at < until:

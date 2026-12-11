@@ -11,15 +11,20 @@ import { leaveFor } from '../githubAccess';
 import { takeReturnPath } from '../githubReturn';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 
-const signIn = vi.hoisted(() => ({ start: vi.fn() }));
+const signIn = vi.hoisted(() => ({ start: vi.fn(), create: vi.fn() }));
 const startModelSignIn = signIn.start;
+const createModelAccount = signIn.create;
 
-vi.mock('@/lib/api/modelConnections', () => ({ startModelSignIn: signIn.start }));
+vi.mock('@/lib/api/modelConnections', () => ({
+  startModelSignIn: signIn.start,
+  createModelAccount: signIn.create,
+}));
 vi.mock('../githubAccess', () => ({ leaveFor: vi.fn() }));
 
 beforeEach(() => {
   sessionStorage.clear();
   startModelSignIn.mockReset();
+  createModelAccount.mockReset();
   (leaveFor as unknown as ReturnType<typeof vi.fn>).mockReset();
 });
 
@@ -149,6 +154,30 @@ describe('ModelConnectionNotice', () => {
     expect(takeReturnPath()).toBe('/?repo=acme%2Fapp');
   });
 
+  it('moves to the address the sign-in comes back to before leaving from another', async () => {
+    window.history.replaceState(null, '', '/?repo=acme%2Fapp');
+    const callback = encodeURIComponent('https://app.example/settings/models/connected?state=s');
+    startModelSignIn.mockResolvedValue(
+      `https://provider.example/authorize/key?callback_url=${callback}`,
+    );
+    render(
+      <ModelConnectionNotice
+        config={config({
+          model_connection_required: true,
+          model_sign_in: { name: 'Example Inference', base_url: 'https://api.provider.example/v1' },
+        })}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Create or link a Example Inference account' }),
+    );
+    await waitFor(() =>
+      expect(leaveFor).toHaveBeenCalledWith('https://app.example/?repo=acme%2Fapp'),
+    );
+    // Nothing is noted at this address: the trip starts again at the other.
+    expect(takeReturnPath()).toBeNull();
+  });
+
   it('says why signing in could not start, and stays', async () => {
     startModelSignIn.mockRejectedValue(new Error('This deployment does not offer it.'));
     render(
@@ -168,6 +197,59 @@ describe('ModelConnectionNotice', () => {
       'This deployment does not offer it.',
     );
     expect(leaveFor).not.toHaveBeenCalled();
+  });
+
+  it('sets models up in one click where the provider makes the account, and stays', async () => {
+    createModelAccount.mockResolvedValue({ connection: {}, skipped_models: [] });
+    const changed = vi.fn();
+    window.addEventListener('agents.model-connections.changed', changed);
+    render(
+      <ModelConnectionNotice
+        config={config({
+          model_connection_required: true,
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://api.provider.example/v1',
+            creates_account: true,
+          },
+        })}
+      />,
+    );
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent('Set up models in one click to run tasks.');
+    expect(notice).not.toHaveTextContent('Example Inference');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up models' }));
+
+    // The composer's models are read again; nothing leaves this page.
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    window.removeEventListener('agents.model-connections.changed', changed);
+    expect(createModelAccount).toHaveBeenCalledTimes(1);
+    expect(startModelSignIn).not.toHaveBeenCalled();
+    expect(leaveFor).not.toHaveBeenCalled();
+  });
+
+  it('says why setting models up failed, and can be tried again', async () => {
+    createModelAccount.mockRejectedValue(new Error('Your models are already being set up.'));
+    render(
+      <ModelConnectionNotice
+        config={config({
+          model_connection_required: true,
+          model_sign_in: {
+            name: 'Example Inference',
+            base_url: 'https://api.provider.example/v1',
+            creates_account: true,
+          },
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set up models' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Your models are already being set up.',
+    );
+    expect(screen.getByRole('button', { name: 'Set up models' })).toBeEnabled();
   });
 
   it('offers no sign-in where model connections are switched off', () => {

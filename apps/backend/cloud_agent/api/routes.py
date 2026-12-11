@@ -1,30 +1,27 @@
 """The agent API's single mount point: surface routers behind one prefix.
 
 The handlers live in the surface modules this mounts — ``worker_events``,
-``worker``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
+``worker``, ``kept_logins``, ``threads``, ``changes``, ``config``, ``source_control``, ``jobs``,
 ``prompt_rewrite``, ``catalog``, ``turns`` and ``workspace`` — each owns its
 own prefix, its own dependencies and the capabilities it reaches the store for.
 This module exists so that ``app.py`` mounts one router, and so that the
 surfaces have a fixed order, busiest first. FastAPI 0.141.1 compares a request
 with each route in that order until one matches, and does it twice: once to
-find the route and again to dispatch to it. A host's event batch, sent about
-five times a second per streaming turn, used to be compared with the 84 routes
-declared ahead of it on each pass. The order changes nothing else: no request
-is fully matched by routes of two routers, which
-``tests/unit/test_route_order_independence.py`` proves for the whole app.
+find the route and again to dispatch to it, so a host's event batch, sent
+about five times a second per streaming turn, is mounted ahead of every other
+route. The order changes nothing else: no request is fully matched by routes
+of two routers, which ``tests/unit/test_route_order_independence.py`` proves
+for the whole app.
 
 The prefix is composed by FastAPI rather than by string concatenation: this
 router carries none and each surface carries ``/v1/agent``, so the effective
 path is ``/v1/agent/...`` exactly once — two prefixes would compose into
-``/v1/agent/v1/agent/...``, which is what the first attempt at this split did.
+``/v1/agent/v1/agent/...``.
 ``SURFACE_ROUTERS`` is the tuple to walk; ``router.routes`` holds lazy include
 wrappers rather than routes and is the wrong thing to introspect.
 
-Until R5 this module also re-exported every helper the split moved, so that a
-test, a ``Depends`` key or an importer still saying ``routes.X`` resolved to the
-identity it always had. Every caller imports the new home now: nothing imports a
-symbol from this module any more, at any path, and the only names here are the
-router, the tuple, and the modules the tuple mounts.
+The only names here are the router, the tuple, and the modules the tuple
+mounts: a helper is imported from the surface module that defines it.
 """
 
 from __future__ import annotations
@@ -36,6 +33,7 @@ from cloud_agent.api import (
     changes,
     config,
     jobs,
+    kept_logins,
     prompt_rewrite,
     source_control,
     threads,
@@ -56,6 +54,7 @@ router = APIRouter()
 SURFACE_ROUTERS = (
     worker_events.router,
     worker.router,
+    kept_logins.worker_router,
     threads.router,
     changes.router,
     config.router,

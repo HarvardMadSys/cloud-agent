@@ -374,7 +374,7 @@ def test_a_failed_span_is_kept_and_the_error_propagates(monkeypatch, caplog, clo
     record = _records(caplog)[0]
     assert record["spans"][0]["outcome"] == "error"
     assert record["spans"][0]["duration_us"] == 700
-    assert record["startup_outcome"] == "failed"
+    assert record["outcome"] == "failed"
     assert record["failure_stage"] == "checkout"
 
 
@@ -467,7 +467,7 @@ def test_span_ceiling_drops_the_overflow_and_says_so(monkeypatch, caplog, clock)
     record = _records(caplog)[0]
     assert len(record["spans"]) == profiling.MAX_SPANS
     assert record["dropped_spans"] == 5
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
 
 
 def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path):
@@ -492,7 +492,7 @@ def test_record_reaches_the_log_and_the_jsonl_sink(monkeypatch, caplog, tmp_path
     assert written[0]["profiling_run_id"] == "run-1"
     assert written[0]["producer"] == "runner"
     assert written[0]["clock_domain_id"] == CLOCK_DOMAIN_ID
-    assert written[0]["measurement_complete"] is True
+    assert written[0]["collection_complete"] is True
 
 
 def test_publishing_leaves_the_attempt_thread(monkeypatch, caplog, tmp_path):
@@ -646,7 +646,7 @@ def test_a_lapsed_run_stops_collecting_and_marks_the_record_partial(monkeypatch,
     assert [item["name"] for item in record["milestones"]] == ["validate"]
     assert record["spans"] == []
     assert "job_id" not in record["facts"]
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
     assert record["facts"]["profiling_stopped"] == "expired"
     # What was collected before the deadline is reported, and nothing after it:
     # the window closes at the deadline, not at the moment finish() was called.
@@ -696,7 +696,7 @@ def test_finishing_after_the_deadline_is_partial_even_with_no_late_calls(
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
     assert record["facts"]["profiling_stopped"] == "expired"
 
 
@@ -712,7 +712,7 @@ def test_a_measurement_inside_its_deadline_stays_complete(monkeypatch, caplog, c
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
     assert "profiling_stopped" not in record["facts"]
 
 
@@ -727,7 +727,7 @@ def test_finish_and_discard_are_idempotent(monkeypatch, caplog):
     profiling.discard(measurement)
 
     assert len(_records(caplog)) == 1
-    assert _records(caplog)[0]["startup_outcome"] == "dispatched"
+    assert _records(caplog)[0]["outcome"] == "dispatched"
 
 
 def test_the_environment_is_read_once_per_process(monkeypatch, caplog):
@@ -778,7 +778,7 @@ def test_remote_stages_hang_off_the_stage_they_belong_to(monkeypatch, caplog, cl
             {"name": "container_start", "duration_us": 690_000, "outcome": "ok"},
             {"name": "service_hosts_sync", "duration_us": 1_200},
         ],
-        source="broker",
+        source="sandbox_manager",
     )
     profiling.finish(measurement, outcome="dispatched")
 
@@ -787,13 +787,23 @@ def test_remote_stages_hang_off_the_stage_they_belong_to(monkeypatch, caplog, cl
     other = next(item for item in record["stages"] if item["stage"] == "sandbox_running")
     assert attached is True
     assert acquire["children"] == [
-        {"stage": "container_start", "duration_us": 690_000, "outcome": "ok", "source": "broker"},
-        {"stage": "service_hosts_sync", "duration_us": 1_200, "outcome": "ok", "source": "broker"},
+        {
+            "stage": "container_start",
+            "duration_us": 690_000,
+            "outcome": "ok",
+            "source": "sandbox_manager",
+        },
+        {
+            "stage": "service_hosts_sync",
+            "duration_us": 1_200,
+            "outcome": "ok",
+            "source": "sandbox_manager",
+        },
     ]
     # Durations from another clock domain are never given a local offset.
     assert all("start_offset_us" not in child for child in acquire["children"])
     assert "children" not in other
-    assert record["producers"] == ["runner", "broker"]
+    assert record["producers"] == ["runner", "sandbox_manager"]
 
 
 def test_remote_stages_are_bounded_and_untrusted(monkeypatch, caplog):
@@ -817,7 +827,9 @@ def test_remote_stages_are_bounded_and_untrusted(monkeypatch, caplog):
         for index in range(profiling.MAX_REMOTE_STAGES * 2)
     )
 
-    assert attach_remote_stages(measurement, "supervisor_acquire", garbage, source="broker")
+    assert attach_remote_stages(
+        measurement, "supervisor_acquire", garbage, source="sandbox_manager"
+    )
     profiling.finish(measurement, outcome="dispatched")
 
     children = _records(caplog)[0]["stages"][0]["children"]
@@ -841,7 +853,7 @@ def test_a_clean_flood_is_truncated_at_the_ceiling(monkeypatch, caplog):
         for index in range(profiling.MAX_REMOTE_STAGES * 3)
     ]
 
-    assert attach_remote_stages(measurement, "supervisor_acquire", flood, source="broker")
+    assert attach_remote_stages(measurement, "supervisor_acquire", flood, source="sandbox_manager")
     profiling.finish(measurement, outcome="dispatched")
 
     children = _records(caplog)[0]["stages"][0]["children"]
@@ -854,10 +866,10 @@ def test_remote_stages_need_a_stage_to_attach_to(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
 
-    assert attach_remote_stages(measurement, "x", [], source="broker") is False
-    assert attach_remote_stages(measurement, "x", None, source="broker") is False
-    assert attach_remote_stages(measurement, "x", "oops", source="broker") is False
-    assert attach_remote_stages(None, "x", [{"name": "a"}], source="broker") is False
+    assert attach_remote_stages(measurement, "x", [], source="sandbox_manager") is False
+    assert attach_remote_stages(measurement, "x", None, source="sandbox_manager") is False
+    assert attach_remote_stages(measurement, "x", "oops", source="sandbox_manager") is False
+    assert attach_remote_stages(None, "x", [{"name": "a"}], source="sandbox_manager") is False
     assert measurement.contributors == set()
 
 
@@ -985,7 +997,7 @@ def test_a_substage_that_crosses_the_deadline_is_truncated(monkeypatch, caplog, 
     assert child["truncated"] is True
     assert child["duration_us"] <= record["duration_us"]
     assert network["duration_us"] <= record["duration_us"]
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
 
 
 def test_a_span_that_crosses_the_deadline_is_truncated(monkeypatch, caplog, clock):
@@ -1012,14 +1024,14 @@ def test_a_missing_producer_makes_the_record_incomplete(monkeypatch, caplog):
     profiling.mark(measurement, "supervisor_acquire")
     profiling.mark(measurement, "sandbox_running")
 
-    assert profiling.expect_fragment(measurement, "broker", "supervisor_acquire") == "c1"
+    assert profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire") == "c1"
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
     assert record["producers"] == ["runner"]
-    assert record["missing_fragments"] == ["broker:c1:supervisor_acquire"]
-    assert record["missing_producers"] == ["broker"]
-    assert record["measurement_complete"] is False
+    assert record["missing_fragments"] == ["sandbox_manager:c1:supervisor_acquire"]
+    assert record["missing_producers"] == ["sandbox_manager"]
+    assert record["collection_complete"] is False
 
 
 def test_an_answered_producer_completes_the_record(monkeypatch, caplog):
@@ -1030,10 +1042,10 @@ def test_an_answered_producer_completes_the_record(monkeypatch, caplog):
     profiling.mark(measurement, "supervisor_acquire")
     profiling.mark(measurement, "sandbox_running")
 
-    call = profiling.expect_fragment(measurement, "broker", "supervisor_acquire")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire")
     assert profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=call,
         stage="supervisor_acquire",
         response={
@@ -1045,9 +1057,9 @@ def test_an_answered_producer_completes_the_record(monkeypatch, caplog):
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
-    assert record["producers"] == ["runner", "broker"]
+    assert record["producers"] == ["runner", "sandbox_manager"]
     assert "missing_producers" not in record
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
 
 
 def test_an_expired_measurement_offers_no_selection_to_inherit(monkeypatch, clock):
@@ -1092,11 +1104,11 @@ def test_one_answered_fragment_does_not_cover_a_missing_one(monkeypatch, caplog)
     profiling.mark(measurement, "resident_start")
     profiling.mark(measurement, "prompt_admission")
 
-    acquire = profiling.expect_fragment(measurement, "broker", "supervisor_acquire")
-    profiling.expect_fragment(measurement, "broker", "resident_start")
+    acquire = profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire")
+    profiling.expect_fragment(measurement, "sandbox_manager", "resident_start")
     profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=acquire,
         stage="supervisor_acquire",
         response={
@@ -1108,10 +1120,10 @@ def test_one_answered_fragment_does_not_cover_a_missing_one(monkeypatch, caplog)
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
-    assert record["producers"] == ["runner", "broker"]
-    assert record["missing_fragments"] == ["broker:c2:resident_start"]
-    assert record["missing_producers"] == ["broker"]
-    assert record["measurement_complete"] is False
+    assert record["producers"] == ["runner", "sandbox_manager"]
+    assert record["missing_fragments"] == ["sandbox_manager:c2:resident_start"]
+    assert record["missing_producers"] == ["sandbox_manager"]
+    assert record["collection_complete"] is False
 
 
 def test_a_truncated_remote_fragment_is_not_a_complete_record(monkeypatch, caplog):
@@ -1126,10 +1138,10 @@ def test_a_truncated_remote_fragment_is_not_a_complete_record(monkeypatch, caplo
     profiling.mark(measurement, "supervisor_acquire")
     profiling.mark(measurement, "sandbox_running")
 
-    call = profiling.expect_fragment(measurement, "broker", "supervisor_acquire")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire")
     assert profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=call,
         stage="supervisor_acquire",
         response={
@@ -1144,7 +1156,7 @@ def test_a_truncated_remote_fragment_is_not_a_complete_record(monkeypatch, caplo
     child = record["stages"][0]["children"][0]
     assert child["truncated"] is True
     assert record["truncated"] is True
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
     # The fragment arrived, so nothing is attributed to a missing producer.
     assert "missing_fragments" not in record
 
@@ -1162,7 +1174,7 @@ def test_a_truncated_local_span_is_not_a_complete_record(monkeypatch, caplog, cl
 
     record = _records(caplog)[0]
     assert record["truncated"] is True
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
 
 
 def test_an_over_long_run_id_disables_profiling_instead_of_failing_a_startup(monkeypatch, caplog):
@@ -1381,10 +1393,10 @@ def test_an_answer_with_no_stages_is_a_complete_fragment(monkeypatch, caplog):
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     profiling.mark(measurement, "resident_start")
 
-    call = profiling.expect_fragment(measurement, "broker", "resident_start")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "resident_start")
     assert profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=call,
         stage="resident_start",
         response={"profiling_call_id": call, "profiling_recorded": True, "stages": []},
@@ -1393,7 +1405,7 @@ def test_an_answer_with_no_stages_is_a_complete_fragment(monkeypatch, caplog):
 
     record = _records(caplog)[0]
     assert "missing_fragments" not in record
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
     resident = next(item for item in record["stages"] if item["stage"] == "resident_start")
     assert "children" not in resident
 
@@ -1405,7 +1417,7 @@ def test_a_response_for_another_call_is_not_an_answer(monkeypatch, caplog):
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     profiling.mark(measurement, "resident_start")
 
-    call = profiling.expect_fragment(measurement, "broker", "resident_start")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "resident_start")
     for response in (
         {"profiling_recorded": True, "stages": [{"name": "cli_spawn", "duration_us": 1}]},
         {"profiling_call_id": "c99", "profiling_recorded": True, "stages": []},
@@ -1415,7 +1427,7 @@ def test_a_response_for_another_call_is_not_an_answer(monkeypatch, caplog):
         assert (
             profiling.record_fragment(
                 measurement,
-                producer="broker",
+                producer="sandbox_manager",
                 call_id=call,
                 stage="resident_start",
                 response=response,
@@ -1425,8 +1437,8 @@ def test_a_response_for_another_call_is_not_an_answer(monkeypatch, caplog):
     profiling.finish(measurement, outcome="dispatched")
 
     record = _records(caplog)[0]
-    assert record["missing_fragments"] == ["broker:c1:resident_start"]
-    assert record["measurement_complete"] is False
+    assert record["missing_fragments"] == ["sandbox_manager:c1:resident_start"]
+    assert record["collection_complete"] is False
 
 
 def test_a_recorder_that_lapses_mid_call_reports_that_it_stopped(monkeypatch, clock):
@@ -1469,10 +1481,10 @@ def test_a_truncated_but_unanswered_call_keeps_the_stages_it_measured(monkeypatc
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
     profiling.mark(measurement, "resident_start")
 
-    call = profiling.expect_fragment(measurement, "broker", "resident_start")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "resident_start")
     assert profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=call,
         stage="resident_start",
         response={
@@ -1488,10 +1500,10 @@ def test_a_truncated_but_unanswered_call_keeps_the_stages_it_measured(monkeypatc
 
     record = _records(caplog)[0]
     assert record["truncated"] is True
-    assert record["truncated_fragments"] == ["broker:c1"]
+    assert record["truncated_fragments"] == ["sandbox_manager:c1"]
     # Answered, so it is not a missing fragment; it is a partial one.
     assert "missing_fragments" not in record
-    assert record["measurement_complete"] is False
+    assert record["collection_complete"] is False
 
 
 def test_a_truncated_answer_still_contributes_the_stages_it_measured(monkeypatch, caplog):
@@ -1502,10 +1514,10 @@ def test_a_truncated_answer_still_contributes_the_stages_it_measured(monkeypatch
     profiling.mark(measurement, "supervisor_acquire")
     profiling.mark(measurement, "sandbox_running")
 
-    call = profiling.expect_fragment(measurement, "broker", "supervisor_acquire")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire")
     profiling.record_fragment(
         measurement,
-        producer="broker",
+        producer="sandbox_manager",
         call_id=call,
         stage="supervisor_acquire",
         response={
@@ -1520,8 +1532,8 @@ def test_a_truncated_answer_still_contributes_the_stages_it_measured(monkeypatch
     record = _records(caplog)[0]
     children = record["stages"][0]["children"]
     assert [child["stage"] for child in children] == ["container_start"]
-    assert record["truncated_fragments"] == ["broker:c1"]
-    assert record["measurement_complete"] is False
+    assert record["truncated_fragments"] == ["sandbox_manager:c1"]
+    assert record["collection_complete"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -1529,8 +1541,8 @@ def test_a_truncated_answer_still_contributes_the_stages_it_measured(monkeypatch
 # ---------------------------------------------------------------------------
 
 
-def test_a_v1_reader_can_still_find_a_startups_outcome(monkeypatch, caplog):
-    """The startup alias survives, so records already written keep their name."""
+def test_a_startup_record_states_its_outcome_and_its_runner(monkeypatch, caplog):
+    """A startup's outcome is in the record and its facts, and the runner owns it."""
     caplog.set_level(logging.INFO, logger=profiling.__name__)
     _enable(monkeypatch)
     measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
@@ -1540,7 +1552,6 @@ def test_a_v1_reader_can_still_find_a_startups_outcome(monkeypatch, caplog):
     record = _records(caplog)[0]
     assert record["schema_version"] == 3
     assert record["outcome"] == "dispatched"
-    assert record["startup_outcome"] == "dispatched"
     assert record["producer"] == "runner"
     assert record["facts"]["outcome"] == "dispatched"
 
@@ -1567,9 +1578,6 @@ def test_a_file_read_is_never_reported_as_a_startup(monkeypatch, caplog):
             "source": "control-plane",
         }
     ]
-    # `startup_outcome` is a claim about a startup, and this was not one.
-    assert "startup_outcome" not in record
-    assert "startup_outcome" not in record["facts"]
 
 
 def test_a_root_producer_can_time_its_own_sub_stages(monkeypatch, caplog):
@@ -1598,7 +1606,7 @@ def test_a_local_sub_stage_is_attributed_to_its_own_producer(monkeypatch, caplog
     measurement = profiling.start_operation(operation="files.list", producer="control-plane")
     assert profiling.bind(measurement, job_id="ajob_1")
 
-    observer = profiling.stage_observer(measurement, producer="broker")
+    observer = profiling.stage_observer(measurement, producer="sandbox_manager")
     assert observer is not None
     with observer.stage("admission"):
         pass
@@ -1612,12 +1620,12 @@ def test_a_local_sub_stage_is_attributed_to_its_own_producer(monkeypatch, caplog
     # placed no mark still has one stage -- the operation's whole span -- for
     # that work to land on.
     assert record["producer"] == "control-plane"
-    assert record["producers"] == ["control-plane", "broker"]
-    assert record["timing_sources"] == ["control-plane", "broker"]
+    assert record["producers"] == ["control-plane", "sandbox_manager"]
+    assert record["timing_sources"] == ["control-plane", "sandbox_manager"]
     stage = record["stages"][0]
     assert stage["stage"] == "files.list"
     assert stage["start_offset_us"] == 0
-    assert [child["source"] for child in stage["children"]] == ["broker"]
+    assert [child["source"] for child in stage["children"]] == ["sandbox_manager"]
 
 
 def test_a_context_round_trips_through_its_wire_form(monkeypatch):
@@ -1625,7 +1633,7 @@ def test_a_context_round_trips_through_its_wire_form(monkeypatch):
     _enable(monkeypatch, operations=["files.open"])
     measurement = profiling.start_operation(operation="files.open", producer="control-plane")
     assert profiling.bind(measurement, job_id="ajob_1", host="host-a")
-    call = profiling.expect_fragment(measurement, "broker", "read")
+    call = profiling.expect_fragment(measurement, "sandbox_manager", "read")
 
     encoded = json.dumps(profiling.measurement_context(measurement, call))
     decoded = profiling.parse_context(encoded)
@@ -1721,7 +1729,6 @@ def test_the_response_and_the_record_cannot_disagree_about_completeness(monkeypa
     record = _records(caplog)[0]
     # What the response said and what the record says are the same answer.
     assert record["collection_complete"] is True
-    assert record["measurement_complete"] is True
 
 
 def test_a_boundary_frozen_past_the_deadline_stays_partial(monkeypatch, caplog, clock):
@@ -1737,7 +1744,6 @@ def test_a_boundary_frozen_past_the_deadline_stays_partial(monkeypatch, caplog, 
 
     record = _records(caplog)[0]
     assert record["collection_complete"] is False
-    assert record["measurement_complete"] is False
     assert record["facts"]["profiling_stopped"] == "expired"
 
 
@@ -1755,7 +1761,6 @@ def test_a_frozen_outcome_is_not_rewritten_by_a_later_failure(monkeypatch, caplo
 
     record = _records(caplog)[0]
     assert record["outcome"] == "dispatched"
-    assert record["startup_outcome"] == "dispatched"
 
 
 def test_a_measurement_carries_the_configured_expiry_not_its_own_clock(monkeypatch, clock):
