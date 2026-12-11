@@ -15,11 +15,26 @@ vi.mock('@/lib/api/accounts', () => ({
   getAuthConfig: vi.fn(),
   getAuthOptions: vi.fn(),
   verifyAccountEmail: vi.fn(),
+  verifyAccountEmailCode: vi.fn(),
   resetPassword: vi.fn(),
   forgotPassword: vi.fn(),
   resendVerification: vi.fn(),
 }));
 vi.mock('@/lib/auth/sessionSync', () => ({ announceSession: vi.fn() }));
+/** A deployment whose verification mail shows its code. */
+const CODE_OPTIONS: api.AuthOptions = {
+  signup_enabled: true,
+  phone_signup_enabled: false,
+  email_delivery: true,
+  email_code: true,
+  require_email_verification: true,
+  phone: { enabled: false, default_country_code: '', allowed_prefixes: [] },
+  turnstile_site_key: '',
+  terms_url: '',
+  terms_text: '',
+  setup_required: false,
+  max_accounts_per_browser: 5,
+};
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -104,6 +119,58 @@ describe('independent account forms', () => {
     expect(screen.queryByRole('button', { name: 'Verify email' })).toBeNull();
     expect(api.verifyAccountEmail).not.toHaveBeenCalled();
   });
+  it('takes the code from the mail when the verify page was opened without its link', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(CODE_OPTIONS);
+    vi.mocked(api.verifyAccountEmailCode)
+      .mockRejectedValueOnce(new APIError('invalid_code', 'That code is not valid.', 400))
+      .mockRejectedValueOnce(new APIError('verification_needs_password', 'Enter it.', 403))
+      .mockResolvedValueOnce({ ok: true });
+    window.history.replaceState(null, '', '/verify-email');
+    render(<MailTokenForm purpose="verify" />);
+    expect(
+      await screen.findByText(
+        'This link is incomplete. Enter the code from the email instead, or request a new email.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fill('Email', ' ada@example.edu ');
+    fill('Code from the email', '654 321');
+    expect(screen.getByLabelText('Code from the email')).toHaveValue('654321');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code is not valid. Enter the code from the latest verification email',
+    );
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByLabelText('Password');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'enter the code in the browser you signed up or signed in with',
+    );
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+    fill('Password', 'Goodpass123');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenNthCalledWith(1, 'ada@example.edu', '654321');
+    expect(api.verifyAccountEmailCode).toHaveBeenLastCalledWith(
+      'ada@example.edu',
+      '654321',
+      'Goodpass123',
+    );
+    expect(api.verifyAccountEmail).not.toHaveBeenCalled();
+  });
+  it('keeps the incomplete-link notice where the mail shows no code', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue({ ...CODE_OPTIONS, email_code: false });
+    window.history.replaceState(null, '', '/verify-email');
+    render(<MailTokenForm purpose="verify" />);
+    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Request a new email and open its link',
+    );
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+  });
   it('resets the password without retaining the token or password in browser storage', async () => {
     vi.mocked(api.resetPassword).mockResolvedValue({ ok: true });
     window.history.replaceState(null, '', '/reset-password#token=reset-secret');
@@ -159,5 +226,28 @@ describe('independent account forms', () => {
       '/resend-verification',
     );
     expect(screen.queryByText(/identity provider/)).toBeNull();
+    expect(screen.queryByLabelText('Code from the email')).not.toBeInTheDocument();
+  });
+  it('takes the code from the mail where a sign-in was refused for the unverified address', async () => {
+    vi.mocked(api.getAuthOptions).mockResolvedValue(CODE_OPTIONS);
+    vi.mocked(api.loginAccount).mockRejectedValue(
+      new APIError('email_not_verified', 'Verify your email.', 403),
+    );
+    vi.mocked(api.verifyAccountEmailCode).mockResolvedValue({ ok: true });
+    render(<LocalLogin signupEnabled />);
+    await waitFor(() => expect(api.getAuthOptions).toHaveBeenCalled());
+    fill('Email or username', ' user@example.test ');
+    fill('Password', 'Goodpass123');
+    fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
+    expect(
+      await screen.findByText(
+        'Enter the 6-digit code from the verification email here, or open its link.',
+      ),
+    ).toBeInTheDocument();
+    fill('Code from the email', '123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');
+    expect(api.verifyAccountEmailCode).toHaveBeenCalledWith('user@example.test', '123456');
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 });

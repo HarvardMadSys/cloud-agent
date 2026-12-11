@@ -6,9 +6,11 @@ import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { AccountField, AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
 import { validNewPassword } from './passwordPolicy';
+import { useAuthOptions } from './useAuthOptions';
 import { useMailToken } from './useMailToken';
 
 /**
@@ -56,6 +58,24 @@ function VerifyFields({
       )}
     </>
   );
+}
+
+/**
+ * A verification page opened without its link's token: where the mail shows a
+ * code, the code verifies the address instead.
+ */
+function MissingToken({ purpose }: { purpose: 'reset' | 'verify' }) {
+  const t = useT();
+  const options = useAuthOptions();
+  if (purpose === 'verify' && options?.email_code === true) {
+    return (
+      <>
+        <AccountNotice>{t('account.missingTokenCode')}</AccountNotice>
+        <EmailCodeForm />
+      </>
+    );
+  }
+  return <AccountNotice error>{t('account.missingToken')}</AccountNotice>;
 }
 
 export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
@@ -119,7 +139,7 @@ export function MailTokenForm({ purpose }: { purpose: 'reset' | 'verify' }) {
           {token === null ? (
             <p role="status">{t('common.loading')}</p>
           ) : !token ? (
-            <AccountNotice error>{t('account.missingToken')}</AccountNotice>
+            <MissingToken purpose={purpose} />
           ) : (
             <form className="space-y-4" onSubmit={submit}>
               {error && <AccountNotice error>{error}</AccountNotice>}

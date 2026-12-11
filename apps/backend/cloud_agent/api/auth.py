@@ -17,7 +17,7 @@ and :mod:`~cloud_agent.api.auth_account`.
 from __future__ import annotations
 
 import secrets
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 
@@ -25,7 +25,7 @@ from cloud_agent.accounts import tokens
 from cloud_agent.accounts.captcha import site_key, verify_captcha
 from cloud_agent.accounts.config import local_session_ttl_s, signup_flag_enabled
 from cloud_agent.accounts.device_cookie import recognized_device
-from cloud_agent.accounts.passwords import hash_password
+from cloud_agent.accounts.passwords import hash_password, verify_password
 from cloud_agent.accounts.policy import require_email_verification, terms_url
 from cloud_agent.accounts.setup import new_setup_code, normalize_setup_code
 from cloud_agent.accounts.signup_cookie import remember_signup, signed_up_here
@@ -34,6 +34,7 @@ from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     address_windows,
     client_bucket,
+    email_codes_available,
     enforce_rate_limits,
     local_accounts,
     local_flows,
@@ -72,6 +73,7 @@ from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.schemas.accounts import (
     AuthConfigResponse,
     AuthOptionsResponse,
+    EmailCodeRequest,
     EmailRequest,
     LoginRequest,
     OkResponse,
@@ -241,6 +243,7 @@ async def auth_options(request: Request) -> AuthOptionsResponse:
         signup_enabled=signup_enabled(request),
         phone_signup_enabled=phone_on and signup_flag_enabled(),
         email_delivery=mail_available(request),
+        email_code=email_codes_available(request),
         require_email_verification=require_email_verification(),
         phone=PhoneAuthConfig(
             enabled=phone_on,
@@ -428,6 +431,19 @@ def _unverified_refusal(request: Request, refused: EmailNotVerified, account_id:
     return answer
 
 
+#: What a refusal says, by what was mailed to prove the mailbox.
+_NEEDS_PASSWORD = {
+    "link": "Enter the password of the account this link is for, or open the link in the "
+    "browser you signed up or signed in with.",
+    "code": "Enter the password of the account this code is for, or enter the code in the "
+    "browser you signed up or signed in with.",
+}
+_WRONG_PASSWORD = {
+    "link": "That is not the password of the account this link is for.",
+    "code": "That is not the password of the account this code is for.",
+}
+
+
 async def _confirm_link_follower(
     request: Request, flows: LocalAccountFlows, link: EmailLink, password: str | None
 ) -> None:
@@ -440,36 +456,60 @@ async def _confirm_link_follower(
     recorded as a failed sign-in. Otherwise the holder of an address somebody
     else signed up with, or asked to bind, would prove it for them.
     """
-    if link.purpose == "verify_email" and signed_up_here(request.cookies, link.account_id):
+    if await _own_browser(request, link.account_id, signed_up=link.purpose == "verify_email"):
         return
-    browser = await current_browser(request)
-    member = browser.member(link.account_id) if browser is not None else None
-    if member is not None and member.session_live:
-        return
-    if password is None:
-        raise typed_error(
-            403,
-            "verification_needs_password",
-            "Enter the password of the account this link is for, or open the link in the "
-            "browser you signed up or signed in with.",
-        )
     # Counted in the windows of a sign-in to the account, by what it signs in with.
     account = await flows.accounts.get_account(link.account_id)
     identifier = link.account_id
     if account is not None:
         identifier = account.email or account.login_name or account.id
+    await _require_password(request, flows, link.account_id, password, identifier, "link")
+
+
+async def _own_browser(request: Request, account_id: str | None, *, signed_up: bool) -> bool:
+    """Whether this browser is the account's own: one signed in to it, or that signed it up.
+
+    The browser that signed the account up counts where ``signed_up``.
+    ``account_id`` is ``None`` for an address with no account, which no
+    browser is the own of; the browser is read all the same.
+    """
+    if account_id is not None and signed_up and signed_up_here(request.cookies, account_id):
+        return True
+    browser = await current_browser(request)
+    member = browser.member(account_id) if browser is not None and account_id else None
+    return member is not None and member.session_live
+
+
+async def _require_password(
+    request: Request,
+    flows: LocalAccountFlows,
+    account_id: str | None,
+    password: str | None,
+    identifier: str,
+    proof: Literal["link", "code"],
+) -> None:
+    """Refuse unless ``password`` is the account's, as a sign-in with ``identifier`` counts it.
+
+    A wrong one is recorded as a failed sign-in. ``account_id`` is ``None``
+    for an address with no account, which is answered as an account whose
+    password is wrong, after the same hashing work.
+    """
+    if password is None:
+        raise typed_error(403, "verification_needs_password", _NEEDS_PASSWORD[proof])
     await enforce_login_limits(request, identifier)
-    if not await flows.password_matches(link.account_id, password):
+    if account_id is None:
+        matched = await verify_password(password, None)
+    else:
+        matched = await flows.password_matches(account_id, password)
+    if not matched:
         await record_sign_in(
             request,
             method="password",
             identifier=identifier_key(identifier),
-            account_id=link.account_id,
-            failure="invalid_password",
+            account_id=account_id,
+            failure="invalid_password" if account_id else "user_not_found",
         )
-        raise typed_error(
-            400, "wrong_password", "That is not the password of the account this link is for."
-        )
+        raise typed_error(400, "wrong_password", _WRONG_PASSWORD[proof])
 
 
 @router.post("/verify-email", response_model=OkResponse, dependencies=_LOCAL_WRITE)
@@ -491,11 +531,52 @@ async def verify_email(
     return OkResponse()
 
 
+@router.post("/verify-email/code", response_model=OkResponse, dependencies=_LOCAL_WRITE)
+async def verify_email_code(
+    body: EmailCodeRequest, request: Request, background: BackgroundTasks
+) -> OkResponse:
+    """Verify an address with the six-digit code its verification mail showed. Does not sign in.
+
+    The code is its link's, proves the mailbox as the link does, and only the
+    same people may use it: the browser that signed the account up, a browser
+    signed in to it, or whoever gives its ``password``. Anyone else is refused
+    with ``verification_needs_password`` (403), and the code stays usable. An
+    address with no account is answered as one whose password was not given
+    or is wrong. ``invalid_code`` (400) answers a wrong, expired, used or
+    superseded code; each code allows five checks, an account ten a day, and
+    the link keeps working. ``email_code_unavailable`` (404): this
+    deployment's mail does not show codes (``email_code`` in
+    ``/v1/auth/options``).
+    """
+    if not email_codes_available(request):
+        raise typed_error(
+            404,
+            "email_code_unavailable",
+            "This deployment's verification mail has no code. Open the link in the email.",
+        )
+    # Shared without an address: a code is guessable, unlike a link's token.
+    await enforce_rate_limits(
+        request, address_windows(request, ("email_code_ip", HOUR, 30), shared=True)
+    )
+    flows = local_flows(request, background)
+    account_id = await flows.code_account(body.email)
+    if not await _own_browser(request, account_id, signed_up=True):
+        await _require_password(request, flows, account_id, body.password, body.email, "code")
+    if account_id is None:  # pragma: no cover - an address with no account was refused above
+        raise typed_error(400, "wrong_password", _WRONG_PASSWORD["code"])
+    await enforce_rate_limits(request, [("email_code_account", account_id, DAY, 10)])
+    await flows.redeem_email_code(account_id, body.code)
+    return OkResponse()
+
+
 @router.post("/resend-verification", response_model=OkResponse, dependencies=_LOCAL_WRITE)
 async def resend_verification(
     body: EmailRequest, request: Request, background: BackgroundTasks
 ) -> OkResponse:
-    """Mail a fresh verification link, if the address has an unverified account."""
+    """Mail a fresh verification link and code, if the address has an unverified account.
+
+    The link and code mailed before stop working.
+    """
     await enforce_rate_limits(request, mail_rules(request, body.email))
     await local_flows(request, background, mails=True).resend_verification(body.email)
     return OkResponse()

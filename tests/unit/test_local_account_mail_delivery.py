@@ -91,6 +91,45 @@ def test_ses_sends_a_fitting_broadcast_through_the_notice_template(ses):
     assert payload["Destination"] == ["reader@example.edu"]
 
 
+def _sent_through(seen: list[httpx.Request]) -> tuple[int, dict[str, str]]:
+    payload = json.loads(seen[-1].content)
+    return payload["Template"]["TemplateID"], json.loads(payload["Template"]["TemplateData"])
+
+
+def test_ses_shows_a_verification_code_only_through_a_template_approved_with_it(ses, monkeypatch):
+    seen: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"Response": {"MessageId": "m-1", "RequestId": "r"}})
+
+    mailer = ses_tencent.TencentSesMailer(transport=httpx.MockTransport(answer))
+    verify = AccountMail(
+        kind="verify_email", to="a@example.edu", link="https://x/#token=t", code="012345"
+    )
+    # The verification template knows only the link: the code is not sent to it.
+    assert not mailer.carries_codes and not delivery.DeliveryMailer().carries_codes
+    assert mailer.send(verify)
+    assert _sent_through(seen) == (11, {"site_name": "Cloud Agent", "link": "https://x/#token=t"})
+    monkeypatch.setenv("AGENT_TENCENT_SES_TEMPLATE_VERIFICATION_CODE", "18")
+    assert mailer.carries_codes and delivery.DeliveryMailer().carries_codes
+    assert delivery.delivery_refusal(verify) is None
+    assert mailer.send(verify)
+    template, data = _sent_through(seen)
+    assert (template, data["code"], data["link"]) == (18, "012345", "https://x/#token=t")
+    # A binding link has no code, and goes through the verification template.
+    bind = AccountMail(kind="bind_email", to="a@example.edu", link="https://x/#token=b")
+    assert mailer.send(bind)
+    assert _sent_through(seen)[0] == 11 and "code" not in _sent_through(seen)[1]
+
+
+def test_smtp_shows_codes_and_no_transport_shows_them_when_none_is_selected(monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_EMAIL_PROVIDER", "smtp")
+    assert delivery.DeliveryMailer().carries_codes
+    monkeypatch.setenv("AGENT_LOCAL_EMAIL_PROVIDER", "carrier-pigeon")
+    assert not delivery.DeliveryMailer().carries_codes
+
+
 def test_ses_never_calls_out_for_a_message_over_the_bound(ses):
     mailer = ses_tencent.TencentSesMailer(
         transport=httpx.MockTransport(lambda request: pytest.fail("sent"))

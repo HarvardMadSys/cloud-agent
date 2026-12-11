@@ -56,6 +56,18 @@ class DeliveryMailer:
             return TencentSesMailer().configured
         return False
 
+    @property
+    def carries_codes(self) -> bool:
+        """Whether the selected transport shows a verification mail's code."""
+        name = _provider()
+        if name == "smtp":
+            return SmtpAccountMailer.carries_codes
+        if name == "tencent_ses":
+            from cloud_agent.accounts.ses_tencent import TencentSesMailer
+
+            return TencentSesMailer().carries_codes
+        return False
+
     async def send(self, mail: AccountMail) -> bool:
         """Deliver one message through the selected transport; ``False`` on failure."""
         name = _provider()
