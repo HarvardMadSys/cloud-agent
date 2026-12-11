@@ -219,4 +219,13 @@ export const accountAdminZh: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.mail.cancelMessage': '取消邮件',
   'adminAccounts.mail.keep': '保留',
   'adminAccounts.mail.page': '第 {from}–{to} 条，共 {total} 条',
+  'adminAccounts.mail.status.scheduled': '已安排',
+  'adminAccounts.mail.status.sending': '发送中',
+  'adminAccounts.mail.status.sent': '已发送',
+  'adminAccounts.mail.status.failed': '发送失败',
+  'adminAccounts.mail.status.cancelled': '已取消',
+  'adminAccounts.mail.recipient.pending': '待发送',
+  'adminAccounts.mail.recipient.sent': '已发送',
+  'adminAccounts.mail.recipient.failed': '发送失败',
+  'adminAccounts.mail.recipient.skipped': '已跳过',
 };

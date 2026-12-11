@@ -230,4 +230,13 @@ export const accountAdminEn = {
   'adminAccounts.mail.cancelMessage': 'Cancel message',
   'adminAccounts.mail.keep': 'Keep it',
   'adminAccounts.mail.page': '{from}–{to} of {total}',
+  'adminAccounts.mail.status.scheduled': 'scheduled',
+  'adminAccounts.mail.status.sending': 'sending',
+  'adminAccounts.mail.status.sent': 'sent',
+  'adminAccounts.mail.status.failed': 'failed',
+  'adminAccounts.mail.status.cancelled': 'cancelled',
+  'adminAccounts.mail.recipient.pending': 'pending',
+  'adminAccounts.mail.recipient.sent': 'sent',
+  'adminAccounts.mail.recipient.failed': 'failed',
+  'adminAccounts.mail.recipient.skipped': 'skipped',
 };
