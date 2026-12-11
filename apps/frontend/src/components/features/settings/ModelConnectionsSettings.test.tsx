@@ -294,6 +294,32 @@ describe('editing a connection', () => {
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
   });
 
+  it('takes focus when the form opens and gives it back to what opened it', async () => {
+    vi.mocked(api.updateModelConnection).mockResolvedValue({
+      ...connection,
+      name: 'Renamed',
+      updated_at: 'later',
+    });
+    renderSettings();
+    // Add connection goes away while the form is open: focus moves into it,
+    // and back to Add connection when it is cancelled.
+    fireEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add connection' })).toHaveFocus(),
+    );
+
+    // Edit is disabled while the form is open; once the edit is saved, focus
+    // is on Edit again, on the card drawn for the saved version.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Connection name')).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const card = await screen.findByRole('article', { name: 'Renamed' });
+    await waitFor(() => expect(within(card).getByRole('button', { name: 'Edit' })).toHaveFocus());
+  });
+
   it('saves nothing when nothing changed, and removing a model needs no verification', async () => {
     renderSettings();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
