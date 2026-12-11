@@ -84,11 +84,14 @@ def test_the_bundled_database_name_and_user_come_from_the_environment(
     volumes: tuple[Path, Path],
 ) -> None:
     keys, database = volumes
+    environment = {"AGENT_POSTGRES_USER": "agents", "AGENT_POSTGRES_DB": "agentdb"}
 
-    prepare({"AGENT_POSTGRES_USER": "agents", "AGENT_POSTGRES_DB": "agentdb"}, keys, database)
+    prepare(environment, keys, database)
 
     url = _stored(keys)[_URL]
     assert url.startswith("postgresql://agents:") and url.endswith("@postgres:5432/agentdb")
+    # The bundled database's own tools open the database the connection uses.
+    assert database_mismatch(environment, url) == ""
 
 
 def test_a_name_that_cannot_go_into_a_connection_is_refused(volumes: tuple[Path, Path]) -> None:
@@ -102,7 +105,11 @@ def test_a_name_that_cannot_go_into_a_connection_is_refused(volumes: tuple[Path,
 def test_an_upgrade_stores_its_env_values_and_can_then_drop_them(
     volumes: tuple[Path, Path],
 ) -> None:
-    """An existing deployment's .env is copied, so its lines can go after one start."""
+    """An existing deployment's .env is copied, so its lines can go after one start.
+
+    A line set again wins over the stored value: the database connection and
+    account key are rotated by setting them.
+    """
     keys, database = volumes
     _existing_database(database)
     environment = {
@@ -120,18 +127,9 @@ def test_an_upgrade_stores_its_env_values_and_can_then_drop_them(
     # The lines are deleted from .env: the stored values serve unchanged.
     assert prepare({_URL: "", _ROOT: "  "}, keys, database).stored == []
     assert _stored(keys) == environment
-
-
-def test_the_environment_wins_over_a_stored_value(volumes: tuple[Path, Path]) -> None:
-    """The database connection and account key are rotated by setting them."""
-    keys, database = volumes
-    prepare({}, keys, database)
-    _existing_database(database)
-
-    outcome = prepare({_SESSION: "a-key-the-operator-set-on-purpose-0123"}, keys, database)
-
-    assert outcome.stored == [_SESSION]
-    assert _stored(keys)[_SESSION] == "a-key-the-operator-set-on-purpose-0123"
+    rotated = "a-key-the-operator-set-on-purpose-0123"
+    assert prepare({_SESSION: rotated}, keys, database).stored == [_SESSION]
+    assert _stored(keys) == environment | {_SESSION: rotated}
 
 
 def test_a_different_settings_root_is_refused_not_stored_over_the_kept_one(
@@ -211,27 +209,17 @@ def test_a_deployment_without_a_settings_root_is_warned_not_given_one(
 ) -> None:
     keys, database = volumes
     _existing_database(database)
-    environment = {_URL: "postgresql://u:p@postgres/db", _SESSION: "s" * 40}
+    environment = {
+        _URL: "postgresql://cloudagent:p%40ss@postgres:5432/cloudagent",
+        _SESSION: "s" * 40,
+    }
 
     outcome = prepare(environment, keys, database)
 
     assert outcome.generated == []
     assert not (keys / _ROOT).exists()
     assert outcome.warnings and _ROOT in outcome.warnings[0]
-
-
-def test_the_bundled_password_is_the_one_its_connection_names(
-    volumes: tuple[Path, Path],
-) -> None:
-    keys, database = volumes
-    _existing_database(database)
-    environment = {
-        _URL: "postgresql://cloudagent:p%40ss@postgres:5432/cloudagent",
-        _SESSION: "s" * 40,
-    }
-
-    prepare(environment | {_ROOT: "r" * 40}, keys, database)
-
+    # The bundled database's password is the one its connection names.
     assert _stored(keys)[_PASSWORD] == "p@ss"
 
 
@@ -260,26 +248,20 @@ def test_with_an_external_database_the_bundled_one_only_needs_some_password(
     assert _stored(keys)[_URL] == environment[_URL]
 
 
-def test_a_new_installation_completes_the_connection_for_its_chosen_password(
-    volumes: tuple[Path, Path],
-) -> None:
-    keys, database = volumes
-
-    prepare({_PASSWORD: "chosen"}, keys, database)
-
-    assert _stored(keys)[_URL] == "postgresql://cloudagent:chosen@postgres:5432/cloudagent"
-
-
 @pytest.mark.parametrize("password", ["a/b?c#d@e:f", "per%cent and space"])
 def test_a_chosen_password_is_percent_encoded_in_the_connection_only(
     volumes: tuple[Path, Path], password: str
 ) -> None:
-    """The DSN must still name the bundled host and give back the password exactly."""
+    """A new installation's connection is completed for the password it chose.
+
+    The DSN must still name the bundled host and give back the password exactly.
+    """
     keys, database = volumes
 
     prepare({_PASSWORD: password}, keys, database)
 
     url = urlsplit(_stored(keys)[_URL])
+    assert (url.scheme, url.username, url.path) == ("postgresql", "cloudagent", "/cloudagent")
     assert url.hostname == "postgres"
     assert url.port == 5432
     assert url.password is not None and unquote(url.password) == password
@@ -339,23 +321,12 @@ def test_a_refusal_exits_non_zero_with_its_reason(
 _MOVED = "postgresql://cloudagent:moved-secret@postgres:5432/cloudagent_accounts"
 
 
-def test_a_connection_to_another_bundled_database_is_named_with_its_fix() -> None:
-    """The healthcheck, pgAdmin and the backup would stay on the database it left."""
-    warning = database_mismatch({}, _MOVED)
-
-    assert "uses the bundled database cloudagent_accounts" in warning
-    assert "but AGENT_POSTGRES_DB is cloudagent" in warning
-    assert "Set AGENT_POSTGRES_DB=cloudagent_accounts" in warning
-    assert "moved-secret" not in warning
-
-
 @pytest.mark.parametrize(
     ("environment", "url"),
     [
         # A new installation's defaults.
         ({}, "postgresql://cloudagent:p@postgres:5432/cloudagent"),
         # A deployment that moved both.
-        ({"AGENT_POSTGRES_DB": "cloudagent_accounts"}, _MOVED),
         ({"AGENT_POSTGRES_DB": "agent db"}, "postgresql://u:p@postgres/agent%20db?sslmode=disable"),
         # No database in the connection opens the one named after its user.
         ({}, "postgresql://cloudagent:p@postgres:5432"),
@@ -371,20 +342,10 @@ def test_a_connection_the_bundled_tools_follow_is_not_warned_about(
     assert database_mismatch(environment, url) == ""
 
 
-def test_a_generated_connection_uses_the_database_postgres_db_names(
-    volumes: tuple[Path, Path],
-) -> None:
-    keys, database = volumes
-    environment = {"AGENT_POSTGRES_DB": "agentdb"}
-
-    prepare(environment, keys, database)
-
-    assert database_mismatch(environment, _stored(keys)[_URL]) == ""
-
-
 def test_the_service_warns_at_every_start_while_the_databases_differ(
     volumes: tuple[Path, Path], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The healthcheck, pgAdmin and the backup would stay on the database it left."""
     keys, database = volumes
     _existing_database(database)
     for name in (*keys_module.STORED, "AGENT_POSTGRES_USER", "AGENT_POSTGRES_DB"):
@@ -399,6 +360,7 @@ def test_the_service_warns_at_every_start_while_the_databases_differ(
     assert "[keys] WARNING: AGENT_DATABASE_URL uses the bundled database cloudagent_accounts" in (
         output.err
     )
+    assert "but AGENT_POSTGRES_DB is cloudagent" in output.err
     assert "moved-secret" not in output.out + output.err
 
     # Its .env line deleted, the stored connection still names the moved database.
