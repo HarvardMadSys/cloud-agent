@@ -1941,7 +1941,7 @@ describe('TaskComposer source-control onboarding', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /SSH/ }));
 
     expect(await screen.findByText('ubuntu@93.184.216.34:22')).toBeInTheDocument();
-    expect(screen.getByText('not checked')).toBeInTheDocument();
+    expect(screen.getByText('Not checked')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage SSH connections' })).toHaveAttribute(
       'href',
       '/settings/ssh-connections',

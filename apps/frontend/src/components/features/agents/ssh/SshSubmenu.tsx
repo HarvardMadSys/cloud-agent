@@ -93,7 +93,11 @@ export function SshSubmenu({
                       choice.blocked ? 'text-status-warning' : 'text-muted'
                     }`}
                   >
-                    {choice.blocked ? t('attach.sshNotChecked') : choice.login}
+                    {/* A server that cannot be turned on says why, in the words of
+                        its badge in Settings: never checked, or its check failed. */}
+                    {choice.blocked
+                      ? t(choice.checkFailed ? 'ssh.statusFailed' : 'ssh.statusPending')
+                      : choice.login}
                   </span>
                 </span>
                 {choice.blocked ? null : (
