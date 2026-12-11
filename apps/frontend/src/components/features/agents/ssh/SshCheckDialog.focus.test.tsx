@@ -7,7 +7,7 @@ import { SshCheckDialog } from './SshCheckDialog';
 
 // Read host key, Confirm and test login, and Test the new key keep focus while
 // their step runs, and a press then sends nothing more: a browser takes focus
-// from a disabled button.
+// from a disabled button. Once the check passes, its Close takes focus.
 
 vi.mock('@/lib/api/sshServers', () => ({
   scanSshServer: vi.fn(),
@@ -142,4 +142,25 @@ it('keeps focus on Test the new key while the new key is tried', async () => {
   await verifying.refuse(new Error('The new key was refused.'));
   await waitFor(() => expect(test).toHaveAttribute('aria-disabled', 'false'));
   expect(test).toHaveFocus();
+});
+
+it('gives focus to Close once the check passes, not to the x in the corner', async () => {
+  const verifying = held();
+  vi.mocked(verifySshServer).mockReturnValueOnce(verifying.promise);
+  open(server({ revision: 2, scan: SCAN }));
+  press(screen.getByRole('button', { name: 'Confirm and test login' }));
+  await verifying.answer(
+    server({
+      revision: 3,
+      status: 'ready',
+      pinned_address: SCAN.address,
+      host_key: SCAN.host_keys[0],
+    }),
+  );
+  expect(await screen.findByRole('status')).toHaveTextContent('gpu is ready');
+  // The corner's x is named Close too; this is the one that says it.
+  const close = screen
+    .getAllByRole('button', { name: 'Close' })
+    .find((button) => button.textContent === 'Close');
+  expect(close).toHaveFocus();
 });
