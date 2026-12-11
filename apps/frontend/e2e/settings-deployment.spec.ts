@@ -1,0 +1,83 @@
+import { expect, test } from './network-change';
+
+test.beforeEach(async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await page.route('**/api/v1/session/me', (route) =>
+    route.fulfill({
+      json: {
+        id: 'browser-owner',
+        agent_access: { allowed: true, permissions: ['agent.use', 'agent.admin'] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/settings', (route) =>
+    route.fulfill({
+      json: {
+        revision: 1,
+        definitions: [
+          {
+            key: 'pgadmin_url',
+            label: 'pgAdmin URL',
+            category: 'Database tools',
+            kind: 'string',
+            default: '',
+            secret: false,
+            description: 'Database tools address.',
+          },
+        ],
+        values: { pgadmin_url: '' },
+        secret_configured: {},
+        setup: { required: false, groups: [], bootstrap_missing: [] },
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/runner-hosts', (route) =>
+    route.fulfill({
+      json: {
+        hosts: [],
+        active_host: null,
+        execution_profile: 'untrusted-kata-v1',
+        host_settings: {},
+        host_setting_definitions: [],
+        runtime_versions: {},
+        observed_at: null,
+      },
+    }),
+  );
+  await page.route('**/api/admin/agent/sandbox-archive-settings', (route) =>
+    route.fulfill({ json: null }),
+  );
+});
+
+test.afterEach(async ({ request }) => {
+  const state = await (await request.get('/__fixture/state')).json();
+  expect(state.unknown).toEqual([]);
+});
+
+for (const width of [1440, 390]) {
+  test(`a previously advanced field is visible and keeps its draft across tabs at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/admin/settings?tab=application-Operations');
+    const panel = page.getByRole('tabpanel', { name: 'Operations', exact: true });
+    await expect(panel).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Database tools' })).toBeVisible();
+    const readOnly = page.locator('#application-setting-pgadmin_url');
+    await expect(readOnly).toBeVisible();
+    // The field is a plain always-visible row, not a collapsed disclosure.
+    expect(await readOnly.locator('xpath=ancestor::details').count()).toBe(0);
+    expect(await panel.getByText('Advanced', { exact: true }).count()).toBe(0);
+
+    await page.getByRole('button', { name: 'Edit Database tools settings', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'pgAdmin URL', exact: true });
+    await field.fill('https://pgadmin.example.test');
+
+    await page.getByRole('tab', { name: 'Sandbox', exact: true }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Sandbox', exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Operations', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await expect(field).toHaveValue('https://pgadmin.example.test');
+    await expect(readOnly).toBeVisible();
+  });
+}

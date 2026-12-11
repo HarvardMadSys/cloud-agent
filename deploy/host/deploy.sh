@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Deploy the runner host — runners, workspace broker, egress proxy, tunnels.
+# Deploy the runner host — runners, sandbox manager, tunnels.
 #
 # The other half of `deploy/control-plane/deploy.sh`. They are separate because
 # they are separate machines: the control plane holds the queue and the web app,
@@ -9,15 +9,15 @@
 # **Thin on purpose.** `sandbox_host.sh up` already is the bring-up: it
 # checks the daemon, requires the environment, runs the isolation preflight
 # fail-closed, builds the sandbox image, starts the stack, and then probes the
-# gateway *from inside the closed network* — the only vantage point whose answer
-# means anything. Re-implementing any of that here would give the deploy a
-# second opinion about whether the host is fit to run untrusted code, and the
-# two would drift.
+# MCP relay *from the relay network* the sandbox groups are handed it from,
+# and has every runner install and verify this deployment's host rules.
+# Re-implementing any of that here would give the deploy a second opinion about
+# whether the host is fit to run untrusted code, and the two would drift.
 #
 # Usage:  deploy.sh [--phase prepare|activate] <sha>
 #
 # With no `--phase` this is the whole rollout, which is what every caller before
-# the split invoked and what this repository's own workflows still do.
+# the split invoked.
 #
 # The phases are `sandbox_host.sh`'s two halves, with this script's own guards
 # and recovery around them. They exist because the release design sequences the
@@ -61,7 +61,7 @@ runs_phase() { [ "${PHASE}" = all ] || [ "${PHASE}" = "$1" ]; }
 SHA="${1:-${DEPLOY_SHA:-}}"
 SOURCE_REPO="${SOURCE_REPO:-${GITHUB_WORKSPACE:-}}"
 DEPLOY_ROOT="${DEPLOY_ROOT:-}"
-DEPLOY_PROTOCOL="shared-live-exact-sha-v3"
+DEPLOY_PROTOCOL="shared-live-exact-sha-v4"
 
 log() { printf '[deploy-host] %s\n' "$*"; }
 die() { printf '[deploy-host] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -72,7 +72,7 @@ case "$AGENT_DEPLOY_MODE" in
   *) die "AGENT_DEPLOY_MODE must be source or artifacts" ;;
 esac
 export AGENT_DEPLOY_MODE
-[ -n "${DEPLOY_ROOT}" ] || die "DEPLOY_ROOT is not set (repository variable AGENT_HOST_DEPLOY_ROOT)"
+[ -n "${DEPLOY_ROOT}" ] || die "DEPLOY_ROOT is not set"
 
 cd "${DEPLOY_ROOT}" 2>/dev/null || die "${DEPLOY_ROOT} does not exist"
 
@@ -138,7 +138,7 @@ else
 fi
 
 # Every heartbeat carries this exact commit only after sandbox_host.sh has
-# proved all runner replicas and the broker. The control-plane deployment uses
+# proved all runner replicas and the sandbox manager. The control-plane deployment uses
 # it as a rolling-compatibility fence; it is not a topology switch.
 AGENT_DEPLOYMENT_SHA="${SHA}"
 export AGENT_DEPLOYMENT_SHA
@@ -170,12 +170,11 @@ COMPOSE_PROJECT="${COMPOSE_PROJECT:-$(from_env COMPOSE_PROJECT)}"
 export COMPOSE_PROJECT
 
 # A second stack of *this* deployment under a different compose project name is
-# the failure this catches, and it is not hypothetical: this host was brought up
-# by hand as project `agenthost` while the script used
-# `hybridinference-agent-remote`. Deploying produced *two* complete stacks — six
-# runners claiming instead of three, and two workspace brokers.
+# the failure this catches: a host brought up by hand under another project name
+# than the script's ends up with *two* complete stacks, twice the runners
+# claiming and two sandbox managers.
 #
-# The brokers are the dangerous half. The control plane stores one `broker_url`
+# The sandbox managers are the dangerous half. The control plane stores one `sandbox_manager_url`
 # per host, so whichever stack heartbeats last wins it, and a job claimed by a
 # runner in one stack has its files and terminal served from the other. That
 # reads as "the workspace is empty", not as "there are two of me".
@@ -193,7 +192,7 @@ KNOWN="${EXPECTED_PROJECT},${SIBLING_COMPOSE_PROJECTS}"
 STRAY="$(docker ps --format '{{.Label "com.docker.compose.project"}} {{.Names}}' 2>/dev/null \
   | awk -v known="${KNOWN}" '
       BEGIN { n = split(known, k, ","); for (i = 1; i <= n; i++) if (k[i] != "") ok[k[i]] = 1 }
-      !($1 in ok) && $2 ~ /-(runner|workspace-broker|gateway-tunnel|mcp-tunnel|control-plane-tunnel|agent-egress-proxy)-[0-9]+$/ {
+      !($1 in ok) && $2 ~ /-(runner|sandbox-manager|mcp-tunnel|control-plane-tunnel)-[0-9]+$/ {
         print "  " $2 "  (project: " $1 ")"
       }')"
 if [ -n "${STRAY}" ]; then
@@ -291,7 +290,7 @@ restore_recorded_generation() {
 
 # Everything that makes this a deployment rather than a `git pull` lives in
 # there, including the refusal to start runners on a host that cannot isolate
-# them. It exits non-zero on a failed gateway probe, which is what turns a
+# them. It exits non-zero on a failed relay probe, which is what turns a
 # broken tunnel into a red deploy instead of jobs that claim and then fail.
 if ! runs_phase activate; then
   log "handing over to sandbox_host.sh prepare"

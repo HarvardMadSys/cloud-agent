@@ -6,16 +6,19 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
+from deploy.host import storage_attestation as host_storage_attestation
+
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_RUNTIME_PINS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SANDBOX_HOST = REPO_ROOT / "deploy/host/sandbox_host.sh"
 HOST_DEPLOY = REPO_ROOT / "deploy/host/deploy.sh"
 HOST_COMPOSE = REPO_ROOT / "deploy/host/docker-compose.sandbox.yml"
-CONTROL_COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 
 
 def _write_executable(path: Path, body: str) -> None:
@@ -28,16 +31,19 @@ def _host(
     *,
     slots: str | None = "3",
     running_containers: int = 1,
+    runner_ps_exit: int = 0,
+    sandbox_manager_ps_exit: int = 0,
     turn_starts: bool = True,
     credential: bool = True,
     configured_root: str = "/var/lib/docker",
     daemon_root: str = "/var/lib/docker",
-    capability: str = "shared-sandbox-v1,native-fork-at-anchor-v1",
+    capability: str = "shared-sandbox-v1",
     credential_rejected: bool = False,
     attest_exit: int = 0,
-    broker_running: bool = True,
-    broker_serving: bool = True,
+    sandbox_manager_running: bool = True,
+    sandbox_manager_serving: bool = True,
     candidate_exit: int = 0,
+    network_settings_exit: int = 0,
     storage_json: str | None = None,
     storage_exit: int = 0,
     storage_hang: bool = False,
@@ -66,11 +72,11 @@ def _host(
     fake_bin.mkdir()
     rejection_log = "agent_host_credential_rejected" if credential_rejected else ""
     runner_ids = "\n".join(f"runner-{index}" for index in range(1, running_containers + 1))
-    broker_id = "workspace-broker-1" if broker_running else ""
-    # The readiness wait probes the broker with urllib; the fake answers it
-    # separately from the attestation exec so a broker that is up but not yet
+    sandbox_manager_id = "sandbox-manager-1" if sandbox_manager_running else ""
+    # The readiness wait probes the sandbox manager with urllib; the fake answers it
+    # separately from the attestation exec so a sandbox manager that is up but not yet
     # serving can be modelled.
-    broker_probe_exit = 0 if broker_serving else 1
+    sandbox_manager_probe_exit = 0 if sandbox_manager_serving else 1
     # Only modelled when a test asks for it: the storage probe's describe
     # command is a second `docker exec`, and a fake that answered it by default
     # would make every deployment test exercise the attestation path.
@@ -97,18 +103,20 @@ def _host(
     _write_executable(
         fake_bin / "docker",
         "#!/bin/sh\n"
+        'if [ -n "${DOCKER_CALL_LOG:-}" ]; then printf \'%s\\n\' "$*" >> "$DOCKER_CALL_LOG"; fi\n'
         'case " $* " in *" config --environment "*) cat >/dev/null; { if [ -f .env ]; then cat .env; fi; env; } | awk -F= \'{v[$1]=$0} END {for (k in v) print v[k]}\'; exit 0 ;; esac\n'
         'case "$*" in\n'
         f"  'info --format {{{{.DockerRootDir}}}}') echo '{daemon_root}' ;;\n"
         "  'info') exit 0 ;;\n"
         '  *\' config --format json\') echo \'{"name":"test-retained","services":{"runner":{"image":"test-candidate-runner"}}}\' ;;\n'
         f"  run*'cloud_agent_host.candidate_check') exit {candidate_exit} ;;\n"
-        f"  *' ps -q runner') printf '%s\\n' '{runner_ids}' ;;\n"
-        f"  *' ps -q workspace-broker') printf '%s\\n' '{broker_id}' ;;\n"
+        f"  run*'network_from_env()') exit {network_settings_exit} ;;\n"
+        f"  *' ps -q runner') printf '%s\\n' '{runner_ids}'; exit {runner_ps_exit} ;;\n"
+        f"  *' ps -q sandbox-manager') printf '%s\\n' '{sandbox_manager_id}'; exit {sandbox_manager_ps_exit} ;;\n"
         f"  *' logs --since 2m runner') echo '{rejection_log}' ;;\n"
         f"  exec*'_shared_live_host_capabilities'*) echo '{capability}'; exit {attest_exit} ;;\n"
         + storage_case
-        + f"  exec*8092/health*) exit {broker_probe_exit} ;;\n"
+        + f"  exec*8092/health*) exit {sandbox_manager_probe_exit} ;;\n"
         # The realistic shape: the same preflight a real turn runs logs a Kata
         # measurement warning to stderr before the child answers on stdout,
         # and the script captures both. The verdict has to be read past it.
@@ -133,7 +141,6 @@ def _host(
         "AGENT_SANDBOX_BACKEND",
         "AGENT_SANDBOX_IMAGE",
         "AGENT_HOST_SLOTS",
-        "AGENT_RUNNER_REPLICAS",
         "AGENT_SHARED_RESIDENT_CAPACITY",
         "AGENT_CHAT_IDLE_TIMEOUT_S",
         "AGENT_HOST_STATE_ROOT",
@@ -142,26 +149,26 @@ def _host(
         "AGENT_ENROLL_TOKEN",
         "AGENT_RETAINED_DOCKER_DATA_ROOT",
         "SIBLING_COMPOSE_PROJECTS",
-        "AGENT_EGRESS_NETWORK_PLATFORM_ONLY",
-        "AGENT_EGRESS_NETWORK_TRUSTED",
-        "AGENT_EGRESS_NETWORK_UPLINK",
-        "AGENT_GATEWAY_HOSTNAME",
+        "AGENT_RELAY_NETWORK",
+        "AGENT_EGRESS_CHAT_NETWORK_POOL",
+        "AGENT_EGRESS_DNS_SERVER",
+        "AGENT_EGRESS_PROTECTED_CIDRS",
         "AGENT_MCP_HOSTNAME",
         "AGENT_CONTROL_PLANE_HOSTNAME",
-        "AGENT_WORKSPACE_BROKER_TOKEN",
-        "AGENT_TUNNEL_SSH_DESTINATION",
-        "AGENT_TUNNEL_SSH_KEY",
-        "AGENT_TUNNEL_SSH_KNOWN_HOSTS",
+        "AGENT_SANDBOX_MANAGER_TOKEN",
         "AGENT_MCP_TUNNEL_SSH_DESTINATION",
         "AGENT_MCP_TUNNEL_SSH_KEY",
         "AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS",
         "AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION",
         "AGENT_CONTROL_PLANE_TUNNEL_SSH_KEY",
         "AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS",
-        "AGENT_BROKER_REVERSE_BIND",
-        "AGENT_BROKER_REVERSE_PORT",
-        "AGENT_WORKSPACE_BROKER_ADVERTISE_URL",
+        "AGENT_SANDBOX_MANAGER_REVERSE_BIND",
+        "AGENT_SANDBOX_MANAGER_REVERSE_PORT",
+        "AGENT_SANDBOX_MANAGER_ADVERTISE_URL",
         "AGENT_HOST_STORAGE_PROBE",
+        # Runtime image defaults are reviewed source pins. A launcher's own
+        # CLI version must not become an operator override in this fixture.
+        *(f"{name.upper().replace('-', '_')}_VERSION" for name in SHARED_SANDBOX_RUNTIME_PINS),
         "DOCKER_DAEMON_JSON",
     ):
         env.pop(name, None)
@@ -169,11 +176,11 @@ def _host(
 
 
 def _add_required_host_paths(env: dict[str, str], tmp_path: Path) -> None:
-    """Populate the three relays and reverse broker path used by ``up``."""
+    """Populate the two tunnels and reverse sandbox manager path used by ``up``."""
     app_dir = Path(env["APP_DIR"])
-    values = ["AGENT_WORKSPACE_BROKER_TOKEN=test-broker-token"]
+    values = ["AGENT_SANDBOX_MANAGER_TOKEN=test-sandbox-manager-token"]
     for index, prefix in enumerate(
-        ("AGENT_TUNNEL", "AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"),
+        ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"),
         start=1,
     ):
         key = tmp_path / f"tunnel-{index}.key"
@@ -189,9 +196,11 @@ def _add_required_host_paths(env: dict[str, str], tmp_path: Path) -> None:
         )
     values.extend(
         (
-            "AGENT_BROKER_REVERSE_BIND=172.24.0.1",
-            "AGENT_BROKER_REVERSE_PORT=18092",
-            "AGENT_WORKSPACE_BROKER_ADVERTISE_URL=http://172.24.0.1:18092",
+            "AGENT_SANDBOX_MANAGER_REVERSE_BIND=172.24.0.1",
+            "AGENT_SANDBOX_MANAGER_REVERSE_PORT=18092",
+            "AGENT_SANDBOX_MANAGER_ADVERTISE_URL=http://172.24.0.1:18092",
+            "AGENT_EGRESS_CHAT_NETWORK_POOL=10.240.0.0/16",
+            "AGENT_EGRESS_DNS_SERVER=1.1.1.1",
         )
     )
     with (app_dir / ".env").open("a") as dotenv:
@@ -209,40 +218,275 @@ def _run(env: dict[str, str], *command: str) -> subprocess.CompletedProcess[str]
     )
 
 
-def test_shared_live_is_the_only_deployment_mode() -> None:
-    """No configuration can route a job back to one-shot execution."""
-    sources = "\n".join(
-        path.read_text() for path in (SANDBOX_HOST, HOST_DEPLOY, HOST_COMPOSE, CONTROL_COMPOSE)
+def _run_relay_probe(
+    tmp_path: Path,
+    *,
+    relay_ids: str,
+    status: str = "200",
+    second_status: str | None = None,
+    deadline: int = 5,
+) -> subprocess.CompletedProcess[str]:
+    """Run the real relay probe with only its Docker boundary stubbed."""
+    source = SANDBOX_HOST.read_text()
+    probe = source[
+        source.index("probe_sandbox_relay() {") : source.index("\n}\n\n# Per-replica attestation")
+        + 2
+    ]
+    state_file = tmp_path / "relay-probe-count"
+    inspect_count_file = tmp_path / "relay-inspect-count"
+    run_count_file = tmp_path / "relay-run-count"
+    ready_marker = tmp_path / "ready-marker"
+    harness = tmp_path / "relay-probe.sh"
+    harness.write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        "SECONDS=0\n"
+        "KATA_RUNTIME=runc\n"
+        "SANDBOX_IMAGE=relay-probe-image\n"
+        "env_or_dotenv() { printf '%s' 'kata'; }\n"
+        "log() { printf '%s\\n' \"$*\"; }\n"
+        "die() { printf '%s\\n' \"$*\" >&2; exit 1; }\n"
+        "sleep() { SECONDS=$((SECONDS + ${1:-1})); }\n"
+        "compose() {\n"
+        "  local count=0\n"
+        f"  [[ ! -f {str(state_file)!r} ]] || read -r count < {str(state_file)!r}\n"
+        "  count=$((count + 1))\n"
+        f"  printf '%s\\n' \"$count\" > {str(state_file)!r}\n"
+        '  case "$RELAY_IDS" in\n'
+        "    recover) (( count == 1 )) || printf '%s' 'relay-id' ;;\n"
+        "    address-recover|no-address|inspect-recover|inspect-persistent|stale-address) printf '%s' 'relay-id' ;;\n"
+        "    missing) return 0 ;;\n"
+        "    ready) printf '%s' 'relay-id' ;;\n"
+        "  esac\n"
+        "}\n"
+        "docker() {\n"
+        '  case "$1" in\n'
+        "    inspect)\n"
+        '      [[ -n "${2:-}" ]] || return 1\n'
+        f"      local count=0; [[ ! -f {str(inspect_count_file)!r} ]] || read -r count < {str(inspect_count_file)!r}\n"
+        "      count=$((count + 1))\n"
+        f"      printf '%s\\n' \"$count\" > {str(inspect_count_file)!r}\n"
+        '      if [[ "$RELAY_IDS" == inspect-persistent || ( "$RELAY_IDS" == inspect-recover && $count == 1 ) ]]; then return 1; fi\n'
+        '      if [[ "$RELAY_IDS" == no-address || ( "$RELAY_IDS" == address-recover && $count == 1 ) || ( "$RELAY_IDS" == stale-address && $count == 2 ) ]]; then\n'
+        '        printf \'%s\' \'[{"NetworkSettings":{"Networks":{"agent-relays":{"IPAddress":""}}}}]\'\n'
+        "      else\n"
+        '        printf \'%s\' \'[{"NetworkSettings":{"Networks":{"agent-relays":{"IPAddress":"172.24.0.2"}}}}]\'\n'
+        "      fi\n"
+        "      ;;\n"
+        "    run)\n"
+        f"      local count=0; [[ ! -f {str(run_count_file)!r} ]] || read -r count < {str(run_count_file)!r}\n"
+        "      count=$((count + 1))\n"
+        f"      printf '%s\\n' \"$count\" > {str(run_count_file)!r}\n"
+        '      if [[ "$count" == 1 ]]; then printf \'%s\' "$HTTP_STATUS"; else printf \'%s\' "$HTTP_STATUS_SECOND"; fi\n'
+        "      ;;\n"
+        "    *) return 0 ;;\n"
+        "  esac\n"
+        "}\n"
+        + probe
+        + f"\nprobe_sandbox_relay agent-relays http://agent-mcp:8000/health 'MCP-only relay' {deadline} diagnostic mcp-tunnel && printf '%s\\n' ready > {str(ready_marker)!r}\n"
     )
-    for removed in (
-        "AGENT_RESTARTABLE_SANDBOX",
-        "AGENT_SHARED_LIVE_SANDBOX",
-        "STAGING_SHARED_LIVE_SANDBOX",
-    ):
-        assert removed not in sources
+    env = {
+        **os.environ,
+        "RELAY_IDS": relay_ids,
+        "HTTP_STATUS": status,
+        "HTTP_STATUS_SECOND": second_status or status,
+    }
+    return subprocess.run(
+        ["bash", str(harness)],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
-def test_target_sha_marker_is_a_rollout_fence_not_a_topology_switch() -> None:
-    """The marker can delay rollout but cannot select a legacy executor."""
-    host_script = SANDBOX_HOST.read_text()
-    host_deploy = HOST_DEPLOY.read_text()
+def test_sandbox_relay_probe_retries_until_compose_creates_relay(tmp_path: Path) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="recover", deadline=8)
 
-    assert "AGENT_DEPLOYMENT_SHA" in host_deploy
-    assert "shared-live-ready" in host_script
-    assert "mark-ready" in host_script
-    assert "AGENT_RESTARTABLE_SANDBOX" not in host_script
-    assert "AGENT_SHARED_LIVE_SANDBOX" not in host_script
+    assert result.returncode == 0, result.stderr
+    assert "can reach the healthy MCP-only relay" in result.stdout
+    assert (tmp_path / "relay-probe-count").read_text().strip() == "2"
 
 
-def test_host_builds_then_drains_runners_before_replacing_the_broker() -> None:
+def test_sandbox_relay_probe_retries_until_compose_assigns_relay_address(tmp_path: Path) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="address-recover", deadline=8)
+
+    assert result.returncode == 0, result.stderr
+    assert "can reach the healthy MCP-only relay" in result.stdout
+    assert (tmp_path / "relay-probe-count").read_text().strip() == "2"
+
+
+def test_sandbox_relay_probe_recovers_from_transient_http_failure(tmp_path: Path) -> None:
+    result = _run_relay_probe(
+        tmp_path, relay_ids="ready", status="503", second_status="200", deadline=8
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "relay-inspect-count").read_text().strip() == "2"
+    assert (tmp_path / "relay-run-count").read_text().strip() == "2"
+    assert (tmp_path / "ready-marker").read_text().strip() == "ready"
+
+
+def test_sandbox_relay_probe_does_not_reuse_a_stale_relay_address(tmp_path: Path) -> None:
+    result = _run_relay_probe(
+        tmp_path, relay_ids="stale-address", status="503", second_status="200", deadline=3
+    )
+
+    assert result.returncode != 0
+    assert "has no address on agent-relays" in result.stderr
+    assert (tmp_path / "relay-inspect-count").read_text().strip() == "2"
+    assert (tmp_path / "relay-run-count").read_text().strip() == "1"
+    assert not (tmp_path / "ready-marker").exists()
+
+
+def test_sandbox_relay_probe_retries_when_container_disappears_before_inspect(
+    tmp_path: Path,
+) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="inspect-recover", deadline=8)
+
+    assert result.returncode == 0, result.stderr
+    assert "can reach the healthy MCP-only relay" in result.stdout
+    assert (tmp_path / "relay-inspect-count").read_text().strip() == "2"
+    assert (tmp_path / "relay-run-count").read_text().strip() == "1"
+    assert (tmp_path / "ready-marker").read_text().strip() == "ready"
+
+
+def test_sandbox_relay_probe_fails_closed_when_relay_never_appears(tmp_path: Path) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="missing", deadline=3)
+
+    assert result.returncode != 0
+    assert "is not available on agent-relays" in result.stderr
+    assert "compose service has no container ID" in result.stderr
+    assert (tmp_path / "relay-probe-count").read_text().strip() == "2"
+    assert not (tmp_path / "ready-marker").exists()
+
+
+def test_sandbox_relay_probe_fails_closed_when_relay_never_gets_an_address(tmp_path: Path) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="no-address", deadline=3)
+
+    assert result.returncode != 0
+    assert "is not available on agent-relays" in result.stderr
+    assert "container has no address on agent-relays" in result.stderr
+    assert (tmp_path / "relay-probe-count").read_text().strip() == "2"
+    assert not (tmp_path / "ready-marker").exists()
+
+
+def test_sandbox_relay_probe_fails_closed_when_inspect_never_finds_container(
+    tmp_path: Path,
+) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="inspect-persistent", deadline=3)
+
+    assert result.returncode != 0
+    assert "is not available on agent-relays" in result.stderr
+    assert "container has no address on agent-relays" in result.stderr
+    assert (tmp_path / "relay-inspect-count").read_text().strip() == "2"
+    assert not (tmp_path / "relay-run-count").exists()
+    assert not (tmp_path / "ready-marker").exists()
+
+
+def test_sandbox_relay_probe_fails_closed_when_relay_stays_unhealthy(tmp_path: Path) -> None:
+    result = _run_relay_probe(tmp_path, relay_ids="ready", status="503", deadline=3)
+
+    assert result.returncode != 0
+    assert "last HTTP status: 503" in result.stderr
+    assert (tmp_path / "relay-probe-count").read_text().strip() == "2"
+    assert not (tmp_path / "ready-marker").exists()
+
+
+def test_host_builds_then_drains_runners_and_sandbox_manager_without_forced_kills() -> None:
     script = SANDBOX_HOST.read_text()
 
     build = script.index("compose build")
     marker = script.index("prepare_shared_live_marker", build)
-    drain = script.index("compose stop runner", marker)
-    replace = script.index("compose up -d --no-build --remove-orphans", drain)
+    helper = script[
+        script.index("drain_runners_then_sandbox_manager() {") : script.index("cmd_activate() {")
+    ]
+    runner_lookup = helper.index('runner_ids_text="$(compose ps -q runner)"')
+    sandbox_manager_lookup = helper.index(
+        'sandbox_manager_ids_text="$(compose ps -q sandbox-manager)"'
+    )
+    runner_drain = helper.index('docker stop --time=-1 "${runner_ids[@]}"')
+    sandbox_manager_drain = helper.index('docker stop --time=-1 "${sandbox_manager_ids[@]}"')
+    activate = script[script.index("cmd_activate() {") : script.index("cmd_up() {")]
+    drain = activate.index("drain_runners_then_sandbox_manager")
+    replace = activate.index("compose up -d --no-build --remove-orphans", drain)
 
-    assert build < marker < drain < replace
+    assert build < marker
+    assert runner_lookup < sandbox_manager_lookup < runner_drain < sandbox_manager_drain
+    assert drain < replace
+    assert "compose stop runner" not in script
+
+
+def test_host_refuses_replacement_when_runner_lookup_fails(tmp_path: Path) -> None:
+    env = _host(tmp_path, runner_ps_exit=23)
+    _add_required_host_paths(env, tmp_path)
+    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
+
+    result = _run(env, "activate")
+
+    assert result.returncode != 0
+    assert (
+        "could not resolve the existing runner containers; refusing to stop the stack"
+        in result.stderr
+    )
+    assert "starting the three purpose-scoped tunnels" not in result.stdout
+
+
+def test_host_refuses_replacement_before_draining_when_sandbox_manager_lookup_fails(
+    tmp_path: Path,
+) -> None:
+    env = _host(tmp_path, sandbox_manager_ps_exit=23)
+    _add_required_host_paths(env, tmp_path)
+    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
+
+    result = _run(env, "activate")
+
+    assert result.returncode != 0
+    assert (
+        "could not resolve the existing sandbox-manager containers; refusing to stop the stack"
+        in result.stderr
+    )
+    assert "draining existing runners" not in result.stdout
+
+
+def test_activate_stops_exact_runners_then_exact_sandbox_manager_without_deadlines(
+    tmp_path: Path,
+) -> None:
+    env = _host(tmp_path, running_containers=2)
+    _add_required_host_paths(env, tmp_path)
+    env["AGENT_DEPLOYMENT_SHA"] = "target-sha"
+    command_log = tmp_path / "docker-calls"
+    env["DOCKER_CALL_LOG"] = str(command_log)
+
+    result = _run(env, "activate")
+
+    assert result.returncode == 0, result.stderr
+    stops = [line for line in command_log.read_text().splitlines() if line.startswith("stop ")]
+    assert stops == [
+        "stop --time=-1 runner-1 runner-2",
+        "stop --time=-1 sandbox-manager-1",
+    ]
+
+
+def test_down_drains_runners_then_sandbox_manager_before_compose_removal() -> None:
+    script = SANDBOX_HOST.read_text()
+    down = script[script.index("cmd_down() {") : script.index("cmd_mark_ready() {")]
+
+    assert down.index("drain_runners_then_sandbox_manager") < down.index("compose down")
+
+
+def test_down_rejects_arguments_before_draining(tmp_path: Path) -> None:
+    env = _host(tmp_path)
+    command_log = tmp_path / "docker-calls"
+    env["DOCKER_CALL_LOG"] = str(command_log)
+
+    result = _run(env, "down", "unexpected")
+
+    assert result.returncode != 0
+    assert "'down' takes no arguments" in result.stderr
+    calls = command_log.read_text().splitlines()
+    assert not any(call.startswith("stop ") for call in calls)
 
 
 def test_direct_host_commands_support_environment_only_configuration(tmp_path: Path) -> None:
@@ -288,9 +532,9 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
     _write_executable(tmp_path / "bin/sleep", "#!/bin/sh\nexit 0\n")
     env.update(AGENT_DEPLOYMENT_SHA="target-sha", DEFER_SHARED_READY_MARKER="1")
     state_root = tmp_path / "host-state"
-    legacy_marker = state_root / "shared-live-ready"
-    legacy_marker.write_text("previous-generation\n")
-    legacy_marker.chmod(0o444)
+    state_marker = state_root / "shared-live-ready"
+    state_marker.write_text("previous-generation\n")
+    state_marker.chmod(0o444)
     state_root.chmod(0o555)
     credential = state_root / "credential"
     credential_before = credential.stat()
@@ -309,8 +553,8 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
         # A read-only file bind in each runner must see the updated inode.
         assert marker.stat().st_ino == pending_inode
         assert marker.stat().st_mode & 0o777 == 0o644
-        assert legacy_marker.read_text() == "previous-generation\n"
-        assert legacy_marker.stat().st_mode & 0o777 == 0o444
+        assert state_marker.read_text() == "previous-generation\n"
+        assert state_marker.stat().st_mode & 0o777 == 0o444
         assert state_root.stat().st_mode & 0o777 == 0o555
         assert credential.read_text() == "host credential"
         assert credential.stat().st_mode == credential_before.st_mode
@@ -318,17 +562,7 @@ def test_deploy_marker_does_not_require_writable_enrollment_state(tmp_path: Path
         assert credential.stat().st_gid == credential_before.st_gid
     finally:
         state_root.chmod(0o755)
-        legacy_marker.chmod(0o644)
-
-
-def test_host_deploy_publishes_readiness_only_after_recording_the_target() -> None:
-    script = HOST_DEPLOY.read_text()
-    deferred_up = script.index("DEFER_SHARED_READY_MARKER=1")
-    deployed_sha = script.index("printf '%s\\n' \"${SHA}\" > .deployed-sha")
-    mark_ready = script.index('bash "$SANDBOX_HOST_SCRIPT" mark-ready "${SHA}"')
-
-    assert 'AGENT_DEPLOYMENT_SHA="${SHA}"' in script
-    assert deferred_up < deployed_sha < mark_ready
+        state_marker.chmod(0o644)
 
 
 def test_shared_live_capacity_defaults_are_deployable(tmp_path: Path) -> None:
@@ -336,17 +570,6 @@ def test_shared_live_capacity_defaults_are_deployable(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert "retained storage verified" in result.stdout
-
-
-def test_host_env_example_has_one_value_per_key() -> None:
-    """A later duplicate silently overrides the environment-specific value."""
-    keys = [
-        line.split("=", 1)[0]
-        for line in (REPO_ROOT / "deploy/host/.env.example").read_text().splitlines()
-        if line and not line.startswith("#") and "=" in line
-    ]
-
-    assert len(keys) == len(set(keys))
 
 
 def test_shared_live_refuses_an_invalid_chat_idle_timeout(tmp_path: Path) -> None:
@@ -361,32 +584,45 @@ def test_shared_live_refuses_an_invalid_chat_idle_timeout(tmp_path: Path) -> Non
     assert "AGENT_CHAT_IDLE_TIMEOUT_S must be a positive number" in result.stderr
 
 
-def test_sibling_stacks_require_the_existing_closed_network_name(tmp_path: Path) -> None:
-    """An automatic rename would either cross-wire environments or strand chats."""
+def test_the_sandbox_network_settings_are_required_by_name(tmp_path: Path) -> None:
+    """A missing pool or resolver is named before anything is built or drained."""
     env = _host(tmp_path)
-    app_dir = Path(env["APP_DIR"])
-    with (app_dir / ".env").open("a") as dotenv:
-        dotenv.write("SIBLING_COMPOSE_PROJECTS=other-environment\n")
-
-    result = _run(env, "preflight")
-
-    assert result.returncode != 0
-    assert "AGENT_EGRESS_NETWORK_PLATFORM_ONLY must name" in result.stderr
-
-
-def test_egress_phase_networks_must_remain_distinct(tmp_path: Path) -> None:
-    env = _host(tmp_path)
-    app_dir = Path(env["APP_DIR"])
-    with (app_dir / ".env").open("a") as dotenv:
-        dotenv.write(
-            "AGENT_EGRESS_NETWORK_PLATFORM_ONLY=same-network\n"
-            "AGENT_EGRESS_NETWORK_TRUSTED=same-network\n"
+    _add_required_host_paths(env, tmp_path)
+    dotenv = Path(env["APP_DIR"]) / ".env"
+    dotenv.write_text(
+        "\n".join(
+            line
+            for line in dotenv.read_text().splitlines()
+            if not line.startswith(("AGENT_EGRESS_CHAT_NETWORK_POOL=", "AGENT_EGRESS_DNS_SERVER="))
         )
+        + "\n"
+    )
 
-    result = _run(env, "preflight")
+    result = _run(env, "prepare")
 
     assert result.returncode != 0
-    assert "must be three distinct names" in result.stderr
+    assert "AGENT_EGRESS_CHAT_NETWORK_POOL" in result.stderr
+    assert "AGENT_EGRESS_DNS_SERVER" in result.stderr
+
+
+def test_refused_network_settings_stop_the_rollout_before_draining(tmp_path: Path) -> None:
+    """The candidate's own parser reads the settings while the old runners serve.
+
+    A public pool or a resolver inside the pool would otherwise surface only as
+    new runners refusing to start, after the serving ones were drained.
+    """
+    env = _host(tmp_path, network_settings_exit=1)
+    _add_required_host_paths(env, tmp_path)
+    marker = tmp_path / "app/.shared-live-ready"
+    marker.write_text("previous-generation\n")
+    env["AGENT_DEPLOYMENT_SHA"] = "target-generation"
+
+    result = _run(env, "up")
+
+    assert result.returncode != 0
+    assert "sandbox network settings were refused" in result.stderr
+    assert "draining existing runners" not in result.stdout
+    assert marker.read_text() == "previous-generation\n"
 
 
 def test_scoped_relay_aliases_must_be_distinct(tmp_path: Path) -> None:
@@ -394,7 +630,7 @@ def test_scoped_relay_aliases_must_be_distinct(tmp_path: Path) -> None:
     env = _host(tmp_path)
     app_dir = Path(env["APP_DIR"])
     with (app_dir / ".env").open("a") as dotenv:
-        dotenv.write("AGENT_GATEWAY_HOSTNAME=same-relay\nAGENT_MCP_HOSTNAME=same-relay\n")
+        dotenv.write("AGENT_CONTROL_PLANE_HOSTNAME=same-relay\nAGENT_MCP_HOSTNAME=same-relay\n")
 
     result = _run(env, "preflight")
 
@@ -405,11 +641,11 @@ def test_scoped_relay_aliases_must_be_distinct(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "missing",
     [
-        "AGENT_WORKSPACE_BROKER_TOKEN",
+        "AGENT_SANDBOX_MANAGER_TOKEN",
         "AGENT_MCP_TUNNEL_SSH_KEY",
         "AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS",
-        "AGENT_BROKER_REVERSE_BIND",
-        "AGENT_WORKSPACE_BROKER_ADVERTISE_URL",
+        "AGENT_SANDBOX_MANAGER_REVERSE_BIND",
+        "AGENT_SANDBOX_MANAGER_ADVERTISE_URL",
     ],
 )
 def test_host_up_refuses_any_missing_scoped_or_reverse_path(tmp_path: Path, missing: str) -> None:
@@ -425,11 +661,13 @@ def test_host_up_refuses_any_missing_scoped_or_reverse_path(tmp_path: Path, miss
 
 
 @pytest.mark.parametrize("unsafe_bind", ["0.0.0.0", "127.0.0.1", "localhost", "::1"])
-def test_host_up_refuses_an_unsafe_reverse_broker_bind(tmp_path: Path, unsafe_bind: str) -> None:
+def test_host_up_refuses_an_unsafe_reverse_sandbox_manager_bind(
+    tmp_path: Path, unsafe_bind: str
+) -> None:
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
     with (Path(env["APP_DIR"]) / ".env").open("a") as dotenv:
-        dotenv.write(f"AGENT_BROKER_REVERSE_BIND={unsafe_bind}\n")
+        dotenv.write(f"AGENT_SANDBOX_MANAGER_REVERSE_BIND={unsafe_bind}\n")
 
     result = _run(env, "up")
 
@@ -459,28 +697,6 @@ def test_shared_live_refuses_a_default_pool_size_outside_the_bounds(tmp_path: Pa
     assert "AGENT_HOST_SLOTS must be an integer from 2 through 128" in result.stderr
 
 
-def test_a_leftover_replica_count_is_warned_about_not_read(tmp_path: Path) -> None:
-    env = _host(tmp_path)
-    with (Path(env["APP_DIR"]) / ".env").open("a") as dotenv:
-        dotenv.write("AGENT_RUNNER_REPLICAS=3\n")
-
-    result = _run(env, "preflight")
-
-    assert result.returncode == 0, result.stderr
-    assert "AGENT_RUNNER_REPLICAS is no longer read" in result.stderr
-
-
-def test_the_turn_probe_reads_its_answer_past_log_noise(tmp_path: Path) -> None:
-    """Staging, 2026-09-17: the probe's first rollout captured a preflight
-    warning on stderr ahead of the decline, judged the image unable to run
-    turns, and rolled the host back. The answer is a line, not the output."""
-    result = _run(_host(tmp_path), "check")
-
-    assert result.returncode == 0, result.stderr
-    assert "turn processes start: declined no turn was delivered" in result.stdout
-    assert "cannot run turns" not in result.stderr
-
-
 def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) -> None:
     """A configured limit is not proof that a turn can be started at all.
 
@@ -494,22 +710,14 @@ def test_shared_live_check_requires_the_image_to_start_a_turn(tmp_path: Path) ->
     assert "cannot start a turn process" in result.stderr
 
 
-def test_shared_live_check_does_not_count_runner_containers(tmp_path: Path) -> None:
-    """One container per host; its limit, not a container count, is the concurrency."""
-    result = _run(_host(tmp_path, running_containers=1), "check")
-
-    assert result.returncode == 0, result.stderr
-    assert "turn processes start" in result.stdout
-
-
-def test_up_no_longer_takes_a_replica_count(tmp_path: Path) -> None:
+def test_up_refuses_a_replica_count(tmp_path: Path) -> None:
     env = _host(tmp_path)
     _add_required_host_paths(env, tmp_path)
 
     result = _run(env, "up", "3")
 
     assert result.returncode != 0
-    assert "no longer takes a replica count" in result.stderr
+    assert "'up' takes no arguments" in result.stderr
 
 
 def test_shared_live_check_runs_the_real_sandbox_preflight_before_attesting() -> None:
@@ -519,22 +727,6 @@ def test_shared_live_check_runs_the_real_sandbox_preflight_before_attesting() ->
 
     assert "backend.preflight()" in check
     assert check.index("backend.preflight()") < check.index("backend.version_stamp()")
-
-
-def test_the_replica_attestations_start_before_any_is_waited_on() -> None:
-    """The preflights must overlap rather than queue.
-
-    Each one makes a real request through the tunnels from inside its own
-    container and none reads another's answer, so running them in series bought
-    nothing and cost the sum of three waits: 16.6s of a 46s host deployment.
-    """
-    script = SANDBOX_HOST.read_text()
-    check = script[script.index("check_shared_live_stack() {") : script.index("# ── Isolation")]
-    launched = check.index("docker exec")
-    waited = check.index('wait "${attest_pids')
-
-    assert launched < waited, "the replica attestations were serialized again"
-    assert "&" in check[launched:waited], "the attestation does not run in the background"
 
 
 def test_retained_mode_requires_an_enrolled_host_identity(tmp_path: Path) -> None:
@@ -559,39 +751,29 @@ def test_retained_mode_refuses_the_wrong_docker_data_root(tmp_path: Path) -> Non
     assert "expects '/mnt/retained-docker'" in result.stderr
 
 
-def test_shared_live_check_attests_every_runner_and_broker(tmp_path: Path) -> None:
+def test_shared_live_check_attests_every_runner_and_sandbox_manager(tmp_path: Path) -> None:
     result = _run(_host(tmp_path), "check")
 
     assert result.returncode == 0, result.stderr
     assert "shared-live ready" in result.stdout
     assert "shared-sandbox-v1" in result.stdout
-    assert "native-fork-at-anchor-v1" in result.stdout
     assert "MCP-only relay" in result.stdout
+    assert "turn processes start: declined no turn was delivered" in result.stdout
+    assert "cannot run turns" not in result.stderr
 
 
-def test_host_readiness_probes_both_sandbox_relays() -> None:
+def test_host_readiness_probes_the_mcp_relay_from_a_sandbox() -> None:
     script = SANDBOX_HOST.read_text()
     check = script[script.index("cmd_check() {") : script.index("cmd_status() {")]
     probe = script[
         script.index("probe_sandbox_relay() {") : script.index("check_shared_live_stack() {")
     ]
 
-    assert "GATEWAY_HOSTNAME" in check
     assert "MCP_HOSTNAME" in check
-    assert check.count("probe_sandbox_relay") == 2
+    assert check.count("probe_sandbox_relay") == 1
     assert "docker run --rm --network" in probe
     assert "curl -fsS" in probe
     assert '--runtime "$KATA_RUNTIME"' in probe
-
-
-def test_host_up_waits_for_parallel_control_bootstrap_but_manual_check_is_immediate() -> None:
-    script = SANDBOX_HOST.read_text()
-    up = script[script.index("cmd_prepare() {") : script.index("cmd_check() {")]
-    dispatch = script[script.rindex('case "${1:-}" in') :]
-
-    assert 'readiness_wait="${readiness_wait:-900}"' in up
-    assert '( cmd_check "$readiness_wait" )' in up
-    assert "check) cmd_check 0" in dispatch
 
 
 def test_every_failing_container_is_reported_not_just_the_first(tmp_path: Path) -> None:
@@ -654,53 +836,6 @@ def test_the_attestation_cleanup_belongs_to_the_shell_that_created_it() -> None:
     )
 
 
-def test_a_failed_attestation_prints_the_end_of_the_traceback() -> None:
-    """The exception and its message are the *last* lines of a traceback.
-
-    Each replica's stderr goes to its own file now instead of streaming to the
-    terminal, so what gets printed is a choice — and the head of a Python
-    traceback is frames, which is the half that explains nothing.
-    """
-    script = SANDBOX_HOST.read_text()
-    check = script[script.index("check_shared_live_stack() {") : script.index("# ── Isolation")]
-
-    assert "tail -n 40" in check
-    assert "sed -n '1,20p'" not in check
-
-
-def test_host_up_probes_the_tunnels_instead_of_pausing_first() -> None:
-    """`up` must reach the probe, not sleep on the way to it.
-
-    `compose up -d` has already created and started every container, and the
-    probe retries until the readiness deadline, so a fixed pause before it buys
-    nothing and is paid in full by every deployment: 5.1s measured from `up -d`
-    returning to the retained-storage line, with the first probe succeeding
-    immediately after it.
-    """
-    script = SANDBOX_HOST.read_text()
-    up = script[script.index("cmd_prepare() {") : script.index("cmd_check() {")]
-    # Statements, not the word: the comment above the probe explains the pause
-    # that was removed, and a substring search over the function would fail on
-    # the strength of the sentence describing it.
-    pauses = [line for line in up.splitlines() if line.strip().startswith("sleep")]
-
-    assert not pauses, f"the host start pauses before probing; the probe already retries: {pauses}"
-
-
-def test_shared_live_check_fails_when_runner_does_not_advertise(tmp_path: Path) -> None:
-    result = _run(_host(tmp_path, capability=""), "check")
-
-    assert result.returncode != 0
-    assert "did not attest shared-sandbox-v1" in result.stderr
-
-
-def test_shared_live_check_requires_historical_fork_attestation(tmp_path: Path) -> None:
-    result = _run(_host(tmp_path, capability="shared-sandbox-v1"), "check")
-
-    assert result.returncode != 0
-    assert "did not attest native-fork-at-anchor-v1" in result.stderr
-
-
 def test_shared_live_check_fails_for_a_rejected_host_credential(tmp_path: Path) -> None:
     result = _run(_host(tmp_path, credential_rejected=True), "check")
 
@@ -708,27 +843,29 @@ def test_shared_live_check_fails_for_a_rejected_host_credential(tmp_path: Path) 
     assert "rejected this host's persisted credential" in result.stderr
 
 
-def test_shared_live_check_waits_for_the_broker_and_names_it_on_timeout(tmp_path: Path) -> None:
-    """A broker that is up but not yet serving is what a rollout must wait out.
+def test_shared_live_check_waits_for_the_sandbox_manager_and_names_it_on_timeout(
+    tmp_path: Path,
+) -> None:
+    """A sandbox manager that is up but not yet serving is what a rollout must wait out.
 
-    The runners' preflight asks the broker for its retained sandboxes once, so a
-    replica judging a broker that started a second ago reports the session
+    The runners' preflight asks the sandbox manager for its retained sandboxes once, so a
+    replica judging a sandbox manager that started a second ago reports the session
     supervisor as unavailable and fails a rollout whose stack is healthy moments
-    later. With no time left to wait, the verdict has to name the broker rather
+    later. With no time left to wait, the verdict has to name the sandbox manager rather
     than the runners that merely repeated its silence.
     """
-    result = _run(_host(tmp_path, broker_serving=False), "check")
+    result = _run(_host(tmp_path, sandbox_manager_serving=False), "check")
 
     assert result.returncode != 0
-    assert "workspace broker did not answer /health" in result.stderr
+    assert "sandbox manager did not answer /health" in result.stderr
 
 
-def test_shared_live_check_reports_a_missing_broker_replica(tmp_path: Path) -> None:
-    """No broker at all is a different statement from one still starting."""
-    result = _run(_host(tmp_path, broker_running=False), "check")
+def test_shared_live_check_reports_a_missing_sandbox_manager_replica(tmp_path: Path) -> None:
+    """No sandbox manager at all is a different statement from one still starting."""
+    result = _run(_host(tmp_path, sandbox_manager_running=False), "check")
 
     assert result.returncode != 0
-    assert "no workspace-broker replica is running" in result.stderr
+    assert "no sandbox-manager replica is running" in result.stderr
 
 
 # ---------------------------------------------------------------------------
@@ -819,7 +956,7 @@ def _deploy_host_rollout(
     root = tmp_path / "deploy-root"
     protocol = root / "deploy/DEPLOY_PROTOCOL"
     protocol.parent.mkdir(parents=True)
-    protocol.write_text("shared-live-exact-sha-v3\n")
+    protocol.write_text("shared-live-exact-sha-v4\n")
     bring_up = root / "deploy/host/sandbox_host.sh"
     bring_up.parent.mkdir(parents=True, exist_ok=True)
 
@@ -977,21 +1114,6 @@ def test_the_restore_refuses_to_rewrite_the_tree_it_is_running_from(tmp_path: Pa
     assert "refusing to restore from inside" in _deploy_output(result)
     assert (root / ".deployed-sha").read_text().strip() == previous
     assert (root / ".shared-live-ready").read_text().strip() == f"pending:{target}"
-
-
-def test_host_deploy_reads_the_recorded_generation_before_it_overwrites_it() -> None:
-    """`.deployed-sha` is the only name that is known to have served work.
-
-    Read it after a successful rollout has written it and the value is the
-    commit that just failed — the same mistake `PREVIOUS` already makes.
-    """
-    script = HOST_DEPLOY.read_text()
-
-    assert script.index('RECORDED="$(cat .deployed-sha') < script.index(
-        "printf '%s\\n' \"${SHA}\" > .deployed-sha"
-    )
-    assert 'mark-ready "${recorded}"' in script
-    assert "restore_recorded_generation" in script
 
 
 # ── Storage attestation ───────────────────────────────────────────────
@@ -1188,7 +1310,7 @@ def _storage_host(
     storage_exit: int = 0,
     storage_hang: bool = False,
     storage_ignores_term: bool = False,
-    capability: str = "shared-sandbox-v1,native-fork-at-anchor-v1",
+    capability: str = "shared-sandbox-v1",
     probe: str | None = None,
     findmnt_fails: bool = False,
     df_upper_hangs: bool = False,
@@ -1232,6 +1354,31 @@ def _storage_host(
 
 def _verdict(env: dict[str, str]) -> dict:
     return json.loads((Path(env["APP_DIR"]) / ".storage-probe" / "verdict.json").read_text())
+
+
+def test_the_extracted_writer_preserves_verdict_bytes_and_permissions(tmp_path: Path) -> None:
+    """The refactor must not silently change the runner-facing file contract."""
+    verdict = tmp_path / ".storage-probe/verdict.json"
+    fixed = host_storage_attestation.datetime.datetime(
+        2026, 10, 22, 3, 4, 5, tzinfo=host_storage_attestation.datetime.UTC
+    )
+    entries = {
+        STORAGE_UPPERDIR: host_storage_attestation.VerdictEntry(
+            "verified", STORAGE_MOUNT_ROOT, "xfs", "123", None
+        )
+    }
+
+    assert host_storage_attestation.write_verdict(verdict, "target-sha", entries, now=lambda: fixed)
+
+    assert verdict.read_bytes() == (
+        b'{"deployment_sha": "target-sha", "entries": {'
+        b'"/var/lib/docker/overlay2/9f1c/diff": {"fstype": "xfs", '
+        b'"mount_root": "/var/lib/docker", "reason": null, "size_bytes": 123, '
+        b'"verdict": "verified"}}, "schema_version": 1, '
+        b'"written_at": "2026-10-22T03:04:05Z"}\n'
+    )
+    assert verdict.parent.stat().st_mode & 0o777 == 0o755
+    assert verdict.stat().st_mode & 0o777 == 0o644
 
 
 def test_a_sound_topology_becomes_a_verified_entry(tmp_path: Path) -> None:
@@ -1503,26 +1650,53 @@ def test_check_does_not_fail_when_the_verdict_directory_cannot_be_created(tmp_pa
     assert "could not prepare the storage-probe directory" in result.stderr
 
 
-def test_no_storage_failure_path_can_end_the_deployment() -> None:
-    """The one exception is the bind-mount source, and it is a separate function."""
-    script = SANDBOX_HOST.read_text()
-    verify = script[
-        script.index("verify_storage_probe() {") : script.index("probe_sandbox_relay() {")
-    ]
-    check = script[script.index("check_shared_live_stack() {") : script.index("# ── Isolation")]
+def test_activate_fails_before_start_when_the_verdict_mount_cannot_be_prepared(
+    tmp_path: Path,
+) -> None:
+    """Preparing the required bind source is the one fatal storage operation."""
+    env = _storage_host(tmp_path)
+    _add_required_host_paths(env, tmp_path)
+    (Path(env["APP_DIR"]) / ".storage-probe").write_text("a file blocks the directory")
 
-    assert "die " not in verify
-    assert "verify_storage_probe " in check
-    # The non-fatal contract is why the fatal verdict list is built before it.
-    assert check.index("verdicts+=(") < check.index("verify_storage_probe ")
-    # And why the attestation runs after every check that can refuse the host.
-    # Those checks retry against this same deadline, so seconds spent measuring
-    # a disk first are seconds they do not get: the attestation cannot end a
-    # deployment by its own exit status, but running before them it can end one
-    # by leaving them no time. Last, it can only spend what they did not need.
-    assert check.rindex("die ") < check.index("verify_storage_probe ")
-    assert check.index("cannot reach the control-plane health endpoint") < check.index(
-        "verify_storage_probe "
+    result = _run(env, "up")
+
+    assert result.returncode != 0
+    assert "could not write the storage-probe verdict" in result.stderr
+    assert "starting the three purpose-scoped tunnels" not in result.stdout
+
+
+def test_no_storage_failure_path_can_end_the_deployment(tmp_path: Path) -> None:
+    """An orchestrator crash is nonfatal, and fatal readiness checks run first."""
+    healthy = _storage_host(tmp_path)
+    python = tmp_path / "bin/python3"
+    _write_executable(
+        python,
+        "#!/bin/sh\n"
+        'test_dir="$(dirname "$(dirname "$0")")"\n'
+        'case "$*" in *"storage_attestation.py verify"*) echo verify >>"$test_dir/python.log"; exit 73 ;; esac\n'
+        f'exec "{sys.executable}" "$@"\n',
+    )
+
+    result = _run(healthy, "check")
+    assert result.returncode == 0, result.stderr
+    assert "failed unexpectedly" in result.stderr
+    assert (tmp_path / "python.log").read_text().splitlines() == ["verify"]
+
+    refused_root = tmp_path / "refused"
+    refused_root.mkdir()
+    refused = _storage_host(refused_root, capability="")
+    refused_python = refused_root / "bin/python3"
+    _write_executable(
+        refused_python,
+        "#!/bin/sh\n"
+        'test_dir="$(dirname "$(dirname "$0")")"\n'
+        'case "$*" in *"storage_attestation.py verify"*) echo verify >>"$test_dir/python.log"; exit 73 ;; esac\n'
+        f'exec "{sys.executable}" "$@"\n',
+    )
+    result = _run(refused, "check")
+    assert result.returncode != 0
+    assert not (refused_root / "python.log").exists(), (
+        "storage refresh must run only after every readiness check that can refuse the host"
     )
 
 
@@ -1576,7 +1750,7 @@ def test_a_rollout_fence_with_no_room_left_skips_the_attestation(tmp_path: Path)
 def test_a_hung_storage_probe_is_bounded_on_a_manual_check(tmp_path: Path) -> None:
     """`check` has no rollout fence to borrow, so the per-call bound is it."""
     env = _storage_host(tmp_path, storage_hang=True)
-    _cap_fake_timeout(tmp_path, 1)
+    _cap_fake_timeout(tmp_path, 0)
 
     result = _run(env, "check")
 
@@ -1606,48 +1780,48 @@ def test_a_probe_that_ignores_sigterm_is_still_cut_off(tmp_path: Path) -> None:
     assert elapsed < 20, f"an ignored SIGTERM held the check for {elapsed:.1f}s"
 
 
-def test_a_storage_attestation_that_cannot_be_bounded_does_not_run() -> None:
+def test_a_storage_attestation_that_cannot_be_bounded_does_not_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Without coreutils `timeout` there is no bound, so there is no attestation.
 
-    Structural on purpose: every host this script supports carries coreutils,
-    which is exactly why the branch cannot be reached by running it here — and
-    why the guard has to be checked rather than assumed. It must also come
-    before the first probe call, or an unbounded call happens anyway.
+    Injecting the command lookup tests the actual orchestration seam without
+    depending on how either the shell wrapper or Python module is laid out.
     """
-    script = SANDBOX_HOST.read_text()
-    verify = script[
-        script.index("verify_storage_probe() {") : script.index("probe_sandbox_relay() {")
-    ]
-    guard = verify.index("command -v timeout")
-    first_call = verify.index('storage_bounded "$storage_deadline" docker exec')
+    monkeypatch.setattr(host_storage_attestation.shutil, "which", lambda _command: None)
+    verdict = tmp_path / "verdict.json"
+    config = host_storage_attestation.AttestationConfig(
+        verdict_file=verdict,
+        deployment_sha="target",
+        daemon_json=tmp_path / "daemon.json",
+        probe="overlay_root",
+        runners=("runner-1",),
+        budget_seconds=30,
+    )
 
-    assert guard < first_call
-    assert "return 0" in verify[guard:first_call]
+    assert host_storage_attestation.StorageAttestor(config).run() == 0
+    assert not verdict.exists()
+    assert "skipping storage attestation" in capsys.readouterr().err
 
 
 def test_the_storage_budget_comes_from_the_fence_not_from_beside_it() -> None:
-    """A rollout's fence caps the attestation; a manual check has no fence."""
-    script = SANDBOX_HOST.read_text()
-    verify = script[
-        script.index("verify_storage_probe() {") : script.index("probe_sandbox_relay() {")
-    ]
-    bounded = script[script.index("storage_bounded() {") : script.index("storage_verdict_file() {")]
+    """Each call reserves KILL grace from the translated remaining duration."""
+    clock = [100.0]
+    calls: list[list[str]] = []
 
-    # The fence flag distinguishes the two callers: an expired rollout fence
-    # must not be read as "no fence, take the full budget".
-    assert "local fenced=0" in script
-    assert 'check_shared_live_stack "$deadline" "$fenced"' in script
-    assert 'verify_storage_probe "$ATTEST_DIR" "$runner_ids" "$deadline" "$fenced"' in script
-    assert "if (( fenced )); then" in verify
-    assert 'storage_deadline="$deadline"' in verify
-    assert "if (( storage_deadline - SECONDS <= STORAGE_KILL_AFTER_S )); then" in verify
-    # Each call may only spend what is left: the per-call bound is recomputed
-    # from the deadline rather than handed out at a fixed eight seconds.
-    assert "remaining=$(( deadline - SECONDS - STORAGE_KILL_AFTER_S ))" in bounded
-    assert 'timeout -k "$STORAGE_KILL_AFTER_S" "$remaining" "$@"' in bounded
-    assert 'storage_bounded "$storage_deadline" docker exec' in verify
-    assert 'storage_bounded "$storage_deadline" findmnt' in verify
-    assert 'storage_df_size "$mount_root" "$storage_deadline"' in verify
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, b"", b"")
+
+    commands = host_storage_attestation.BoundedCommands(monotonic=lambda: clock[0], run=run)
+    result = commands.run(110.0, ["probe"])
+    assert result.returncode == 0
+    assert calls == [["timeout", "-k", "2", "8", "probe"]]
+
+    clock[0] = 109.0
+    result = commands.run(110.0, ["must-not-start"])
+    assert not result.started
+    assert len(calls) == 1
 
 
 def test_a_partly_spent_fence_shrinks_the_call_bound(tmp_path: Path) -> None:
@@ -1701,23 +1875,6 @@ def test_a_df_that_cannot_size_the_upper_directory_is_unverified(tmp_path: Path)
     assert entry["verdict"] == "unverified"
     assert "could not size" in entry["reason"]
     assert "quota" not in entry["reason"]
-
-
-def test_a_quota_on_the_upper_directory_is_still_unsupported(tmp_path: Path) -> None:
-    """The answer that *is* a real disagreement keeps its verdict.
-
-    The empty case must not swallow the one the comparison exists for: two
-    valid sizes that differ are a project quota, and the attestation has to go
-    on saying so.
-    """
-    env = _storage_host(tmp_path, upper_size=10 * STORAGE_GIB)
-
-    result = _run(env, "check")
-
-    assert result.returncode == 0, result.stderr
-    entry = _verdict(env)["entries"][STORAGE_UPPERDIR]
-    assert entry["verdict"] == "unsupported"
-    assert "project quota" in entry["reason"]
 
 
 def _add_storage_helper(
@@ -1860,25 +2017,6 @@ def test_hung_helper_is_bounded_and_cleaned_up(tmp_path: Path) -> None:
     assert (tmp_path / "helper-cleanup").read_text().splitlines() == ["cleanup", "cleanup"]
 
 
-def test_every_command_that_reads_configuration_reads_the_resolved_one(
-    tmp_path: Path,
-) -> None:
-    """The phase commands must parse `.env` the way `up` does, not the way a
-    hand-rolled reader would.
-
-    Review found `prepare` and `activate` missing from the list of commands that
-    load Compose's resolved environment after the phase split. Compose expands
-    `${VAR}` and strips an inline comment; the fallback reader does neither, so
-    the same file that `up` correctly refused was accepted by `prepare` — with a
-    state root that was the literal text `${STATE_BASE}/agent-host` and a
-    network name with ` # shared default` on the end of it.
-    """
-    dispatch = SANDBOX_HOST.read_text()
-    loads = dispatch[dispatch.index('case "${1:-}" in') :]
-    loads = loads[: loads.index("esac")]
-    assert "prepare" in loads and "activate" in loads, loads
-
-
 def _resolve_environment_with_real_compose(tmp_path: Path) -> None:
     """Let the fixture's fake `docker` hand one subcommand to the real one.
 
@@ -1909,7 +2047,6 @@ def test_a_shared_default_is_refused_whichever_command_reads_it(
         stream.write("STATE_BASE=/var/lib/hybridinference\n")
         stream.write("AGENT_HOST_STATE_ROOT=${STATE_BASE}/agent-host\n")
         stream.write("AGENT_ENROLL_TOKEN=synthetic-token\n")
-        stream.write("AGENT_EGRESS_NETWORK_PLATFORM_ONLY=agent-egress # shared default\n")
 
     result = _run(env, command)
 

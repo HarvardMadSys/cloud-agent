@@ -17,57 +17,34 @@ fake:
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import pytest
 import pytest_asyncio
+from tests.support.db import db_config, reset_agent_tables
+from tests.support.migrations import apply_migrations
 
-from cloud_agent.capacity_protocol import (
+from cloud_agent.domain.host_pool import HOST_ONLINE, hash_secret
+from cloud_agent.schemas.capacity_protocol import (
     CapacityHistoryPointWrite,
     HostCapacityReport,
     bucket_for,
 )
-from cloud_agent.host_pool import HOST_ONLINE, hash_secret
 from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories import host_pool as host_pool_repository
 from cloud_agent.storage.repositories.host_capacity import (
     PostgresHostCapacityRepository,
     insert_capacity_history_point,
 )
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations, downgrade_to
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
-
-_ALLOWED_TEST_DB_PATTERN = "_test_"
-_EPOCH_BEFORE_CAPACITY = "0004_residency_on_membership"
-
-
-def _db_config() -> dict[str, object]:
-    """The per-worker test database, refusing any name without ``_test_``."""
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in test_db_name:
-        pytest.fail(
-            f"SAFETY: TEST_DB_NAME='{test_db_name}' does not contain "
-            f"'{_ALLOWED_TEST_DB_PATTERN}'. Refusing to run."
-        )
-    return {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
 
 
 @pytest_asyncio.fixture
 async def db():
     """A clean store over the shared test database, left empty afterwards."""
-    config = _db_config()
+    config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:  # pragma: no cover - depends on the environment
@@ -147,9 +124,18 @@ async def _enrol(store: Storage, host: str = "runner-a", *, credential: str | No
     """Register a host and return the credential hash it now holds."""
     digest = hash_secret(credential or f"cred-{host}")
     await store.host_pool.register_host(
-        host=host, credential_hash=digest, slots_total=3, broker_url="http://broker:8092"
+        host=host,
+        credential_hash=digest,
+        slots_total=3,
+        sandbox_manager_url="http://sandbox_manager:8092",
     )
     return digest
+
+
+#: A sample this old belongs to a minute that has ended, which is where the
+#: history read stops: it leaves out the minute in progress. Still young enough
+#: to be kept for the curve.
+_ENDED_MINUTE_AGE_MS = 60_000
 
 
 async def _beat(
@@ -225,8 +211,9 @@ async def test_a_late_write_from_a_replaced_credential_is_refused(store):
     Credential A authenticates, an operator re-enrolls the name under
     credential B, and A's request arrives afterwards. Checking "is this still
     the right credential" outside the write would let exactly that request
-    repopulate the row with the previous machine's numbers. The liveness half
-    of the same heartbeat still lands: the host is real either way.
+    repopulate the row with the previous machine's numbers. Its liveness half
+    is refused too: the beat speaks for the machine that was replaced, and
+    counting it would mark the new one online before it has said a word.
     """
     stale_digest = await _enrol(store, "runner-a")
     fresh_digest = await _enrol(store, "runner-a", credential="cred-runner-a-rebuilt")
@@ -239,7 +226,7 @@ async def test_a_late_write_from_a_replaced_credential_is_refused(store):
     (listed,) = await store.host_pool.list_runner_hosts()
     assert listed["capacity_snapshot"] is None
     assert listed["capacity_sampled_at"] is None
-    assert listed["last_heartbeat_at"] is not None
+    assert listed["last_heartbeat_at"] is None
 
     # And the credential that is actually held still works.
     await _beat(store, "runner-a", fresh_digest, block=capacity_block(), age_ms=120)
@@ -278,7 +265,7 @@ async def test_an_accepted_observation_is_kept_in_the_history_too(
 ):
     """The request that takes the sample is what puts it in the chart."""
     digest = await _enrol(store)
-    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=100)
+    await _beat(store, "runner-a", digest, block=capacity_block(), age_ms=_ENDED_MINUTE_AGE_MS)
 
     history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
     assert history is not None
@@ -294,7 +281,7 @@ async def test_an_accepted_observation_is_kept_in_the_history_too(
 
 
 async def test_every_reported_sample_lands_even_across_a_minute(
-    store, capacity: PostgresHostCapacityRepository
+    db, store, capacity: PostgresHostCapacityRepository
 ):
     """The regression this write path exists for.
 
@@ -321,9 +308,14 @@ async def test_every_reported_sample_lands_even_across_a_minute(
         age_ms=20_000,
     )
 
-    history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
-    assert history is not None
-    buckets = [row["bucket_at"] for row in history["rows"]]
+    # The table rather than the history read: the newer sample can still be in
+    # the minute in progress, which the read leaves out.
+    async with db.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT bucket_at FROM agent_host_capacity_history WHERE host = $1 ORDER BY bucket_at",
+            "runner-a",
+        )
+    buckets = [row["bucket_at"] for row in rows]
     # Two minutes, in order, neither of them the other: which two depends on
     # when the clock ran, and that is not what this is about.
     assert len(buckets) == 2
@@ -397,7 +389,7 @@ async def _record_point(
     store: Storage,
     host: str,
     *,
-    minutes_ago: int = 0,
+    minutes_ago: int = 1,
     sample_id: str = "00000000-0000-4000-8000-0000000000aa",
     cpu_percent: float | None = 37.2,
     cpu_missing_reason: str | None = None,
@@ -407,7 +399,9 @@ async def _record_point(
     Directly, rather than through a heartbeat, wherever a test needs a point in
     a minute it chooses: a heartbeat's minute is whatever the clock says when
     it runs, and a test that asserted on two of them would fail whenever a
-    minute happened to turn over between the two calls.
+    minute happened to turn over between the two calls. The default is the
+    minute that just ended, because the history read leaves out the minute in
+    progress.
     """
     # The epoch is read off the pool projection, which is the only read that
     # carries the capacity columns.
@@ -478,7 +472,7 @@ async def test_a_cpu_gap_still_stores_its_memory_half(
         "runner-a",
         digest,
         block=capacity_block(cpu_percent=None, cpu_missing="warming_up"),
-        age_ms=100,
+        age_ms=_ENDED_MINUTE_AGE_MS,
     )
 
     history = await capacity.host_capacity_history(host="runner-a", range_seconds=3600)
@@ -530,7 +524,7 @@ async def test_pruning_removes_only_expired_rows_and_is_bounded(
             db,
             store,
             "runner-a",
-            minutes_ago=index,
+            minutes_ago=index + 1,
             sample_id=f"00000000-0000-4000-8000-0000000000{index:02d}",
         )
 
@@ -632,33 +626,3 @@ async def test_the_history_endpoint_maps_real_database_rows(db, store):
     assert observed[0].memory_used_bytes == 128 * 1024**3 - 86 * 1024**3
     # Every bucket nobody observed is still a hole, not a zero.
     assert all(point.cpu_percent is None for point in response.points if point.sampled_at is None)
-
-
-# ── The migration over rows that predate it ───────────────────────────
-
-
-async def test_existing_hosts_each_get_their_own_epoch_and_no_invented_sample(db, store):
-    """The upgrade runs against a live table, not an empty one.
-
-    A single shared default would silently make two different machines look
-    like one generation — which is the exact confusion the epoch exists to
-    prevent — and a backfilled snapshot would draw a curve nobody measured.
-    """
-    await _enrol(store, "runner-a")
-    await _enrol(store, "runner-b")
-
-    config = _db_config()
-    downgrade_to(config, _EPOCH_BEFORE_CAPACITY)
-    apply_migrations(config)
-
-    async with db.acquire() as conn:
-        rows = await conn.fetch(
-            "SELECT host, capacity_epoch, capacity_snapshot, capacity_sampled_at "
-            "FROM agent_runner_hosts ORDER BY host"
-        )
-    assert [row["host"] for row in rows] == ["runner-a", "runner-b"]
-    epochs = {row["capacity_epoch"] for row in rows}
-    assert len(epochs) == 2
-    assert None not in epochs
-    assert all(row["capacity_snapshot"] is None for row in rows)
-    assert all(row["capacity_sampled_at"] is None for row in rows)

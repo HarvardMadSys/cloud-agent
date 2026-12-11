@@ -36,6 +36,7 @@ import httpx
 import pytest
 
 from cloud_agent.mcp import transports
+from cloud_agent.settings import number_setting
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -45,13 +46,12 @@ from cloud_agent.mcp.models import AuthKind, AuthProfile, HeaderAuth
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
 from cloud_agent.mcp.protocol import ProtocolError
 from cloud_agent.mcp.transports import (
-    LegacySseTransport,
+    NOT_STREAMABLE_HTTP,
     RemoteTransportConfig,
     StreamableHttpTransport,
     TransportError,
     build_client,
     build_headers,
-    connect_legacy_sse,
     connect_streamable,
     guard_target,
 )
@@ -59,8 +59,8 @@ from cloud_agent.mcp.transports import (
 pytestmark = pytest.mark.asyncio
 
 #: A literal loopback address, so the egress guard needs no resolver. The
-#: private rule is widened for it the way a deployment with a private connector
-#: bridge widens it; the scheme rule stays at its https default because the
+#: private rule is widened for it the way a deployment with MCP servers on a
+#: private network widens it; the scheme rule stays at its https default because the
 #: mocked transport never opens a socket.
 _URL = "https://127.0.0.1:9/mcp"
 
@@ -97,6 +97,28 @@ def _reply(request: httpx.Request, result: Any, **headers: str) -> httpx.Respons
         json={"jsonrpc": "2.0", "id": body.get("id"), "result": result},
         headers={"content-type": "application/json", **headers},
     )
+
+
+async def test_existing_transport_uses_updated_default_timeouts_and_keeps_overrides(monkeypatch):
+    values = {"mcp_request_timeout_s": 120.0, "mcp_connect_timeout_s": 10.0}
+    monkeypatch.setattr(
+        transports, "number_setting", lambda name: values.get(name, number_setting(name))
+    )
+    timeouts = []
+
+    def handle(request):
+        timeouts.append(request.extensions["timeout"])
+        return _reply(request, {"tools": []})
+
+    async with _client(handle) as http:
+        implicit = StreamableHttpTransport(_config(), http)
+        explicit = StreamableHttpTransport(_config(request_timeout=17, connect_timeout=3), http)
+        await implicit.request("tools/list")
+        values.update(mcp_request_timeout_s=31.0, mcp_connect_timeout_s=2.0)
+        await implicit.request("tools/list")
+        await explicit.request("tools/list")
+    assert [timeout["read"] for timeout in timeouts] == [120, 31, 17]
+    assert [timeout["connect"] for timeout in timeouts] == [10, 2, 3]
 
 
 def _sse(payloads: list[Any], **headers: str) -> httpx.Response:
@@ -157,6 +179,43 @@ class TestHeaders:
         headers = build_headers(config, body=False)
         assert headers["mcp-protocol-version"] == "2025-11-25"
         assert headers["mcp-session-id"] == "sess-1"
+
+    async def test_a_stateless_tool_call_sends_annotated_argument_headers(self) -> None:
+        """GitHub's remote server answers 400 when these headers are missing."""
+        seen: list[httpx.Headers] = []
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            seen.append(request.headers)
+            return _reply(request, {"content": [{"type": "text", "text": "ok"}]})
+
+        schema = {
+            "type": "object",
+            "properties": {
+                "owner": {"type": "string", "x-mcp-header": "owner"},
+                "repo": {"type": "string", "x-mcp-header": "repo"},
+            },
+        }
+        async with _client(handle) as http:
+            transport = StreamableHttpTransport(
+                _config(protocol_version="2026-07-28"), http, owns_client=False
+            )
+            await transport.request(
+                "tools/call",
+                {"name": "get_file_contents", "arguments": {"owner": "acme", "repo": "demo"}},
+                input_schema=schema,
+            )
+            transport.set_era("handshake")
+            await transport.request(
+                "tools/call",
+                {"name": "get_file_contents", "arguments": {"owner": "acme", "repo": "demo"}},
+                input_schema=schema,
+            )
+        assert seen[0]["mcp-method"] == "tools/call"
+        assert seen[0]["mcp-name"] == "get_file_contents"
+        assert seen[0]["mcp-param-owner"] == "acme"
+        assert seen[0]["mcp-param-repo"] == "demo"
+        assert "mcp-method" not in seen[1]
+        assert "mcp-param-owner" not in seen[1]
 
 
 class TestStatuses:
@@ -276,7 +335,7 @@ class TestEraDetection:
     def _with_discovery(self, handler: Any) -> httpx.AsyncClient:
         return _client(handler)
 
-    async def test_a_legacy_server_falls_back_to_the_handshake(self) -> None:
+    async def test_a_handshake_era_server_falls_back_to_the_handshake(self) -> None:
         """A plain "no such method" is a server describing itself.
 
         Over a success status this is the common shape -- a server that has
@@ -305,9 +364,58 @@ class TestEraDetection:
 
         client = self._with_discovery(handler)
         transport, handshake = await connect_streamable(_config(), client=client)
-        assert methods == ["server/discover", "initialize"]
+        assert methods == ["server/discover", "initialize", "notifications/initialized"]
         assert handshake.protocol_version == "2025-11-25"
         assert transport.era == "handshake"
+        await client.aclose()
+
+    async def test_the_handshake_is_confirmed_before_any_other_request(self) -> None:
+        """``initialize`` alone does not finish the handshake era's lifecycle.
+
+        A server that enforces it -- the Python SDK in stateful mode -- refuses
+        every request but ``ping`` until ``notifications/initialized`` arrives,
+        so a client that never sends it can discover nothing and call nothing.
+        The notification carries the agreed revision and the session, like
+        every request after initialization.
+        """
+        confirmed: list[httpx.Request] = []
+
+        def refusal(body: dict[str, Any], code: int, message: str) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": body["id"],
+                    "error": {"code": code, "message": message},
+                },
+                headers={"content-type": "application/json"},
+            )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            body = _json_body(request)
+            method = body.get("method")
+            if method == "server/discover":
+                return refusal(body, -32601, "method not found")
+            if method == "initialize":
+                return _reply(
+                    request,
+                    {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}},
+                    **{"mcp-session-id": "sess-7"},
+                )
+            if method == "notifications/initialized":
+                confirmed.append(request)
+                return httpx.Response(202)
+            if not confirmed:
+                return refusal(body, -32602, "Received request before initialization was complete")
+            return _reply(request, {"tools": []})
+
+        client = _client(handler)
+        transport, _handshake = await connect_streamable(_config(), client=client)
+        assert await transport.request("tools/list") == {"tools": []}
+        assert len(confirmed) == 1
+        assert "id" not in _json_body(confirmed[0])
+        assert confirmed[0].headers["mcp-protocol-version"] == "2025-06-18"
+        assert confirmed[0].headers["mcp-session-id"] == "sess-7"
         await client.aclose()
 
     async def test_an_unsupported_version_is_retried_once_with_one_it_offers(self) -> None:
@@ -381,25 +489,34 @@ class TestEraDetection:
         await client.aclose()
 
 
-class TestLegacyMessageEndpoint:
-    """The announced POST endpoint is a second address, so it is checked."""
+class TestAnHttpSseOnlyServer:
+    """A server that offers only the 2024-11-05 HTTP+SSE transport is refused by name."""
 
-    async def test_an_announcement_on_another_origin_is_refused(self) -> None:
-        """Following it would spend the user's credential on a host they never
-        approved."""
-        client = _client(lambda request: httpx.Response(200, content=b""))
-        transport = LegacySseTransport(
-            _config(), client, message_url="https://elsewhere.example.com/messages"
-        )
+    @pytest.mark.parametrize(
+        ("status", "kind"), [(404, "unreachable"), (405, "protocol_incompatible")]
+    )
+    async def test_an_address_refusing_every_post_names_streamable_http(
+        self, status: int, kind: str
+    ) -> None:
+        """Its stream's address answers a POST with 405 or 404, and no stream is opened."""
+        methods: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            methods.append(request.method)
+            return httpx.Response(status, content=b"Method Not Allowed")
+
+        client = _client(handler)
         with pytest.raises(TransportError) as raised:
-            await transport.request("tools/list")
-        assert raised.value.kind == "blocked_target"
-        assert "elsewhere.example.com" in str(raised.value)
+            await connect_streamable(_config(), client=client)
+        assert str(raised.value) == NOT_STREAMABLE_HTTP.format(status=status)
+        assert "Streamable HTTP" in str(raised.value)
+        assert (raised.value.status, raised.value.kind) == (status, kind)
+        assert methods == ["POST", "POST"]
         await client.aclose()
 
 
 class TestHandshake:
-    """The legacy era's own negotiation."""
+    """The handshake era's own negotiation."""
 
     async def test_a_server_sharing_no_revision_is_refused(self) -> None:
         """Continuing would fail later in a way that reads like our bug."""
@@ -526,6 +643,75 @@ class TestWhatTheTransportIsWillingToRead:
         # hands a live connection back to the pool on every question the
         # server asks.
         assert answer_stream.closed, "the answer's response was never released"
+        await client.aclose()
+
+
+class _KeptAlive(httpx.AsyncByteStream):
+    """A body that sends ``opening`` and then keeps the stream alive forever."""
+
+    def __init__(self, opening: bytes = b"", *, filler: bytes = b": keep-alive\n\n") -> None:
+        self._opening = opening
+        self._filler = filler
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        if self._opening:
+            yield self._opening
+        while True:
+            await asyncio.sleep(0.01)
+            yield self._filler
+
+    async def aclose(self) -> None:
+        """Record that the platform let go of the stream."""
+        self.closed = True
+
+
+class TestTheCallDeadline:
+    """A call ends at its answer, and in any case at the request timeout.
+
+    httpx's timeouts are per read, so a server that keeps a stream alive never
+    trips one: a call that waited for the stream to close held its socket and
+    its session for as long as the server liked.
+    """
+
+    async def test_a_streamed_answer_is_returned_while_the_stream_stays_open(self) -> None:
+        """Reading on after the answer waited for a close the server never sends."""
+        streams: list[_KeptAlive] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            answer = {"jsonrpc": "2.0", "id": _json_body(request)["id"], "result": {"ok": True}}
+            streams.append(_KeptAlive(_frame(answer)))
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, stream=streams[-1]
+            )
+
+        client = _client(handler)
+        transport = StreamableHttpTransport(_config(request_timeout=30.0), client, owns_client=True)
+        assert await asyncio.wait_for(transport.request("tools/call"), timeout=5) == {"ok": True}
+        assert streams[0].closed, "the answered stream was not released"
+        await client.aclose()
+
+    @pytest.mark.parametrize("shape", ["sse-keep-alive", "trickled-json"])
+    async def test_a_reply_that_never_completes_ends_at_the_request_timeout(
+        self, shape: str
+    ) -> None:
+        """Comments every few milliseconds, or a body a byte at a time."""
+        stream = (
+            _KeptAlive()
+            if shape == "sse-keep-alive"
+            else _KeptAlive(b'{"jsonrpc": "2.0", ', filler=b" ")
+        )
+        content_type = "text/event-stream" if shape == "sse-keep-alive" else "application/json"
+        client = _client(
+            lambda request: httpx.Response(
+                200, headers={"content-type": content_type}, stream=stream
+            )
+        )
+        transport = StreamableHttpTransport(_config(request_timeout=0.2), client, owns_client=True)
+        with pytest.raises(TransportError) as raised:
+            await asyncio.wait_for(transport.request("tools/call"), timeout=5)
+        assert raised.value.kind == "unreachable"
+        assert stream.closed
         await client.aclose()
 
 
@@ -718,18 +904,6 @@ class TestAddressPinning:
         # What httpcore asks for, which is the encoded spelling.
         await backend.connect_tcp("xn--mnchen-3ya.test", 9)
         assert dialled == ["127.0.0.1"]
-
-    async def test_the_legacy_stream_is_checked_before_it_is_opened(self) -> None:
-        """The GET is the first socket this connection opens.
-
-        A check that runs on the requests *after* it would run after the dial,
-        which is why the legacy path has to validate the endpoint itself.
-        """
-        client = _client(lambda request: pytest.fail("a target no policy allowed was dialled"))
-        with pytest.raises(TransportError):
-            # The default policy refuses loopback; nothing may be sent.
-            await connect_legacy_sse(_config(policy=EgressPolicy()), client=client)
-        await client.aclose()
 
     async def test_a_read_timeout_arrives_as_a_transport_error(self) -> None:
         """A failure while reading is the class of event callers already handle.

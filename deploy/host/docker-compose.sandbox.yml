@@ -1,127 +1,162 @@
-# Agent runners on a machine that is not the gateway's.
+# Agent runners on a runner host.
 #
-# Standalone, not an overlay on docker-compose.yml, and that is the point.
-# `docker-compose.agent-runner.yml` declares `depends_on: backend`, so pointing
-# it at a machine with no gateway does not fail — it *starts one*, along with
-# whatever else the base file brings, on a box that was only ever meant to run
-# jobs. This file contains exactly what a remote runner host needs: the
-# runners, their workspace broker, three purpose-scoped tunnels, and the
-# closed/setup egress networks plus the proxy's isolated uplink.
+# Standalone, and that is the point: this file contains exactly what a remote
+# runner host needs, and nothing that would start other services on a box that
+# was only ever meant to run jobs: the runners, their sandbox manager and its
+# archive relay, two purpose-scoped tunnels, and the network the sandbox groups
+# discover their MCP relay on.
 #
-#   sandbox ──→ gateway-tunnel ──ssh──→ inference gateway
-#           └─→ mcp-tunnel ─────ssh──→ MCP-only relay
+#   sandbox ──→ mcp-tunnel ─────ssh──→ MCP-only relay
+#           └─→ host rules and NAT ───→ public IPv4, TCP 80/443 (the owner's
+#                                       model connection, and the rest of the
+#                                       public internet)
 #   runner  ──→ control-plane-tunnel ─ssh──→ control-plane API
+#   sandbox manager ──→ archive-relay ──→ control-plane-tunnel (archive
+#                                       requests to sign, and nothing else)
 #
-# Both sides address the tunnel by the same name, because they have to: the
-# runner claims over AGENT_GATEWAY_URL and the sandbox is handed that same
-# value for its model calls. The alias resolves on both networks.
+# Every sandbox group gets its own routable bridge, created outside Compose by
+# the runner and the sandbox manager. Before anything joins one, they install this
+# deployment's host nftables table, which admits public IPv4 on TCP 80/443,
+# the named resolver, and the MCP relay's service port, and refuses the host,
+# private and special-purpose addresses, other groups, and IPv6. There is no
+# proxy and no second network for setup: preparing and running a task share
+# the group's one bridge.
 #
 # Start it with deploy/host/sandbox_host.sh, which checks the pieces that
 # fail confusingly when missing.
 
 services:
-  gateway-tunnel:
-    build:
-      context: ../..
-      dockerfile: deploy/host/Dockerfile.agent-gateway-tunnel
-    restart: unless-stopped
-    environment:
-      # user@host of the gateway machine — the only address anything here can
-      # reach through this container.
-      TUNNEL_SSH_DESTINATION: ${AGENT_TUNNEL_SSH_DESTINATION:?user@gateway-host for the tunnel}
-      TUNNEL_SSH_PORT: ${AGENT_TUNNEL_SSH_PORT:-22}
-      # Where the gateway listens *on that machine*. Loopback by default, which
-      # is the setup this design keeps intact: the gateway need not be exposed
-      # to the network at all.
-      TUNNEL_REMOTE_HOST: ${AGENT_TUNNEL_REMOTE_HOST:-127.0.0.1}
-      TUNNEL_REMOTE_PORT: ${AGENT_TUNNEL_REMOTE_PORT:-8080}
-      TUNNEL_LISTEN_PORT: ${AGENT_TUNNEL_LISTEN_PORT:-8080}
-    volumes:
-      # Read-only, and its own key: this one may open a single forwarded port
-      # and nothing else. Restrict it on the gateway host's authorized_keys
-      # with command="" plus permitopen — a shell on the gateway is not part of
-      # what a runner host needs.
-      - ${AGENT_TUNNEL_SSH_KEY:?path to the tunnel's ssh private key}:/etc/agent-tunnel/id:ro
-      - ${AGENT_TUNNEL_SSH_KNOWN_HOSTS:?path to a known_hosts for the gateway host}:/etc/agent-tunnel/known_hosts:ro
-    networks:
-      # The alias is declared on BOTH networks, and it has to be. The runner is
-      # only on `internal` and is handed AGENT_GATEWAY_URL pointing at
-      # this name; chat lifecycle discovers this alias on the egress backplane
-      # and copies the relay endpoint onto each private sandbox network. An
-      # alias missing from either discovery network resolves for one side and NXDOMAINs
-      # for the other — which is what this file did until it was caught in
-      # review, while the comment above already claimed both.
-      internal:
-        aliases:
-          - ${AGENT_GATEWAY_HOSTNAME:-agent-gateway}
-      # On the closed discovery backplane too. Together with the MCP-only
-      # tunnel below, this is one of the two endpoints lifecycle code attaches
-      # to every chat-private Agent-phase bridge.
-      agent-egress:
-        aliases:
-          - ${AGENT_GATEWAY_HOSTNAME:-agent-gateway}
-      agent-egress-trusted:
-        aliases:
-          - ${AGENT_GATEWAY_HOSTNAME:-agent-gateway}
-
-  # The second narrow destination. MCP moved to the cloud agent's own relay, so
-  # a sandbox now needs two addresses and reaches nothing else: the gateway for
-  # model calls, this for tools. Two tunnels rather than one wider one, because
+  # The one relay a sandbox reaches: the cloud agent's own MCP relay, for tools.
+  # A tunnel of its own rather than one shared with the control plane, because
   # "the sandbox may reach the control plane" is a much bigger permission than
   # "the sandbox may reach the MCP relay" — and the control plane is where jobs
   # are created and cancelled.
   mcp-tunnel:
     build:
       context: ../..
-      dockerfile: deploy/host/Dockerfile.agent-gateway-tunnel
+      dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_MCP_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the MCP tunnel}
       TUNNEL_SSH_PORT: ${AGENT_MCP_TUNNEL_SSH_PORT:-22}
-      # Where the control plane listens *on that machine*. Loopback by default,
-      # for the same reason the gateway's is: the service need not be exposed
-      # to the network at all.
+      # Where the control plane listens *on that machine*. Loopback by default:
+      # the service need not be exposed to the network at all.
       TUNNEL_REMOTE_HOST: ${AGENT_MCP_TUNNEL_REMOTE_HOST:-127.0.0.1}
       # **8001, the MCP-only listener — never 8000.** A sandbox reaches the far
       # end of this tunnel; 8000 serves jobs, sessions, host registration and
-      # admin as well as the relay. Those refuse an `mcp`-scoped token, so
-      # pointing here was not exploitable — it put the entire trusted control
-      # plane one authorization bug away from untrusted code, which is a
-      # reachability decision and should not rest on an authorization one.
+      # admin, and not the relay at all. Pointing here fails every tool
+      # call, and it would put the entire trusted control plane one
+      # authorization bug away from untrusted code — a reachability decision
+      # that should not rest on an authorization one.
       TUNNEL_REMOTE_PORT: ${AGENT_MCP_TUNNEL_REMOTE_PORT:-8001}
       TUNNEL_LISTEN_PORT: ${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
     volumes:
-      # Its own key, restricted the same way. A key that can open both tunnels
-      # would make the separation above cosmetic.
+      # Its own key, restricted on the far host's authorized_keys with
+      # command="" plus permitopen, and its account given the Match block in
+      # deploy/host/sshd-tunnels.conf.example, which refuses remote forwards. A
+      # key that can open both tunnels would make the separation cosmetic.
       - ${AGENT_MCP_TUNNEL_SSH_KEY:?path to the MCP tunnel's ssh private key}:/etc/agent-tunnel/id:ro
       - ${AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS:?path to a known_hosts for the control-plane host}:/etc/agent-tunnel/known_hosts:ro
     networks:
-      # On both, and aliased on both, for the same reason the gateway tunnel
-      # is: the runner resolves this name on `internal` and the sandbox
-      # on the egress network, and an alias declared on one NXDOMAINs on the other.
+      # On both, and aliased on both: the runner resolves this name on
+      # `internal`, lifecycle discovers it on the relay network and attaches it,
+      # under the same name, to each group's bridge. An alias declared on one
+      # NXDOMAINs on the other.
       internal:
         aliases:
           - ${AGENT_MCP_HOSTNAME:-agent-mcp}
-      agent-egress:
-        aliases:
-          - ${AGENT_MCP_HOSTNAME:-agent-mcp}
-      agent-egress-trusted:
+      agent-relays:
         aliases:
           - ${AGENT_MCP_HOSTNAME:-agent-mcp}
 
-  # The third destination, and the one no sandbox may reach. The runner claims
+  # The GitHub relay's tunnel, the second relay a sandbox reaches. It carries
+  # the names github.com and api.github.com as relay aliases, so every group
+  # bridge resolves GitHub to it (Docker's resolver under runc, the managed
+  # /etc/hosts block in a Kata guest), and forwards TLS unopened to the
+  # control plane's GitHub relay, which holds the certificate.
+  #
+  # Its own key and permitopen, for the reason the MCP tunnel has its own.
+  # Behind the github-relay profile, with AGENT_SANDBOX_GITHUB_RELAY_CA_FILE
+  # set for the runner and sandbox manager below.
+  github-tunnel:
+    profiles: [github-relay]
+    build:
+      context: ../..
+      dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
+    restart: unless-stopped
+    environment:
+      TUNNEL_SSH_DESTINATION: ${AGENT_GITHUB_TUNNEL_SSH_DESTINATION:-}
+      TUNNEL_SSH_PORT: ${AGENT_GITHUB_TUNNEL_SSH_PORT:-22}
+      TUNNEL_REMOTE_HOST: ${AGENT_GITHUB_TUNNEL_REMOTE_HOST:-127.0.0.1}
+      # The GitHub relay's listener, never 8000 or 8001.
+      TUNNEL_REMOTE_PORT: ${AGENT_GITHUB_TUNNEL_REMOTE_PORT:-8443}
+      TUNNEL_LISTEN_PORT: "443"
+    volumes:
+      - ${AGENT_GITHUB_TUNNEL_SSH_KEY:-/etc/hybridinference/github-tunnel-id}:/etc/agent-tunnel/id:ro
+      - ${AGENT_GITHUB_TUNNEL_SSH_KNOWN_HOSTS:-/etc/hybridinference/github-tunnel-known-hosts}:/etc/agent-tunnel/known_hosts:ro
+    networks:
+      # Its way out to the control plane. The relay network has no route and
+      # resolves no name outside itself, so on that alone ssh never finds the
+      # far host and the service restarts forever. No alias here: the runner
+      # is on this network, and must go on reaching GitHub itself.
+      internal: {}
+      agent-relays:
+        aliases:
+          - github.com
+          - api.github.com
+
+  # The model relay's tunnel, the third relay a sandbox reaches. A member on a
+  # connection the deployment provides sends its model requests here, with a
+  # residency placeholder in place of a key; the far end is the control
+  # plane's model relay, the only place the deployment's key exists. Plain
+  # HTTP on the group's own bridge, like the MCP tunnel, and SSH from there.
+  #
+  # Its own key and permitopen, for the reason the other tunnels have theirs.
+  # Server setup writes its variables and AGENT_SANDBOX_MODEL_RELAY_URL for the
+  # runner and sandbox manager below. Without a destination it waits idle, the
+  # host advertises no model relay, no group bridge is given it, and the host
+  # is handed no turn on a provided connection.
+  model-tunnel:
+    build:
+      context: ../..
+      dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
+    restart: unless-stopped
+    environment:
+      TUNNEL_OPTIONAL: "1"
+      TUNNEL_SSH_DESTINATION: ${AGENT_MODEL_TUNNEL_SSH_DESTINATION:-}
+      TUNNEL_SSH_PORT: ${AGENT_MODEL_TUNNEL_SSH_PORT:-22}
+      TUNNEL_REMOTE_HOST: ${AGENT_MODEL_TUNNEL_REMOTE_HOST:-127.0.0.1}
+      # The model relay's listener, never 8000, 8001 or 8443.
+      TUNNEL_REMOTE_PORT: ${AGENT_MODEL_TUNNEL_REMOTE_PORT:-8002}
+      TUNNEL_LISTEN_PORT: ${AGENT_MODEL_TUNNEL_LISTEN_PORT:-8000}
+    volumes:
+      # /dev/null while it is idle, so an unconfigured host gets no stray
+      # directory where a key would be; sandbox_host.sh checks both files
+      # whenever AGENT_SANDBOX_MODEL_RELAY_URL is set.
+      - ${AGENT_MODEL_TUNNEL_SSH_KEY:-/dev/null}:/etc/agent-tunnel/id:ro
+      - ${AGENT_MODEL_TUNNEL_SSH_KNOWN_HOSTS:-/dev/null}:/etc/agent-tunnel/known_hosts:ro
+    networks:
+      # Its way out to the control plane, as the GitHub tunnel's. No alias
+      # here: only a sandbox group calls the model relay.
+      internal: {}
+      agent-relays:
+        aliases:
+          - ${AGENT_MODEL_RELAY_HOSTNAME:-agent-models}
+
+  # The second destination, and the one no sandbox may reach. The runner claims
   # jobs, registers this host and heartbeats against the control plane's main
   # listener — the same 8000 the MCP tunnel deliberately stopped pointing at.
   #
-  # **Not on the egress network, and that is the entire point.** Splitting the MCP
-  # relay onto 8001 was worth nothing if a second alias put 8000 back on the
-  # closed network under a different name. A sandbox reaches the gateway and
-  # the MCP relay; the machine that runs it reaches the control plane; those
-  # are three permissions and three tunnels.
+  # **Not on the relay network, and that is the entire point.** Splitting the
+  # MCP relay onto 8001 was worth nothing if a second alias put 8000 on a group
+  # bridge under a different name. Its address on `internal` is a private one,
+  # which the host rules refuse from every group. A sandbox reaches the MCP
+  # relay; the machine that runs it reaches the control plane; those are two
+  # permissions and two tunnels.
   control-plane-tunnel:
     build:
       context: ../..
-      dockerfile: deploy/host/Dockerfile.agent-gateway-tunnel
+      dockerfile: deploy/host/Dockerfile.agent-ssh-tunnel
     restart: unless-stopped
     environment:
       TUNNEL_SSH_DESTINATION: ${AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION:?user@control-plane-host for the control-plane tunnel}
@@ -134,9 +169,9 @@ services:
       # The way back, on this same connection. Required by this standalone
       # topology even when both stacks happen to run on one physical machine:
       # their Compose networks remain separate, so the control plane cannot
-      # resolve or dial `workspace-broker` directly.
+      # resolve or dial `sandbox-manager` directly.
       #
-      # Without it every call that touches the broker (terminal suspend, file
+      # Without it every call that touches the sandbox manager (terminal suspend, file
       # listing, git status) reaches the control plane, which then tries to
       # resolve a compose service name that means nothing on its machine, and
       # answers 503. Jobs die at their first such call, every attempt, until
@@ -144,15 +179,17 @@ services:
       # on this deployment did, three times.
       #
       # Bind the far host's docker bridge gateway, not 0.0.0.0: the audience is
-      # the containers on that bridge, and a broker published to the LAN is one
+      # the containers on that bridge, and a sandbox manager published to the LAN is one
       # shared token away from anyone on it.
-      TUNNEL_REVERSE_BIND: ${AGENT_BROKER_REVERSE_BIND:-}
-      TUNNEL_REVERSE_PORT: ${AGENT_BROKER_REVERSE_PORT:-}
-      TUNNEL_REVERSE_TARGET_HOST: ${AGENT_BROKER_REVERSE_TARGET_HOST:-workspace-broker}
-      TUNNEL_REVERSE_TARGET_PORT: ${AGENT_BROKER_REVERSE_TARGET_PORT:-8092}
+      TUNNEL_REVERSE_BIND: ${AGENT_SANDBOX_MANAGER_REVERSE_BIND:-}
+      TUNNEL_REVERSE_PORT: ${AGENT_SANDBOX_MANAGER_REVERSE_PORT:-}
+      TUNNEL_REVERSE_TARGET_HOST: ${AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST:-sandbox-manager}
+      TUNNEL_REVERSE_TARGET_PORT: ${AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT:-8092}
     volumes:
       # Its own key again. One key that opens both this and the MCP tunnel
-      # would let anything holding it reach 8000 from the sandbox's side.
+      # would let anything holding it reach 8000 from the sandbox's side. It
+      # is the only key whose authorized_keys line carries permitlisten, for
+      # exactly the reverse bind address and port above.
       - ${AGENT_CONTROL_PLANE_TUNNEL_SSH_KEY:?path to the control-plane tunnel's ssh private key}:/etc/agent-tunnel/id:ro
       - ${AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS:?path to a known_hosts for the control-plane host}:/etc/agent-tunnel/known_hosts:ro
     networks:
@@ -160,139 +197,147 @@ services:
         aliases:
           - ${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}
 
-  # Render the Trusted-tier allowlist with the same validation the runner uses.
-  # This one-shot service has no network and no credentials; the only artifact
-  # it can produce is the Squid config in the Docker-owned volume below.
-  agent-egress-proxy-config:
+  # The sandbox manager's one way to the control plane, for one purpose: having
+  # its archive requests signed. The sandbox manager runs every archive
+  # transfer but holds no S3 credential and not this host's credential. The
+  # control plane signs each exact S3 request for this host's credential, and
+  # only for objects the host may touch at that moment. This relay adds the
+  # credential to a batch of archive operations, passes the answer back, and
+  # serves nothing else (cloud_agent_host/archive_relay.py).
+  #
+  # Its own service rather than the runner's: a deployment drains the runner
+  # before the sandbox manager, whose shutdown still stores each retained
+  # group's final archive through this. The sandbox manager depends on it, so
+  # Compose starts it first and stops it after.
+  #
+  # No Docker socket, no published port, and not on the relay network: no
+  # sandbox reaches it, and it reaches only the control-plane tunnel.
+  archive-relay:
     build:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
-    restart: "no"
-    network_mode: none
+    restart: unless-stopped
     environment:
-      AGENT_EGRESS_ALLOWLIST: ${AGENT_EGRESS_ALLOWLIST:-}
-      AGENT_EGRESS_PROXY_PORT: ${AGENT_EGRESS_PROXY_PORT:-3128}
+      AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
+      AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
+      # What the one caller it serves presents.
+      AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
+      # The runner's control plane and credential, by the runner's values.
+      AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}
+      AGENT_HOST_CREDENTIAL_FILE: ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential
     command:
       - python
       - -m
-      - cloud_agent_host.egress_proxy
-      - --out
-      - /etc/squid/generated/squid.conf
+      - cloud_agent_host.archive_relay
     volumes:
-      - agent-egress-proxy-config:/etc/squid/generated
-
-  # The setup network itself has no route. This is its only door, and Squid
-  # permits CONNECT only to the validated package-registry allowlist. It is
-  # deliberately absent from `internal`, the agent network, and the Docker
-  # socket; a proxy compromise must not reach the trusted runner stack.
-  agent-egress-proxy:
-    build:
-      context: ../..
-      dockerfile: deploy/host/Dockerfile.agent-egress-proxy
-    restart: unless-stopped
-    # Squid treats SIGTERM as a graceful shutdown and does not exit while it
-    # winds down, so this container is the one the Docker default applies to.
-    # Measured on two consecutive staging rollouts: 10.30s and 10.31s from
-    # `Recreate` to `Recreated`, against 0.1-0.3s for every other container in
-    # this stack, and this one sits upstream of the runners in the dependency
-    # order — so the whole rollout waited on it.
-    #
-    # A short bound is enough because there is nothing here to drain: the proxy
-    # stores no state, and the runners are already stopped before Compose
-    # replaces it. Anything still in flight loses a connection it would have
-    # lost anyway when this container was recreated.
-    #
-    # This makes SIGKILL the outcome rather than a clean exit, and that is
-    # expected: Squid's own `shutdown_lifetime` is longer than this bound, so
-    # its logs will not show a shutdown line. An operator looking for one
-    # after a rollout is looking for something this stack never had — before
-    # this bound, the ten-second default killed it just the same.
-    stop_grace_period: ${AGENT_EGRESS_STOP_GRACE:-2s}
-    environment:
-      # Squid reads only the generated file, but Compose needs the inputs on
-      # this long-running service too. Otherwise it reruns the renderer while
-      # leaving the old Squid process alive with its already-loaded ACL.
-      AGENT_EGRESS_CONFIG_FINGERPRINT: "${AGENT_EGRESS_ALLOWLIST:-}|${AGENT_EGRESS_PROXY_PORT:-3128}"
-    depends_on:
-      agent-egress-proxy-config:
-        condition: service_completed_successfully
-    volumes:
-      - agent-egress-proxy-config:/etc/squid/generated:ro
+      # Read-only, and the directory rather than the file: enrollment replaces
+      # the credential whole, and a file mounted alone would go on showing the
+      # one it replaced. The relay reads it again for each request.
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:ro
     networks:
-      - agent-egress-trusted
-      - agent-egress-uplink
+      - internal
+    depends_on:
+      control-plane-tunnel:
+        condition: service_started
 
-  workspace-broker:
+  sandbox-manager:
     build:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
-    # sandbox_host.sh drains runner replicas before replacing this service, so
-    # no admitted agent stream should remain. Keep a bounded window for
-    # terminal/SSE cleanup and lifespan finalizers instead of Docker's short
-    # default, which can SIGKILL the supervisor mid-cleanup.
-    stop_grace_period: ${AGENT_BROKER_STOP_GRACE:-30s}
+    # sandbox_host.sh drains runner replicas and then stops this exact container
+    # without a forced deadline, so archive finalizers normally finish before
+    # Compose replaces or removes it. Keep a longer fallback than Docker's
+    # default for direct Compose operations, but do not use it as the archive
+    # lifecycle bound: multiple retained groups are finalized serially.
+    stop_grace_period: ${AGENT_SANDBOX_MANAGER_STOP_GRACE:-30s}
     environment:
       # Both host processes read these, and neither was reachable from this
       # file — setting them in the host's .env was a no-op. `json` renders the
       # structured fields these services already log.
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
-      # A broker-only secret. Host enrollment/claim uses its persisted host
+      AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
+      AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
+      # `admin` lets the Admin page's Turn on and Turn off reach this producer
+      # without a redeploy. Unset means `admin`; only `environment` mode
+      # reads a static experiment's RUN. The sandbox manager needs
+      # it as well as the runner: it is a separate container, and it will not
+      # honour a selection the runner hands it unless its own mode says a
+      # control plane may decide what to collect.
+      AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
+      # A sandbox-manager-only secret. Host enrollment/claim uses its persisted host
       # credential; neither credential is accepted at the other's surface.
-      AGENT_WORKSPACE_BROKER_TOKEN: ${AGENT_WORKSPACE_BROKER_TOKEN:?a secret for this host's workspace broker}
+      AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
       AGENT_SHARED_RESIDENT_CAPACITY: ${AGENT_SHARED_RESIDENT_CAPACITY:-8}
       # Daemon-side path, observed through `docker info`; it is deliberately
-      # not mounted into this container. Production points Docker itself at a
-      # durable block volume and sets this to that exact data-root.
+      # not mounted into this container. Leave the default. A durable disk is
+      # bind-mounted onto /var/lib/docker, not selected as a custom data-root.
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
+      # Sandbox Manager-only archival receipts and temporary exports survive service
+      # replacement. No sandbox or runner mounts this directory.
+      AGENT_SANDBOX_ARCHIVE_STATE_DIR: /var/lib/hybridinference/sandbox-archives
+      # The importer and deletion lifecycle share only this dedicated state;
+      # the sandbox manager must not receive the sibling host credential.
+      AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
+      # containerd's content store, mounted read-only below, so a checkpoint
+      # copies only its new layer instead of saving the whole image.
+      AGENT_CONTAINERD_CONTENT_DIR: /var/lib/hybridinference/containerd-content
       # Product inactivity timeout: after the latest settled turn (and after
       # all terminals close), docker stop retains the chat writable layer.
       # This is distinct from the per-turn AGENT_TIMEOUT_S watchdog.
       AGENT_CHAT_IDLE_TIMEOUT_S: ${AGENT_CHAT_IDLE_TIMEOUT_S:-1800}
       # Fork can wake and native-resume a source without a runner turn.  The
-      # broker therefore needs the same sandbox-reachable relay addresses the
-      # runner hands to ordinary resident processes.
-      AGENT_GATEWAY_URL: http://${AGENT_GATEWAY_HOSTNAME:-agent-gateway}:${AGENT_TUNNEL_LISTEN_PORT:-8080}
+      # sandbox manager therefore needs the same sandbox-reachable relay address
+      # the runner hands to ordinary resident processes.
       AGENT_SANDBOX_MCP_URL: http://${AGENT_MCP_HOSTNAME:-agent-mcp}:${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
+      # Set, groups carry the GitHub relay's names and members trust its CA.
+      AGENT_SANDBOX_GITHUB_RELAY_CA_FILE: ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:+/etc/hybridinference/github-relay-ca.pem}
+      # Set (http://<model-tunnel alias>:<port>), groups carry the model
+      # relay and this host takes turns on connections the deployment provides.
+      AGENT_SANDBOX_MODEL_RELAY_URL: ${AGENT_SANDBOX_MODEL_RELAY_URL:-}
       AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-kata}
       AGENT_SANDBOX_IMAGE: ${AGENT_SANDBOX_IMAGE:?name the sandbox image this deployment runs}
-      AGENT_EGRESS_NETWORK_PLATFORM_ONLY: ${AGENT_EGRESS_NETWORK_PLATFORM_ONLY:-agent-egress}
-      AGENT_EGRESS_SETUP_TIER: ${AGENT_EGRESS_SETUP_TIER:-trusted}
-      AGENT_EGRESS_AGENT_TIER: ${AGENT_EGRESS_AGENT_TIER:-platform_only}
-      AGENT_EGRESS_NETWORK_TRUSTED: ${AGENT_EGRESS_NETWORK_TRUSTED:-agent-egress-trusted}
-      AGENT_EGRESS_NETWORK_CUSTOM: ${AGENT_EGRESS_NETWORK_CUSTOM:-}
-      AGENT_EGRESS_NETWORK_FULL: ${AGENT_EGRESS_NETWORK_FULL:-}
-      AGENT_EGRESS_PROXY_URL_TRUSTED: http://agent-egress-proxy:${AGENT_EGRESS_PROXY_PORT:-3128}
-      AGENT_EGRESS_ALLOWLIST: ${AGENT_EGRESS_ALLOWLIST:-}
-      AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:-10.240.0.0/16}
-      # Immutable owner label for daemon-wide retained-container discovery.
-      # Sibling staging/production Compose projects must never adopt each
-      # other's chat processes during broker startup reconciliation.
+      # The sandbox manager wakes groups on its own (Fork, files, terminals), so it
+      # builds and guards group bridges exactly as the runner does, from the
+      # same four values. See the runner below for what each one decides.
+      AGENT_RELAY_NETWORK: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
+      AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:?this deployment's own RFC1918 pool for group bridges}
+      AGENT_EGRESS_DNS_SERVER: ${AGENT_EGRESS_DNS_SERVER:?the one IPv4 resolver sandboxes may reach}
+      AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
+      # Immutable owner label for daemon-wide retained-container discovery, and
+      # the name of this deployment's host rules. Sibling staging/production
+      # Compose projects must never adopt each other's chat processes during
+      # sandbox manager startup reconciliation, nor rewrite each other's tables.
       AGENT_SANDBOX_NAMESPACE: ${COMPOSE_PROJECT:?the unique host Compose project}
     command:
       - python
       - -m
-      - cloud_agent_host.workspace_broker
+      - cloud_agent_host.sandbox_manager
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
+      - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/sandbox-archives:/var/lib/hybridinference/sandbox-archives
+      # Mount the receipt child, never the credential-bearing parent.
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
+      # Read-only image blobs, named by digest. The Sandbox Manager already reaches the
+      # daemon through its socket; this only spares it a full image save.
+      - ${AGENT_HOST_CONTAINERD_CONTENT_DIR:-/var/lib/containerd/io.containerd.content.v1.content}:/var/lib/hybridinference/containerd-content:ro
     networks:
       - internal
     depends_on:
-      agent-egress-proxy:
+      # Up before the sandbox manager and stopped after it: its shutdown
+      # stores each retained group's final archive through the relay.
+      archive-relay:
         condition: service_started
 
   runner:
-    # How long docker waits after SIGTERM before SIGKILL, and therefore how
-    # long a job gets to finish when this container is replaced. The host
-    # service stops claiming on SIGTERM, each turn already running finishes in
-    # its own process, and the service exits after the last of them.
-    #
-    # Bounded on purpose. A job may run up to AGENT_TIMEOUT_S (an hour by
-    # default) and a deploy cannot wait that long, so past this the container
-    # is killed, the lease expires and the control plane supersedes the
-    # attempt — the behaviour every job through a deploy used to get, now
-    # narrowed to the jobs that genuinely outlast the window.
+    # Fallback grace period for direct, out-of-band Compose operations. The
+    # supported host activation path calls Engine `stop --time=-1` for this
+    # service's exact container IDs: the service stops claiming on SIGTERM,
+    # lets every child turn finish, and a deployment never converts that drain
+    # into SIGKILL.
     stop_grace_period: ${AGENT_RUNNER_STOP_GRACE:-5m}
     # One container per host, on purpose. It runs one service that enrolls,
     # heartbeats and claims, and starts a process per turn as it claims one —
@@ -310,12 +355,12 @@ services:
       # structured fields these services already log.
       AGENT_LOG_LEVEL: ${AGENT_LOG_LEVEL:-INFO}
       AGENT_LOG_FORMAT: ${AGENT_LOG_FORMAT:-text}
-      # The tunnel, by the name both this container and the sandboxes resolve.
-      # Overriding it with the gateway's real address is a mistake worth naming:
-      # the runner would reach it and the sandbox — on the closed network —
-      # would not, so jobs would be claimed and then die at their first model
-      # call.
-      AGENT_GATEWAY_URL: http://${AGENT_GATEWAY_HOSTNAME:-agent-gateway}:${AGENT_TUNNEL_LISTEN_PORT:-8080}
+      AGENT_OPERATION_PROFILING_RUN: ${AGENT_OPERATION_PROFILING_RUN:-}
+      AGENT_OPERATION_PROFILING_SINK: ${AGENT_OPERATION_PROFILING_SINK:-}
+      # `admin` lets the Admin page's Turn on and Turn off reach this producer
+      # without a redeploy. Unset means `admin`; only `environment` mode
+      # reads a static experiment's RUN.
+      AGENT_OPERATION_PROFILING_MODE: ${AGENT_OPERATION_PROFILING_MODE:-}
       # The control plane the runner claims against — its own tunnel, not the
       # MCP one. They were the same relay until MCP moved to the control
       # plane's 8001 listener; the default was left pointing at it, which sent
@@ -323,32 +368,45 @@ services:
       # MCP. Jobs would simply never start, and the 404 names a path rather
       # than a port, so it reads as a routing bug in the control plane.
       AGENT_CONTROL_PLANE_URL: ${AGENT_CONTROL_PLANE_URL:-http://${AGENT_CONTROL_PLANE_HOSTNAME:-agent-control-plane}:${AGENT_CONTROL_PLANE_TUNNEL_LISTEN_PORT:-8000}}
-      # The sandbox's second destination, handed down with its own token. A
-      # separate name and port from the gateway's, so "may call models" and
-      # "may call tools" stay two permissions rather than one.
+      # The sandbox's relay, by the name both this container and the sandboxes
+      # resolve, handed down with its own token. The runner refuses a relay
+      # given by address, or one it cannot find on the relay network, before
+      # it claims anything.
       AGENT_SANDBOX_MCP_URL: http://${AGENT_MCP_HOSTNAME:-agent-mcp}:${AGENT_MCP_TUNNEL_LISTEN_PORT:-8000}
+      # Set, groups carry the GitHub relay's names and members trust its CA.
+      AGENT_SANDBOX_GITHUB_RELAY_CA_FILE: ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:+/etc/hybridinference/github-relay-ca.pem}
+      # Set (http://<model-tunnel alias>:<port>), groups carry the model
+      # relay and this host takes turns on connections the deployment provides.
+      AGENT_SANDBOX_MODEL_RELAY_URL: ${AGENT_SANDBOX_MODEL_RELAY_URL:-}
       # --- Enrolled host identity (required) ---
       # A one-time token, spent at first start for a lasting per-host
       # credential. Once that credential exists the runner claims with it and
       # the control plane reads the host from the credential rather than from
       # the request body. The token may then be removed from configuration.
       AGENT_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:-}
+      # Agent updates from the admin Settings page: the registry this host
+      # downloads from (empty is the public npm registry) and the Docker
+      # network the download step uses (empty is the default bridge).
+      AGENT_RUNTIME_REGISTRY_URL: ${AGENT_RUNTIME_REGISTRY_URL:-}
+      AGENT_RUNTIME_DOWNLOAD_NETWORK: ${AGENT_RUNTIME_DOWNLOAD_NETWORK:-}
       # Where that credential is kept. **On the persisted volume below**, not
       # in the container's own filesystem: a credential that dies with the
       # container spends a fresh enrollment token on every restart, and
       # enrollment tokens are single-use.
       AGENT_HOST_CREDENTIAL_FILE: ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential
+      # Shared with the sandbox manager at a path that contains no credential.
+      AGENT_UPLOAD_RECEIPT_DIR: /var/lib/hybridinference/upload-receipts
       # The host script writes this exact commit only after every runner,
-      # broker, tunnel and Docker storage check succeeds. The control-plane
+      # sandbox manager, tunnel and Docker storage check succeeds. The control-plane
       # deploy waits for the matching heartbeat before replacing its service.
       AGENT_DEPLOYMENT_SHA: ${AGENT_DEPLOYMENT_SHA:-}
       AGENT_SHARED_LIVE_READY_FILE: /run/cloud-agent/shared-live-ready
       # Turns at once until an admin sets a number on the Servers page.
       # At least two: shared native forks run a sibling beside its parent.
       AGENT_HOST_SLOTS: ${AGENT_HOST_SLOTS:-3}
-      # How this runner reaches its own broker: a service name on this stack's
+      # How this runner reaches its own sandbox manager: a service name on this stack's
       # network, which is exactly right here and meaningless anywhere else.
-      AGENT_WORKSPACE_BROKER_URL: http://workspace-broker:8092
+      AGENT_SANDBOX_MANAGER_URL: http://sandbox-manager:8092
       # How the *control plane* reaches it, when that is somewhere else. This
       # is the address the runner reports at enrolment and the one stored on
       # the host row, so it has to be resolvable from the control plane's
@@ -357,35 +415,44 @@ services:
       #
       # Required by the supported standalone topology. Even on the same
       # physical machine, the control-plane stack does not share this Compose
-      # network and cannot resolve `workspace-broker`; the reverse forward is
+      # network and cannot resolve `sandbox-manager`; the reverse forward is
       # its authenticated route back. A reported address with no tunnel behind
-      # it is a 503 on every broker call.
-      AGENT_WORKSPACE_BROKER_ADVERTISE_URL: ${AGENT_WORKSPACE_BROKER_ADVERTISE_URL:-}
-      # Must match the broker service above. It is independent from the
+      # it is a 503 on every sandbox manager call.
+      AGENT_SANDBOX_MANAGER_ADVERTISE_URL: ${AGENT_SANDBOX_MANAGER_ADVERTISE_URL:-}
+      # Must match the sandbox manager service above. It is independent from the
       # enrollment-issued host credential used for heartbeat and claim.
-      AGENT_WORKSPACE_BROKER_TOKEN: ${AGENT_WORKSPACE_BROKER_TOKEN:?a secret for this host's workspace broker}
+      AGENT_SANDBOX_MANAGER_TOKEN: ${AGENT_SANDBOX_MANAGER_TOKEN:?a secret for this host's sandbox manager}
 
       # Every registered runtime has an exact pinned native-resume adapter;
       # the host advertises capability only after conformance.
       AGENT_RETAINED_DOCKER_DATA_ROOT: ${AGENT_RETAINED_DOCKER_DATA_ROOT:-/var/lib/docker}
       AGENT_SHARED_RESIDENT_CAPACITY: ${AGENT_SHARED_RESIDENT_CAPACITY:-8}
       AGENT_CHAT_IDLE_TIMEOUT_S: ${AGENT_CHAT_IDLE_TIMEOUT_S:-1800}
+      # Largest first-turn checkout, in MiB, counting its Git objects as well
+      # as its files. Spooled through this container's disk, not its memory.
+      AGENT_SOURCE_IMPORT_MAX_MIB: ${AGENT_SOURCE_IMPORT_MAX_MIB:-1024}
+      # Container sizes are bootstrap values; admin settings take over on heartbeat.
+      AGENT_SANDBOX_CPU_MILLICORES: ${AGENT_SANDBOX_CPU_MILLICORES:-2000}
+      AGENT_SANDBOX_MEMORY_MIB: ${AGENT_SANDBOX_MEMORY_MIB:-4096}
+      AGENT_SANDBOX_DISK_MIB: ${AGENT_SANDBOX_DISK_MIB:-0}
 
       AGENT_SANDBOX_BACKEND: ${AGENT_SANDBOX_BACKEND:-kata}
       AGENT_SANDBOX_IMAGE: ${AGENT_SANDBOX_IMAGE:?name the sandbox image this deployment runs}
 
-      AGENT_GIT_AUTHOR_NAME: ${AGENT_GIT_AUTHOR_NAME:-}
-      AGENT_GIT_AUTHOR_EMAIL: ${AGENT_GIT_AUTHOR_EMAIL:-}
-
-      AGENT_EGRESS_NETWORK_PLATFORM_ONLY: ${AGENT_EGRESS_NETWORK_PLATFORM_ONLY:-agent-egress}
-      AGENT_EGRESS_SETUP_TIER: ${AGENT_EGRESS_SETUP_TIER:-trusted}
-      AGENT_EGRESS_AGENT_TIER: ${AGENT_EGRESS_AGENT_TIER:-platform_only}
-      AGENT_EGRESS_NETWORK_TRUSTED: ${AGENT_EGRESS_NETWORK_TRUSTED:-agent-egress-trusted}
-      AGENT_EGRESS_NETWORK_CUSTOM: ${AGENT_EGRESS_NETWORK_CUSTOM:-}
-      AGENT_EGRESS_NETWORK_FULL: ${AGENT_EGRESS_NETWORK_FULL:-}
-      AGENT_EGRESS_PROXY_URL_TRUSTED: http://agent-egress-proxy:${AGENT_EGRESS_PROXY_PORT:-3128}
-      AGENT_EGRESS_ALLOWLIST: ${AGENT_EGRESS_ALLOWLIST:-}
-      AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:-10.240.0.0/16}
+      # --- The sandbox network (one, with nothing to select) ---
+      # Where lifecycle finds the MCP relay. Sandboxes never join it; each
+      # group's own bridge gets the relay attached under its alias.
+      AGENT_RELAY_NETWORK: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
+      # This deployment's RFC1918 pool, cut into one /29 per active group. No
+      # default: two deployments on one machine must hold disjoint pools, and
+      # the host rules refuse the later of two that overlap.
+      AGENT_EGRESS_CHAT_NETWORK_POOL: ${AGENT_EGRESS_CHAT_NETWORK_POOL:?this deployment's own RFC1918 pool for group bridges}
+      # The one IPv4 resolver a sandbox may reach, on TCP and UDP 53 — also
+      # when it sits on a private address or on this host.
+      AGENT_EGRESS_DNS_SERVER: ${AGENT_EGRESS_DNS_SERVER:?the one IPv4 resolver sandboxes may reach}
+      # Extra IPv4 blocks to refuse on top of the built-in private and
+      # special-purpose ones: an institution's public ranges, say. Only adds.
+      AGENT_EGRESS_PROTECTED_CIDRS: ${AGENT_EGRESS_PROTECTED_CIDRS:-}
       AGENT_SANDBOX_NAMESPACE: ${COMPOSE_PROJECT:?the unique host Compose project}
       # Host capacity sampling: the machine's own CPU, memory and retained
       # container count, reported on the heartbeat the runner already sends.
@@ -401,7 +468,7 @@ services:
       AGENT_HOST_STORAGE_PROBE: ${AGENT_HOST_STORAGE_PROBE:-overlay_root}
 
       AGENT_LEASE_TTL: ${AGENT_LEASE_TTL:-120}
-      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-3600}
+      AGENT_TIMEOUT_S: ${AGENT_TIMEOUT_S:-7200}
       # Which machine this is, for the admin host switch. Filled in by
       # sandbox_host.sh from the host's own name — the whole reason a
       # second machine is worth adding is being able to select it.
@@ -413,12 +480,25 @@ services:
       - cloud_agent_host.runner
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # The GitHub relay CA's certificate (public). An unset path mounts an empty file, unused.
+      - ${AGENT_SANDBOX_GITHUB_RELAY_CA_FILE:-/dev/null}:/etc/hybridinference/github-relay-ca.pem:ro
       # The host credential, and the lock enrollment is taken under. On the
       # machine, not in a container: an enrollment token is single-use, so a
       # credential that dies with the container needs a new token on every
       # restart. The lock is taken on this directory, so a replaced container
       # and its predecessor cannot both spend a token during a rollout.
       - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}:${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}
+      # Project the shared child at the same credential-free container path.
+      - ${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/upload-receipts:/var/lib/hybridinference/upload-receipts
+      # Host-wide Kata updates invalidate every deployment's cached probe.
+      # Bind the directory so atomic epoch replacements remain visible. An
+      # empty directory never qualifies a runtime: it requires full probes.
+      - type: bind
+        source: /var/lib/freeinference/kata-runtime
+        target: /run/agent-kata-runtime
+        read_only: true
+        bind:
+          create_host_path: true
       # The deploy user owns the readiness file; runners only read it. Keep it
       # separate from the container-owned enrollment directory. Refuse a missing
       # file instead of letting Docker create a root-owned directory in its place.
@@ -481,37 +561,22 @@ services:
     networks:
       - internal
     depends_on:
-      # Neither is the correctness barrier — the runner's live network probes
-      # are. These only spare an operator the first crash-loop while a narrow
+      # Not the correctness barrier — the runner's live network probes are.
+      # This only spares an operator the first crash-loop while a narrow
       # destination is still starting.
-      gateway-tunnel:
-        condition: service_started
-      agent-egress-proxy:
+      control-plane-tunnel:
         condition: service_started
 
 networks:
   internal:
-    # Local to this host. Nothing here talks to the gateway's compose network;
-    # the tunnel is the only path off the machine.
+    # Local to this host. The tunnels are its only path to the control plane.
     driver: bridge
-  agent-egress:
-    name: ${AGENT_EGRESS_NETWORK_PLATFORM_ONLY:-agent-egress}
-    # Route-less discovery backplane for the two fixed relays. Sandboxes are
-    # attached to derived per-chat internal bridges, not left here: Docker's
-    # `internal` flag blocks off-host routing but not peer containers.
+  agent-relays:
+    name: ${AGENT_RELAY_NETWORK:-${COMPOSE_PROJECT:?the unique host Compose project}-agent-relays}
+    # Discovery only: the relays, and never a sandbox. Group lifecycle reads
+    # each relay's identity here and attaches it to each group's own bridge.
+    # Route-less (`internal: true`) because nothing reaches anything through
+    # it, and the runner refuses to start if it has a route. A relay's tunnel
+    # therefore leaves by the stack's own network above, the one named
+    # `internal`, which every relay joins as well.
     internal: true
-  agent-egress-trusted:
-    name: ${AGENT_EGRESS_NETWORK_TRUSTED:-agent-egress-trusted}
-    # Route-less discovery backplane for the proxy and fixed relays. Setup
-    # bridges copy only the proxy endpoint; an explicitly Trusted agent phase
-    # copies the proxy plus both relays so model/MCP traffic remains usable.
-    internal: true
-  agent-egress-uplink:
-    name: ${AGENT_EGRESS_NETWORK_UPLINK:-agent-egress-uplink}
-    # Intentionally routable, and structurally restricted to the proxy service.
-    driver: bridge
-
-volumes:
-  # Infrastructure config only. Chat workspace, provider state and Agent CLI
-  # sessions remain exclusively in each chat container's writable layer.
-  agent-egress-proxy-config:

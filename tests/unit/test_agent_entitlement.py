@@ -9,17 +9,22 @@ reached and read it back through their own job's events and retained workspace.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 
-from cloud_agent.entitlement import (
+from cloud_agent.source_control import entitlement
+from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
     allowed_repos,
     repo_is_allowed,
-    require_allowed_repo,
+    repos_for_user,
+    require_entitled_repo,
 )
 
 
-def test_an_unconfigured_deployment_allows_nothing():
+async def test_an_unconfigured_deployment_allows_nothing():
     """Unset must mean "no repositories", not "every repository".
 
     This is the whole posture: a deployment nobody configured has to refuse
@@ -28,8 +33,15 @@ def test_an_unconfigured_deployment_allows_nothing():
     """
     assert allowed_repos({}) == []
     assert repo_is_allowed("owner/name", {}) is False
-    with pytest.raises(RepoNotAllowed, match="not configured"):
-        require_allowed_repo("owner/name", {})
+    with pytest.raises(RepoNotAllowed, match="allowlist"):
+        await require_entitled_repo("owner/name", "user_1", env={})
+
+
+async def test_the_allowlist_entitles_every_admitted_user_without_a_connection():
+    """Not per user: anyone admitted may have the platform work on a listed repo."""
+    env = {"AGENT_REPO_ALLOWLIST": "owner/*"}
+    for user_id in ("user_1", "user_2"):
+        await require_entitled_repo("owner/name", user_id, env=env)
 
 
 def test_an_exact_entry_is_allowed_and_its_neighbours_are_not():
@@ -67,12 +79,48 @@ def test_an_owner_wildcard_covers_that_owner_only():
         "",
     ],
 )
-def test_a_malformed_repo_is_refused_whatever_the_allowlist_says(repo: str):
+async def test_a_malformed_repo_is_refused_whatever_the_allowlist_says(repo: str):
     """The value is interpolated into a clone URL and handed to git."""
     env = {"AGENT_REPO_ALLOWLIST": f"{repo},owner/name"}
     assert repo_is_allowed(repo, env) is False
     with pytest.raises(RepoNotAllowed):
-        require_allowed_repo(repo, env)
+        await require_entitled_repo(repo, "user_1", env=env)
+
+
+async def test_a_trailing_newline_is_not_part_of_an_owner_and_name():
+    """``owner/name`` and a newline passed the shape check as ``owner/name``.
+
+    Under a rule for every repository of its owner it was then entitled, and
+    went on into GitHub API paths the HTTP client refuses: the branch picker
+    was answered with no branches, or a 503, instead of a refusal.
+    """
+    env = {"AGENT_REPO_ALLOWLIST": "owner/*"}
+    assert repo_is_allowed("owner/name\n", env) is False
+    with pytest.raises(RepoNotAllowed, match="must be 'owner/name'"):
+        await require_entitled_repo("owner/name\n", "user_1", env=env)
+
+
+async def test_a_listed_name_with_a_trailing_newline_is_not_offered(monkeypatch):
+    """What GitHub lists passes the same whole-name check before it is offered."""
+    monkeypatch.setattr(
+        entitlement, "user_access_token", AsyncMock(return_value=SimpleNamespace(value="t"))
+    )
+    store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
+
+    async def writable_repositories_for_user(token, installation_id):
+        return ["owner/name", "owner/other\n"]
+
+    app = SimpleNamespace(
+        cached_user_repositories=lambda *args: None,
+        remember_user_repositories=lambda *args: None,
+        cached_user_installation_repositories=lambda *args: None,
+        remember_user_installation_repositories=lambda *args: None,
+        writable_repositories_for_user=writable_repositories_for_user,
+    )
+
+    repos = await repos_for_user("user_1", store=store, app_credentials=app, env={})
+
+    assert repos == ["owner/name"]
 
 
 def test_a_list_is_read_with_whitespace_and_blanks_tolerated():
@@ -80,3 +128,19 @@ def test_a_list_is_read_with_whitespace_and_blanks_tolerated():
     env = {"AGENT_REPO_ALLOWLIST": " owner/one , owner/two ,, "}
     assert allowed_repos(env) == ["owner/one", "owner/two"]
     assert repo_is_allowed("owner/two", env)
+
+
+async def test_a_repository_listed_and_connected_is_offered_once_as_github_spells_it():
+    """The allowlist is read lowercased, the connection keeps GitHub's spelling.
+
+    Offered under both, the picker showed the repository twice, and a job
+    started from the lowercased one missed what was saved for it under the
+    other, such as its default environment.
+    """
+    store = SimpleNamespace(list_repo_grants=AsyncMock(return_value=[{"installation_id": 1}]))
+    app = SimpleNamespace(cached_user_repositories=lambda *args: ["Example-Org/Repo"])
+    env = {"AGENT_REPO_ALLOWLIST": "Example-Org/Repo,Example-Org/Listed"}
+
+    repos = await repos_for_user("user_1", store=store, app_credentials=app, env=env)
+
+    assert repos == ["Example-Org/Repo", "example-org/listed"]

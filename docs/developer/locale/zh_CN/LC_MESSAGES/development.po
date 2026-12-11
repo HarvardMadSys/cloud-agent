@@ -1,0 +1,1089 @@
+# Simplified Chinese translation of the Cloud Agent developer documentation.
+# See docs/developer/translations.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: HybridInference Cloud Agent \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-09 22:37+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: The HybridInference contributors\n"
+"Language: zh_CN\n"
+"Language-Team: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#: ../developer/development.md:1
+msgid "Developer guide"
+msgstr "开发者指南"
+
+#: ../developer/development.md:3
+msgid ""
+"How to get a checkout running, find the code that owns your change, and "
+"choose its checks. [AGENTS.md](../../AGENTS.md) has the repository rules "
+"and [CONTRIBUTING.md](../../CONTRIBUTING.md) the pull-request workflow."
+msgstr ""
+"本指南介绍如何让代码仓库跑起来、找到负责你这次改动的代码，以及选择要运行的检查。仓库规则见 "
+"[AGENTS.md](../../AGENTS.md)，pull request 流程见 "
+"[CONTRIBUTING.md](../../CONTRIBUTING.md)。"
+
+#: ../developer/development.md:7
+msgid "Set up a checkout"
+msgstr "准备本地仓库"
+
+#: ../developer/development.md:9
+msgid ""
+"You need Python 3.12 and [`uv`](https://docs.astral.sh/uv/). From the "
+"repository root:"
+msgstr "你需要 Python 3.12 和 [`uv`](https://docs.astral.sh/uv/)。在仓库根目录运行："
+
+#: ../developer/development.md:17
+msgid ""
+"`make setup-dev` creates `.venv` and installs the project with its "
+"development dependencies (`uv sync`). CI uses Python 3.12; 3.13 is also "
+"supported. Run Python tools with `uv run`. Package discovery already "
+"includes `apps/backend/`, so you do not need `PYTHONPATH`."
+msgstr ""
+"`make setup-dev` 会创建 `.venv`，并安装项目及其开发依赖（`uv sync`）。CI 使用 Python "
+"3.12，同时也支持 3.13。通过 `uv run` 运行 Python 工具。包发现已经包含 `apps/backend/`，不需要设置 "
+"`PYTHONPATH`。"
+
+#: ../developer/development.md:22
+msgid "For frontend work, use Node.js 22 and install the locked dependencies:"
+msgstr "做前端开发时，使用 Node.js 22 并安装锁定的依赖："
+
+#: ../developer/development.md:29
+msgid ""
+"To exercise sign-in, migrations, host enrollment and real Agent CLIs "
+"together, run the [local Docker stack](../../deploy/local/README.md) from"
+" the repository root:"
+msgstr ""
+"如果要把登录、迁移、主机注册和真实的 Agent CLI 放在一起验证，请在仓库根目录运行[本地 Docker "
+"环境](../../deploy/local/README.md)："
+
+#: ../developer/development.md:38
+msgid "Find the code that owns a change"
+msgstr "找到改动该落在哪里"
+
+#: ../developer/development.md:40
+msgid "The backend is three installed packages under `apps/backend/`:"
+msgstr "后端是 `apps/backend/` 下的三个已安装包："
+
+#: ../developer/development.md
+msgid "Package"
+msgstr "包"
+
+#: ../developer/development.md
+msgid "Owns"
+msgstr "负责的内容"
+
+#: ../developer/development.md
+msgid "[`cloud_agent/`](../../apps/backend/cloud_agent/)"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"Control plane: HTTP APIs, accounts and admission, scheduling, "
+"persistence, and the MCP, GitHub and model relays."
+msgstr "控制平面：HTTP API、账号与准入、调度、持久化，以及 MCP、GitHub 和模型中继。"
+
+#: ../developer/development.md
+msgid "[`cloud_agent_host/`](../../apps/backend/cloud_agent_host/)"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"Host execution: claims, retained sandboxes, the Sandbox Manager, and "
+"Agent CLI adapters."
+msgstr "主机执行：认领、保留沙箱、Sandbox Manager 和 Agent CLI 适配器。"
+
+#: ../developer/development.md
+msgid "[`cloud_agent_shared/`](../../apps/backend/cloud_agent_shared/)"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"Protocol versions, capability names, shared payloads and errors, "
+"profiling collection, and shared Git and archive code."
+msgstr "协议版本、能力名称、共享的载荷和错误、性能数据采集，以及共享的 Git 和归档代码。"
+
+#: ../developer/development.md:48
+msgid ""
+"[Code structure](code-structure.md) maps the layers inside each package. "
+"For common changes, start with these files (backend paths are relative to"
+" `apps/backend/`):"
+msgstr ""
+"[代码结构](code-structure.md)列出了每个包内部的分层。常见改动可以从这些文件入手（后端路径相对于 "
+"`apps/backend/`）："
+
+#: ../developer/development.md
+msgid "Change"
+msgstr "改动"
+
+#: ../developer/development.md
+msgid "Start here"
+msgstr "先看这里"
+
+#: ../developer/development.md
+msgid "Job or conversation HTTP behavior"
+msgstr "任务或对话的 HTTP 行为"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent/api/jobs.py`, `catalog.py`, `turns.py`, or `threads.py`. "
+"`api/routes.py` mounts every agent surface listed in `SURFACE_ROUTERS`."
+msgstr ""
+"`cloud_agent/api/jobs.py`、`catalog.py`、`turns.py` 或 "
+"`threads.py`。`SURFACE_ROUTERS` 里列出的每个 agent 接口，都由 `api/routes.py` 统一挂载。"
+
+#: ../developer/development.md
+msgid "Request or response validation"
+msgstr "请求或响应校验"
+
+#: ../developer/development.md
+msgid ""
+"The owning module in `cloud_agent/schemas/`; public imports use "
+"`cloud_agent.schemas`."
+msgstr "`cloud_agent/schemas/` 里对应的模块；对外导入统一用 `cloud_agent.schemas`。"
+
+#: ../developer/development.md
+msgid "A new caller of task creation"
+msgstr "新增一处创建任务的调用"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent/application/job_admission.py`; `api/jobs.py` is an existing "
+"caller."
+msgstr "`cloud_agent/application/job_admission.py`；可以参考已有的调用方 `api/jobs.py`。"
+
+#: ../developer/development.md
+msgid "Workspace files, terminals, or Git views"
+msgstr "工作区文件、终端或 Git 视图"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent/api/workspace.py` and "
+"`sandbox_manager/sandbox_manager_client.py`; host handling is in "
+"`cloud_agent_host/manager_api/workspaces.py` and `terminals.py`, which "
+"`sandbox_manager.py` assembles into the app."
+msgstr ""
+"`cloud_agent/api/workspace.py` 和 "
+"`sandbox_manager/sandbox_manager_client.py`；主机端的处理在 "
+"`cloud_agent_host/manager_api/workspaces.py` 和 `terminals.py`，由 "
+"`sandbox_manager.py` 组装成应用。"
+
+#: ../developer/development.md
+msgid "A query or persistent field"
+msgstr "查询或持久化字段"
+
+#: ../developer/development.md
+msgid ""
+"The relevant `cloud_agent/ports/` interface and `storage/` "
+"implementation, plus an additive revision under "
+"`apps/backend/migrations/versions/` for schema changes."
+msgstr ""
+"对应的 `cloud_agent/ports/` 接口和 `storage/` 实现；如果改了 schema，还要在 "
+"`apps/backend/migrations/versions/` 下加一个增量修订。"
+
+#: ../developer/development.md
+msgid "Compute-resource lifecycle"
+msgstr "计算资源生命周期"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent/application/compute_resources.py`, `compute_reconcile.py`, "
+"`workers/compute_resources.py`, and `providers/compute/`."
+msgstr ""
+"`cloud_agent/application/compute_resources.py`、`compute_reconcile.py`、`workers/compute_resources.py`"
+" 和 `providers/compute/`。"
+
+#: ../developer/development.md
+msgid "Host claims or worker HTTP calls"
+msgstr "主机认领任务，或 worker 的 HTTP 调用"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent_host/claimed_job.py`, `control_plane_client.py`, and the "
+"orchestration in `service/host_service.py` and `turn/turn_child.py`."
+msgstr ""
+"`cloud_agent_host/claimed_job.py`、`control_plane_client.py`，以及 "
+"`service/host_service.py` 和 `turn/turn_child.py` 里的编排逻辑。"
+
+#: ../developer/development.md
+msgid "Retained-container values or lifecycle"
+msgstr "保留容器的数据类型或生命周期"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent_host/container/chat_sandbox_models.py` for value types; "
+"`container/chat_sandbox.py` for Docker lifecycle."
+msgstr ""
+"数据类型在 `cloud_agent_host/container/chat_sandbox_models.py`，Docker 生命周期在 "
+"`container/chat_sandbox.py`。"
+
+#: ../developer/development.md
+msgid "CLI behavior or version compatibility"
+msgstr "CLI 行为或版本兼容性"
+
+#: ../developer/development.md
+msgid ""
+"`cloud_agent_host/runtimes/` and `drivers.py`; discovery facts are in "
+"`cloud_agent_shared/runtime_catalog.py`, shared pins in "
+"`shared_protocol.py`, image pins in `deploy/sandbox/Dockerfile.agent-"
+"sandbox`."
+msgstr ""
+"`cloud_agent_host/runtimes/` 和 `drivers.py`。CLI 的发现信息在 "
+"`cloud_agent_shared/runtime_catalog.py`，共用的版本固定在 "
+"`shared_protocol.py`，镜像里的版本固定在 `deploy/sandbox/Dockerfile.agent-sandbox`。"
+
+#: ../developer/development.md
+msgid "Browser UI or a BFF route"
+msgstr "浏览器界面或 BFF 路由"
+
+#: ../developer/development.md
+msgid ""
+"`apps/frontend/src/`; browser API clients are in `src/lib/api/agents/`, "
+"job-page components and hooks in `components/features/agents/job-"
+"detail/`."
+msgstr ""
+"`apps/frontend/src/`。浏览器端的 API 客户端在 `src/lib/api/agents/`，任务页面的组件和 hook 在"
+" `components/features/agents/job-detail/`。"
+
+#: ../developer/development.md:65
+msgid ""
+"Keep a change in the module that owns the behavior. Extract a flow when "
+"it needs its own test boundary, and a rule when several entry points "
+"share it."
+msgstr "把改动放在负责该行为的模块里。需要独立的测试边界时再抽出流程，多个入口共用时再抽出规则。"
+
+#: ../developer/development.md:68
+msgid "Keep the dependency boundaries"
+msgstr "守住依赖边界"
+
+#: ../developer/development.md:70
+msgid ""
+"The deployment images ship different packages, so an import that works in"
+" a checkout can fail in production. The [import-boundary "
+"tests](../../tests/unit/test_import_boundary.py) and the architecture "
+"checks enforce these rules, including for relative imports, imports "
+"inside functions and `TYPE_CHECKING` blocks:"
+msgstr ""
+"各个部署镜像包含的包不同，所以在本地仓库里能用的导入，到了生产环境可能失败。[导入边界测试](../../tests/unit/test_import_boundary.py)和架构检查会强制执行以下规则，相对导入、函数内导入和"
+" `TYPE_CHECKING` 块也包括在内："
+
+#: ../developer/development.md:76
+msgid ""
+"Import the installed package names (`cloud_agent`, `cloud_agent_host`, "
+"`cloud_agent_shared`), never the checkout path `apps.backend`. The host "
+"image flattens the packages, so a checkout-prefixed import can work "
+"locally and fail after deployment."
+msgstr ""
+"使用已安装的包名（`cloud_agent`、`cloud_agent_host`、`cloud_agent_shared`）导入，绝不使用仓库路径"
+" `apps.backend`。主机镜像会把这些包展平，所以带仓库前缀的导入可能在本地能用，部署后却失败。"
+
+#: ../developer/development.md:80
+msgid ""
+"The host never imports the control plane, the control plane never imports"
+" the host, and the shared package imports neither. Runtime discovery "
+"facts both sides need live in `cloud_agent_shared/runtime_catalog.py`."
+msgstr ""
+"主机从不导入控制平面，控制平面从不导入主机，共享包两者都不导入。双方都需要的运行时发现信息位于 "
+"`cloud_agent_shared/runtime_catalog.py`。"
+
+#: ../developer/development.md:83
+msgid ""
+"In the shared package, only `cloud_agent_shared/git/` (Git subprocesses "
+"and archives) and the operation-profiling collector may import process, "
+"network or background-thread modules. The tests list each exemption."
+msgstr ""
+"在共享包里，只有 `cloud_agent_shared/git/`（Git 子进程和归档）和 operation profiling "
+"采集器可以导入进程、网络或后台线程模块。测试列出了每一项豁免。"
+
+#: ../developer/development.md:86
+msgid ""
+"HTTP adapters call application flows and the storage capabilities they "
+"need. Bootstrap, application flows, workers and domain modules never "
+"import route modules. Application flows and domain rules never import "
+"FastAPI or Starlette: they raise the domain errors in `domain/errors.py`,"
+" which `api/errors.py` maps onto HTTP."
+msgstr ""
+"HTTP 适配器调用应用流程以及它们需要的存储能力。bootstrap、应用流程、worker "
+"和领域模块从不导入路由模块。应用流程和领域规则从不导入 FastAPI 或 Starlette：它们抛出 `domain/errors.py` "
+"中的领域错误，由 `api/errors.py` 映射为 HTTP 响应。"
+
+#: ../developer/development.md:91
+msgid ""
+"`ports/` defines capabilities without importing their implementations. "
+"`Depends(get_storage)` returns the `Storage` assembly; type against the "
+"narrow protocol you use and call a capability such as `store.audit`. "
+"Callers outside storage never import `storage/repositories/`."
+msgstr ""
+"`ports/` 定义能力，但不导入它们的实现。`Depends(get_storage)` 返回 `Storage` "
+"装配；按你用到的窄协议声明类型，并调用 `store.audit` 这样的能力。存储层之外的调用方从不导入 "
+"`storage/repositories/`。"
+
+#: ../developer/development.md:95
+msgid ""
+"Nothing depends on the HybridInference Gateway ([AGENTS.md "
+"§5](../../AGENTS.md#5-permanent-rules))."
+msgstr ""
+"任何代码都不依赖 HybridInference Gateway（[AGENTS.md §5](../../AGENTS.md#5"
+"-permanent-rules)）。"
+
+#: ../developer/development.md:98
+msgid ""
+"A change to sandbox networking, credential scope or isolation also needs "
+"review against [the security boundaries in AGENTS.md](../../AGENTS.md#7"
+"-security-boundaries--do-not-relax-without-review)."
+msgstr ""
+"涉及沙箱网络、凭据范围或隔离的改动，还需要对照 [AGENTS.md 中的安全边界](../../AGENTS.md#7-security-"
+"boundaries--do-not-relax-without-review)进行审查。"
+
+#: ../developer/development.md:101
+msgid "Run the relevant checks"
+msgstr "选择要跑的检查"
+
+#: ../developer/development.md:103
+msgid ""
+"While you work, run the focused tests for the behavior you changed. "
+"Before a pull request, run the whole backend gate:"
+msgstr "开发过程中，先运行覆盖你所改行为的针对性测试。提交 pull request 之前，运行完整的后端检查："
+
+#: ../developer/development.md
+msgid "Command"
+msgstr "命令"
+
+#: ../developer/development.md
+msgid "Checks"
+msgstr "检查内容"
+
+#: ../developer/development.md
+msgid "`make format`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "Ruff formatting and automatic lint fixes; changes files."
+msgstr "Ruff 格式化，并自动修复 lint 问题；会改动文件。"
+
+#: ../developer/development.md
+msgid "`make lint`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "Ruff format check, and Ruff lint without fixes, docstring rules included."
+msgstr "Ruff 格式检查，以及 Ruff lint（不自动修复，包括 docstring 规则）。"
+
+#: ../developer/development.md
+msgid "`make typecheck`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "Mypy over all three backend packages."
+msgstr "对三个后端包全部跑 mypy。"
+
+#: ../developer/development.md
+msgid "`make test`"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"Pytest excluding `external` and `dbtest`, with four workers and each file"
+" kept on one worker."
+msgstr "跑 pytest，不含 `external` 和 `dbtest`；用四个 worker，同一个文件始终在同一个 worker 上跑。"
+
+#: ../developer/development.md
+msgid "`make check`"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"`format`, `lint`, `typecheck`, then `test`. Review any automatic fixes "
+"before committing."
+msgstr "依次运行 `format`、`lint`、`typecheck` 和 `test`。提交前看一遍自动修复改了什么。"
+
+#: ../developer/development.md
+msgid "`make test-db`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "The PostgreSQL-backed `dbtest` tier, against a PostgreSQL you provide."
+msgstr "依赖 PostgreSQL 的 `dbtest` 测试层级，连的是你自己准备的 PostgreSQL。"
+
+#: ../developer/development.md
+msgid "`make test-db-local`"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"The `dbtest` tier on this machine's shared test PostgreSQL, in fresh "
+"databases of this checkout's own; needs Docker."
+msgstr "在本机共用的测试 PostgreSQL 上跑 `dbtest` 测试层级，用的是这个仓库副本自己的一套新库；需要 Docker。"
+
+#: ../developer/development.md
+msgid "`make test-db-local-clean`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "Drop the local test databases of checkouts that no longer exist."
+msgstr "删掉那些仓库副本已经不在了的本地测试库。"
+
+#: ../developer/development.md
+msgid "`make test-all`"
+msgstr ""
+
+#: ../developer/development.md
+msgid "All tests except `external`, including `dbtest`."
+msgstr "除 `external` 以外的全部测试，`dbtest` 也包括在内。"
+
+#: ../developer/development.md
+msgid "`make docs`"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"Build this documentation site, every language, into `docs/build/html`; "
+"any warning fails."
+msgstr "把整个文档站（所有语言）构建到 `docs/build/html`；出现任何警告都算失败。"
+
+#: ../developer/development.md
+msgid "`make docs-verify`"
+msgstr ""
+
+#: ../developer/development.md
+msgid ""
+"`make docs`, then check that every translation still matches its English "
+"page. CI runs this."
+msgstr "先跑 `make docs`，再检查每份译文是否还和英文页面对得上。CI 跑的就是这个。"
+
+#: ../developer/development.md:125
+msgid "Beyond `make check`, run what your change touches:"
+msgstr "除了 `make check`，还要按改动涉及的内容运行："
+
+#: ../developer/development.md
+msgid "Also run"
+msgstr "还要运行"
+
+#: ../developer/development.md
+msgid "Storage, SQL, a migration or a database test"
+msgstr "存储、SQL、迁移或数据库测试"
+
+#: ../developer/development.md
+msgid "`make test-db-local` ([Database tests](#database-tests))"
+msgstr "`make test-db-local`（[数据库测试](#database-tests)）"
+
+#: ../developer/development.md
+msgid "Frontend"
+msgstr "前端"
+
+#: ../developer/development.md
+msgid "[the frontend checks](#frontend-checks), or `make ci-frontend`"
+msgstr "[前端检查](#frontend-checks)，或 `make ci-frontend`"
+
+#: ../developer/development.md
+msgid "Environment variables, Compose files, Docker packaging or workflows"
+msgstr "环境变量、Compose 文件、Docker 打包或工作流"
+
+#: ../developer/development.md
+msgid ""
+"The tests that check their wiring; document new variables in "
+"[ENVIRONMENT.md](../../ENVIRONMENT.md)"
+msgstr "验证其接线的测试；新变量要写进 [ENVIRONMENT.md](../../ENVIRONMENT.md)"
+
+#: ../developer/development.md
+msgid "A page of this site, or a root guide it includes"
+msgstr "本站的页面，或本站包含的根目录指南"
+
+#: ../developer/development.md
+msgid ""
+"`make docs-verify`, after updating the translation ([Translating the "
+"docs](translations.md))"
+msgstr "先更新译文，再运行 `make docs-verify`（[翻译文档](translations.md)）"
+
+#: ../developer/development.md:134
+msgid ""
+"`make test` and CI run the default tier with four workers, each test file"
+" on one worker; `make check PYTEST_WORKERS=0` runs it serially for "
+"debugging. Tests under `tests/servers/` exercise HTTP without a deployed "
+"server. Tests marked `external` list their prerequisites (Docker, a real "
+"CLI or a model provider) in their module, and CI runs a selection of "
+"them. Every test process runs with CI's umask of `022` and without an "
+"inherited `CODEX_VERSION` (`tests/conftest.py`). Outside the `external` "
+"and `dbtest` tiers, a host name no resolver answers (under `.test`, "
+"`.invalid` or `.example`, or a single label other than `localhost`) fails"
+" at once without a DNS lookup; use one for a host a test only pretends to"
+" reach."
+msgstr ""
+"`make test` 和 CI 用四个 worker 运行默认测试层，每个测试文件固定在一个 worker 上；调试时用 `make check"
+" PYTEST_WORKERS=0` 串行运行。`tests/servers/` 下的测试不需要部署好的服务器就能验证 HTTP 行为。标记为 "
+"`external` 的测试在各自模块里写明前提条件（Docker、真实的 CLI 或模型服务商），CI 会运行其中一部分。每个测试进程都使用 "
+"CI 的 umask `022`，并且不继承 `CODEX_VERSION`（`tests/conftest.py`）。在 `external` "
+"和 `dbtest` 之外的测试层，任何解析器都不会应答的主机名（`.test`、`.invalid` 或 `.example` 之下的名称，或除"
+" `localhost` 之外的单标签名称）会立即失败，不做 DNS 查询；测试中只假装访问的主机请用这类名称。"
+
+#: ../developer/development.md:145
+msgid "Database tests"
+msgstr "数据库测试"
+
+#: ../developer/development.md:147
+msgid ""
+"`make test-db-local` needs only Docker. It starts one PostgreSQL 15 "
+"container per machine (`cloud-agent-test-postgres` on `127.0.0.1:54339`, "
+"data in memory), creates empty databases for this checkout, and runs the "
+"`dbtest` tier with up to twelve workers. Every run starts from empty "
+"databases, two worktrees never share tables, and two runs in one checkout"
+" take turns. The run fails if any database test was skipped."
+msgstr ""
+"`make test-db-local` 只需要 Docker。它在每台机器上启动一个 PostgreSQL 15 容器（`cloud-"
+"agent-test-postgres`，监听 `127.0.0.1:54339`，数据在内存中），为当前仓库副本创建空数据库，并用最多十二个 "
+"worker 运行 `dbtest` 测试层。每次运行都从空数据库开始，两个 worktree "
+"从不共用数据表，同一仓库副本里的两次运行会轮流进行。只要有数据库测试被跳过，运行就会失败。"
+
+#: ../developer/development.md:154
+msgid ""
+"Narrow it with `ARGS`, for example `make test-db-local "
+"ARGS=\"tests/integration/storage/test_team_store.py -x\"`."
+msgstr ""
+"用 `ARGS` 缩小范围，例如 `make test-db-local "
+"ARGS=\"tests/integration/storage/test_team_store.py -x\"`。"
+
+#: ../developer/development.md:156
+msgid ""
+"To run pytest yourself, `eval \"$(scripts/test-db-local.sh env)\"` "
+"creates the databases and exports the `TEST_DB_*` values."
+msgstr ""
+"要自己运行 pytest，先执行 `eval \"$(scripts/test-db-local.sh env)\"`，它会创建数据库并导出 "
+"`TEST_DB_*` 变量。"
+
+#: ../developer/development.md:158
+msgid ""
+"`make test-db-local-clean` drops the databases of removed worktrees. "
+"`make test-db-local-down` removes the container and every checkout's "
+"databases; do not run it while anyone else may be testing."
+msgstr ""
+"`make test-db-local-clean` 删除已移除的 worktree 的数据库。`make test-db-local-down`"
+" 会删除容器以及所有仓库副本的数据库；只要还有别人可能在测试，就不要运行它。"
+
+#: ../developer/development.md:162
+msgid ""
+"`make test-db` runs the tier against a PostgreSQL of your own. Fixtures "
+"read `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_NAME`, `TEST_DB_USER` and "
+"`TEST_DB_PASSWORD`; `TEST_DB_NAME` must contain `_test_`, and parallel "
+"workers need separate pre-created databases "
+"([ENVIRONMENT.md](../../ENVIRONMENT.md#database)). Check the result for "
+"skipped tests: an unreachable database makes fixtures skip rather than "
+"fail."
+msgstr ""
+"`make test-db` 针对你自己提供的 PostgreSQL 运行这一层测试。夹具读取 "
+"`TEST_DB_HOST`、`TEST_DB_PORT`、`TEST_DB_NAME`、`TEST_DB_USER` 和 "
+"`TEST_DB_PASSWORD`；`TEST_DB_NAME` 必须包含 `_test_`，并行 worker "
+"需要各自预先创建的数据库（[ENVIRONMENT.md](../../ENVIRONMENT.md#database)）。请检查结果中是否有被跳过的测试：数据库不可达时，夹具会跳过而不是失败。"
+
+#: ../developer/development.md:169
+msgid "Frontend checks"
+msgstr "前端检查"
+
+#: ../developer/development.md:180
+msgid ""
+"CI also runs two build guards. Run the matching one when you change "
+"server-only imports or runtime site configuration:"
+msgstr "CI 还会运行两个构建守卫。改动仅服务端导入或运行时站点配置时，运行对应的那一个："
+
+#: ../developer/development.md:188
+msgid "Browser recovery tests run the production Next.js build in Chromium:"
+msgstr "浏览器恢复测试在 Chromium 中运行 Next.js 的生产构建："
+
+#: ../developer/development.md:195
+msgid ""
+"Run them on a test host with Node 22 and Chromium's system libraries; the"
+" command installs no OS packages, and `PLAYWRIGHT_BROWSERS_PATH` can keep"
+" the browser in a disposable directory. The runner builds the root web "
+"variant, picks its own loopback ports and stops its servers afterwards; "
+"do not run another build against the same `.next` directory at the same "
+"time. An HTTP fixture serves the API and fails the suite on an unknown "
+"request, so these tests cover the browser and its API calls, not the "
+"control plane, database or hosts."
+msgstr ""
+"请在装有 Node 22 和 Chromium "
+"系统库的测试主机上运行；这条命令不安装任何操作系统软件包，`PLAYWRIGHT_BROWSERS_PATH` "
+"可以把浏览器放在一个可丢弃的目录里。运行器会构建根 Web 变体，自行选择回环端口，结束后关闭自己的服务；不要同时对同一个 `.next` "
+"目录运行另一次构建。一个 HTTP 夹具提供 API，遇到未知请求就让测试失败，所以这些测试覆盖的是浏览器及其 API "
+"调用，而不是控制平面、数据库或主机。"
+
+#: ../developer/development.md:204
+msgid ""
+"A test whose failed attempt saw `net::ERR_NETWORK_CHANGED` runs once more"
+" and is reported as flaky; shared CI runners change addresses as other "
+"jobs start containers. Any other failure fails at once "
+"(`apps/frontend/e2e/network-change.ts`). Failures keep screenshots and "
+"traces in `apps/frontend/test-results/` and an HTML report in "
+"`apps/frontend/playwright-report/`. After a successful build, "
+"`CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` reruns the specs "
+"without rebuilding; rebuild after app changes."
+msgstr ""
+"如果某个测试失败的那次尝试遇到了 `net::ERR_NETWORK_CHANGED`，它会再运行一次，并报告为不稳定（flaky）；共享的 CI"
+" runner 在其他任务启动容器时会改变网络地址。其他任何失败都会立即判为失败（`apps/frontend/e2e/network-"
+"change.ts`）。失败时会在 `apps/frontend/test-results/` 中保留截图和 trace，在 "
+"`apps/frontend/playwright-report/` 中保留 HTML "
+"报告。构建成功后，`CLOUD_AGENT_E2E_SKIP_BUILD=1 npm run test:browser` "
+"可以不重新构建就再次运行这些用例；改了应用代码之后要重新构建。"
+
+#: ../developer/development.md:212
+msgid "Run CI locally"
+msgstr "在本地跑 CI"
+
+#: ../developer/development.md:222
+msgid ""
+"The launcher runs each gate with check-only formatting and linting. "
+"Backend and database tiers need `uv` and Python 3.12, the frontend tier "
+"Node.js 22 and npm, and the database tier a running Docker daemon. It "
+"syncs with `uv sync --locked` and `npm ci`, and fails when `uv.lock` no "
+"longer matches `pyproject.toml`; run `uv lock` and commit the result. "
+"`./scripts/ci-local.sh [all|backend|database|frontend]` works from any "
+"directory, and `all` is the default."
+msgstr ""
+"启动器以只检查、不修改的方式运行各项格式和 lint 检查。后端和数据库层需要 `uv` 和 Python 3.12，前端层需要 Node.js "
+"22 和 npm，数据库层还需要正在运行的 Docker 守护进程。它用 `uv sync --locked` 和 `npm ci` 同步依赖，当"
+" `uv.lock` 与 `pyproject.toml` 不再一致时会失败；这时运行 `uv lock` 并提交结果。`./scripts"
+"/ci-local.sh [all|backend|database|frontend]` 在任何目录下都能运行，默认是 `all`。"
+
+#: ../developer/development.md:230
+msgid ""
+"Backend: Ruff format and lint checks, mypy, and pytest with four workers "
+"and `--dist loadfile`, excluding `external` and `dbtest`."
+msgstr ""
+"后端：Ruff 格式和 lint 检查、mypy，以及用四个 worker 和 `--dist loadfile` 运行的 pytest，不含 "
+"`external` 和 `dbtest`。"
+
+#: ../developer/development.md:232
+msgid ""
+"Database: a fresh PostgreSQL 15 container on a random loopback port, one "
+"database per worker, removed on exit. It fails on skipped tests or fewer "
+"than 100 tests."
+msgstr ""
+"数据库：在随机回环端口上启动一个全新的 PostgreSQL 15 容器，每个 worker 一个数据库，退出时删除。有测试被跳过或测试少于 "
+"100 个时会失败。"
+
+#: ../developer/development.md:235
+msgid ""
+"Frontend: lint, format check, type-check, tests, both build guards and "
+"the browser recovery tests."
+msgstr "前端：lint、格式检查、类型检查、测试、两个构建守卫以及浏览器恢复测试。"
+
+#: ../developer/development.md:238
+msgid ""
+"Logs go to a fresh gitignored `.local-ci/<tier>.XXXXXX` directory, or to "
+"`CI_LOG_DIR`. External regressions, Gitleaks, release-image builds and "
+"Kata qualification run only in hosted CI."
+msgstr ""
+"日志写入一个新建的、被 git 忽略的 `.local-ci/<tier>.XXXXXX` 目录，或写入 "
+"`CI_LOG_DIR`。外部回归测试、Gitleaks、发布镜像构建和 Kata 资格验证只在托管 CI 中运行。"
+
+#: ../developer/development.md:242
+msgid "Continuous integration"
+msgstr "持续集成"
+
+#: ../developer/development.md:244
+msgid ""
+"[CI](../../.github/workflows/ci.yml) classifies the changed paths and "
+"runs the backend, frontend and image jobs they need. A pull request is "
+"compared with its base, and a push with the newest `agent-*` release, so "
+"a released commit has had every change since the previous release "
+"checked. `CI Gate` requires the classifier to succeed and every other job"
+" to succeed or be skipped."
+msgstr ""
+"[CI](../../.github/workflows/ci.yml) 会对改动的路径分类，并运行它们需要的后端、前端和镜像任务。pull "
+"request 与它的目标分支比较，push 与最新的 `agent-*` "
+"发布比较，所以一个已发布的提交，自上一次发布以来的每项改动都经过了检查。`CI Gate` 要求分类器成功，其他每个任务要么成功，要么被跳过。"
+
+#: ../developer/development.md:250
+msgid ""
+"Secret scanning and the default test tier run for every change; the "
+"tier's tests also read the documentation, `ENVIRONMENT.md` and the web "
+"app's sources. Depending on the paths, CI adds Ruff and mypy, the "
+"PostgreSQL tier, frontend checks, Compose rendering, image builds and "
+"smoke tests, and selected real CLI, session and MCP flows. Pull-request "
+"image jobs build and smoke-test without publishing. Real-Kata "
+"qualification runs only for trusted `dev` events, after review. "
+"[Releases](releases.md) cover publication."
+msgstr ""
+"每次改动都会运行密钥扫描和默认测试层；这一层的测试还会读取文档、`ENVIRONMENT.md` 和 Web 应用的源代码。根据改动的路径，CI "
+"还会加上 Ruff 和 mypy、PostgreSQL 测试层、前端检查、Compose 渲染、镜像构建和冒烟测试，以及部分真实的 CLI、会话和"
+" MCP 流程。pull request 的镜像任务只构建和做冒烟测试，不发布。真实 Kata 资格验证只在审查之后、针对可信的 `dev` "
+"事件运行。发布见[发布](releases.md)。"
+
+#: ../developer/development.md:258
+msgid ""
+"Every run splits the default tier, the PostgreSQL tier and the frontend "
+"unit tests over two hosted VMs each (`Tests (1/2)` and so on). "
+"`scripts/ci_shard.py` deals whole test files to the pytest shards; vitest"
+" uses `--shard`. To run one shard locally:"
+msgstr ""
+"每次运行都会把默认测试层、PostgreSQL 测试层和前端单元测试各自拆到两台托管虚拟机上（显示为 `Tests (1/2)` "
+"等）。`scripts/ci_shard.py` 把整个测试文件分配给各个 pytest 分片；vitest 使用 "
+"`--shard`。在本地运行其中一个分片："
+
+#: ../developer/development.md:268
+msgid ""
+"Of the 15 real-CLI MCP cases, a pull request runs Kilo's three as "
+"separate `MCP conformance (kilo, …)` jobs and the other twelve in the "
+"sandbox image job; trusted events run all 15 there. Pull requests only "
+"read the Actions cache. After each push to `dev`, the optional `pr-"
+"caches.yml` workflow refills the uv, npm and sandbox-image layer caches "
+"under the `dev` scope; it runs apart from CI and never changes CI's "
+"result."
+msgstr ""
+"在 15 个真实 CLI 的 MCP 用例中，pull request 把 Kilo 的三个作为单独的 `MCP conformance "
+"(kilo, …)` 任务运行，其余十二个在沙箱镜像任务中运行；可信事件则在那里运行全部 15 个。pull request 只读取 "
+"Actions 缓存。每次推送到 `dev` 之后，可选的 `pr-caches.yml` 工作流会在 `dev` 作用域下重新填充 uv、npm"
+" 和沙箱镜像层的缓存；它与 CI 分开运行，从不影响 CI 的结果。"
+
+#: ../developer/development.md:275
+msgid "Runners and forks"
+msgstr "runner 与 fork"
+
+#: ../developer/development.md:277
+msgid ""
+"Every pull request, from a fork or from a branch here, runs on disposable"
+" GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, "
+"`ubuntu-24.04` otherwise), with a read-only token that checkout does not "
+"persist, anonymous registry pulls and no secrets. Pushes to `dev` and "
+"`main`, authorized manual dispatches and synchronization prefer the self-"
+"hosted pools: the first job of each workflow asks the API whether a "
+"`chameleon` or `image-verify-arm64` runner is online, and jobs fall back "
+"to `ubuntu-24.04` or `ubuntu-24.04-arm` when none is. Listing runners "
+"needs the `RUNNER_POOLS_TOKEN` secret (Administration: read); without it "
+"every such job runs hosted. CI's x64 image cells and Real-Kata "
+"qualification use `chameleon` only. CI holds no publishing credential: "
+"its token is read-only, and its one secret on those runners is the Docker"
+" Hub login it pulls with."
+msgstr ""
+"每个 pull request，无论来自 fork 还是本仓库的分支，都在可丢弃的 GitHub 托管虚拟机上运行（ARM64 产物用 "
+"`ubuntu-24.04-arm`，其余用 `ubuntu-24.04`），只拿到只读令牌（checkout "
+"不会保存它），从镜像仓库匿名拉取，也不提供任何机密。推送到 `dev` 和 `main`、经授权的手动触发和同步优先使用自托管 runner "
+"池：每个工作流的第一个任务通过 API 查询是否有在线的 `chameleon` 或 `image-verify-arm64` "
+"runner，没有时任务回退到 `ubuntu-24.04` 或 `ubuntu-24.04-arm`。列出 runner 需要 "
+"`RUNNER_POOLS_TOKEN` 机密（Administration: read）；没有它时这些任务全部在托管虚拟机上运行。CI 的 "
+"x64 镜像任务和真实 Kata 资格验证只使用 `chameleon`。CI 不持有任何发布凭据：它的令牌是只读的，在这些 runner "
+"上它唯一的机密是拉取镜像时用的 Docker Hub 登录凭据。"
+
+#: ../developer/development.md:290
+msgid ""
+"Publication never uses the self-hosted pools. Every job of the [publish "
+"workflow](../../.github/workflows/publish.yml) runs on a GitHub-hosted "
+"VM, `ubuntu-24.04` or, for the ARM64 images and the acceptance that "
+"starts them, `ubuntu-24.04-arm`, however many self-hosted runners are "
+"online. Each job holds a publishing credential (the registry token, the "
+"OIDC token that signs the sandbox's provenance, the token that writes the"
+" release) or decides what a later job publishes. A `chameleon` machine "
+"runs other repositories' jobs, outlives each job and keeps a tool cache, "
+"and its runner accounts are in the `docker` group, which amounts to root "
+"on it: whatever one job leaves there runs in a later one, with that job's"
+" credentials. The sandbox's provenance attestation names the workflow "
+"that signed it, not the state of the machine it ran on. A hosted VM is "
+"made for one job and deleted after it. For the same reason, the publish "
+"jobs install the uv version CI pins and restore nothing from the Actions "
+"cache, which CI's jobs on the self-hosted pools can write. The artifact "
+"catalog keeps publication's runners apart from CI's "
+"(`publish_runner_labels` beside `runner_labels`) and refuses any but a "
+"hosted Ubuntu VM of the cell's architecture."
+msgstr ""
+"发布从不使用自托管 runner 池。不管有多少自托管 runner "
+"在线，[发布工作流](../../.github/workflows/publish.yml)的每个任务都在 GitHub "
+"托管虚拟机上运行：ARM64 镜像和启动这些镜像的验收任务用 `ubuntu-24.04-arm`，其余用 "
+"`ubuntu-24.04`。每个任务要么持有一项发布凭据（镜像仓库令牌、为沙箱来源证明签名的 OIDC 令牌、写入 release "
+"的令牌），要么决定后续任务发布什么。`chameleon` 机器还会运行其他仓库的任务，任务结束后机器依然存在，并保留工具缓存；它的 runner"
+" 账号在 `docker` 组里，这在那台机器上就等于 "
+"root：一个任务留下的任何东西，都会在之后的任务中运行，并拿到那个任务的凭据。沙箱的来源证明写明的是签名它的工作流，而不是它运行所在机器的状态。托管虚拟机为一个任务创建，任务结束后即被删除。出于同样的原因，发布任务安装"
+" CI 固定的 uv 版本，也不从 Actions 缓存恢复任何内容，因为 CI 在自托管 runner "
+"池上的任务可以写入这个缓存。产物目录把发布用的 runner 与 CI 的分开（`publish_runner_labels` 与 "
+"`runner_labels` 并列），并拒绝该单元架构的托管 Ubuntu 虚拟机以外的任何 runner。"
+
+#: ../developer/development.md:308
+msgid ""
+"Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. "
+"The only layers a release reuses are its own registry cache, a "
+"`buildcache-<artifact>-<ISO week>` tag that only the publish workflow "
+"writes, so the first release each week builds cold."
+msgstr ""
+"每个发布任务都在自己的 `RUNNER_TEMP` 下用全新的 builder "
+"构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 `buildcache-<artifact>-<ISO "
+"week>` 标签，所以每周的第一次发布会从头构建。"
+
+#: ../developer/development.md:313
+msgid ""
+"The `chameleon` runners are shared: other repositories of the "
+"organization send jobs to the same label, and GitHub gives each job to "
+"whichever runner is idle. Their accounts have no sudo, so a job cannot "
+"install what its machine lacks, and fails instead. Provision every "
+"machine before it takes jobs, and again when a job needs something new. "
+"`sudo deploy/ci-runner/provision.sh` installs the job tools, Chromium's "
+"runtime libraries, Docker with buildx and compose, the vhost modules and "
+"Kata at its pinned version, puts the runner accounts in the `docker` "
+"group, and installs the job-started hook described below. It never "
+"restarts Docker or a runner, so it is safe on a busy machine; a runner "
+"picks up its new group and hook when it next starts, so restart each one "
+"once it is idle. `deploy/ci-runner/provision.sh --check` changes nothing:"
+" it reports what the machine still lacks, a missing `/dev/kvm`, less than"
+" 40 GiB of free disk or a runner whose `.env` does not name the hook "
+"included, and exits non-zero until the machine can take every job."
+msgstr ""
+"`chameleon` runner 是共享的：本组织的其他仓库也把任务发给同一个标签，GitHub 把每个任务交给当时空闲的 "
+"runner。这些账户没有 "
+"sudo，所以任务无法安装机器缺少的东西，只会失败。每台机器都要在接收任务之前配置好，任务需要新东西时也要重新配置。`sudo deploy"
+"/ci-runner/provision.sh` 会安装任务用到的工具、Chromium 的运行库、带 buildx 和 compose 的 "
+"Docker、vhost 模块以及固定版本的 Kata，把 runner 账户加入 `docker` 组，并安装下文介绍的 job-started"
+" hook。它从不重启 Docker 或 runner，所以在繁忙的机器上运行也是安全的。runner 要到下次启动时才会用上新的组和 "
+"hook，所以每个 runner 空闲后都要重启一次。`deploy/ci-runner/provision.sh --check` "
+"不做任何改动：它报告机器还缺少什么，包括缺少 `/dev/kvm`、可用磁盘不足 40 GiB，以及 `.env` 没有指定这个 hook 的 "
+"runner，并在机器能接收所有任务之前以非零状态退出。"
+
+#: ../developer/development.md:329
+msgid ""
+"A fork can edit workflow files, so the runner expressions checked in here"
+" are not a security boundary. The boundary is GitHub's runner-group "
+"configuration, which repository tests cannot set or verify; issue "
+"[#464](https://github.com/HarvardMadSys/cloud-agent/issues/464) tracks "
+"the remaining administrator work:"
+msgstr ""
+"fork 可以修改工作流文件，所以仓库里写的 runner 表达式不是安全边界。真正的边界是 GitHub 的 runner "
+"组配置，仓库测试无法设置或验证它；issue [#464](https://github.com/HarvardMadSys/cloud-"
+"agent/issues/464) 跟踪剩余的管理员工作："
+
+#: ../developer/development.md:335
+msgid ""
+"Move the persistent pools from the repository into an organization runner"
+" group."
+msgstr "把持久 runner 池从仓库移到组织级的 runner 组。"
+
+#: ../developer/development.md:337
+msgid ""
+"Allow that group only the trusted workflow references on `refs/heads/dev`"
+" and `refs/heads/main` for CI and manual synchronization. Publication "
+"needs no self-hosted runner, so leave it out. Deny pull-request merge and"
+" head refs and every other workflow file."
+msgstr ""
+"只允许该组运行 `refs/heads/dev` 和 `refs/heads/main` 上用于 CI "
+"和手动同步的可信工作流引用。发布不需要自托管 runner，所以不要把它加进来。拒绝 pull request 的 merge 和 head "
+"引用以及其他所有工作流文件。"
+
+#: ../developer/development.md:341
+msgid ""
+"Until then, require approval for fork workflows from every external "
+"contributor, not only first-time ones."
+msgstr "在此之前，要求所有外部贡献者（不只是首次贡献者）的 fork 工作流都必须经过批准。"
+
+#: ../developer/development.md:343
+msgid ""
+"Verify with an untrusted fork that edits a workflow to request a "
+"persistent runner: it must stay ineligible."
+msgstr "用一个不受信任的 fork 修改工作流、请求持久 runner 来验证：它必须仍然不符合使用条件。"
+
+#: ../developer/development.md:346
+msgid ""
+"If the organization cannot restrict runner groups by workflow reference, "
+"remove the persistent runners from the repository's eligible groups and "
+"run trusted CI in a separate restricted repository, or replace them with "
+"credential-free single-job disposable runners. Fork approval alone is not"
+" enough: approving a test run must never grant access to trusted CI's "
+"hosts or to a credential."
+msgstr ""
+"如果组织无法按工作流引用限制 runner 组，就把这些持久 runner 从仓库可用的 runner "
+"组中移除，并在一个单独的受限仓库中运行可信的 CI；或者换成不带凭据、只跑一个任务的可丢弃 runner。仅靠 fork "
+"审批是不够的：批准一次测试运行，绝不能因此获得访问可信 CI 主机或任何凭据的权限。"
+
+#: ../developer/development.md:353
+msgid ""
+"Until the runner groups are restricted, the runners refuse a fork's code "
+"themselves. Every runner that `provision.sh` set up runs [`deploy/ci-"
+"runner/job-started.sh`](../../deploy/ci-runner/job-started.sh), from a "
+"root-owned copy no job can change, before each job's first step, "
+"whichever repository sent the job. The hook refuses a `pull_request`, "
+"`pull_request_target`, `pull_request_review` or "
+"`pull_request_review_comment` job whose pull request comes from another "
+"repository or a deleted one, a `workflow_run` job that such a pull "
+"request's run triggered, and either kind when it cannot read the event "
+"payload. A refused job fails, and the hook ends the runner's worker "
+"process so that no `if: always()` step or action pre-step runs either. "
+"Every other job runs: pushes, dispatches, schedules, merge queues, and "
+"pull requests from this repository's own branches, whose authors can push"
+" here anyway and may send jobs to the pools by design."
+msgstr ""
+"在 runner 组受到限制之前，由 runner 自己挡住 fork 的代码。经 `provision.sh` 配置的 runner "
+"会在每个任务的第一步之前运行 [`deploy/ci-runner/job-started.sh`](../../deploy/ci-runner"
+"/job-started.sh)，不论任务来自哪个仓库；运行的是归 root 所有的副本，任务改不了它。这个 hook "
+"会拒绝以下任务：`pull_request`、`pull_request_target`、`pull_request_review` 和 "
+"`pull_request_review_comment` 任务中，pull request 来自其他仓库或已删除仓库的；由这种 pull "
+"request 的运行触发的 `workflow_run` 任务；以及这两类任务中读不到事件载荷的。被拒绝的任务会失败，hook 还会结束 "
+"runner 的 worker 进程，所以 `if: always()` 步骤和 action 的 pre "
+"步骤也不会运行。其他任务都照常运行：推送、手动触发、定时运行、合并队列，以及来自本仓库分支的 pull "
+"request。这些分支的作者本来就能推送到本仓库，按设计也可以把任务派到这些 runner 池。"
+
+#: ../developer/development.md:367
+msgid ""
+"The hook is an interim measure and protects only the runners that load "
+"it. The `image-verify-arm64` runners, which `provision.sh` does not set "
+"up, need it installed by hand, root-owned, and named in each runner's "
+"`.env` as `ACTIONS_RUNNER_HOOK_JOB_STARTED`. It does not read events that"
+" run the default branch's workflow, such as `issue_comment`, so such a "
+"workflow must not check out a pull request's code on these runners. The "
+"administrator work above, approval for every outside contributor "
+"included, remains required."
+msgstr ""
+"这个 hook 只是过渡措施，也只保护加载了它的 runner。`provision.sh` 不配置 `image-verify-arm64` "
+"runner，所以要手动给它们安装这个 hook，归 root 所有，并在每个 runner 的 `.env` 中用 "
+"`ACTIONS_RUNNER_HOOK_JOB_STARTED` 指定它。`issue_comment` 这类运行默认分支工作流的事件，hook"
+" 不做检查，所以这类工作流不能在这些 runner 上检出 pull request "
+"的代码。上面列出的管理员工作仍然必须完成，包括要求所有外部贡献者的 fork 工作流都经过批准。"
+
+#: ../developer/development.md:375
+msgid "Changing an API"
+msgstr "修改 API"
+
+#: ../developer/development.md:377
+msgid ""
+"`apps/backend/openapi.json` is the committed snapshot of the API this "
+"service serves. The web client's types and contract tests are checked "
+"against it, so a route or schema change shows up in review as a change to"
+" this file. After an intentional change, regenerate it from the "
+"repository root and run the surface tests:"
+msgstr ""
+"`apps/backend/openapi.json` 是本服务所提供 API 的已提交快照。Web 客户端的类型和契约测试都以它为准，所以路由或"
+" schema 的改动会在审查中体现为这个文件的变化。有意修改之后，在仓库根目录重新生成它并运行接口面测试："
+
+#: ../developer/development.md:399
+msgid ""
+"Review the diff and explain its compatibility implications in the pull "
+"request. The surface tests also reject duplicate registrations and "
+"overlapping agent surface routers. The snapshot records a change; the "
+"behavioral tests and review decide whether it is compatible."
+msgstr ""
+"审查差异，并在 pull request 中说明兼容性影响。接口面测试还会拒绝重复注册和互相重叠的 agent "
+"接口路由。快照只记录变化；是否兼容由行为测试和审查决定。"
+
+#: ../developer/development.md:404
+msgid ""
+"The shared protocols in `apps/backend/cloud_agent_shared/` are a separate"
+" contract between the control plane and hosts. When you change them, "
+"review the protocol versions, capabilities and runtime pins together."
+msgstr ""
+"`apps/backend/cloud_agent_shared/` "
+"中的共享协议是控制平面与主机之间的另一份契约。修改它时，要一起审查协议版本、能力和运行时版本固定值。"
+
+#: ../developer/development.md:408
+msgid "Packaging and documentation"
+msgstr "打包与文档"
+
+#: ../developer/development.md:410
+msgid ""
+"When you add or move a package, review package discovery in "
+"`pyproject.toml`, the mypy and linter roots, Docker `COPY` paths, and the"
+" path classifier in `.github/workflows/ci.yml`. Checkout imports cannot "
+"show that a built image has its dependencies; CI builds and starts "
+"selected images, and its classifier tests derive shared package paths "
+"from the Dockerfiles."
+msgstr ""
+"添加或移动包时，要检查 `pyproject.toml` 中的包发现、mypy 和 linter 的根目录、Docker `COPY` 路径，以及"
+" `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
+"会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
+
+#: ../developer/development.md:416
+msgid ""
+"Schema changes are explicit Alembic revisions on the chain that starts at"
+" `apps/backend/migrations/versions/0141_schema_baseline.py` ([why it "
+"starts there](../../AGENTS.md#2-repo-map)). The baseline and its parts "
+"under `versions/baseline/` are never edited: a change to the schema is a "
+"new revision. Service startup never creates or alters the schema, and "
+"there is no SQLAlchemy model metadata to autogenerate from. [Database "
+"schema](database-schema.md) maps every table and lists the steps of a "
+"change."
+msgstr ""
+"schema 改动是显式的 Alembic 修订，接在从 "
+"`apps/backend/migrations/versions/0141_schema_baseline.py` "
+"开始的链上（[为什么从这里开始](../../AGENTS.md#2-repo-map)）。基线及其位于 `versions/baseline/`"
+" 下的各个部分从不修改：schema 的改动总是一个新的修订。服务启动时从不创建或修改 schema，也没有可用于自动生成的 SQLAlchemy"
+" 模型元数据。[数据库 schema](database-schema.md) 逐一说明了每张表，也列出了改动 schema 的步骤。"
+
+#: ../developer/development.md:425
+msgid "Update the guide that owns a changed configuration, command or behavior:"
+msgstr "改动了配置、命令或行为时，更新负责它的指南："
+
+#: ../developer/development.md
+msgid "Topic"
+msgstr "主题"
+
+#: ../developer/development.md
+msgid "Document"
+msgstr "文档"
+
+#: ../developer/development.md
+msgid "Environment variables and runtime pins"
+msgstr "环境变量和运行时版本固定"
+
+#: ../developer/development.md
+msgid "[ENVIRONMENT.md](../../ENVIRONMENT.md)"
+msgstr ""
+
+#: ../developer/development.md
+msgid "A new migration"
+msgstr "新增迁移"
+
+#: ../developer/development.md
+msgid "[Upgrade notes](upgrade-notes.md)"
+msgstr "[升级说明](upgrade-notes.md)"
+
+#: ../developer/development.md
+msgid "Operation and troubleshooting"
+msgstr "运维和故障排查"
+
+#: ../developer/development.md
+msgid "[operations.md](operations.md)"
+msgstr ""
+
+#: ../developer/development.md
+msgid "Local development stack"
+msgstr "本地开发环境"
+
+#: ../developer/development.md
+msgid "[Local-stack guide](../../deploy/local/README.md)"
+msgstr "[本地环境指南](../../deploy/local/README.md)"
+
+#: ../developer/development.md
+msgid "Release artifacts and validation"
+msgstr "发布产物与验证"
+
+#: ../developer/development.md
+msgid "[Release guide](../../deploy/release/README.md)"
+msgstr "[发布指南](../../deploy/release/README.md)"
+
+#: ../developer/development.md:435
+#, python-brace-format
+msgid ""
+"This site is built with Sphinx and MyST from `docs/developer/`. List a "
+"new page in a table of contents in `docs/developer/index.md`. A root "
+"guide such as `ENVIRONMENT.md` appears through a one-line `{include}` "
+"page registered in `INCLUDED_PAGES` in `docs/developer/conf.py`. Links to"
+" other repository files may stay relative: the build points them at "
+"GitHub, and fails on a missing path, or on a missing heading in a page of"
+" this site. Run `make docs-verify` after changing a page; CI's Docs Build"
+" job runs the same target. The site is also published in Simplified "
+"Chinese, so an English edit needs its translation updated ([Translating "
+"the docs](translations.md))."
+msgstr ""
+"本站用 Sphinx 和 MyST 从 `docs/developer/` 构建。新页面要列入 `docs/developer/index.md`"
+" 中的某个目录树。`ENVIRONMENT.md` 这样的根目录指南通过一个单行 `{include}` 页面显示，该页面登记在 "
+"`docs/developer/conf.py` 的 `INCLUDED_PAGES` "
+"中。指向仓库其他文件的链接可以保持相对路径：构建会把它们指向 GitHub，路径不存在、或本站页面中的标题不存在时，构建会失败。修改页面后运行 "
+"`make docs-verify`；CI 的 Docs Build "
+"任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
+
+#: ../developer/development.md:445
+msgid ""
+"Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
+"rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"
+" changes, update the maintained guide."
+msgstr ""
+"设计记录按 [AGENTS.md](../../AGENTS.md#4-workflow) 中的规则放在 "
+"[`docs/agents/specs/`](../agents/specs/)。实现改变时，更新相应的维护文档。"
+

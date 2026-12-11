@@ -6,10 +6,10 @@ import asyncio
 import json
 
 import pytest
+from tests.unit.test_mcp_protocol_and_authorization import _connection
 
 from cloud_agent.mcp import host, protocol
 from cloud_agent.mcp.transports import TransportError
-from tests.unit.test_mcp_protocol_and_authorization import _connection
 
 
 class Transport:
@@ -52,7 +52,7 @@ async def test_next_explicit_call_reconnects_after_transport_failure_without_rep
     async def connect(connection, *, secret):
         transport = BrokenTransport() if not opened else Transport()
         opened.append(transport)
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -69,6 +69,57 @@ async def test_next_explicit_call_reconnects_after_transport_failure_without_rep
 
 
 @pytest.mark.asyncio
+async def test_an_unanticipated_failure_is_a_host_error_that_retires_the_session():
+    """Only host errors reach the relay's record of a dispatched call.
+
+    Anything else left an approved call dispatched with no outcome, and kept
+    the session that produced it in use.
+    """
+
+    class Garbled(Transport):
+        async def request(self, method, params=None):
+            raise AttributeError("'list' object has no attribute 'get'")
+
+    transport = Garbled()
+    current = session(transport)
+    with pytest.raises(host.HostError) as raised:
+        await host.McpHost().call_tool(current, name="search")
+    assert raised.value.kind == "protocol_incompatible"
+    assert "attribute" not in str(raised.value)
+    assert not current.reusable
+    assert transport.closed
+
+
+@pytest.mark.asyncio
+async def test_a_host_error_inside_a_call_keeps_its_meaning_and_the_session():
+    """The host's own refusals pass through as they are, without retiring anything."""
+    transport = Transport(
+        result={
+            "resultType": "input_required",
+            "inputRequests": {"q": {"method": "elicitation/create"}},
+        }
+    )
+    current = session(transport)
+    with pytest.raises(host.HostError, match="cannot supply"):
+        await host.McpHost().call_tool(current, name="search")
+    assert current.reusable
+
+
+@pytest.mark.asyncio
+async def test_connecting_fails_only_with_host_errors(monkeypatch):
+    """Opening a session is part of dispatching a call, so it keeps the same contract."""
+
+    async def garbled(config, **kwargs):
+        raise ValueError("invalid literal for int() with base 10: 'nope'")
+
+    monkeypatch.setattr(host, "connect_streamable", garbled)
+    with pytest.raises(host.HostError) as raised:
+        await host.McpHost()._connect(_connection(), secret=None)
+    assert raised.value.kind == "protocol_incompatible"
+    assert "nope" not in str(raised.value)
+
+
+@pytest.mark.asyncio
 async def test_concurrent_first_calls_share_one_upstream_session(monkeypatch):
     built = host.McpHost()
     entered, release = asyncio.Event(), asyncio.Event()
@@ -79,7 +130,7 @@ async def test_concurrent_first_calls_share_one_upstream_session(monkeypatch):
         opened.append(transport)
         entered.set()
         await release.wait()
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -104,7 +155,7 @@ async def test_close_during_connect_does_not_leave_a_resurrected_session(monkeyp
     async def connect(connection, *, secret):
         entered.set()
         await release.wait()
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -127,7 +178,7 @@ async def test_a_slow_connection_does_not_block_another_member(monkeypatch):
         if secret == "slow":
             entered.set()
             await release.wait()
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     slow_key = host.SessionKey(connection_id="7", member="slow:1")
@@ -149,7 +200,7 @@ async def test_a_new_attempt_reaps_old_transports_without_closing_a_fork(monkeyp
     built = host.McpHost()
 
     async def connect(connection, *, secret):
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     old = host.SessionKey(connection_id="7", member="job:1")
@@ -173,7 +224,7 @@ async def test_a_changed_target_or_authorization_closes_the_old_session(monkeypa
     built = host.McpHost()
 
     async def connect(connection, *, secret):
-        return Transport(), protocol.Handshake(protocol_version="2025-11-25"), None
+        return Transport(), protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -192,7 +243,7 @@ async def test_credential_rotation_does_not_interrupt_an_inflight_tool(monkeypat
     async def connect(connection, *, secret):
         transport = Transport()
         opened.append(transport)
-        return transport, protocol.Handshake(protocol_version="2025-11-25"), None
+        return transport, protocol.Handshake(protocol_version="2025-11-25")
 
     monkeypatch.setattr(built, "_connect", connect)
     key = host.SessionKey(connection_id="7", member="job:1")
@@ -288,3 +339,38 @@ def test_oversized_structured_result_does_not_bypass_the_content_limit():
     built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
     with pytest.raises(host.HostError):
         built.render_result({"structuredContent": {"text": "文" * 16}})
+
+
+@pytest.mark.parametrize("value", [[{"name": "dev"}], [], "文", 0, False, None])
+def test_non_object_structured_results_reach_legacy_clients_without_data_loss(value):
+    result = host.McpHost().render_result({"structuredContent": value}).as_dict()
+    assert result["structuredContent"] == {"result": value}
+    assert json.loads(result["content"][0]["text"]) == {"result": value}
+    assert result["isError"] is False
+
+
+def test_structured_only_object_is_also_readable_as_text():
+    value = {"number": 594, "state": "open"}
+    result = host.McpHost().render_result({"structuredContent": value}).as_dict()
+    assert result["structuredContent"] == value
+    assert json.loads(result["content"][0]["text"]) == value
+
+
+def test_list_results_preserve_existing_text_and_error_status():
+    block = {"type": "text", "text": '[{"name":"dev"}]'}
+    result = (
+        host.McpHost()
+        .render_result(
+            {"content": [block], "structuredContent": [{"name": "dev"}], "isError": True}
+        )
+        .as_dict()
+    )
+    assert result["content"] == [block]
+    assert result["structuredContent"] == {"result": [{"name": "dev"}]}
+    assert result["isError"] is True
+
+
+def test_compatibility_wrapper_counts_toward_the_content_limit():
+    built = host.McpHost(limits=host.HostLimits(max_content_bytes=16))
+    with pytest.raises(host.HostError, match="structured content larger"):
+        built.render_result({"structuredContent": ["abcdef"]})

@@ -3,10 +3,11 @@
 # The self-hosted agent runner (issue #1041).
 #
 # This is the TRUSTED side. It holds the enrolled-host and short-lived clone
-# credentials, then coordinates turns with the retained shared sandbox. Only
-# the inference grant and MCP token cross into that sandbox. The agent itself
-# never runs here, which is why this image carries a Docker client and the
-# sandbox image deliberately does not.
+# credentials, then coordinates turns with the retained shared sandbox. The
+# sandbox receives the member's scoped inference/MCP tokens, an authorized
+# repository-scoped GH_TOKEN, and owner-selected environment values. Platform
+# account and service credentials stay outside. The agent runs in the sandbox;
+# this runner image carries the Docker client that manages it.
 #
 # Two tools this image must have, and the reason each is load-bearing:
 #
@@ -14,69 +15,68 @@
 #           Without it the runner's preflight fails on every host and no job
 #           can run at all — the backend image alone is not enough.
 #   git     The runner clones the job's repository before the agent starts.
-#           Cloning here rather than inside the sandbox is what keeps the
-#           repository credential out of the agent's reach.
+#           Cloning here keeps the source-prefetch credential in the trusted
+#           runner, separate from the member's repository write token.
 
-FROM python:3.12-slim AS builder
+FROM docker:28.5.2-cli@sha256:625d9431a9f54c5a2bc90f24f0e1c3d55b1349fd857dd85035f98c2c9acbdd4d AS docker-cli
 
-ARG DEBIAN_MIRROR=http://deb.debian.org
-RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update && apt-get install -y --no-install-recommends git \
-    && rm -rf /var/lib/apt/lists/*
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 
 ARG PIP_DEFAULT_TIMEOUT=120
 ARG UV_HTTP_TIMEOUT=120
-RUN pip install uv
+ARG UV_VERSION=0.9.7
+RUN pip install --no-cache-dir "uv==${UV_VERSION}"
 
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-# Mirrors Dockerfile.backend: the private routewise dependency needs a token,
-# and `-s` so an empty secret (local dev) does not break anonymous fetches.
-RUN --mount=type=secret,id=github_token \
-    if [ -s /run/secrets/github_token ]; then \
-        token="$(cat /run/secrets/github_token)" && \
-        git config --global \
-            url."https://x-access-token:${token}@github.com/".insteadOf \
-            "https://github.com/"; \
-    fi && \
-    uv sync --frozen --no-dev --no-install-project && \
-    if [ -s /run/secrets/github_token ]; then \
-        git config --global --unset-all \
-            url."https://x-access-token:${token}@github.com/".insteadOf || true; \
-    fi
+RUN uv sync --frozen --no-dev --no-install-project
 
-FROM python:3.12-slim
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update && apt-get install -y --no-install-recommends \
         git \
         ca-certificates \
+        iproute2 \
+        nftables \
     && rm -rf /var/lib/apt/lists/*
+
+# nft and ip are not run in this container. The sandbox network guard starts
+# this same image as a short-lived helper in the host's network namespace — with
+# NET_ADMIN and nothing else for nft, to install and read back the host's
+# sandbox rules, and with no capability at all for ip, to read the host's routes
+# (cloud_agent_host/network/network_guard.py). The runner itself holds no NET_ADMIN.
+
+# That helper runs Python with a read-only root filesystem, where it cannot
+# cache bytecode, and this base image ships the standard library without any:
+# every run compiled each module it imported again, about a third of a run
+# that sandbox starts, stops and the running-group sweep all wait for. Compiled
+# once here instead, against source hashes so a rewritten build timestamp
+# cannot invalidate them, leaving out what no process here imports.
+RUN python -m compileall -q -j 0 --invalidation-mode checked-hash \
+        -x '/(site-packages|idlelib|tkinter|turtledemo|lib2to3|pydoc_data|ensurepip)/' \
+        "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
 
 # The client only — no daemon. The runner talks to the host's daemon over the
 # bind-mounted socket; a second daemon in here would be both wrong and
 # considerably more privilege than this needs.
-COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 
 WORKDIR /app
 COPY --from=builder /app/.venv .venv
 ENV PATH="/app/.venv/bin:$PATH"
 
-COPY cloud_agent_contracts/ cloud_agent_contracts/
-COPY cloud_agent_git/ cloud_agent_git/
-COPY cloud_agent_host/ cloud_agent_host/
-# A new runner may adopt retained containers created from the previous image.
-# Keep the reviewed helper on the trusted side so it can atomically upgrade
-# those containers before their first post-deploy activation.
-COPY deploy/sandbox/member-process-reaper /usr/local/libexec/member-process-reaper
-RUN chmod 0555 /usr/local/libexec/member-process-reaper
+# Flattened from apps/backend/: this image installs no package and runs
+# from /app, so the in-image layout is what the imports expect.
+COPY apps/backend/cloud_agent_shared/ cloud_agent_shared/
+COPY apps/backend/cloud_agent_host/ cloud_agent_host/
 COPY deploy/sandbox/pi-freeinference deploy/sandbox/pi-mcp-bridge.ts \
      deploy/sandbox/opencode-freeinference deploy/sandbox/kilo-freeinference \
      deploy/sandbox/http-agent-live-bridge /usr/local/libexec/mcp-runtime/
 RUN chmod 0555 /usr/local/libexec/mcp-runtime/*
 
-# Root on purpose, and only here. The runner and broker need the host Docker
+# Root on purpose, and only here. The runner and sandbox_manager need the host Docker
 # socket to create/start/stop retained containers. Repository source is cloned
 # into a short-lived runner directory, credential-scrubbed, and streamed into
 # the container; that directory is never bind-mounted into the sandbox.
@@ -89,7 +89,7 @@ RUN chmod 0555 /usr/local/libexec/mcp-runtime/*
 # deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
 # built by hand says `unknown`, and a resolver refuses it.
 ARG SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="runner"
 

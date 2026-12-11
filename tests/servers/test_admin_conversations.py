@@ -5,15 +5,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-
-from cloud_agent import identity
-from cloud_agent.admin_conversations import ConversationCursor, ConversationTurnsCursor
-from cloud_agent.admin_observability import RunFilters, cursor_scope, encode_cursor
-from cloud_agent.api import admin_conversations
-from cloud_agent.app import create_app, create_mcp_app
-from cloud_agent.storage.admin_conversation_queries import turns_scope
 from tests.servers.test_admin_runs import ADMIN, _admin_run_row, setup as run_setup  # noqa: F401
-from tests.unit.test_ledger_snapshots import END, START
+from tests.support.owners import SESSIONS
+from tests.support.usage import END, START
+
+from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
+from cloud_agent.api import admin_conversations
+from cloud_agent.domain.cursors import cursor_scope, encode_cursor
+from cloud_agent.schemas.admin_conversations import (
+    ConversationCursor,
+    ConversationTurnsCursor,
+    turns_scope,
+)
+from cloud_agent.schemas.admin_observability import RunFilters
 
 PREFIX = "/admin/agent/conversations"
 
@@ -34,7 +38,6 @@ def conversation():
         "latest_turn_state": "succeeded",
         "latest_runtime": "claude-code",
         "latest_model": "model",
-        "matching_turn_count": 1,
         "last_matching_turn_at": START,
         "task_prompt": "PRIVATE prompt",
         "metadata": {"token": "PRIVATE credential"},
@@ -73,7 +76,7 @@ async def test_conversation_reads_require_current_admin_access(setup, path, auth
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         headers = {"Authorization": "Bearer wrong"} if auth == "invalid" else {}
         if auth == "revoked":
-            client.cookies.set(identity.SESSION_COOKIE, identity.mint_session(user_id="admin"))
+            client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("admin"))
         response = await client.get(path, headers=headers)
     assert response.status_code == (403 if auth == "revoked" else 401)
     queries.list_conversations.assert_not_awaited()
@@ -166,9 +169,3 @@ async def test_missing_conversation_is_404(setup):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(PREFIX + "/missing", headers=ADMIN)
     assert response.status_code == 404
-
-
-def test_conversations_are_only_on_the_main_listener():
-    """Never expose cross-user navigation on the sandbox MCP listener."""
-    assert PREFIX in create_app().openapi()["paths"]
-    assert PREFIX not in create_mcp_app().openapi()["paths"]

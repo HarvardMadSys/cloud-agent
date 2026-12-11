@@ -26,17 +26,29 @@ from typing import Any
 
 import jsonschema
 import pytest
-
-from cloud_agent_host import sandbox as host_sandbox
 from deploy.release import release_manifest as rm
+
+from cloud_agent_host.container import sandbox as host_sandbox
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = json.loads((REPO_ROOT / "deploy/release/manifest.schema.json").read_text())
+#: The published manifest of the previous release, byte for byte.
+V1_FIXTURE = REPO_ROOT / "tests/fixtures/release_manifest_v1.json"
+V1_FIXTURE_SHA256 = "b9d2987df070c7062bd4773291e6efcc33640775c483fe0bfc40c8c3dc71f9bf"
+# Validate the unchanged schema once, then keep checking every manifest against
+# it. jsonschema.validate would repeat the full meta-schema check for each case.
+_SCHEMA_VALIDATOR_CLASS = jsonschema.validators.validator_for(SCHEMA)
+_SCHEMA_VALIDATOR_CLASS.check_schema(SCHEMA)
+SCHEMA_VALIDATOR = _SCHEMA_VALIDATOR_CLASS(SCHEMA)
 
 COMMIT = "4af1b771ac8f736a1be24f20cb307012af114a18"
-RUN_URL = "https://github.com/HarvardMadSys/hybridInference-cloud-agent/actions/runs/34559400992"
+RUN_URL = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/34559400992"
+RECIPE_URL = "https://github.com/HarvardMadSys/cloud-agent/releases/download/x/r.tgz"
+#: The repository's name until 2026-11-10. Only releases published before then
+#: carry it, and the previous release is not one of them, so nothing accepts it.
+FORMER_REPOSITORY = "HarvardMadSys/hybridInference-cloud-agent"
 
-ROLES = ("control", "runner", "sandbox", "tunnel", "egress")
+ROLES = ("control", "runner", "sandbox", "tunnel")
 RUNTIMES = ("claude-code", "codex", "pi", "opencode", "kilo")
 
 
@@ -67,7 +79,6 @@ def built_artifacts() -> list[dict[str, Any]]:
     return [
         artifact("control"),
         artifact("web", base_path=""),
-        artifact("web", base_path="/agents"),
         *(artifact(role) for role in ROLES[1:]),
     ]
 
@@ -103,7 +114,7 @@ def build(**overrides: Any) -> dict[str, Any]:
         "source_commit": COMMIT,
         "artifacts": built_artifacts(),
         "runtime_labels": labels(),
-        "recipe_url": "https://github.com/HarvardMadSys/hybridInference-cloud-agent/releases/download/agent-4af1b77/recipe.tar.gz",
+        "recipe_url": "https://github.com/HarvardMadSys/cloud-agent/releases/download/agent-4af1b77/recipe.tar.gz",
         "recipe_sha256": hexdigest("recipe"),
         "publisher_run_url": RUN_URL,
         "protocol": rm.deploy_protocol(),
@@ -113,19 +124,36 @@ def build(**overrides: Any) -> dict[str, Any]:
     return rm.build_manifest(**arguments)
 
 
+def contract_fixture() -> dict[str, Any]:
+    return json.loads(V1_FIXTURE.read_text())
+
+
 # ------------------------------------------------------------------ the shape
 
 
 def test_a_complete_build_produces_a_manifest_the_schema_accepts() -> None:
     manifest = build()
-    jsonschema.validate(manifest, SCHEMA)
+    SCHEMA_VALIDATOR.validate(manifest)
     assert [entry["role"] for entry in manifest["artifacts"]] == sorted(
-        ["control", "web", "web", "runner", "sandbox", "tunnel", "egress"]
+        ["control", "web", "runner", "sandbox", "tunnel"]
     )
     assert {entry["variant"] for entry in manifest["artifacts"] if entry["role"] == "web"} == {
         "root",
-        "agents",
     }
+
+
+def test_the_published_v1_contract_fixture_remains_valid() -> None:
+    """A catalog-derived producer and schema cannot redefine history together.
+
+    The fixture is the manifest published as the previous release,
+    `agent-e16e02bb359b30d7b639ab3e88f8eb3268d6f307`. A rollback returns to it,
+    possibly with this release's recipe, so this schema must accept those exact
+    bytes; replace both only when the previous release changes.
+    """
+    assert hashlib.sha256(V1_FIXTURE.read_bytes()).hexdigest() == V1_FIXTURE_SHA256
+    manifest = contract_fixture()
+    SCHEMA_VALIDATOR.validate(manifest)
+    assert manifest["schema_version"] == 1
 
 
 @pytest.mark.parametrize("missing", sorted(rm.EXPECTED_PLATFORMS))
@@ -147,10 +175,10 @@ def test_a_duplicated_role_is_refused(duplicated: str) -> None:
 
 
 def test_web_is_built_once_per_mount_shape() -> None:
-    only_root = [entry for entry in built_artifacts() if entry.get("base_path") != "/agents"]
+    retired = [*built_artifacts(), artifact("web", base_path="/agents", seed="web-agents")]
     with pytest.raises(rm.ManifestError) as raised:
-        build(artifacts=only_root)
-    assert "mount shape" in str(raised.value)
+        build(artifacts=retired)
+    assert "base path" in str(raised.value)
 
     two_roots = [*built_artifacts(), artifact("web", base_path="", seed="web-root-again")]
     with pytest.raises(rm.ManifestError) as raised:
@@ -158,7 +186,7 @@ def test_web_is_built_once_per_mount_shape() -> None:
     assert "mount shape" in str(raised.value)
 
     unknown_path = [
-        entry if entry.get("base_path") != "/agents" else artifact("web", base_path="/agent")
+        entry if entry.get("base_path") != "" else artifact("web", base_path="/agent")
         for entry in built_artifacts()
     ]
     with pytest.raises(rm.ManifestError) as raised:
@@ -186,16 +214,6 @@ def test_one_image_cannot_stand_in_for_two_artifacts() -> None:
     with pytest.raises(rm.ManifestError) as raised:
         build(artifacts=artifacts)
     assert "same image" in str(raised.value)
-
-
-def test_the_two_web_variants_cannot_share_a_digest() -> None:
-    artifacts = built_artifacts()
-    first = next(entry for entry in artifacts if entry.get("base_path") == "")
-    second = next(entry for entry in artifacts if entry.get("base_path") == "/agents")
-    second["image"] = first["image"]
-    with pytest.raises(rm.ManifestError) as raised:
-        build(artifacts=artifacts)
-    assert "never built" in str(raised.value)
 
 
 @pytest.mark.parametrize(
@@ -255,6 +273,41 @@ def test_the_publisher_run_is_recorded() -> None:
     assert "publisher_run_url" in str(raised.value)
 
 
+def test_a_release_names_the_repository_it_is_published_from() -> None:
+    """The run URL the publication workflow passes, under the repository's current name.
+
+    `Write the manifest` builds it from `GITHUB_REPOSITORY`, which GitHub spells
+    `HarvardMadSys/cloud-agent` since the rename on 2026-11-10. A generator that
+    still expected the former name refused its own run's URL, so every Publish
+    run on dev failed at that step; this is the URL of one of them.
+    """
+    run_url = "https://github.com/HarvardMadSys/cloud-agent/actions/runs/42978256348"
+    manifest = build(publisher_run_url=run_url)
+    SCHEMA_VALIDATOR.validate(manifest)
+    assert manifest["source_repository"] == rm.SOURCE_REPOSITORY == "HarvardMadSys/cloud-agent"
+    assert manifest["publisher_run_url"] == run_url
+
+
+@pytest.mark.parametrize(
+    "run_url",
+    [
+        pytest.param("https://github.com/HarvardMadSys/other/actions/runs/1", id="another"),
+        pytest.param(
+            f"https://github.com/{FORMER_REPOSITORY}/actions/runs/42701785447", id="former name"
+        ),
+        pytest.param("https://github.com/harvardmadsys/cloud-agent/actions/runs/1", id="respelled"),
+        pytest.param(
+            "https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1", id="lookalike"
+        ),
+        pytest.param("https://github.com/HarvardMadSys/cloud-agent/actions/runs/", id="no run"),
+    ],
+)
+def test_the_publisher_run_belongs_to_this_repository(run_url: str) -> None:
+    with pytest.raises(rm.ManifestError) as raised:
+        build(publisher_run_url=run_url)
+    assert "publisher_run_url" in str(raised.value)
+
+
 # ---------------------------------------------------------- the runtime catalog
 
 
@@ -297,7 +350,7 @@ def test_an_unlabelled_sandbox_cannot_be_released() -> None:
 def test_the_label_names_are_the_ones_the_host_reads() -> None:
     """Two modules read these labels; a rename in one must not pass silently.
 
-    `cloud_agent_host.sandbox` reads them at claim time to stamp an attempt, and
+    `cloud_agent_host.container.sandbox` reads them at claim time to stamp an attempt, and
     this generator reads them to describe a release. The names are duplicated
     rather than imported — a publication job has no business loading the host
     package — so the agreement is asserted here.
@@ -319,7 +372,7 @@ def test_the_database_revision_is_alembics_head() -> None:
     """A property, not the current value: a head is whatever the chain ends at."""
     revisions: set[str] = set()
     parents: set[str] = set()
-    for path in (REPO_ROOT / "migrations/versions").glob("*.py"):
+    for path in (REPO_ROOT / "apps/backend/migrations/versions").glob("*.py"):
         text = path.read_text()
         revision = next(
             (line for line in text.splitlines() if line.startswith("revision = ")), None
@@ -336,12 +389,6 @@ def test_the_database_revision_is_alembics_head() -> None:
     head = rm.database_revision()
     assert head in revisions
     assert head not in parents
-
-
-def test_the_source_repository_and_schema_version_are_pinned() -> None:
-    manifest = build()
-    assert manifest["source_repository"] == SCHEMA["properties"]["source_repository"]["const"]
-    assert manifest["schema_version"] == SCHEMA["properties"]["schema_version"]["const"]
 
 
 # ------------------------------------------------- the schema refuses tampering
@@ -364,6 +411,12 @@ def test_the_source_repository_and_schema_version_are_pinned() -> None:
             lambda m: web_entry(m).update(base_path="/agents"), id="variant that disagrees"
         ),
         pytest.param(
+            lambda m: m["artifacts"].append(
+                {**web_entry(m), "variant": "agents", "base_path": "/agents"}
+            ),
+            id="the retired agents web image",
+        ),
+        pytest.param(
             lambda m: role_entry(m, "runner").update(platforms=["linux/win32"]),
             id="unknown platform",
         ),
@@ -379,14 +432,48 @@ def test_the_source_repository_and_schema_version_are_pinned() -> None:
             lambda m: m.update(publisher_run_url="https://example.test/run"),
             id="publisher outside the repository",
         ),
+        pytest.param(
+            lambda m: m.update(
+                publisher_run_url="https://github.com/HarvardMadSys/other/actions/runs/1"
+            ),
+            id="publisher in another repository",
+        ),
+        pytest.param(
+            lambda m: m.update(
+                publisher_run_url="https://github.com/HarvardMadSys/cloud-agent-mirror/actions/runs/1"
+            ),
+            id="publisher in a lookalike repository",
+        ),
+        pytest.param(
+            lambda m: m.update(
+                publisher_run_url="https://github.com/harvardmadsys/cloud-agent/actions/runs/1"
+            ),
+            id="publisher repository respelled",
+        ),
+        pytest.param(
+            lambda m: m.update(source_repository="HarvardMadSys/other"), id="another repository"
+        ),
+        pytest.param(
+            lambda m: m.update(source_repository="harvardmadsys/cloud-agent"),
+            id="repository respelled",
+        ),
+        pytest.param(
+            lambda m: m.update(source_repository=FORMER_REPOSITORY), id="repository's former name"
+        ),
+        pytest.param(
+            lambda m: m.update(
+                publisher_run_url=f"https://github.com/{FORMER_REPOSITORY}/actions/runs/1"
+            ),
+            id="publisher under the repository's former name",
+        ),
         pytest.param(lambda m: m.update(extra="field"), id="unknown field"),
     ],
 )
 def test_the_schema_rejects_a_tampered_manifest(tamper) -> None:
-    manifest = build()
+    manifest = contract_fixture()
     tamper(manifest)
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(manifest, SCHEMA)
+        SCHEMA_VALIDATOR.validate(manifest)
 
 
 def test_membership_is_the_invariant_the_schema_cannot_express() -> None:
@@ -401,7 +488,7 @@ def test_membership_is_the_invariant_the_schema_cannot_express() -> None:
     """
     manifest = build()
     manifest["runtime_catalog"]["codex"]["default"] = "9.9.9"
-    jsonschema.validate(manifest, SCHEMA)
+    SCHEMA_VALIDATOR.validate(manifest)
 
     with pytest.raises(rm.ManifestError) as raised:
         build(
@@ -428,7 +515,7 @@ def test_the_schema_and_the_generator_refuse_the_same_thing() -> None:
         entry for entry in impostor["artifacts"] if entry["role"] != "sandbox"
     ] + [dict(next(e for e in impostor["artifacts"] if e["role"] == "control"))]
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(impostor, SCHEMA)
+        SCHEMA_VALIDATOR.validate(impostor)
     with pytest.raises(rm.ManifestError):
         build(
             artifacts=[
@@ -441,7 +528,7 @@ def test_the_schema_and_the_generator_refuse_the_same_thing() -> None:
     eighth = build()
     eighth["artifacts"].append(dict(eighth["artifacts"][0]))
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(eighth, SCHEMA)
+        SCHEMA_VALIDATOR.validate(eighth)
     with pytest.raises(rm.ManifestError):
         build(artifacts=[*built_artifacts(), artifact("control", seed="eighth")])
 
@@ -451,7 +538,7 @@ def test_the_schema_and_the_generator_refuse_the_same_thing() -> None:
         dict(next(e for e in duplicated_variant["artifacts"] if e.get("variant") == "root"))
     )
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate(duplicated_variant, SCHEMA)
+        SCHEMA_VALIDATOR.validate(duplicated_variant)
     with pytest.raises(rm.ManifestError):
         build(artifacts=[*built_artifacts(), artifact("web", base_path="", seed="again")])
 
@@ -509,7 +596,7 @@ def test_the_cli_writes_a_manifest(tmp_path: Path) -> None:
             "--inputs",
             str(inputs),
             "--recipe-url",
-            "https://github.com/HarvardMadSys/hybridInference-cloud-agent/releases/download/x/r.tgz",
+            RECIPE_URL,
             "--recipe-sha256",
             hexdigest("recipe"),
             "--publisher-run-url",
@@ -520,7 +607,10 @@ def test_the_cli_writes_a_manifest(tmp_path: Path) -> None:
     )
     assert code == 0
     written = json.loads(output.read_text())
-    jsonschema.validate(written, SCHEMA)
+    SCHEMA_VALIDATOR.validate(written)
+    assert written["source_repository"] == rm.SOURCE_REPOSITORY
+    assert written["publisher_run_url"] == RUN_URL
+    assert written["recipe"]["url"] == RECIPE_URL
     # Defaults come from the repository, not from the caller.
     assert written["deploy_protocol"] == rm.deploy_protocol()
     assert written["database_revision"] == rm.database_revision()
@@ -542,7 +632,7 @@ def test_a_refused_run_writes_nothing(tmp_path: Path) -> None:
                 "--inputs",
                 str(inputs),
                 "--recipe-url",
-                "https://github.com/HarvardMadSys/hybridInference-cloud-agent/releases/download/x/r.tgz",
+                RECIPE_URL,
                 "--recipe-sha256",
                 hexdigest("recipe"),
                 "--publisher-run-url",
@@ -561,7 +651,7 @@ def cli_arguments(inputs: Path, output: Path) -> list[str]:
         "--inputs",
         str(inputs),
         "--recipe-url",
-        "https://github.com/HarvardMadSys/hybridInference-cloud-agent/releases/download/x/r.tgz",
+        RECIPE_URL,
         "--recipe-sha256",
         hexdigest("recipe"),
         "--publisher-run-url",

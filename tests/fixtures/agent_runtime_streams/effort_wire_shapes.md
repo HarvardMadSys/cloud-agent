@@ -56,10 +56,12 @@ model was given no instruction". Two consequences, both real:
 Every turn also carries `thinking: {"type": "adaptive"}`, which the OpenAI
 sanitizer drops. That predates this work and is unchanged.
 
-## pi 0.73.1 → `POST /v1/chat/completions`
+## pi 0.73.1 and 1.2.0 → `POST /v1/chat/completions`
 
 `--thinking <level>`, and the level maps onto `reasoning_effort` directly —
 no gateway translation involved, the chat surface already forwards it.
+Rechecked on 2026-10-15 against 1.2.0 from `@earendil-works/pi-coding-agent`,
+the package pi moved to: every row, and both findings below, are unchanged.
 
 | `--thinking` | `reasoning_effort` on the wire |
 |---|---|
@@ -98,3 +100,44 @@ Both CLIs pass the value through without validating it, like codex.
 Verified end to end through the patched wrappers themselves, not only the raw
 CLIs: with the runner's environment variable set the option appears, and
 without it the request is byte-identical to what these runtimes sent before.
+
+## antigravity 1.5.25 → ACP `thought_level` option → `POST /v1beta/models/<model>:streamGenerateContent`
+
+Recorded 2026-12-06. Antigravity's ACP session takes the reasoning level apart
+from the model, as a session option of its own; nothing in its argv names
+either. Its Google sign-in needs an account, so this was captured through its
+enterprise-gateway sign-in instead (`AGY_ACP_ENABLE_GATEWAY_AUTH=true`, and
+`AGY_LLM_GATEWAY_URL` at a local endpoint that listed `gemini-4-neon-low` to
+`-xhigh`, `gemini-4-carbon-low` to `-high` and `gemini-4-hydrogen-low` to
+`-xhigh`, logged each request and failed it), in a container with no network.
+
+`session/new` answers the model by its own id and the level among those the
+current model offers, as two options:
+
+| Option | `id` and `category` | Values (names) |
+|---|---|---|
+| Model | `model` | `gemini-4-neon`, `gemini-4-carbon`, `gemini-4-hydrogen` |
+| Thinking Level | `thought_level` | `low` (Low), `medium` (Medium), `high` (High), `xhigh` (Extra) |
+
+The endpoint listing the models by their plain ids instead, the session offers
+no thinking-level option: each model, named with the level Antigravity gives it
+by default (Gemini 4 Neon (High), Gemini 4 Carbon (Medium), Gemini 4 Hydrogen
+(Medium)). Which list a Google sign-in answers has not been captured; a turn
+that names a level on a session with no such option fails rather than run at
+another.
+
+`session/set_config_option` answers every option again. After `model` is set
+to `gemini-4-carbon`, the level offers `low`, `medium` and `high`, and setting
+`thought_level` to `xhigh` is refused: `-32602 Thinking level "xhigh" is not
+offered for model "Gemini 4 Carbon"`. A session closed (`session/close`) and
+resumed (`session/resume`) answers the same two options with the model and
+level it had (`gemini-4-hydrogen` at `high`).
+
+| Session | `generationConfig.thinkingConfig` of the turn's requests |
+|---|---|
+| `model` `gemini-4-hydrogen`, `thought_level` `high` | `{"includeThoughts": true, "thinkingLevel": "HIGH"}`, to `/v1beta/models/gemini-4-hydrogen:streamGenerateContent` |
+
+Its conversation-title requests are its own: `gemini-4-neon` at `LOW`, whatever
+the session's level. Which levels each model offers on a Google plan is
+Google's word (its model docs), not this capture's:
+`ANTIGRAVITY_SUBSCRIPTION.model_efforts`.

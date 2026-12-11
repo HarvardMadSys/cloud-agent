@@ -1,0 +1,391 @@
+# Simplified Chinese translation of the Cloud Agent developer documentation.
+# See docs/developer/translations.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: HybridInference Cloud Agent\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-06 20:13+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: The HybridInference contributors\n"
+"Language: zh_CN\n"
+"Language-Team: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#: ../developer/context-recall.md:1
+msgid "Native conversation recall"
+msgstr "原生会话的上下文记忆"
+
+#: ../developer/context-recall.md:3
+msgid ""
+"Each chat's native CLI session lives in its retained sandbox. The CLI "
+"owns the conversation history; Cloud Agent passes each user message "
+"through unchanged and never replays transcripts, rewrites JSONL or adds a"
+" continuation reminder."
+msgstr ""
+"每个对话的原生 CLI 会话都保存在它的保留沙箱中。对话历史归 CLI 所有；Cloud Agent 原样传递每条用户消息，从不重放对话记录、改写"
+" JSONL 或添加续接提示。"
+
+#: ../developer/context-recall.md:7
+msgid ""
+"When an answer seems to forget earlier turns, ask two separate questions:"
+" did the same native session survive, and did the model answer correctly "
+"from the history it was sent? Both kinds of failure occur: bugs in native"
+" session persistence, and models claiming history was missing when the "
+"request carried all of it."
+msgstr "回答看起来忘了之前的轮次时，要分别问两个问题：同一个原生会话是否还在？模型是否根据收到的历史正确作答？两类问题都会出现：既有原生会话持久化的缺陷，也有模型在请求带着完整历史时仍声称历史缺失的情况。"
+
+#: ../developer/context-recall.md:13
+msgid "Sandbox groups and Fork"
+msgstr "沙箱组与 Fork"
+
+#: ../developer/context-recall.md:15
+msgid ""
+"Every chat belongs to a sandbox group: one retained container with one "
+"`/workspace`. The chat is a member of its group, with its own native "
+"session and its own CLI process, which stays alive between turns. A "
+"follow-up goes to that process. If the process is gone but the native "
+"session is intact, a replacement process resumes the same session first."
+msgstr ""
+"每个对话都属于一个沙箱组，也就是一个保留容器和其中唯一的 `/workspace`。对话是所在组的一个成员，有自己的原生会话和自己的 CLI "
+"进程，这个进程在轮次之间一直存活，后续消息直接发给它。如果进程已经不在、原生会话仍然完好，就先由一个替代进程恢复同一个会话。"
+
+#: ../developer/context-recall.md:21
+msgid ""
+"Fork adds a member to the same group. It runs the CLI's own fork at a "
+"settled turn of the source chat before the API returns the new chat, "
+"which then has its own native session, process and credentials in the "
+"same container. Fork copies no container, workspace or transcript, and "
+"makes no model request. **Edit & rewind** is the same operation started "
+"from a user message: it forks at the nearest earlier settled turn and "
+"puts the edited text in the composer."
+msgstr ""
+"Fork 在同一个组里增加一个成员。API 返回新对话之前，Fork 就已经在源对话的某个已结束轮次上执行了 CLI 自己的 "
+"fork，所以新对话在同一个容器里有自己的原生会话、进程和凭据。Fork 不复制容器、工作区或对话记录，也不发起任何模型请求。**Edit & "
+"rewind** 是从用户消息发起的同一个操作：它在最近的更早一个已结束轮次处 fork，并把编辑后的文字放进输入框。"
+
+#: ../developer/context-recall.md:28
+msgid ""
+"After a Fork the histories diverge but the files do not. Parent and child"
+" can run turns at the same time on the one workspace, with no lock "
+"between them: each sees the other's changes at once, partial edits "
+"included; Git commands can contend for `.git/index.lock` and move the "
+"shared HEAD and index; and cancelling a turn stops only that member's "
+"turn and rolls no files back. Members cannot read each other's "
+"credentials, but code one of them writes into the workspace runs as "
+"whichever member executes it next ([AGENTS.md §7](../../AGENTS.md"
+"#credentials-in-the-sandbox))."
+msgstr ""
+"Fork "
+"之后，两边的历史各走各的，文件却始终是同一份。父对话和子对话可以同时在这个工作区上运行轮次，彼此之间没有锁：一方的改动另一方立刻看得到，改到一半的也一样；Git"
+" 命令可能争抢 `.git/index.lock`，并移动共享的 HEAD 和 "
+"index；取消只停止该成员自己的轮次，不回滚任何文件。成员读不到彼此的凭据，但一个成员写进工作区的代码，会以下一个执行它的成员的身份运行（[AGENTS.md"
+" §7](../../AGENTS.md#credentials-in-the-sandbox)）。"
+
+#: ../developer/context-recall.md:37
+msgid ""
+"The container's writable layer holds the workspace and the members' "
+"native sessions; nothing is mounted from the host. When an idle group "
+"stops and how it wakes are in [the idle clock](operations.md#the-idle-"
+"clock-and-safety-watchdogs), and which hosts may fork it in [Fork "
+"compatibility](operations.md#fork-compatibility-and-turn-ordering)."
+msgstr ""
+"容器的可写层保存工作区和各成员的原生会话，不从主机挂载任何内容。空闲的组何时停止、如何唤醒，见[空闲计时](operations.md#the-"
+"idle-clock-and-safety-watchdogs)；哪些主机可以对它执行 Fork，见 [Fork "
+"的兼容性](operations.md#fork-compatibility-and-turn-ordering)。"
+
+#: ../developer/context-recall.md ../developer/context-recall.md:43
+msgid "Context status"
+msgstr "上下文状态"
+
+#: ../developer/context-recall.md
+msgid "Meaning"
+msgstr "含义"
+
+#: ../developer/context-recall.md
+msgid "`NEW`"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "No native turn has previously settled for this member"
+msgstr "这个成员之前还没有完成过任何原生轮次"
+
+#: ../developer/context-recall.md
+msgid "`LIVE`"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "The turn uses the compatible resident CLI process"
+msgstr "这一轮用的是仍在运行、且兼容的 CLI 进程"
+
+#: ../developer/context-recall.md
+msgid "`RESTORED`"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "A replacement process resumes the retained native session"
+msgstr "新起的进程接上了保留下来的原生会话"
+
+#: ../developer/context-recall.md
+msgid "`LOST`"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid ""
+"Required native state or container integrity cannot be established; "
+"execution is refused"
+msgstr "无法确认所需的原生状态或容器完整性，拒绝执行"
+
+#: ../developer/context-recall.md:52
+msgid ""
+"Stopping a container keeps its writable layer. Losing the container or "
+"the Docker data root loses the native state, unless the group was stopped"
+" cleanly with a current [restorable checkpoint](operations.md#restoring-a"
+"-removed-hosts-sandboxes), which another host can restore once this one "
+"is removed, terminates or moves out before its lease ends."
+msgstr ""
+"停止容器会保留其可写层。丢失容器或 Docker "
+"数据根目录就会丢失原生状态，除非该组是干净停止的，并且有当前可用的[可恢复检查点](operations.md#restoring-a"
+"-removed-hosts-sandboxes)：在本主机被移除、终止或在租约到期前迁出之后，另一台主机可以恢复它。"
+
+#: ../developer/context-recall.md:59
+msgid "Session identity"
+msgstr "会话标识"
+
+#: ../developer/context-recall.md:61
+msgid ""
+"After each turn settles, including one that settled normally after an API"
+" failure, the runner checks the native session ID before saving it. A "
+"continuation that reports a different ID fails the turn before it can "
+"replace the saved locator."
+msgstr ""
+"每个轮次结束后（包括在 API 失败后正常结束的轮次），runner 先检查原生会话 ID 再保存。续接时报告的 ID "
+"不同，该轮次就会失败，来不及替换已保存的定位信息。"
+
+#: ../developer/context-recall.md:65
+msgid ""
+"When a launch omits the locator, the sandbox manager uses the member's "
+"saved one, rejects a conflict between the requested and observed "
+"locators, and checks again at settlement. The runner rejects a retained "
+"chat with no resume locator."
+msgstr ""
+"启动时没有给出定位信息，sandbox manager "
+"会使用该成员已保存的值，拒绝请求的与观察到的定位信息之间的冲突，并在结束时再检查一次。runner 会拒绝没有恢复定位信息的保留对话。"
+
+#: ../developer/context-recall.md:69
+msgid ""
+"The Claude driver checks root stream events before normalizing them, so a"
+" child agent's events (`parent_tool_use_id`) cannot replace the root "
+"session ID. The other adapters validate their own resume handshakes."
+msgstr ""
+"Claude 驱动在规范化之前检查根流事件，所以子 agent 的事件（`parent_tool_use_id`）无法替换根会话 "
+"ID。其他适配器各自校验自己的恢复握手。"
+
+#: ../developer/context-recall.md:73
+msgid "Failed turns"
+msgstr "失败的轮次"
+
+#: ../developer/context-recall.md:75
+msgid ""
+"All five CLIs keep the native session after a failed turn, so a follow-up"
+" can continue it, but only when the native turn verifiably ended, "
+"activation cleanup completed, and the transport and native locator are "
+"still usable. A command rejection, dead transport, timeout or "
+"cancellation is not settlement."
+msgstr ""
+"五个 CLI "
+"在轮次失败后都会保留原生会话，让后续消息可以接着进行，但前提是原生轮次确实已结束、激活清理已完成，并且传输通道和原生定位信息仍然可用。命令被拒绝、传输中断、超时或取消都不算结束。"
+
+#: ../developer/context-recall.md
+msgid "CLI"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "Native settlement evidence"
+msgstr "判断原生轮次已结束的依据"
+
+#: ../developer/context-recall.md
+msgid "Claude Code"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "`result`, including its `is_error` value"
+msgstr "`result` 事件，包括其中的 `is_error` 值"
+
+#: ../developer/context-recall.md
+msgid "Codex"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "`turn/completed` for the active native turn ID"
+msgstr "当前原生轮次 ID 对应的 `turn/completed`"
+
+#: ../developer/context-recall.md
+msgid "Pi"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "`agent_end`; the last assistant's `stopReason` determines failure"
+msgstr "`agent_end`；是否失败看最后一条 assistant 消息的 `stopReason`"
+
+#: ../developer/context-recall.md
+msgid "OpenCode / Kilo"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid "Bridge `settled` for the active turn at native idle"
+msgstr "原生会话空闲时，bridge 为当前轮次发出的 `settled`"
+
+#: ../developer/context-recall.md:87
+msgid ""
+"Pi reports terminal API errors as failures, not as empty successful "
+"turns. OpenCode and Kilo collect only assistant-owned text, by message "
+"role, so user text never appears in the assistant's output."
+msgstr ""
+"Pi 把终止性的 API 错误报告为失败，而不是空的成功轮次。OpenCode 和 Kilo "
+"按消息角色只收集属于助手的文本，所以用户的文本不会出现在助手的输出里。"
+
+#: ../developer/context-recall.md:91
+msgid ""
+"Claude Code 2.1.220, the CLI pinned before 2.1.337, has a reproduced "
+"defect: on a later resume, a delayed `system/api_error` can bypass an "
+"assistant reply that succeeded on retry. So when the driver sees "
+"`system/api_retry`, it settles the turn, saves the locator and gracefully"
+" retires the process; the next turn resumes the same session in the same "
+"container once the history is flushed. If the exit cannot be confirmed, "
+"the turn still settles and the next launch reaps the member's slot first."
+msgstr ""
+"Claude Code 2.1.220（2.1.337 之前固定使用的 CLI 版本）有一个已复现的缺陷：之后再恢复会话时，延迟到达的 "
+"`system/api_error` 可能绕过一条重试成功的助手回复。所以驱动一看到 "
+"`system/api_retry`，就结束当前轮次、保存定位信息并平稳退出进程；等历史写入完成后，下一轮在同一个容器里恢复同一个会话。如果无法确认进程已退出，轮次照样结束，下一次启动会先回收该成员的槽位。"
+
+#: ../developer/context-recall.md:99
+msgid ""
+"Host attestation requires the sandbox's `http-agent-live-bridge=5` "
+"helper. The helper gates each turn on its live SSE subscription and "
+"aborts the native turn if that stream is lost. It answers permission "
+"requests automatically for OpenCode and Kilo, including their Task child "
+"sessions, and for the Context view it reads what each turn's first "
+"request carries, dropping the read if it is slow, large or late. Deploy "
+"the runner, Sandbox Manager and sandbox image together; an older helper "
+"image must not advertise readiness for the new host."
+msgstr ""
+"主机证明要求沙箱带有 `http-agent-live-bridge=5` 辅助程序。它让每个轮次依赖实时 SSE "
+"订阅，订阅一旦丢失就中止原生轮次。它会为 OpenCode 和 Kilo（包括它们的 Task 子会话）自动答复权限请求，并为 Context "
+"视图读取每轮第一个请求携带的内容，读取太慢、太大或太迟时直接放弃。请一起部署 runner、Sandbox Manager "
+"和沙箱镜像；旧的辅助程序镜像不得为新主机报告就绪。"
+
+#: ../developer/context-recall.md:107
+msgid "Known limits"
+msgstr "已知限制"
+
+#: ../developer/context-recall.md:109
+msgid ""
+"A successful HTTP response does not prove recall, and neither does a "
+"persisted session. Two findings lie outside this repository:"
+msgstr "HTTP 请求成功不能证明模型记得历史，会话持久化了也不能。另有两项发现不在本仓库范围内："
+
+#: ../developer/context-recall.md:112
+msgid ""
+"Flash (`deepseek-v4-flash`) can claim that history is missing even when "
+"the outbound messages are complete. Neither reasoning effort nor newer "
+"CLIs reliably fixed it, and client-side evidence cannot tell whether the "
+"engine, chat template or model is at fault."
+msgstr ""
+"Flash（`deepseek-v4-flash`）即使在发出的消息完整时，也可能声称历史缺失。调整推理强度或换用较新的 CLI "
+"都不能稳定解决，仅凭客户端证据也无法判断问题出在推理引擎、对话模板还是模型。"
+
+#: ../developer/context-recall.md:116
+msgid ""
+"The tested gateway snapshot drops the effort configuration and earlier "
+"thinking blocks when it translates a request. Patches outside this "
+"repository were not verified on a deployment and do not show that Flash "
+"recall is fixed."
+msgstr "测试过的网关快照在转换请求时会丢掉推理强度配置和之前的思考块。本仓库之外的补丁没有在部署上验证，也不能说明 Flash 的回忆问题已解决。"
+
+#: ../developer/context-recall.md:121
+msgid "Verification before accepting a deployment"
+msgstr "上线验收前的检查"
+
+#: ../developer/context-recall.md:123
+msgid ""
+"Require a green **CI Gate**. It runs the pinned native CLI request-"
+"history regressions (exact user and assistant text, roles, order and "
+"repeats across live follow-ups, close and restore, failed-call retries "
+"and internal retries) and the Sandbox Manager and runner checks that "
+"reject a changed locator. The loopback fixture needs no inference "
+"credentials."
+msgstr ""
+"要求 **CI Gate** 通过。它包含固定版本原生 CLI "
+"的请求历史回归测试（在实时后续消息、关闭与恢复、失败调用重试和内部重试中，逐一比对用户和助手的原文、角色、顺序和重复次数），以及拒绝定位信息变化的"
+" Sandbox Manager 和 runner 检查。回环测试夹具不需要推理凭据。"
+
+#: ../developer/context-recall.md:128
+msgid ""
+"Check the exact host and API SHA, the reverse Sandbox Manager probe and a"
+" fresh heartbeat ([deployment reliability](deployment-reliability.md)). A"
+" working model call does not prove the intended host revision serves "
+"jobs."
+msgstr ""
+"检查主机和 API 的确切 SHA、反向 Sandbox Manager 探测和最新心跳（[部署可靠性](deployment-"
+"reliability.md)）。模型调用能用，不代表目标主机版本正在处理任务。"
+
+#: ../developer/context-recall.md:131
+msgid ""
+"Run the opt-in behavior preflight from the target checkout against the "
+"provider the deployment's owners use, with a test key you hold:"
+msgstr "在目标版本的仓库副本中，用你持有的测试密钥，针对部署的所有者所用的服务商运行可选的行为预检："
+
+#: ../developer/context-recall.md:140
+msgid ""
+"`CLOUD_AGENT_TEST_PROXY` can name an HTTP proxy. The key stays in the "
+"test process. Each repetition sends five synthetic conversations to "
+"`deepseek-v4-flash`, so the default makes 15 ordinary, billed calls. The "
+"check fails on a non-200 response, a stream error, truncation, missing "
+"facts or a recognized missing-history claim, and also requires thinking "
+"output for the `adaptive/high` settings it requests. It reports "
+"`recall_passed` and `thinking_observed` separately. Read each failure: "
+"the detector may reject a reply that quotes a wrong claim to correct it."
+msgstr ""
+"`CLOUD_AGENT_TEST_PROXY` 可以指定 HTTP 代理。密钥只留在测试进程中。每次重复向 "
+"`deepseek-v4-flash` 发送五段合成对话，所以默认共 15 次普通的计费调用。遇到非 200 "
+"响应、流错误、截断、缺少事实或可识别的历史缺失声明时检查失败；对它请求的 `adaptive/high` 设置，还要求有思考输出。它分别报告 "
+"`recall_passed` 和 "
+"`thinking_observed`。请逐条查看失败：检测器可能会拒绝一条为了纠正错误说法而引用该说法的回复。"
+
+#: ../developer/context-recall.md:148
+msgid ""
+"In the deployed app, check a new chat, a live follow-up and an idle "
+"restore keep the same retained sandbox and native locator. If an answer "
+"reports lost context, compare the outbound request history and settlement"
+" evidence before blaming persistence."
+msgstr "在已部署的应用中，检查新对话、实时后续消息和空闲恢复是否保持同一个保留沙箱和原生定位信息。如果回答报告上下文丢失，先比对发出的请求历史和结束证据，再判断是不是持久化的问题。"
+
+#: ../developer/context-recall.md:153
+msgid ""
+"No deployment workflow runs the preflight, and CI has no inference key. "
+"Repeat it when model routes, the model deployment or CLI pins change."
+msgstr "没有部署工作流会运行预检，CI 也没有推理密钥。模型路由、模型部署或 CLI 固定版本变化时，请重新运行。"
+
+#: ../developer/context-recall.md:156
+msgid ""
+"Code and checks: "
+"[`shared_live_attempt.py`](../../apps/backend/cloud_agent_host/turn/shared_live_attempt.py),"
+" "
+"[`runtimes/claude/session.py`](../../apps/backend/cloud_agent_host/runtimes/claude/session.py),"
+" "
+"[`shared_session_supervisor.py`](../../apps/backend/cloud_agent_host/supervisor/shared_session_supervisor.py),"
+" "
+"[`shared_protocol.py`](../../apps/backend/cloud_agent_shared/shared_protocol.py),"
+" "
+"[`check_model_context.py`](../../deploy/preflight/check_model_context.py)"
+" and "
+"[`test_claude_driver_context.py`](../../tests/external/test_claude_driver_context.py)."
+msgstr ""
+"代码与检查：[`shared_live_attempt.py`](../../apps/backend/cloud_agent_host/turn/shared_live_attempt.py)、[`runtimes/claude/session.py`](../../apps/backend/cloud_agent_host/runtimes/claude/session.py)、[`shared_session_supervisor.py`](../../apps/backend/cloud_agent_host/supervisor/shared_session_supervisor.py)、[`shared_protocol.py`](../../apps/backend/cloud_agent_shared/shared_protocol.py)、[`check_model_context.py`](../../deploy/preflight/check_model_context.py)"
+" 和 "
+"[`test_claude_driver_context.py`](../../tests/external/test_claude_driver_context.py)。"
+

@@ -7,13 +7,12 @@
 # Two classes of configuration, and the difference is the whole point:
 #
 #   * **Build arguments** are substituted into the bundle during `next build`.
-#     `basePath` is resolved by `next.config.js` at that moment, and
-#     `NEXT_PUBLIC_AGENT_API_URL` is how the browser reaches the control plane.
-#     Both describe the image *variant* — where this app is mounted — so a
-#     deployment that changes one rebuilds.
+#     `NEXT_PUBLIC_AGENT_API_URL` is how the browser reaches the control plane
+#     (`/api` on the same origin), so a deployment that changes it rebuilds.
+#     The app is always served at the root of its hostname.
 #   * **Runtime environment** is read by the server on every request. The
-#     deployment's identity — product name, organisation, status page, the
-#     gateway's origin — is in this class. Setting one of those on the running
+#     deployment's identity — product name, organisation, status page,
+#     contact — is in this class. Setting one of those on the running
 #     container changes the site with no rebuild, and this image carries no
 #     deployment's brand at build time.
 #
@@ -22,14 +21,17 @@
 # a runtime variable passed only as a build argument is discarded before the
 # server starts.
 
-FROM node:20-alpine AS builder
+# The Node major CI lints, tests and builds the app with (`NODE_VERSION` in
+# .github/workflows/ci.yml), in both stages; `test_artifacts_workflow.py`
+# fails if they drift apart.
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
 WORKDIR /app
 
 # Dependencies first, so a source-only change does not reinstall them.
-COPY web/package.json web/package-lock.json ./
+COPY apps/frontend/package.json apps/frontend/package-lock.json ./
 RUN npm ci
 
-COPY web/ ./
+COPY apps/frontend/ ./
 
 # Declared here because Docker only passes a build argument to the stage that
 # names it. Empty defaults so a plain `docker build` still produces a working
@@ -41,19 +43,17 @@ COPY web/ ./
 # built with the code's fallback and setting the variable anywhere — compose,
 # the host, the running container — changes nothing. `NEXT_PUBLIC_STATUS_URL`
 # was exactly that, and the header's Status link pointed at the empty string.
-ARG NEXT_PUBLIC_BASE_PATH=
-ARG NEXT_PUBLIC_AGENT_API_URL=
+ARG NEXT_PUBLIC_AGENT_API_URL=/api
 ARG NEXT_PUBLIC_BUILD_SHA=
 ARG NEXT_PUBLIC_BUILD_TIMESTAMP=
-ENV NEXT_PUBLIC_BASE_PATH=$NEXT_PUBLIC_BASE_PATH \
-    NEXT_PUBLIC_AGENT_API_URL=$NEXT_PUBLIC_AGENT_API_URL \
+ENV NEXT_PUBLIC_AGENT_API_URL=$NEXT_PUBLIC_AGENT_API_URL \
     NEXT_PUBLIC_BUILD_SHA=$NEXT_PUBLIC_BUILD_SHA \
     NEXT_PUBLIC_BUILD_TIMESTAMP=$NEXT_PUBLIC_BUILD_TIMESTAMP \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build
 
-FROM node:20-alpine AS runtime
+FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -85,11 +85,12 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 # deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
 # built by hand says `unknown`, and a resolver refuses it.
 ARG SOURCE_COMMIT=unknown
-ARG NEXT_PUBLIC_BASE_PATH=
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+# The base path label stays, always empty: a distribution's resolver checks it
+# against the manifest's web artifact, which is the root image.
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="web" \
-      io.hybridinference.artifact.base_path="${NEXT_PUBLIC_BASE_PATH}"
+      io.hybridinference.artifact.base_path=""
 
 USER nextjs
 EXPOSE 3000

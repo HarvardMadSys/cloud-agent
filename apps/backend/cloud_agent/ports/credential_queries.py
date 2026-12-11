@@ -1,0 +1,89 @@
+"""Port: the MCP relay's credential lookups.
+
+Which attempt a resident process is serving, and that attempt's owner and MCP
+bindings under the live fence: the only pieces of the store the relay needs.
+
+Declared here, beside the code that calls it, so a caller depends on the
+operations it needs rather than on the whole persistence surface.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
+
+#: An attempt as the relay's fence names it: its job, its id and its lease generation.
+AttemptFence = tuple[str, int, int]
+
+
+class CredentialQueries(Protocol):
+    """Port: the MCP relay's credential lookups."""
+
+    async def resolve_model_credential(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        residency_generation: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Resolve Agent-owned job metadata for the MCP relay's live fence.
+
+        When supplied, the residency must still be hot, unexpired and serving
+        this exact attempt. Revalidation must never move a request to a later turn.
+
+        Return the job's owner, model and MCP binding scope only while its
+        current attempt has a live lease and the job is running and not stopped.
+        The relay uses that owner to resolve stored MCP connections and checks
+        the admitted binding before forwarding a request.
+
+        Only Agent-owned execution and connection state participates. The
+        model connection's key reaches a member through its claim and
+        residency, not through this MCP lookup.
+
+        The bindings are read fresh on every call rather than carried on the
+        job, so narrowing a session takes effect on its next tool call instead
+        of at its next turn.
+
+        Disabled bindings are filtered out here rather than refused later. A
+        binding turned off with no capabilities selected would otherwise be
+        handed to the runner as a server whose every call fails, and the model
+        would spend its budget discovering that one tool at a time instead of
+        being offered nothing at all.
+        """
+        ...
+
+    async def live_mcp_connections(
+        self, attempts: Collection[AttemptFence]
+    ) -> dict[AttemptFence, set[int]]:
+        """Name, in one read, the MCP connections each attempt may still hold a session to.
+
+        For each attempt, the connections of the bindings
+        :meth:`resolve_model_credential` returns for it, with no residency,
+        that are enabled, not deleted, its job owner's own and not disabled.
+        An attempt that read refuses, or one with no such binding, is absent.
+        The session reaper asks this once for every attempt holding a session.
+
+        Connection ids come back as ``int``, as the store keeps them. A caller
+        that compares them with ``SessionKey.connection_id``
+        (``cloud_agent.mcp.host``), which is a ``str``, must convert them
+        first, as the reaper does.
+        """
+        ...
+
+    async def resolve_residency_attempt(
+        self, *, thread_id: str, residency_generation: int
+    ) -> dict[str, Any] | None:
+        """Name the attempt a resident process is serving right now.
+
+        Return ``{"job_id", "attempt_id", "lease_generation"}`` only while
+        ``residency_generation`` is the chat's current, unexpired residency and
+        the chat's running turn was admitted to that same membership on the
+        residency's host. ``None`` between turns, after a rotation, release or
+        expiry, and for a deleted chat. The caller still applies
+        :meth:`resolve_model_credential` to the answer, which owns Stop, the
+        lease and host removal.
+        """
+        ...

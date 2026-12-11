@@ -1,447 +1,784 @@
 # Environment inventory
 
-Every variable the cloud agent stack reads, which deployment unit reads it, and
-who provisions it.
+This page lists the configuration values Cloud Agent reads: which component
+reads each one, its default, and where to set it. Where the application default
+differs from the supported Compose deployment, both are given.
 
-Names carried over from HybridInference are kept **unchanged** so that moved
-files work without edits (see the move-as-is rule in [AGENTS.md](AGENTS.md)).
-Rows marked **NEW** are introduced by the split.
+A deployment needs no hand-written configuration. A new control plane starts
+without a `.env` ([Settings and bootstrap configuration](#settings-and-bootstrap-configuration)),
+and Admin → Servers → Add server writes each host's configuration
+([Compute resources](docs/developer/operations-compute.md)). The variables below
+are optional overrides. For local setup, start with the
+[developer guide](docs/developer/development.md); the
+[release contract](deploy/release/README.md) describes the packaged artifacts.
 
-> **This file is public. It names variables, never values.**
+> **Keep deployment values outside this public repository.**
 >
-> No identifiers, hostnames, ports, tunnel topology, or app registrations belong
-> here — not because they are secret in the cryptographic sense, but because a
-> published inventory of a deployment's internals is a gift to anyone probing it,
-> and this repository ships to everyone who clones it. Real values live in the
-> operator's private deployment overlay.
->
-> A row that needs a concrete example uses an obvious placeholder
-> (`agents.example.org`). If you find yourself pasting something from a running
-> deployment, it goes in the overlay instead.
+> Keep secrets in the operator's private environment or unit files, or in
+> read-only key mounts, and back them up with the data they protect. Keep real
+> identifiers, hostnames, port allocations, tunnel topology and app
+> registrations in the private deployment overlay. Public examples use
+> placeholders such as `agents.example.org`.
+
+## Settings and bootstrap configuration
+
+Set a value where it belongs:
+
+- **Admin → Settings**: application behavior, integration URLs and
+  credentials, web appearance, operational intervals, upload and skill limits,
+  task titles, and global sandbox and workspace limits.
+- A server's page under **Servers**: sandbox and workspace values for that
+  server only.
+- Deployment files: bootstrap configuration, which gives access to the database
+  or configures processes outside the control plane.
+
+Bootstrap configuration covers database access, the settings encryption root
+(`AGENT_SETTINGS_ENCRYPTION_KEY`),
+recovery access (`ADMIN_TOKEN`), host enrollment and sandbox manager
+provisioning, networking, tunnels and listeners, host isolation, image and
+build routing, mounted paths, and trusted compute deployment profiles.
+
+### Deployment keys
+
+A new installation has no `.env` and no keys to make up. The values the stack
+needs before it can read a setting (`AGENT_DATABASE_URL`,
+`AGENT_POSTGRES_PASSWORD`, `AGENT_LOCAL_SESSION_SECRET` and
+`AGENT_SETTINGS_ENCRYPTION_KEY`) live in the `agent-keys` Docker volume, one file
+each, readable only by the user that needs it. The Compose `keys` service
+(`cloud_agent.deployment.deployment_keys`) runs before anything that needs one:
+
+| The value is | The `keys` service |
+|---|---|
+| Set in the environment or `.env` | Stores it. After one start you can delete the line. |
+| A settings root that differs from the stored one | Stops the start: the stored root may be the only copy of the key every saved secret needs. |
+| Already stored | Keeps it. |
+| Missing, and the bundled database volume holds no database | Generates it. |
+| Missing, with an existing database or an `AGENT_DATABASE_URL` naming another database | Stops the start and names what to set. A missing settings root is only a warning: the control plane then reports the key as missing setup. |
+
+Each control-plane process fills these variables from their files when the
+environment leaves them unset, so `docker compose exec` and `docker compose run`
+see them too; Postgres reads its password through `POSTGRES_PASSWORD_FILE`.
+Back the keys up apart from the database
+([Disaster recovery](docs/developer/disaster-recovery.md)). This command prints
+them as single-quoted `.env` lines that restore them byte for byte on another
+machine (unquoted, Compose would read a `$` as interpolation):
+
+```bash
+docker exec <project>-control-plane-1 python -m cloud_agent.deployment.deployment_keys export
+```
+
+The control plane then creates its first settings row with random
+`AGENT_CONTROL_TOKEN_SECRET`, `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`,
+`AGENT_COMPUTE_SECRET_KEY` and `AGENT_SANDBOX_MANAGER_TOKEN` values where the
+environment supplies none. Server setup writes that sandbox manager credential
+into each host it deploys. An existing settings row never gets generated values.
+
+### Saved settings
+
+Saved settings live in the Agent database and stay in force across restarts.
+A row marked *Initial import* is such a setting: its environment value is
+imported once, and later `.env` changes are ignored.
+
+Run `alembic upgrade head` before starting this release; the
+[upgrade notes](docs/developer/upgrade-notes.md) say what an upgrade needs. When the
+database holds no settings yet, the main listener saves them from its
+environment. Once they exist it never reads these variables again: an upgrade
+imports nothing, a setting the saved values lack takes its default, and no
+saved value is overwritten, even an empty one. The other listeners wait for the
+saved settings and use the same values.
+
+After that, edit values in **Admin → Settings**. **Reset** restores the built-in
+default (empty for a credential), never an old environment value. Listeners pick
+up changes within five seconds, and the web server reads saved appearance on
+every request, with no rebuild or restart. Existing user and compute encryption
+keys cannot be replaced or reset in the editor; that needs a separate
+re-encryption procedure.
+
+The Settings page shows missing required fields and incomplete integrations.
+A new deployment's first administrator signs in with the one-time setup code
+the control plane logs and completes them there. When no administrator can sign
+in, an operator with `ADMIN_TOKEN` can open `/setup`, which uses the same
+audited settings API and keeps the token in page memory only.
+
+Host sandbox and workspace settings have their own precedence
+([Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-pages)),
+and sandbox archives are configured in Admin only ([Sandbox archives](#sandbox-archives)).
+
+### Sandbox Manager naming
+
+The service is **Sandbox Manager** (`sandbox-manager` in Compose,
+`cloud_agent_host.sandbox_manager` in Python, `sandbox_manager` in profiling
+records), configured by the `AGENT_SANDBOX_MANAGER_*` variables. Two stored
+names differ: the `broker_url` database column holds each host's Sandbox
+Manager address, which the API takes only as `sandbox_manager_url`, and the
+manager keeps its lifecycle markers in `/var/lib/freeinference-broker` inside
+each retained sandbox.
 
 ## The one rule
 
-> The gateway's `API_KEY_SECRET` and `JWT_SECRET_KEY` must never appear in this
-> repository, in its configuration, or on any host that runs it.
+> The HybridInference Gateway's `API_KEY_SECRET` and `JWT_SECRET_KEY`, and its
+> database credentials, must never appear in this repository, in its
+> configuration, or on any host that runs it.
 
-Inference grant tokens are minted *and* verified by the gateway, so the secret
-stays there. This service verifies identity tokens with a **public** key from
-JWKS, and signs its own tokens with its own secrets. If a task ever seems to
-need a gateway secret here, the design is wrong — stop and escalate.
+Cloud Agent keeps its own accounts and signs its own tokens with its own
+secrets; it does not depend on the Gateway. An SMTP credential an operator
+chooses to share is configuration: keep it in the operator's secret store,
+never in this repository.
 
-## Provisioning status
+## Local development tools
 
-| | |
+Local tooling reads these; they are not saved settings.
+
+| Variable | Value / who provisions |
 |---|---|
-| Staging values provisioned | ✅ 2026-08-06 (`docs/cutover.md`, H2) |
-| Production values provisioned | ✅ 2026-08-07 (`docs/cutover.md`, H3) |
-| Secret storage | deploy host environment / unit env files, and read-only file mounts for keys. **Never** in git. |
-
-Those dates record the original extraction cutover. This repository now
-publishes neutral releases and does not own any named environment's deployment
-configuration or record. Concrete values, rollout status and recovery evidence
-belong to each downstream operator; the generic artifact contract is documented
-in `deploy/release/README.md`.
-
-## Control plane (`cloud_agent`)
+| `CI_LOG_DIR` | Optional log directory for `scripts/ci-local.sh`: gate logs and the database JUnit report. Defaults to a fresh gitignored `.local-ci/<tier>.XXXXXX` directory in the checkout. |
 
 ### Local and CI permission regression
 
-`AGENT_PERMISSION_TEST_IMAGE` enables the opt-in Linux UID regression in
+`AGENT_PERMISSION_TEST_IMAGE` turns on the opt-in Linux UID regression in
 `tests/external/test_shared_member_permissions.py`. It names an already-pulled
-Docker image with Python 3 and GNU `find`/`stat`, such as `python:3.12-slim`.
-Run `AGENT_PERMISSION_TEST_IMAGE=python:3.12-slim uv run pytest -q -m external tests/external/test_shared_member_permissions.py` after pulling the image.
-The test uses disposable containers without network access or mounts and runs
-the production normalizer as separate member UIDs without capabilities. CI runs
-it before deployment; it needs no model API key or deployed-service setting.
+Docker image with Python 3 and GNU `find`/`stat`, such as `python:3.12-slim`:
+
+```bash
+AGENT_PERMISSION_TEST_IMAGE=python:3.12-slim \
+  uv run pytest -q -m external tests/external/test_shared_member_permissions.py
+```
+
+The test runs the production normalizer as separate member UIDs without
+capabilities, in disposable containers with no network or mounts. CI runs it
+before deployment; it needs no model API key or deployed service.
+
+### Local and CI restore regression
+
+`AGENT_RESTORE_TEST_IMAGE` names the base image for
+`tests/external/test_checkpoint_restore_roundtrip.py`, `python:3.12-slim` by
+default; pull it first. In real Docker, the test stops a chat container as the
+Sandbox Manager does, checkpoints it, loads the checkpoint as a later generation
+and starts it through the archive start fence; only S3 is a local file:
+
+```bash
+uv run pytest -q -m external tests/external/test_checkpoint_restore_roundtrip.py
+```
+
+CI runs it before deployment; it needs no S3 bucket, model API key or deployed
+service.
+
+## Control plane (`cloud_agent`)
 
 ### Database
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `AGENT_DATABASE_URL` | **NEW** | Postgres DSN for the agent-owned database. Must be a database this service owns outright — sharing one with the gateway would reintroduce the coupling the split exists to remove. |
-| `TEST_DB_HOST` / `TEST_DB_PORT` / `TEST_DB_NAME` / `TEST_DB_USER` / `TEST_DB_PASSWORD` | **NEW** | Read by the `dbtest` tier — `make test-db` locally, and the same tier run directly in CI. The fixtures read these five, not a DSN. Defaults: `localhost` / `5432` / `hybridinference_test_db` / `postgres` / `postgres`. `TEST_DB_NAME` must contain `_test_`; the fixtures refuse to run otherwise, so they cannot be pointed at a real database by a stray environment. Under `pytest -n`, each xdist worker appends its own id and needs that database to already exist — which is why CI runs this tier serially. |
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_DATABASE_URL` | Postgres DSN of a database only Cloud Agent uses. A new deployment starts on an empty one. |
+| `AGENT_POSTGRES_USER` / `AGENT_POSTGRES_DB` / `AGENT_POSTGRES_PASSWORD` | The bundled `postgres` service's user, the database the deployment uses on it, and its password. User and database default to `cloudagent`; PostgreSQL applies these only to an empty data directory. On a new installation the `keys` service generates the password and a matching DSN. `AGENT_POSTGRES_DB` must name the database `AGENT_DATABASE_URL` uses on the bundled service, because the healthcheck, pgAdmin's bundled server and the documented backup, drain and undrain commands open it; while the two differ, the `keys` service logs a warning at every start. |
+| `AGENT_POSTGRES_SHARED_BUFFERS` | The bundled Postgres's page cache, `shared_buffers`, in PostgreSQL's units; default `512MB`. A quarter of the machine's memory is the usual size. Postgres takes the memory only as it reads pages, so a small database uses less. |
+| `AGENT_POSTGRES_MAX_WAL_SIZE` | The bundled Postgres's `max_wal_size`, how large the WAL may grow before a checkpoint is forced; default `4GB`. The WAL directory in the `agent-postgres` volume grows towards it only under sustained writes, so leave that much disk free; raise it for a busy database. |
+| `AGENT_POSTGRES_SHM_SIZE` | The bundled Postgres container's `/dev/shm`, in Docker's units; default `1g`. Parallel queries and parallel VACUUM share memory there and fail with `could not resize shared memory segment` when it is full. Docker's own default, 64 MB, fails even a parallel VACUUM at the stock `maintenance_work_mem`. It is a limit, not a reservation; raise it if you raise `work_mem`. |
+| `TEST_DB_HOST` / `TEST_DB_PORT` / `TEST_DB_NAME` / `TEST_DB_USER` / `TEST_DB_PASSWORD` | Read by `make test-db` and the CI `dbtest` tier as five separate values, not a DSN. Defaults: `localhost` / `5432` / `hybridinference_test_db` / `postgres` / `postgres`. The database name must contain `_test_`; fixtures refuse other names. With xdist, each worker appends its ID and needs a pre-created database. CI creates `<TEST_DB_NAME>_gw0`…`_gw3` for `-n 4`. |
 
-### Gateway contracts
+The bundled `postgres` service also sets `work_mem=16MB`,
+`checkpoint_timeout=15min`, `wal_compression=lz4` and `random_page_cost=1.1`
+on its command line
+([why each](deploy/control-plane/docker-compose.yml)), and leaves durability
+at PostgreSQL's defaults. Command-line settings override `postgresql.conf`
+and `ALTER SYSTEM`, so neither changes these four, nor `shared_buffers` and
+`max_wal_size`, which only their variables set; a changed variable restarts
+Postgres on the next deploy. A database setting does override `work_mem` and
+`random_page_cost`, for example
+`ALTER DATABASE cloudagent SET work_mem = '64MB'` on the database
+`AGENT_POSTGRES_DB` names, or `random_page_cost = 4` on a spinning disk. It
+applies to connections opened after it, so restart the control-plane services
+to apply it at once.
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `GATEWAY_BASE_URL` | **NEW** | Origin of the HybridInference gateway this deployment federates with, e.g. `https://gateway.example.org`. |
-| `GATEWAY_JWKS_URL` | **NEW** | `${GATEWAY_BASE_URL}/v1/identity/jwks` (task C1). Publishes the current signing key plus any retiring ones, so cache by `kid` and re-fetch on a miss rather than pinning a single key. |
-| `GATEWAY_GRANT_DISPATCH_TOKEN` | **NEW** | Bearer token authorizing this service to mint, renew, revoke and read usage for inference grants. Random 32 bytes, the same value on both sides, and distinct per environment — one shared across staging and production makes a staging compromise a production one. |
-| `GATEWAY_GRANT_BASE_PATH` | optional | Grant service route prefix, default `/internal/agent-grants`; applies to mint, renew, revoke and usage queries. Use an absolute URL path without a query or fragment. Reload the control plane after changing the gateway binding. |
-| `GATEWAY_GRANT_BINDING_ID` | optional; recommended before the first ledger-enabled deployment | Nonsecret identity of the logical gateway installation. When set, usage snapshots pin this identity across URL, grant-prefix and credential migrations. Change it when switching installations, including at the same URL. Without it, the fingerprint uses `GATEWAY_BASE_URL` and `GATEWAY_GRANT_BASE_PATH`, so changing either prevents refreshing old snapshots. Credential rotation always preserves the binding. Configure this only in the control plane; service credentials never enter snapshots or the browser. |
-| `GATEWAY_ISSUER` | **Required for Gateway access** | Exact `iss` signed by the Gateway. It identifies the user namespace and need not equal the HTTP origin. Recorded in the Agent database; changing it requires a separate database or an explicit ownership migration. See [minimal identity migration](docs/minimal-identity.md). |
-| `GATEWAY_AUTHORIZE_URL` | **NEW** | `${GATEWAY_BASE_URL}/authorize` (task C4). The consent page a sign-in starts at. **Server-side now**: the control plane assembles the whole PKCE round trip, so the web app no longer carries its own copy. Unset means this deployment cannot sign anyone in, and it says so instead of redirecting to a half-built URL. |
-| `AGENT_SESSION_REDIRECT_URI` | **NEW** | The public URL of this service's `GET /v1/session/callback`, e.g. `https://agents.example.org/api/v1/session/callback`. **Must appear verbatim in the gateway's `IDENTITY_ALLOWED_REDIRECTS`** — that allowlist is matched as an exact string, so a byte of difference is a refusal at `/authorize` before anyone reaches consent. Configured rather than derived from `Host`/`X-Forwarded-*`, because deriving it would let whatever sits in front of this service decide where sign-in returns to. |
-| `AGENT_WEB_BASE_URL` | **NEW** | Where the browser lands once the session cookie is set: the web app's public origin including any base path, e.g. `https://agents.example.org/agents`. Also where an unconfigurable sign-in sends the visitor, with `?sign_in_error=unavailable`, so a misconfigured deployment says so rather than looping. |
-| `AGENT_GATEWAY_URL` | existing | Gateway URL as seen *from inside the sandbox* — the relay address, not the public URL. Differs from `GATEWAY_BASE_URL` by design. |
+### pgAdmin database administration
+
+The optional `pgadmin` Compose profile adds **Admin → Database → Open pgAdmin**.
+The service has no published port. Every request needs a current `agent.admin`
+decision, and pgAdmin asks for its own login too. Its accounts, sessions and
+saved connections persist in `agent-pgadmin`.
+
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_PGADMIN_URL` | *Initial import*, as **Private pgAdmin URL**: the private origin, `http://pgadmin:5050` for the bundled service. Empty disables the launch link; credentials, paths, queries and fragments are refused. Start the service with `COMPOSE_PROFILES=pgadmin`. The saved setting may only name the bundled service or the scheme, host and port of this variable or `AGENT_PGADMIN_BOOTSTRAP_URL`, so keep a custom address set here. |
+| `AGENT_PGADMIN_PUBLIC_URL` | *Initial import.* Optional public proxy URL ending in `/admin/agent/pgadmin`. Empty derives it from the saved web base URL plus `/api/admin/agent/pgadmin`; set it for a separately mounted API. Never derived from browser headers. |
+| `AGENT_PGADMIN_BOOTSTRAP_DIR` | *Required for dashboard setup.* `/var/lib/cloud-agent/pgadmin-bootstrap` for the bundled service. The first administrator chooses pgAdmin's email and password in **Admin → Database**. They are written once to the private `agent-pgadmin-bootstrap` volume, readable only by the control plane and pgAdmin's supplementary group, and never appear in responses, audit records, Compose or source control. pgAdmin manages accounts and passwords after that. |
+| `AGENT_PGADMIN_BOOTSTRAP_URL` | *Required for dashboard setup.* Private origin used only to initialize the bundled service, normally `http://pgadmin:5050`. Setup saves it as the pgAdmin URL when none is saved; later requests follow the saved setting, including a reset that disables access. |
+| `AGENT_PGADMIN_BOOTSTRAP_PUBLIC_URL` | *Optional.* Public proxy URL for first-time setup, ending in `/admin/agent/pgadmin`, used while no public pgAdmin URL is saved. Without either, setup derives it from the saved web base URL plus `/api/admin/agent/pgadmin`. |
+| `AGENT_PGADMIN_ENTRYPOINT_FILE` | *Optional.* Startup wrapper that waits for dashboard setup, then runs pgAdmin's entrypoint. Defaults to the bundled `pgadmin-entrypoint.py`; artifact deployments take it from the release recipe. |
+| `AGENT_PGADMIN_SERVERS_FILE` | *Optional.* Read-only server definitions, imported on first initialization. The bundled `pgadmin-servers.json` registers `postgres:5432` with the database and user that `AGENT_POSTGRES_DB` and `AGENT_POSTGRES_USER` name and no password; the entrypoint fills in `${AGENT_POSTGRES_DB}` and `${AGENT_POSTGRES_USER}` in a custom file too. Artifact deployments take the default from the release recipe. |
+| `AGENT_PGADMIN_COOKIE_SECURE` | *Optional.* pgAdmin Python boolean, default `True`; `False` only for an HTTP local stack. The proxy scopes pgAdmin's cookies to its route itself, with HttpOnly, SameSite=Lax and, on HTTPS, Secure. |
+
+### Public addresses
+
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_WEB_BASE_URL` | *Initial import.* Public web-app URL, for example `https://agents.example.org`. Every emailed link is built from it, never from a request's `Host`. The main API refuses with 403 a POST, PUT, PATCH or DELETE that carries the session cookie and that the browser reports as coming from another origin, unless that origin is this one, the pgAdmin public URL's or, for a browser that sends no `Sec-Fetch-Site`, the request's own host. |
+| `AGENT_PUBLIC_API_URL` | *Initial import.* This API's public base URL with its prefix, for example `https://agents.example.org/api`. OAuth callbacks (MCP sign-in, compute registration) are built from it. |
 
 ### Own secrets
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | **NEW** | Wraps stored GitLab/GitHub credentials, **and each user's MCP connection credentials** — one key to deploy and rotate, with the two kinds derived under different domain separators so a ciphertext from one table cannot be read or planted as the other's. Unset leaves both unconfigured rather than storing anything in the clear: MCP then offers an empty picker instead of failing the page. Replaces the gateway-derived key those secrets were encrypted with before the split, which is why migrating them needs a re-wrap step and not a copy (task H1). Generate random 32 bytes, unique per environment. |
-| `AGENT_CONTROL_TOKEN_SECRET` | **NEW** | Signs host/worker control tokens. Replaces the old derivation from the gateway's `API_KEY_SECRET` (task E3). Generate random 32 bytes, unique per environment. |
-| `AGENT_SESSION_SECRET` | **NEW** | Signs the web session cookie (task E8). Generate random 32 bytes, unique per environment. |
-| `AGENT_DEFAULT_EXECUTION_PROFILE` | **NEW** | Server-owned policy for new root threads. `untrusted-kata-v1` requires an enrolled Host whose current credential still matches and whose exact claiming replica attests `io.containerd.kata.v2` with a guest kernel different from the Host. `trusted-v1` permits the retained container to use runc for trusted internal/dev repositories. Follow-ups and forks inherit the stored profile; callers cannot select it. |
-| `AGENT_ONCALL_DISPATCH_TOKEN` | **NEW** | Authenticates the gateway alert relay on `/v1/agent/service/oncall/*` — one credential, one door. Random 32 bytes, same value in the relay's `.env.oncall`, distinct per environment. Unset opens nothing (the door then answers only to `ADMIN_TOKEN`). |
-| `AGENT_ONCALL_USER_ID` | **NEW** | Gateway user id every on-call job runs as. Its role decides which models the job's grant may carry (`glm-5.2` needs `internal`+), and its quota is what the analysis spends. Unset: the on-call door answers 503, the rest of the service is unaffected. |
-| `AGENT_ALERT_WEBHOOK_URL` | **NEW** | Operator-owned JSON webhook for queue incidents and recovery. The control-plane process checks every minute; a runnable queue head older than ten minutes with no serving host, or no running work, is reported after two observations. Delivery has a five-second timeout, retries on the next pass, and reminders are at most every 30 minutes. Payload contains only event, deployment SHA and counts. Unset still emits structured log events. Deployment-workflow alerting belongs to the downstream distribution. This URL never enters runners or sandboxes. |
-| `AGENT_RESIDENCY_TTL_S` | **NEW** | How long a member's independently fenced live-process residency and short-lived inference grant survive between host heartbeats. Default 1800. Shared-live uses one residency per chat membership. This is credential/process ownership, not a second chat lifecycle clock: `AGENT_CHAT_IDLE_TIMEOUT_S` alone decides when a settled retained sandbox group is stopped. |
-| `ADMIN_TOKEN` | existing | The machine-to-machine admin credential (task E7). **Unset opens nothing** — `verify_admin_access` refuses an empty configured value rather than matching an empty presented one — so a deployment that skips it has no token door, only the admin-session one. |
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Every listener must use the same root; keep it with every database backup. Changing it requires re-encrypting the saved settings first. The `keys` service generates it on a new installation. |
+| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | *Initial import*, generated into the first settings row when unset. Encrypts the credentials users store, each kind in its own domain: source-control credentials, MCP connections, environment variables and Secrets, SSH server keys and model connection keys. The control plane refuses to start without it. Use 32 random bytes, unique per environment: a shorter value is refused. Replacing it needs a separate re-encryption procedure. |
+| `AGENT_CONTROL_TOKEN_SECRET` | *Initial import*, generated into the first settings row when unset. Signs host and worker control tokens. Use 32 random bytes, unique per environment: a shorter value is refused. Replacing it invalidates host and worker credentials, so hosts must re-enroll. |
+| `AGENT_DEFAULT_EXECUTION_PROFILE` | *Initial import.* Isolation policy for new conversations. Application default `trusted-v1`; the production Compose file sets `untrusted-kata-v1` and the local one `trusted-v1`. The untrusted profile needs the host's current enrolled credential and the claiming replica's attestation of `io.containerd.kata.v2` with a guest kernel different from the host's. The trusted profile allows runc, for trusted internal or development repositories. Follow-ups and Fork keep the stored policy; callers cannot choose it. |
+| `AGENT_ALERT_WEBHOOK_URL` | *Initial import.* An operator-owned JSON webhook for queue incidents and recoveries ([queue monitoring](docs/developer/deployment-reliability.md#detection-after-deployment)) and compute replacement events. Unset, events go only to the structured logs. Payloads carry the event, deployment SHA and aggregate counts; compute events add the Host identity and reason codes. Delivery times out after five seconds. Every address the URL's host resolves to must be public: a loopback, private, link-local or cloud metadata address, or one in `AGENT_EGRESS_PROTECTED_CIDRS`, is refused when the URL is saved in Admin Settings and before each delivery, which connects only to the addresses just checked and follows no redirect. The URL never reaches runners or sandboxes. |
+| `AGENT_RESIDENCY_TTL_S` | *Initial import.* How long a member's live-process residency survives between host heartbeats, default 1800 seconds. It governs credential and process ownership only: `AGENT_CHAT_IDLE_TIMEOUT_S` alone decides when a settled sandbox group stops. |
+| `ADMIN_TOKEN` | Optional machine-to-machine admin credential, and the way into `/setup` when no administrator can sign in. Unset, it grants nothing. Use at least 32 random bytes; startup logs `agent_weak_credential` for a shorter value. |
+
+### Accounts
+
+Every control-plane listener reads `AGENT_LOCAL_SESSION_SECRET` from the process
+environment only. Every other variable here is the initial value of a setting in
+Admin → Settings → Accounts, imported once and edited there afterwards. Saved
+secrets are encrypted and never shown again. See
+[accounts](docs/developer/local-accounts.md).
+
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_LOCAL_SESSION_SECRET` | Required: at least 32 random bytes; the `keys` service generates it on a new installation. Keys the hashes of session cookies, emailed tokens and abuse counters. Rotating it ends every session and outstanding link. |
+| `AGENT_LOCAL_SIGNUP_ENABLED` | Defaults to on. `false` closes public sign-up, by email and by phone; existing accounts still sign in. Signing up never grants Agent use. |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_EMAIL_VERIFICATION` | Defaults to `true`. `false` treats a new email account as verified at sign-up and sends it no link, so sign-up works without SMTP. Such an address is accepted, not proven: it matches neither the signup domain list nor `AGENT_LOCAL_ADMIN_EMAILS` until a link sent to it is followed. Accounts created while it was on still verify. |
+| `AGENT_LOCAL_SIGNUP_APPROVAL` | `manual` (default): every account waits for an administrator. `domains`: a verified account whose proven email domain is on the signup domain list (Admin → Users → Sign-up policy) is approved at once; with an empty list, every verified account is. |
+| `AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY` / `AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS` | Mail administrators when a sign-up waits for approval (default on). Recipients are the comma-separated list, or every local administrator with a verified email when it is empty. |
+| `AGENT_LOCAL_TERMS_URL` | Optional link to the Terms of Service the sign-up forms ask every new account to accept. Acceptance is required either way. |
+| `AGENT_LOCAL_SMS_ENABLED` / `AGENT_LOCAL_SMS_PROVIDER` | Phone sign-up, sign-in and binding with a code sent by text message. Off (`false` / `none`) by default; on needs a configured provider (`tencent`). |
+| `AGENT_LOCAL_SMS_DEFAULT_COUNTRY_CODE` / `AGENT_LOCAL_SMS_ALLOWED_PREFIXES` | Digits prepended to a number typed without `+`, and the comma-separated `+` prefixes codes may be sent to (empty: any). |
+| `AGENT_TENCENT_CLOUD_SECRET_ID` / `AGENT_TENCENT_CLOUD_SECRET_KEY` / `AGENT_TENCENT_CLOUD_TOKEN` | Tencent Cloud CAM credentials of the `tencent` text message provider (the token only for temporary credentials). This deployment's own; never sent to a host or sandbox. |
+| `AGENT_TENCENT_SMS_REGION` / `AGENT_TENCENT_SMS_SDK_APP_ID` / `AGENT_TENCENT_SMS_SIGN_NAME` / `AGENT_TENCENT_SMS_TEMPLATE_ID` | The Tencent SMS application, its approved signature and its approved template, which takes the code and its lifetime in minutes. Region defaults to `ap-guangzhou`. |
+| `AGENT_TURNSTILE_SITE_KEY` / `AGENT_TURNSTILE_SECRET_KEY` | Cloudflare Turnstile for sign-up and phone codes. With no secret key nothing is checked; with one, a missing or rejected token, or no answer from Cloudflare, refuses. |
+| `AGENT_LOCAL_ADMIN_EMAILS` | Comma-separated, as HybridInference's `ADMIN_EMAILS`: an account whose **proven** email is listed is approved and made an administrator when it signs in. Proven means a link sent to the address was followed (verification, address change or password reset) or the operator created the account, never an address accepted while verification is off. The list stays in charge: withdrawing a listed account's administration or access is refused until the address is removed from it. |
+| `AGENT_LOCAL_TERMS_TEXT` | Plain-text Terms of Service shown at `/terms` and in the sign-up consent when `AGENT_LOCAL_TERMS_URL` is empty. Deployment Terms [site content files](#site-content-files) replace both settings, which Admin then shows read-only. |
+| `AGENT_LOCAL_SESSION_TTL_DAYS` | Lifetime of a new sign-in, default 30 days, never extended by use. |
+| `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN` / `AGENT_LOCAL_LOGIN_RATE_LIMIT_PER_HOUR_PER_IP` | Sign-in windows: per account per address (5, also a recognized browser's own window), per account from every address (50, counting only attempts the per-address windows let through) and per address (20 an hour; requests without an address of their own share one window of ten times that). |
+| `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-ups per client address, 5 an hour and 10 a day. |
+| `AGENT_LOCAL_SIGNUP_REQUIRE_RESOLVED_CLIENT_IP` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_HOUR` / `AGENT_LOCAL_UNRESOLVED_SIGNUP_RATE_LIMIT_PER_DAY` | Sign-ups whose client address is unknown share one budget, 5 an hour and 10 a day. With the first set to `true` they are refused (503) instead. |
+| `AGENT_LOCAL_EMAIL_PROVIDER` | `smtp` (default) or `tencent_ses`. No fallback between them. |
+| `AGENT_TENCENT_SES_REGION` / `AGENT_TENCENT_SES_FROM_EMAIL` / `AGENT_TENCENT_SES_FROM_NAME` | Tencent SES region (`ap-guangzhou` or `ap-hongkong`), approved sender address and display name, with the `AGENT_TENCENT_CLOUD_*` credentials. |
+| `AGENT_TENCENT_SES_TEMPLATE_VERIFICATION` / `AGENT_TENCENT_SES_TEMPLATE_PASSWORD_RESET` / `AGENT_TENCENT_SES_TEMPLATE_APPROVAL` / `AGENT_TENCENT_SES_TEMPLATE_REJECTION` / `AGENT_TENCENT_SES_TEMPLATE_ADMIN_SIGNUP` / `AGENT_TENCENT_SES_TEMPLATE_NOTICE` | Approved SES template ids (0: none). Verification and password reset are required; any other mail without its own template goes through the notice template. |
+| `AGENT_SMTP_HOST` / `AGENT_SMTP_PORT` | Mail relay for verification, password-reset and address-change links and the account notices. Port defaults to 587, or 465 with `AGENT_SMTP_SECURITY=tls`. Without a host and sender, email sign-up is closed while verification is required, and recovery answers 503. |
+| `AGENT_SMTP_SECURITY` | `starttls` (default), `tls` for implicit TLS, or `none` for a local relay. |
+| `AGENT_SMTP_USERNAME` / `AGENT_SMTP_PASSWORD` | Optional relay credentials. Never logged. The saved password is sent only to the host, port and security it was saved with: in Admin Settings, changing any of them needs the password entered again, or cleared, in the same save. |
+| `AGENT_SMTP_FROM` | Sender address of account mail, e.g. `Cloud Agent <no-reply@example.org>`. Links in it are built from `AGENT_WEB_BASE_URL` only. |
+
+### Sandbox archives
+
+Automatic lifecycle archives and **Archive to S3 and delete** share one policy,
+set only in **Admin → Settings → Sandbox**; no environment variable sets it or
+its destination. Archives go to `s3://<bucket>/cloud-agent/sandbox`, and the
+bucket defaults to `freeinference`. The policy holds the bucket, region, upload
+size limits, and either an AWS access key, whose secret is encrypted with the
+settings key and never returned by the admin API, or workload identity fields
+(a customer-managed KMS key ARN and the expected bucket owner). Hosts hold no S3
+credential: the control plane signs each archive request a Sandbox Manager
+makes, with the access key or, without one, the standard AWS SDK credential
+chain. Each Sandbox Manager keeps the local state of both, restorable
+checkpoints included, in `AGENT_SANDBOX_ARCHIVE_STATE_DIR`. See
+[Sandbox archives](docs/developer/operations.md#sandbox-archives) for IAM,
+bucket versioning and rollout.
+
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE` | *Optional.* Absolute path to a private Compose override, kept outside the checkout and limited to the main `control-plane` service, apart from a service's `logging` ([request logs](docs/developer/operations.md#the-edge-and-request-logs)). `deploy.sh` requires a readable regular file and applies it after the release's own overlays. |
+| Standard AWS SDK credentials | Needed only when the policy has no saved access key: the main control plane then signs every host's archive requests, and signs and verifies deletion archives, through the SDK chain, preferably with an IAM workload role. The base Compose file forwards no AWS variables, so put environment or shared-profile credentials in `AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE`. No AWS credential reaches a host, a sandbox, the web app or the MCP listener. |
+
+[Sandbox archive storage](docs/developer/operations.md#sandbox-archive-storage)
+lists the permissions, retention and verification requirements.
 
 ### Behaviour switches read by the control plane
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `COMPOSE_PROFILES` (`edge`) | **NEW** | Compose-level, read by `docker compose` not by this service. `edge` starts the nginx edge for a deployment that owns its own hostname: `/api/*` to the control plane with the prefix stripped, everything else to the web app, on one loopback port for the tunnel to point at. Unset under the gateway's hostname, where the console does that job. |
-| `AGENT_EDGE_BIND` / `AGENT_EDGE_PORT` | **NEW** | Where the edge listens; defaults `127.0.0.1` / `3003`. Only meaningful with the `edge` profile. |
-| `AGENT_SESSION_COOKIE_SECURE` | **NEW** | Defaults to on. Set to `false` **only** for a developer running the whole stack on plain `http://localhost`; a session cookie without `Secure` is one anyone on the path can take. |
-| `AGENT_TRUST_PROXY_HEADERS` | **NEW** | Defaults to off. Set to `true` only when a proxy this deployment controls overwrites `X-Forwarded-For`; otherwise the admin audit trail records whatever address the caller typed. |
-| `AGENT_DEPLOYMENT_SHA` | **NEW** | Exact commit this API serves. Required by the production control-plane Compose stack and exported by `deploy/control-plane/deploy.sh`; do not hand-edit it during a rollout. New retained-group claims require the polling replica to advertise the matching completed host marker, so a pending or failed host deployment cannot claim through a cold-start API. The local stack generates its own stack-scoped marker. |
+| Variable | Value / who provisions |
+|---|---|
+| `COMPOSE_PROFILES` (`edge`, `pgadmin`, `github-relay`) | Read by `docker compose`, not by the service. `edge` starts the nginx edge for a deployment with its own hostname: `/api/*` goes to the control plane with the prefix stripped, everything else to the web app. `pgadmin` starts the private database UI. `github-relay` starts the GitHub relay (see `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE`). Combine them with commas, for example `edge,pgadmin`. |
+| `AGENT_EDGE_BIND` / `AGENT_EDGE_PORT` | Where the edge listens; defaults `127.0.0.1` / `3003`. Only meaningful with the `edge` profile. The edge believes `X-Forwarded-For` from private addresses, so bind it elsewhere only where Docker NATs the port: through docker-proxy (an IPv6 address without ip6tables NAT, rootless Docker, Docker Desktop) every client arrives from the bridge's gateway and could choose its own recorded address (`deploy/control-plane/edge.nginx.conf`). |
+| `AGENT_CONTROL_PLANE_BIND` / `AGENT_CONTROL_PLANE_PORT` | Compose main-API binding, defaults `127.0.0.1` / `8000`. Put a TLS reverse proxy in front of public access. |
+| `AGENT_MCP_RELAY_BIND` / `AGENT_MCP_RELAY_PORT` | Compose MCP-only listener binding, defaults `127.0.0.1` / `8001`. Keep sandbox tools on this listener. |
+| `AGENT_MODEL_RELAY_BIND` / `AGENT_MODEL_RELAY_PORT` | Compose model relay binding, defaults `127.0.0.1` / `8002`. The `model-relay` service always runs and refuses every request while no provided connection exists. It adds the deployment's provider key to requests that carry a running turn's placeholder, so only the hosts' `model-tunnel` should reach it; keep it off the public edge. See [Provided models](docs/developer/operations.md#provided-models). |
+| `AGENT_WEB_BIND` / `AGENT_WEB_PORT` | Compose web-server binding, defaults `127.0.0.1` / `3002`. |
+| `AGENT_EDGE_CONFIG_FILE` | Host-side nginx configuration mounted read-only by the edge service. Default `./edge.nginx.conf`, relative to the Compose file. |
+| `AGENT_SITE_CONTENT_DIR` | Host-side directory of [site content files](#site-content-files) mounted read-only by the control plane at `/etc/cloud-agent/site`. Default `./site-content`, relative to the Compose file: the recipe's empty directory, which configures none of them. |
+| `AGENT_NETWORK_NAME` | Control-plane Compose network name, default `cloud-agent`. Use distinct names for independent stacks. |
+| `AGENT_SESSION_COOKIE_SECURE` | *Initial import*, default on. Set `false` **only** for a whole stack on plain `http://localhost`: a cookie without `Secure` can be taken by anyone on the network path. On, the session and device cookies are `__Host-cloud_agent_local_session` and `__Host-cloud_agent_device`, names another host on the same site cannot set. Off, they use the plain names `cloud_agent_local_session` and `cloud_agent_device`, which are never read while it is on. |
+| `AGENT_API_DOCS` | *Initial import.* Saved as **Serve API documentation** in Admin → Settings → Operations, under Advanced; default off, checked on every request. On, the main API serves `/docs`, `/redoc` and `/openapi.json`; turn it on only on a development stack, because the schema is unauthenticated and the two pages load scripts from a CDN at a floating version. The MCP-only listener never serves them. |
+| `AGENT_MAX_STREAMS_PER_USER` | *Initial import.* Saved as **Live streams per account** in Admin → Settings → Operations, under Advanced (default `24`), checked when a stream opens: how many live-update streams (the change stream and job event streams) one account may hold open on one control-plane process. One more answers 429 with `Retry-After`, which the web app backs off on. A browser tab holds one change stream plus one per conversation it watches. |
+| `AGENT_TRUST_PROXY_HEADERS` | *Initial import*, default off. The shipped edge needs no setting: the control plane believes `X-Forwarded-For` from it alone, recognising it as the peer its Compose service name, `edge`, resolves to, and the edge overwrites the header with the client it derived (`deploy/control-plane/edge.nginx.conf`: the header of a hop on loopback or a private network is believed, a load balancer with a public address has to be named there). Set `true` only when a proxy of your own is the only way to the control plane and writes `X-Forwarded-For`: the header is then believed from every peer, so anything else that reaches the API, a host through its tunnel for one, chooses its own address. Only the rightmost entry, the one that proxy wrote, is read, as an address, for the audit trail and the per-address rate limits: a port after it is dropped, with the brackets around an IPv6 address (`198.51.100.7:40001` and `[2001:db8::7]:40001` count as `198.51.100.7` and `2001:db8::7`), the address is recorded in one spelling (`::ffff:198.51.100.7` as `198.51.100.7`, `2001:DB8:0::7` as `2001:db8::7`), and an entry that still names no IP address counts as the socket peer, as a request without the header does. An address in a loopback, private or link-local range is a proxy's or a local network's, not one client's: it keys no per-address limit. Sign-in attempts, mail and phone-code sends from all such addresses share one window per limit, at ten times it, beside the per-account and per-number windows, device cookies and the captcha (sign-up treats them as clients it cannot resolve), and the control plane logs `agent_client_addresses_collapsed` once. |
+| `AGENT_RUNTIME_REGISTRY_URL` | *Initial import.* Saved as **Agent package registry** in Admin → Settings → Agent versions; empty is `https://registry.npmjs.org`. Version lists come from it, and each heartbeat answer tells hosts to download from it. Until every online host that downloads agent versions reports the saved registry, the Agent versions tab names the hosts still missing it and updates are refused. On a host, this variable is only the registry before its first heartbeat answer. An unreachable registry blocks updating and nothing else. |
+| `AGENT_DEPLOYMENT_SHA` | The exact commit this API serves. The production Compose stack requires it and `deploy/control-plane/deploy.sh` exports it; do not edit it by hand during a rollout. A host replica claims new retained groups only while it advertises the completed marker for this commit, so a pending or failed host deployment cannot claim through a freshly started API. The local stack generates its own marker. |
 
 ### Source control
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `AGENT_GITHUB_APP_ID` | existing | The GitHub App backing repository access. Whether to reuse an existing App or register a new one is decision DR2, recorded in the operator's overlay. Either way its callback and setup URLs must list the agent domains before F5. |
-| `AGENT_GITHUB_APP_CLIENT_ID` | existing | |
-| `AGENT_GITHUB_APP_CLIENT_SECRET` | existing | Rotate when the App's audience changes — moving to a new domain is a good moment to retire whatever the old value was exposed to. |
-| `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` | existing | **Preferred.** Path to a read-only mounted key file. A private key in an environment variable is readable by anything that can list the process environment, and lands in `docker inspect`, crash dumps, and most log shippers. |
-| `AGENT_GITHUB_APP_PRIVATE_KEY` | existing | Inline PEM. Supported by the code, and **deliberately not offered by `deploy/control-plane/docker-compose.yml`** — that stack mounts the key as a read-only file, so setting this in its env file does nothing. Use the `_PATH` form there; the inline form is for deployments that do not use this compose stack. |
-| `AGENT_GITHUB_APP_INSTALL_URL` | existing | |
-| `AGENT_GITHUB_API` | existing | Defaults to `https://api.github.com`; override for GHE. |
-| `AGENT_GITLAB_OAUTH_CLIENT_ID` | existing | |
-| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | existing | |
-| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | existing | Must move to the new agent domain at F5. |
-| `AGENT_REPO_ALLOWLIST` | existing | |
-| `AGENT_GIT_AUTHOR_NAME` / `AGENT_GIT_AUTHOR_EMAIL` | existing | Commit identity for published work. |
-| `AGENT_GITHUB_TOKEN` | existing | Fallback git credential for deployments that publish without a GitHub App. The only component holding a git credential is this service — which is what keeps the sandbox credential-free. Unset means this deployment never publishes; it starts anyway. |
-| `AGENT_PUBLISH_BASE_BRANCH` | existing | Branch a published PR targets, default `dev`. **Never pass this as an empty string.** Compose treats a blank value as *set*, and `os.getenv(name, "dev")` then returns `""` rather than the default — a PR opened against a branch named `''`. The compose file writes `:-dev` for this reason. |
+Every variable here except `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` and
+`AGENT_GITHUB_APP_PRIVATE_KEY_FILE` is an *initial import* into Admin → Settings
+→ Source control (`AGENT_GITHUB_API` under Advanced).
+
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_GITHUB_APP_ID` | The GitHub App used for repository access. Setting it turns on key loading; an unreadable key makes GitHub unavailable and is retried every 30 seconds. Set the App's Callback URL for this deployment; it needs no Setup URL ([credentials](docs/developer/operations.md#2-credentials)). |
+| `AGENT_GITHUB_APP_CLIENT_ID` | GitHub App OAuth client ID for users connecting their own GitHub account. |
+| `AGENT_GITHUB_APP_CLIENT_SECRET` | GitHub App OAuth client secret. Store outside Git; rotate when changing the App's audience. |
+| `AGENT_GITHUB_APP_PRIVATE_KEY_PATH` | *Bootstrap.* Path inside the container to a read-only PEM key; the supported Compose file mounts it at `/etc/cloud-agent/github-app.pem`. A key saved in Admin Settings takes precedence. Keep private keys out of environment variables, `docker inspect` output and logs. |
+| `AGENT_GITHUB_APP_PRIVATE_KEY_FILE` | Host-side key file mounted read-only by control-plane Compose at `/etc/cloud-agent/github-app.pem`. Default `/dev/null` supplies no key. This differs from the in-container `_PATH` setting. |
+| `AGENT_GITHUB_APP_PRIVATE_KEY` | Inline PEM, imported once like the others; Compose does not forward it, so it arrives only through an override. Set or replace an inline key in Admin Settings, where it is encrypted and never returned to the browser. |
+| `AGENT_GITHUB_APP_INSTALL_URL` | `https://github.com` authorization/installation URL used by the Connect GitHub flow; any other host, scheme or port is refused when saved or imported. The App, OAuth credentials and this URL must all be configured for user connections. |
+| `AGENT_GITHUB_COAUTHOR` | The co-author agents name in their commits, as `Name <email>`. Use the App bot's noreply address, `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, so GitHub shows its avatar beside the owner's. Empty: commits name the owner only. Agents always author commits as the conversation's owner. |
+| `AGENT_GITHUB_API` | Default `https://api.github.com`: where the control plane sends GitHub App, token and repository requests, and with them the App's credentials and owners' tokens. Only an `https://` address without a user name, password, query or fragment is accepted when saved or imported. A saved value that breaks this rule is kept rather than replaced by the default, and GitHub stays unavailable (`source_control_load_failed`, reason `api_url_unusable`) until it is replaced. GitHub Enterprise Server is not supported: Connect GitHub uses GitHub.com's OAuth and installation URLs, and the GitHub relay serves only `github.com` and `api.github.com`. |
+| `AGENT_GITLAB_OAUTH_CLIENT_ID` | GitLab.com OAuth application client ID for user connections. The application needs only the `read_user` and `read_api` scopes. |
+| `AGENT_GITLAB_OAUTH_CLIENT_SECRET` | GitLab.com OAuth client secret; store outside Git. |
+| `AGENT_GITLAB_OAUTH_REDIRECT_URI` | Public OAuth callback URI registered with GitLab, normally `<frontend>/connected?provider=gitlab`. Must use HTTPS, except for localhost development, and anything else is refused when saved or imported; update the registration when the deployment URL changes. |
+| `AGENT_REPO_ALLOWLIST` | Comma-separated `owner/name` entries or `owner/*` rules, matched case-insensitively. Not per user: every user admitted to Cloud Agent may have the platform clone the listed repositories with this deployment's GitHub App, without connecting GitHub, so list only repositories all of them may work on. It grants no push: agents push and open pull requests only with their owner's own GitHub connection, through the GitHub relay. Empty grants no allowlist access. |
 
 ### MCP
 
-MCP belongs to this service: it owns the catalogue, each user's credential and
-the attempt fence, so it is the only place that can decide a tool call. The
-gateway serves models and answers nothing about MCP.
+Cloud Agent owns MCP discovery, per-user credentials, authorization and attempt
+fencing. Users add remote URLs, imported `mcpServers` snippets or stdio launch
+specs; templates only prefill the form, and environment variables neither add
+servers nor grant access to them. Credentials live per user in
+`agent_mcp_connections`, encrypted with
+[`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The public base URL,
+GitHub sign-in and both `ALLOW` switches below are *initial imports* into
+Admin → Settings → MCP, all but GitHub sign-in under Advanced; the switches apply to new MCP transports after the MCP
+listener restarts. The MCP tunnel is a host setting
+([Tunnels and relays](#tunnels-and-relays)).
 
-**Which servers exist is the user's decision, not configuration.** A person
-adds a standard MCP server — a remote URL, an imported `mcpServers` snippet, or
-a stdio launch spec — and the platform discovers what it offers. There is no
-variable that adds a server and no variable that grants one to somebody.
-Catalogued templates (`cloud_agent/api/mcp_connections.py`) only prefill a form;
-a server with no template is added the same way. Credentials live per user in
-`agent_mcp_connections`, wrapped with
-[`AGENT_SOURCE_CONTROL_ENCRYPTION_KEY`](#own-secrets). The variables below
-are all about *reaching* the relay, plus the three that bound what a
-user-added connection may dial.
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_MCP_PUBLIC_BASE_URL` | *Optional override* of the public API base for MCP OAuth callbacks, including the API prefix, for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`, after which the browser returns to `<AGENT_WEB_BASE_URL>/settings/plugins`. Unset, `AGENT_PUBLIC_API_URL` is used; never derived from request headers. With neither, browser authorization is unavailable and static credentials still work. |
+| `AGENT_MCP_GITHUB_CLIENT_ID` / `AGENT_MCP_GITHUB_CLIENT_SECRET` | *Optional initial import* for GitHub MCP browser sign-in. Register a service-owned GitHub OAuth App or GitHub App with callback `<public API base>/v1/agent/mcp/oauth/callback/github`. With both values and a public callback base, the preset defaults to browser sign-in and each user authorizes their own account. The client secret stays in encrypted settings; user tokens stay in their MCP connections. Prefer a GitHub App limited to the needed repositories and permissions (Contents and Pull requests read and write when agents publish changes); an OAuth App requests `repo` and `read:org`, and `repo` permits writes. A personal access token remains an option for narrower access. |
+| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | Whether a user-added MCP connection may dial private and loopback addresses. Off by default: a connection that reaches loopback reaches **this** service. Turn it on only for MCP servers on a private network you trust. The ranges the platform never dials, such as the cloud metadata service, and the blocks in `AGENT_EGRESS_PROTECTED_CIDRS` stay refused. |
+| `AGENT_MCP_ALLOW_PLAIN_HTTP` | Whether a user-added MCP connection may use `http://`. Off by default, because the credential would travel in the clear; it is separate from the private-target switch because it is a separate risk. |
+| `AGENT_MCP_SERVERS` | **Not operator-set.** The runner publishes the relay endpoints under this name, as one JSON object of `{alias: url}`, for the image's CLI wrappers to merge into their CLI's MCP configuration. A hand-set value would point a sandbox at servers nobody connected. |
+| `AGENT_MCP_TOKEN` | **Not operator-set.** The generated sandbox runtime config references `${AGENT_MCP_TOKEN}` for the relay credential the runner injects at launch, the chat process's residency credential. A hand-set value would be a static tool credential shared by every job. |
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| ~~`AGENT_MCP_CONFIG`~~ | **removed** | There is no deployment-wide MCP registry. It named a file of remote servers with their credentials, and every user who could create a job could use them under that one identity — the team-MCP shape this product does not offer. Per-user connections replace it; the relay, the proxy and the sandbox boundary stay. Listed here rather than deleted because an existing deployment has this set, and a variable that silently stops meaning anything is worse than one recorded as gone. |
-| `AGENT_SANDBOX_MCP_URL` | **NEW** | The MCP relay **as a sandbox reaches it** — a host-local relay alias, not this service's own bind address, which is why it is configured rather than derived. Handed to the runner at claim time and passed into the sandbox beside `AGENT_GATEWAY_URL`. Unset means jobs get no MCP, and a runtime asked for servers anyway refuses rather than resolving them against the inference gateway. |
-| `AGENT_MCP_TUNNEL_*` | **NEW** | The remote-runner host's second relay: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, and the optional `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`. Its own key, restricted the same way as the gateway tunnel's — one key that opens both would make the two-destination split cosmetic. |
-| `AGENT_MCP_HOSTNAME` | **NEW** | The relay's alias on both container networks. Defaults to `agent-mcp`. |
-| `AGENT_CONTROL_PLANE_TUNNEL_*` | **NEW** | The remote-runner host's **third** relay, and the only one the sandbox cannot reach: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`, plus the optional `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`. Its far end is the control plane's main listener (8000) — jobs, host registration, sessions, admin — which is why it is aliased on the runner's network only. Its own key again: a key that also opened the MCP tunnel would put 8000 one compromise away from the closed network. |
-| `AGENT_CONTROL_PLANE_HOSTNAME` | **NEW** | That tunnel's alias, on the runner network only. Defaults to `agent-control-plane`. |
-| `AGENT_MCP_PUBLIC_BASE_URL` | optional override | The public API base URL used to register and receive MCP OAuth callbacks, including the API prefix — for example `https://example.com/agents/api`. The callback is `<base>/v1/agent/mcp/oauth/callback/<connection-id>`. After processing it, the service returns the browser to `<AGENT_WEB_BASE_URL>/integrations`; the web and API bases may differ. When unset, reuse `AGENT_SESSION_REDIRECT_URI` with its exact `/v1/session/callback` suffix removed, preserving the public API origin and proxy prefix. This works with the existing required sign-in configuration; use the override only if MCP callbacks have a separate public address. Never derived from request headers. If neither setting supplies a callback address, browser authorization is unavailable; static credentials still work. |
-| `AGENT_MCP_ALLOW_PRIVATE_TARGETS` | **NEW** | Whether a user-added MCP connection may dial private and loopback addresses. Off by default: a remote connection that reaches loopback reaches **this** service, and a user who needs a private network should run a connector instead. Turning it on still refuses the ranges this platform never dials, so it cannot be used to reach the cloud metadata service. |
-| `AGENT_MCP_ALLOW_PLAIN_HTTP` | **NEW** | Whether a user-added MCP connection may use `http://` as well as `https://`. Off by default because the credential would travel in the clear. A deployment whose connector bridge is genuinely HTTP inside a private network turns it on deliberately; it is a separate variable from the private-target one because it is a separate risk. |
-| `AGENT_MCP_SERVERS` | **NEW** | **Not operator-set — listed so nobody provisions it.** The name the runner publishes the relay endpoints under for the image-shipped wrappers, as one JSON object of `{alias: url}`. The wrappers merge it into the CLI config they already write, under whichever key their CLI spells MCP with, and add the token reference in that CLI's own syntax — which is not portable between them. A value put here by hand would point a sandbox at servers nobody connected. |
-| `AGENT_MCP_TOKEN` | **NEW** | **Not operator-set — listed so nobody provisions it.** The name the generated sandbox runtime config *references* (`${AGENT_MCP_TOKEN}`) for the per-attempt relay credential the runner injects at launch. A value put here by hand would be a static tool credential shared by every job, which is the thing the per-attempt token exists to avoid. |
+### Model connections
 
-### Scheduling
+| Variable | Value / who provisions |
+|---|---|
+| `AGENT_MODEL_CONNECTIONS_ENABLED` | Whether owners may add model connections (OpenAI Chat Completions or Responses, Anthropic Messages) and start turns on them, and whether turns start on connections the deployment provides. On unless set to `0`, `false` or `no`. Connections are the only inference, so off stops every new turn; turns already admitted still run or fail. Set it to `false` to hold new turns during maintenance, then unset it. |
 
-| Variable | New? | Notes |
-|---|---|---|
-| `AGENT_HOST_CREDENTIAL` | **NEW** | What `/v1/agent/host/register` hands back. Authenticates this machine's heartbeats and claims and names it; there is no shared claim credential or request-body host fallback. Revoked by removing the host. The runner normally reads the persisted file instead of setting this variable. |
-| `AGENT_LEASE_TTL` | existing | Attempt lease horizon (default 120 s). **Not** the source of the grant TTL, which this row used to claim: the grant TTL is derived from the renewal cadence — `grants.GRANT_TTL_S = RENEWAL_INTERVAL_S × RENEWAL_HEADROOM_PASSES` = 30 × 4 = 120 s — and the reaper's pass *is* `RENEWAL_INTERVAL_S`. The two are independent clocks that happen to agree; changing this one shortens the attempt lease and does not touch how long a grant lives. |
-| `AGENT_TIMEOUT_S` | existing | Hard watchdog for one actively executing Agent CLI turn (default 3600 seconds). Hitting it fails/fences that turn; it does not mean the chat was idle and is not an alternate sandbox lifecycle timeout. |
-| `AGENT_RUNNER_HOST` | existing | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` on first registration and shared by every turn the machine runs. After enrollment, the credential is authoritative; changing this value does not rename the environment. Use `AGENT_PHYSICAL_HOST` to group environments for display without changing existing identities. |
+### Web search
+
+| Variable | Value / who provisions |
+|---|---|
+| `WEB_SEARCH_PROVIDER` | *Optional initial import.* Provider behind the built-in `web_search` tool: `auto` (default), `serper`, `brave` or `parallel`. Saved in Admin → Settings → Web search. The supported control-plane Compose file does not pass it: set it in Admin Settings, or pass it through an override for the first import. |
+| `SERPER_API_KEY` / `BRAVE_SEARCH_API_KEY` / `PARALLEL_API_KEY` | *Optional initial import.* Provider keys for the built-in `web_search` tool, stored encrypted in Admin → Settings → Web search and never sent to a sandbox. Imported once, as above. |
+
+### Sandbox settings from the admin pages
+
+These host settings are set from the admin pages, not in each host's `.env`:
+`AGENT_TIMEOUT_S`, `AGENT_LEASE_TTL`, `AGENT_CHAT_IDLE_TIMEOUT_S`,
+`AGENT_SOURCE_IMPORT_MAX_MIB`, `AGENT_SHARED_RESIDENT_CAPACITY`,
+`AGENT_STORAGE_MIN_AVAILABLE_MIB`, `AGENT_SANDBOX_CPU_MILLICORES`,
+`AGENT_SANDBOX_MEMORY_MIB`, `AGENT_SANDBOX_DISK_MIB`,
+`AGENT_TERMINAL_IDLE_TTL_SECONDS`, `AGENT_TERMINAL_HARD_TTL_SECONDS`,
+`AGENT_TERMINAL_MAX_SESSIONS` and the limits in the table below. **Admin →
+Settings → Sandbox** sets a value for every server (`PUT /admin/agent/host-settings`),
+with the terminal, workspace and storage limits and **Turn lease** under
+Advanced, and a server's details on **Servers** set one for that server alone
+(`PUT /admin/agent/runner-hosts/<host>/settings`). A host uses, highest first:
+
+1. the value set for that server;
+2. the value set for every server;
+3. the built-in default.
+
+Each heartbeat answer carries the complete effective values, so a host applies a
+change within about 30 seconds, without a redeploy; clearing a value falls back
+to the next level. A host's environment values apply only until its first
+settings answer. Its first complete heartbeat also imports its non-default values
+once as that server's values, unless an administrator has already set or reset
+them. The registry, units and bounds are in
+[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py);
+the bounds are typo guards, not capacity statements.
+
+Nothing running is interrupted. A turn keeps the time limit it started with, and
+a sandbox keeps the session capacity and CPU, memory and disk limits it was
+created with; Fork members share them. The sandbox manager applies terminal
+limits from its next sweep. The page shows a value as *applying* until the host
+confirms it.
+
+CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory and disk
+take MiB or GiB. The defaults are `AGENT_SANDBOX_CPU_MILLICORES=2000`,
+`AGENT_SANDBOX_MEMORY_MIB=4096` and `AGENT_SANDBOX_DISK_MIB=0` (no disk quota).
+
+A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the writable
+layer: the workspace, caches and installed files, not the image or memory-backed
+temporary files. It needs Docker `overlay2` on XFS mounted with project quotas
+(`pquota` or `prjquota`); otherwise Docker refuses to create the container. A
+positive limit is recommended on every server that runs `untrusted-kata-v1`,
+whose sandboxes otherwise share one unbounded disk. A server at 0 still takes
+untrusted work; it logs a warning, and the Servers page shows **No container
+disk quota**. Apart from this limit, disk is guarded only at admission, by
+`AGENT_STORAGE_MIN_AVAILABLE_MIB`.
+
+| Variable | Initial default / purpose |
+|---|---|
+| `AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE` | 4 open terminals per shared workspace. |
+| `AGENT_WORKSPACE_COMMAND_TIMEOUT_S` | 60 seconds for workspace commands and Git inspection. |
+| `AGENT_WORKSPACE_FILE_WRITE_MAX_MIB` | 2 MiB for one workspace file replacement. |
+| `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | 512 KiB for one file preview. |
+| `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | 2 MiB of workspace command output. |
+| `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | 5,000 entries per directory listing. |
+| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | 1,024 MiB for one whole-workspace download, measured before compression. |
+| `AGENT_TERMINAL_BUFFER_MAX_MIB` / `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | 2 MiB / 4,096 events retained for terminal reconnects. |
+| `AGENT_TERMINAL_OUTPUT_MAX_MIB` | 32 MiB of output over one terminal's lifetime. |
+| `AGENT_TERMINAL_INPUT_MAX_KIB` | 64 KiB of input per terminal request. |
+| `AGENT_TERMINAL_MAX_STREAMS_PER_SESSION` | 4 concurrent viewers per terminal. |
+
+The Sandbox Manager runs at most 16 workspace commands and Git inspections at
+once per host and 4 per workspace; one more is refused with 429. A command that
+times out or overflows its output limit is stopped with its own process group,
+so other sessions and terminals in the shared container keep running. A native
+CLI record over 8 MiB stops its member process. In a record, what is nested
+more than 5,000 levels deep is replaced by a notice, as is an integer of more
+than 4,300 digits. Events are capped at 256 KiB, a value nested more than 64
+levels deep in one is stored as its JSON text, and text Postgres cannot store
+(a NUL or an unpaired surrogate) becomes U+FFFD.
+
+### Optional compute-resource management
+
+These values belong only to the stable main control plane, not its MCP-only
+listener, any Host or any sandbox. See
+[the compute runbook](docs/developer/operations-compute.md) for deployment
+profiles, verified SSH access and CloudLab setup. Without them, manual Host
+management still works.
+
+| Variable | Meaning |
+| --- | --- |
+| `AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY` | Where automatic Server setup looks for this release's sandbox image, `<repository>:sandbox-<commit>`. Default `ghcr.io/harvardmadsys/cloud-agent-sandbox`; empty turns the lookup off. The image is used when it exists (checked anonymously) and its digest has the build-provenance attestation that `HarvardMadSys/cloud-agent`'s publish workflow on `dev` signed for that commit; a mirror serving the same digest qualifies. The generated Host configuration then pulls `<repository>:sandbox-{deployment_sha}` with `AGENT_SANDBOX_IMAGE_PULL=true`, each deploy giving the Host the digest proven for the commit it deploys, so its chats record a registry digest and can be restored on another Host. Otherwise the Host builds its own image and its chats stay on it. |
+| `AGENT_COMPUTE_SECRET_KEY` | *Initial import*, generated when unset: the key, at least 32 bytes, for stored compute connections and Admin-managed deployment profiles, itself stored encrypted under the settings root key. Later `.env` values are ignored, so you can delete the line; back up the settings root key with the database. |
+| `AGENT_CONTROL_PLANE_SSH_HOST` | First-time Server setup address of the service node. The supported deployer defaults it to the node's FQDN, else its hostname; set it for another deployment system or SSH alias. Saved setups take precedence. |
+| `AGENT_CLOUDLAB_API_URL` | *Initial import.* CloudLab's HTTPS Portal API, `https://boss.emulab.net:43794`, not the portal's web address `www.cloudlab.us`. Unset disables CloudLab. |
+| `AGENT_COMPUTE_REGISTRATION_URL` | *Initial import.* Optional HTTPS address new CloudLab nodes post their SSH host keys to, ending in `/v1/compute/node-registrations`. Unset, it is `AGENT_PUBLIC_API_URL` plus that path, when that URL is HTTPS. A node checks the control plane's certificate before sending its one-time token. Without either, new CloudLab experiments cannot register their keys, which is their default; choose verified keys saved on the SSH key instead. |
 
 ## Host agent (`cloud_agent_host`)
 
 ### The stack's own identity
 
-Read by `deploy/host/deploy.sh` and `deploy/host/sandbox_host.sh` rather than by
-compose, because they name the stack rather than configure it.
+`deploy/host/deploy.sh` and `deploy/host/sandbox_host.sh` read these, not
+Compose: they name the stack rather than configure it.
 
-| Variable | New? | Value / who provisions |
-|---|---|---|
-| `COMPOSE_PROJECT` | **NEW** | This stack's compose project — the prefix on every container, image and network it creates, and therefore what keeps two environments on one machine apart. **Required, no default.** Sharing it is silent: the second `up` does not refuse, it adopts the first stack's containers and recreates them with its own configuration. `freeinference-cloud-agent-sandbox-staging` / `-prod`. |
-| `SIBLING_COMPOSE_PROJECTS` | **NEW** | Comma-separated projects on this machine that are the *other* environment rather than a stray copy of this one. Setting it makes `AGENT_HOST_STATE_ROOT` required: sharing that host path means sharing an enrolment credential. Chat workspaces are Docker writable layers and have no host directory. The deploy's guard reports containers of this stack's shape under any project it does not know; a legitimate sibling must be named or it trips that guard forever. |
-| `SHARED_READY_TIMEOUT` | **NEW** | Deployment-script wait for the two parallel rollout halves, default 900 seconds. The host uses the same bound while waiting for cold-start inference/MCP/control endpoints; the control deploy uses it while waiting for a fresh exact-SHA heartbeat and reverse broker probes. This is a rollout watchdog, not a chat/session timeout. |
+| Variable | Value / who provisions |
+|---|---|
+| `COMPOSE_PROJECT` | Required host-stack project name, with no host default. It prefixes containers, images and networks, and reusing a name lets a second deployment recreate the first stack, so give sibling environments distinct names such as `cloud-agent-sandbox-staging` and `cloud-agent-sandbox-prod`. The control-plane deploy script defaults its own project to `cloudagent`. |
+| `AGENT_HOST_STATE_ROOT` | Host path for enrollment state and readiness markers; host Compose default `/var/lib/hybridinference/agent-host`. Use a unique path per execution environment (required when `SIBLING_COMPOSE_PROJECTS` is set) and back it up with retained host state. |
+| `AGENT_RUNNER_STOP_GRACE` / `AGENT_SANDBOX_MANAGER_STOP_GRACE` | Compose shutdown windows, defaults `5m` / `30s`. The runner drains active children; sandbox manager cleanup follows the runner drain. |
+| `SIBLING_COMPOSE_PROJECTS` | Comma-separated projects on this machine that belong to the other environment. The deploy guard reports containers shaped like this stack under any project it does not know, so name each legitimate sibling here. Setting it makes `AGENT_HOST_STATE_ROOT` required: sharing that path would share an enrollment credential. |
+| `SHARED_READY_TIMEOUT` | Seconds the deploy scripts wait for the two parallel rollout halves, default 900: the host for cold-start MCP and control endpoints, the control deploy for a fresh exact-SHA heartbeat and reverse sandbox manager probes. A rollout watchdog, not a chat timeout. |
 
-| Variable | New? | Notes |
-|---|---|---|
-| `AGENT_WORKSPACE_BROKER_URL` | existing | How a runner dials its broker — normally the Compose service URL. The runner advertises `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` (or this value only when the control plane truly shares that network) at enrollment. The control plane always resolves brokers through the attempt's enrolled host row and never treats this as a global fallback. |
-| `AGENT_WORKSPACE_BROKER_ADVERTISE_URL` | NEW | What the runner *reports* at enrolment when that differs from what it *dials*. It may be omitted in the integrated local stack, where the control plane and broker share a network. It is required by `deploy/host/docker-compose.sandbox.yml`, including when its project happens to be on the same physical machine as the control-plane project: separate Compose networks cannot resolve the broker service name. Set it to the far end of the reverse forward (`AGENT_BROKER_REVERSE_BIND`/`_PORT`) and never without that tunnel; otherwise every terminal, file listing and Git status answers 503. |
-| `AGENT_WORKSPACE_BROKER_TOKEN` | existing | **Still global after phase G, and that means the same literal value on the control plane and on every host.** Host rows carry a broker *URL*, not a credential, so every broker in the pool authenticates this one value — a compromised host's broker token opens every other host's broker. Making it per-host is secret distribution (issue at enrollment, rotate, deliver), not routing, and is deliberately not done here. **Nothing detects a mismatch.** Two hosts provisioned independently get two secrets, both valid-looking, and the pool then answers 401 to every file listing, terminal and git status for jobs on the odd one out — which reads as a broken tunnel, not as a credential. This has already happened once (staging, 2026-08-06). Compare `sha256` of the value on both machines when provisioning a host, and never the value itself. |
-| `AGENT_BROKER_URL_ALLOWED_HOSTS` | **NEW** | Comma-separated hostnames a registering machine may name as its broker. **Read by the control plane, not the host** — it is listed here because it is the other half of the token above: a host proposes its own broker address and is then sent the pool's shared credential, so an unfiltered address is that credential handed to anything a compromised or mistyped registration names. Names, not patterns; a pool's machines are few and known. Unset means any host, which is what this did before the check — opt-in so an upgrade does not break an existing pool. |
-| `AGENT_CONTROL_PLANE_URL` | **NEW** | Where this runner claims work, registers this host and heartbeats. Split from `AGENT_GATEWAY_URL` because the two are the same origin only when control plane and gateway are co-located; a remote runner reaches each through its own tunnel alias. On the standalone stack it defaults to the control-plane tunnel (`AGENT_CONTROL_PLANE_HOSTNAME`), **not** the MCP one — those were briefly the same relay, and pointing here at MCP sends every claim to a listener that serves only MCP, so jobs are never taken and the 404 names a path rather than a port. |
-| `AGENT_WORKER_ID` | existing | |
-| `AGENT_REPO_CLONE_BASE_URL` | **NEW** | Operator-selected base used by the trusted runner for source clone URLs; defaults to `https://github.com`. The complete local stack points it at its private `git://local-repo` fixture so no external GitHub checkout is needed. This is deployment configuration, never a value supplied by a job. `http`, `https`, and `git` schemes are accepted for trusted local mirrors, but a repository clone token is refused unless the scheme is HTTPS so credentials cannot cross plaintext transport. |
-| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | existing | Reaps one stale interactive PTY after no input/output activity (default 1800 seconds). A retained PTY uses the earlier terminal/chat limit and hands its last activity time to the supervisor, so cleanup does not start a second inactivity window. This setting never stops the chat container directly. |
-| `AGENT_TERMINAL_HARD_TTL_SECONDS` | existing | Absolute lifetime guard for one PTY (default 8 hours), even if it remains active. This bounds a resource and credential exposure window; it is not a chat lifecycle state. |
-| `AGENT_TERMINAL_MAX_SESSIONS` | existing | |
-| `AGENT_RETAINED_DOCKER_DATA_ROOT` | **NEW** | Exact daemon-side `DockerRootDir` expected by a restartable host (default `/var/lib/docker`). At broker startup, `docker info` must report this value or retained mode fails closed. For same-host disk durability, configure the **Docker daemon** itself to put `data-root` on the host's mounted durable block volume (for example `/mnt/agent-docker`) and set this variable to that same path. The broker checks configuration only; host bootstrap must separately prove the path is a mounted durable device (`findmnt --target …`). The path is never mounted into the broker or a sandbox, and it is not a per-chat directory API. Docker remains the only reader/writer of container layers. This preserves stop/start across service and host reboots, but is not the deferred cross-host checkpoint/cold-storage protocol. |
-| `AGENT_SHARED_RESIDENT_CAPACITY` | **NEW** | Number of credential-isolated member UID/private-tmpfs slots built into each new shared container. Default 8; accepted range 2–128. Fork reserves a free slot before any native mutation. This bounds resident chats in one group, while `AGENT_HOST_SLOTS` separately bounds simultaneously claimed turns on the machine. |
-| `AGENT_CHAT_IDLE_TIMEOUT_S` | **NEW** | The single product-level inactivity clock for a retained chat group. Defaults to 1800 seconds (30 minutes). Turn/file/Git completion and terminal activity advance the same group deadline; activity tokens prevent a mid-operation stop without stacking another full timeout. When the settled clock expires, the host issues `docker stop`, releases that group's phase bridge, and retains the same container/writable layer. It never authorizes `docker rm`. Wake recreates the correct phase bridge before `docker start`. `AGENT_TIMEOUT_S` and terminal TTLs are resource watchdogs, not alternate chat lifecycle clocks. |
-| `AGENT_EGRESS_STOP_GRACE` | **NEW** | How long the Squid egress proxy gets between SIGTERM and SIGKILL (default `2s`). Squid shuts down gracefully and does not exit while it winds down, so leaving this unset costs Docker's ten-second default on every rollout: measured at 10.30s and 10.31s on two consecutive staging deploys, against 0.1-0.3s for every other container in the stack, with this proxy upstream of the runners in the dependency order so the whole rollout waited on it. The proxy stores no state and its runners are already stopped when Compose replaces it, so the bound only decides how long a rollout waits; raise it only if a deployment has egress traffic that genuinely has to finish during one. |
-| `AGENT_ENROLL_TOKEN` | **NEW** | One-time host enrollment token (task G2). Minted at `POST /admin/agent/runner-hosts/enroll-token`, redeemed once at `POST /v1/agent/host/register`, then replaced by the returned host credential. 15-minute TTL, hashed at rest, and shown exactly once — losing it means issuing another, not looking it up. **The token names the host it may register**: the admin minting it supplies `host`, and registration under any other name is refused without spending the token, so a typo cannot revoke a live machine's credential. The runner-side enrollment client is implemented: it serializes first registration across restarts, writes the host credential mode 0600 at `AGENT_HOST_CREDENTIAL_FILE`, and uses authenticated heartbeats thereafter. |
-| `AGENT_HOST_CREDENTIAL_FILE` | **NEW** | Where the host credential is kept between restarts, written mode 0600 before any byte reaches it — this machine runs untrusted repository code next door. The code default is `/var/lib/hybridinference/agent-host-credential`, but the supported host Compose overrides it to `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host the file lives under `AGENT_HOST_STATE_ROOT`** and that is the path the rebuild runbook and any re-enrolment step must name. `AGENT_HOST_CREDENTIAL` in the environment wins over the file, for deployments that inject it another way. |
-| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | **NEW** | Deployment-script-managed rolling fence, not operator-selected topology. The control plane requires the same exact SHA described above. `deploy/host/deploy.sh` supplies it and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A valid runner keeps advertising the base shared-sandbox/native-fork protocol while the marker is pending so host readiness can inspect it, but it does not poll for work until the exact `shared-sandbox-deployment:<sha>` marker is complete. This runner-side pause also protects the previous API, which does not know the new exact-SHA claim field during a parallel rollout. Do not set either to choose behavior: retained/shared-live is unconditional. |
-| `AGENT_HOST_SLOTS` | **NEW** | How many turns this host runs at once until an admin sets a number on the Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`). The runner container runs one service that enrolls, heartbeats and claims; it starts a process per turn as it claims one, and claims only while it is under the limit. A number from the admin page arrives on the heartbeat answer and becomes the limit from then on — nothing is started or stopped to apply it, and turns already running are never interrupted. The heartbeat reports the limit back as `slots_total` and the claim admits against the lower of that and the saved number, so lowering applies immediately and raising applies once the host confirms. Defaults to 3; at least 2, because a fork's sibling runs beside its parent; at most 128, a typo guard rather than a statement about the machine. |
-| `AGENT_RUNNER_REPLICAS` | **removed** | No longer read. Concurrency is the limit in `AGENT_HOST_SLOTS` and on the admin page, the Compose stack runs one runner container per host, and `sandbox_host.sh` warns when the variable is still set. |
-| `AGENT_RUNNER_VERSION` | **NEW** | Free-text version for the pool listing. Operator-facing only — never a compatibility gate, and a missing value must not stop a host enrolling. |
-| `AGENT_HOST_CAPACITY_ENABLED` | **NEW** | Whether a runner samples its Docker host's CPU, memory and retained-container count for the admin Servers page. Defaults to enabled; `0`/`false`/`no`/`off` turns it off, and the server is then shown as not measured rather than as idle. The host Compose stack bind-mounts the host's `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics` for it — three named files, never all of `/proc` and never `pid: host`, because a container's own `/proc/stat` describes the container and a shared pid namespace would show untrusted sandbox neighbours every process on the machine. Sampling is best effort in both directions: a missing file yields a missing measurement, never a fallback read of an unscoped `/proc`, and an unscoped or malformed report is dropped by the control plane without refusing the heartbeat that carried it. |
-| `AGENT_HOST_STORAGE_PROBE` | **NEW** | Which probe measures the filesystem holding the sandbox writable layers, shown as the Servers page's Storage column. `overlay_root` (the default, and what the host Compose stack interpolates) reads the runner's own root filesystem: the runner is an ordinary container under the same daemon and storage driver, so OverlayFS's `statfs` makes `os.statvfs("/")` describe the upper layer's filesystem — the disk the sandboxes write to. `off` stops measuring storage on that host and is the rollback; it needs an `up` to reach replicas that are already running, since a container's environment is fixed when it is created, and the `check` before it clears the verdict so those replicas stop publishing a figure in the meantime. No other spelling is accepted: the host script refuses anything but these two at configuration time, because its vocabulary and the runner's used to differ and a value only one side recognised produced a rollout log reading "storage verified" beside a page reading "switched off". A reading is published only when the deployment has attested the topology in `.storage-probe/verdict.json`: `sandbox_host.sh` compares the container's own numbers against `df` of the **mount root** of the filesystem containing the upper directory, because `df <upperdir>` returns a project quota when `overlay2.size` is configured and would agree with a container reading that quota. Verification failures never block a deployment — the runner reports `unverified` and every other metric keeps working. |
-| `AGENT_LOG_LEVEL` | **NEW** | Host process log level (default INFO). Read by `configure_process_logging()` at the runner entrypoint; replaces the source repo's import-side-effect logging setup (task D6). |
-| `AGENT_LOG_FORMAT` | **NEW** | `json` makes a process emit one JSON object per record, with the `extra={"event": …, "job_id": …, "duration_ms": …}` fields that call sites in both packages already pass rendered at the top level. Any other value keeps the text format, which is the default and which renders the message alone — discarding those fields before they reach a log. Read by `configure_process_logging()` in both shims — the control plane's two listeners, the runner, and the workspace broker. Under `json` those processes also hand uvicorn's own loggers to that same handler: uvicorn otherwise keeps them on its text format with propagation off and no `root` entry, which would leave the stream half JSON and fail `jq` on the first line uvicorn wrote. A deployment with no log pipeline then reads it with `docker logs … | jq`. An unrecognised value serves text and warns rather than refusing to start. |
+### Scheduling
+
+| Variable | Notes |
+|---|---|
+| `AGENT_HOST_CREDENTIAL` | What `/v1/agent/host/register` returns. It authenticates and names this machine's heartbeats and claims; there is no shared claim credential. Removing the host revokes it. The runner normally reads the persisted file (`AGENT_HOST_CREDENTIAL_FILE`) instead. |
+| `AGENT_LEASE_TTL` | Attempt lease length, default 120 seconds. *Host bootstrap*: the admin **Turn lease** setting (41 to 900 seconds, for all servers or one) replaces it from the next heartbeat, and a host imports this value once as its own server setting. A turn renews with the lease it was claimed with. See [Runner lease failures](docs/developer/runner-lease-troubleshooting.md). |
+| `AGENT_TIMEOUT_S` | Hard limit on one running Agent CLI turn, default 7200 seconds (two hours). Reaching it fails and fences the turn; it has nothing to do with chat idleness or the sandbox lifecycle. The admin pages override it. |
+| `AGENT_RUNNER_HOST` | Execution environment name redeemed by `AGENT_ENROLL_TOKEN` at first registration. After enrollment the credential decides the identity, and changing this value renames nothing; use `AGENT_PHYSICAL_HOST` to group environments for display. |
+
+### Sandbox Manager, runtime and reporting
+
+| Variable | Notes |
+|---|---|
+| `AGENT_SANDBOX_MANAGER_URL` | How a runner reaches its sandbox manager, normally the Compose service URL. The control plane always finds a sandbox manager through the attempt's enrolled host row, never through this. |
+| `AGENT_SANDBOX_MANAGER_ADVERTISE_URL` | The sandbox manager URL the runner reports at enrollment, when it differs from the one it dials. `deploy/host/docker-compose.sandbox.yml` requires it, even on the control plane's machine, because separate Compose networks cannot resolve the service name; only the integrated local stack can omit it. Set it to the far end of the reverse forward (`AGENT_SANDBOX_MANAGER_REVERSE_BIND`/`_PORT`) and never without that tunnel, or every terminal, file listing and Git status answers 503. |
+| `AGENT_SANDBOX_MANAGER_TOKEN` | The pool-wide sandbox manager credential: the control plane and every host hold the same value. The control plane generates it into its first settings row (or imports it), and server setup writes it into each host. Host records hold URLs, not separate credentials, so a compromised host's token authenticates to every other sandbox manager. When provisioning by hand, compare SHA-256 fingerprints rather than display the secret; a mismatch shows as 401 answers. |
+| `AGENT_SANDBOX_MANAGER_REVERSE_BIND` / `AGENT_SANDBOX_MANAGER_REVERSE_PORT` | Required reverse listener for a standalone host. Bind the control plane's stable Docker bridge gateway address, never loopback or `0.0.0.0`, and give each simultaneously deployed Host its own port. The advertised URL must match. |
+| `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_HOST` / `AGENT_SANDBOX_MANAGER_REVERSE_TARGET_PORT` | Host-side target of that reverse forward, defaults `sandbox-manager` / `8092`. |
+| `AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS` | *Initial import.* Comma-separated allowlist of the addresses hosts may register as their sandbox manager, which then receive the pool credential. A bare hostname admits that host on any scheme and port; a `scheme://host:port` origin admits only that origin, which separates sandbox managers behind one reverse-tunnel address. Unset accepts any hostname; a multi-host pool should name its machines. URLs must be bare origins, and link-local addresses, where cloud metadata answers, are always refused. Automatic CloudLab setup expects the bridge address as a bare hostname entry. |
+| `AGENT_CONTROL_PLANE_URL` | Runner URL for registration, claims and heartbeats. Standalone Compose derives it from the main-API tunnel alias `AGENT_CONTROL_PLANE_HOSTNAME`, not the MCP alias. Pointing it at the MCP-only listener returns 404 for control requests. |
+| `AGENT_WORKER_ID` | Worker-name prefix, default `runner`. The runner appends process identity so concurrent turn children have distinct worker names. |
+| `AGENT_REPO_CLONE_BASE_URL` | Base the trusted runner builds source clone URLs from, default `https://github.com`; deployment configuration, never job input. The complete local stack points it at its private `git://local-repo` fixture. `http`, `https` and `git` work for trusted mirrors, but a clone token is sent only over HTTPS. |
+| `AGENT_SOURCE_IMPORT_MAX_MIB` | Largest repository a new chat's first turn may import, in MiB; default 1024, accepted 1 to 65536. It counts the working tree **and** the fetched commit's Git objects, which store most content a second time, so 600 MB of files can already exceed 1024. Past it the turn fails before the agent starts with `source checkout … exceeds this host's … retained import size limit`, and a follow-up fails the same way: raise the limit or shrink the repository. The clone stops at the limit, so it never fills the disk. Each concurrent first turn spools the archive to the runner container's disk, not memory, and the `docker cp` timeout grows by two minutes per GiB. The admin pages override it. |
+| `AGENT_TERMINAL_IDLE_TTL_SECONDS` | Closes an interactive terminal after this long with no input or output, default 1800 seconds. It never stops the chat container. The admin pages override it. |
+| `AGENT_TERMINAL_HARD_TTL_SECONDS` | Longest lifetime of one terminal, even while in use, default 8 hours; it bounds how long a terminal's credentials stay exposed. The admin pages override it. |
+| `AGENT_TERMINAL_MAX_SESSIONS` | Interactive terminals the sandbox manager holds open at once across all chats, default 64, accepted 1 to 4096. The admin pages override it. |
+| `AGENT_RETAINED_DOCKER_DATA_ROOT` | Expected daemon `DockerRootDir`; host and local Compose default `/var/lib/docker`. A mismatch at sandbox manager startup fails retained mode closed. To keep sandboxes on a data disk, bind `<disk>/docker` onto `/var/lib/docker` and `<disk>/containerd` onto `/var/lib/containerd` and leave this at `/var/lib/docker`; a non-default daemon `data-root` or containerd `root` is rejected ([Retained Docker storage](docs/developer/operations.md#retained-docker-storage-on-a-host)). The path is never mounted into sandbox managers or sandboxes. It is not a checkpoint or an off-node backup. |
+| `AGENT_CONTAINERD_CONTENT_DIR` | Where the Sandbox Manager sees containerd's content store, read-only. Code and host Compose default `/var/lib/hybridinference/containerd-content`, bound from `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default `/var/lib/containerd/io.containerd.content.v1.content`, the system containerd Docker uses for its image store). A restorable checkpoint then copies only the commit's new layers; without the store it streams the whole image through `docker image save`, slower but equivalent. Docker's own managed containerd keeps the store under `/var/lib/docker/containerd/daemon/io.containerd.content.v1.content`. |
+| `AGENT_UPLOAD_RECEIPT_DIR` | Attachment-import receipts, shared read-write by the runner and sandbox manager. Host Compose sets `/var/lib/hybridinference/upload-receipts` and binds only `${AGENT_HOST_STATE_ROOT}/upload-receipts` into the sandbox manager, not the directory holding the host credential. Keep it durable so imports stay incremental across service replacement. Unset, direct execution uses `upload-receipts` beside `AGENT_HOST_CREDENTIAL_FILE`. |
+| `AGENT_SANDBOX_ARCHIVE_STATE_DIR` | Sandbox Manager-only directory for stopped-container exports, deletion receipts and checkpoint state (`checkpoints/`, `checkpoint-spool/`). Code default `/var/lib/hybridinference/sandbox-archives`; host Compose binds `${AGENT_HOST_STATE_ROOT}/sandbox-archives` there. Keep it durable so a replacement sandbox manager can finish a verified deletion, and never mount it into a sandbox. Exports are mode 0600 and hold repository files and native session state, without credential tmpfs. Archives over 5 GiB are refused and the original kept; at most four requests hold pending archives per sandbox manager. |
+| `AGENT_SHARED_RESIDENT_CAPACITY` | Member slots (separate UIDs and private tmpfs) built into each new shared container, default 8, accepted 2 to 128. Fork reserves a free slot first. It bounds the chats in one group; `AGENT_HOST_SLOTS` bounds the turns a machine runs at once. The admin pages override it. |
+| `AGENT_CHAT_IDLE_TIMEOUT_S` | The one inactivity clock for a retained chat group, default 1800 seconds. Turns, file and Git operations and terminal activity all advance it. When it expires, the host runs `docker stop`, releases the group's bridge and keeps the container and its writable layer; it never removes them. Waking rebuilds the bridge and host rules before `docker start`. The admin pages override it. |
+| `AGENT_ENROLL_TOKEN` | One-time enrollment token, minted at `POST /admin/agent/runner-hosts/enroll-token` for a named `host` and redeemed once at `POST /v1/agent/host/register` for the host credential. It lasts 15 minutes, is hashed at rest and is shown once: if you lose it, issue another. Registration under any other host name is refused without spending it, so a typo cannot revoke a live machine's credential. |
+| `AGENT_HOST_CREDENTIAL_FILE` | Where the host credential persists, written mode 0600. The code default is `/var/lib/hybridinference/agent-host-credential`, but host Compose sets `${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}/credential`, so **on a deployed host it lives under `AGENT_HOST_STATE_ROOT`**; name that path when rebuilding or re-enrolling. `AGENT_HOST_CREDENTIAL` in the environment wins over the file. |
+| `AGENT_DEPLOYMENT_SHA` / `AGENT_SHARED_LIVE_READY_FILE` | The rolling-deployment fence, managed by the deploy scripts; never set them to choose behavior. `deploy/host/deploy.sh` supplies the SHA and `sandbox_host.sh` keeps the marker under `AGENT_HOST_STATE_ROOT`. A runner does not poll for work until the `shared-sandbox-deployment:<sha>` marker for its commit is complete. |
+| `AGENT_HOST_SLOTS` | How many turns this host runs at once until an admin sets a number on the Servers page (`PUT /admin/agent/runner-hosts/<host>/slots`); default 3, accepted 2 to 128 (a fork runs beside its parent). The runner claims only while under the limit and starts one process per turn. A new number arrives on the heartbeat answer and applies without restarting anything; running turns are never interrupted. Lowering applies at once, raising once the host confirms. |
+| `AGENT_RUNNER_VERSION` | Free-text version for the pool listing; never a compatibility gate. |
+| `AGENT_HOST_CAPACITY_ENABLED` | Whether the runner samples its Docker host's CPU, memory and retained-container count for the Servers page; default on, `0`/`false`/`no`/`off` turns it off (shown as not measured). Host Compose mounts only `/proc/stat`, `/proc/meminfo` and `/proc/sys/kernel/random/boot_id` read-only under `/run/host-metrics`, never all of `/proc` or `pid: host`, because a shared pid namespace would show sandbox neighbours every process on the machine. Sampling is best effort: a missing file is a missing figure. |
+| `AGENT_HOST_STORAGE_PROBE` | How the Servers page's Storage column measures the filesystem under the sandbox writable layers. `overlay_root` (default) reads the runner's own root filesystem, which under OverlayFS describes that disk; `off` stops measuring and reaches running replicas only after `up`. The host script refuses any other value. A figure is published only after `sandbox_host.sh` has attested the topology in `.storage-probe/verdict.json`, comparing the container's numbers with `df` of the mount root holding the upper directory. A failed check never blocks a deployment: the runner reports `unverified`. |
+| `AGENT_STORAGE_MIN_AVAILABLE_MIB` | Free space a host keeps for new sandboxes, in MiB; default 1024, accepted 1 to 1048576. Before a turn creates a sandbox, the runner reads available space through the attested storage probe and declines the turn when less remains; its launch error suggests freeing storage or changing this setting. Existing sandboxes still resume. Unknown or unverified capacity never counts as pressure. An admission guard, not a quota ([storage measurement](docs/developer/operations.md#how-full-is-the-sandbox-storage)). The admin pages override it. |
+| `AGENT_LOG_LEVEL` | Log level, default `INFO`. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. |
+| `AGENT_LOG_FORMAT` | `text` (default) or `json`, one object per record with the structured `extra` fields, uvicorn's included. The control plane imports it once into Admin → Settings and applies changes without restarting; host processes read it at startup. An unknown value warns and uses text. Pipe `docker logs …` to `jq` to read JSON. |
+| `AGENT_OPERATION_PROFILING_RUN` | The static run environment mode collects for, as a JSON descriptor: `run_id`, a non-empty `operations` list, an absolute UTC `expires_at`, a positive `max_operations` and an optional `target` naming `host`, `job_id`, `thread_id` or `sandbox_id`. The operations are `attempt.startup`, which the runner roots, and `files.list`, `files.open` and `terminal.open`, which the control plane roots. An invalid descriptor leaves profiling off with one warning. A run cannot outlast `expires_at`, even across restarts; at expiry its record is emitted as partial (`profiling_stopped: "expired"`). `max_operations` is a per-process budget, not a fleet-wide one. |
+| `AGENT_OPERATION_PROFILING_SINK` | Optional JSONL path for finished measurements, which are logged as well. Delivery to Postgres and Admin does not need it. |
+| `AGENT_OPERATION_PROFILING_MODE` | Optional override of who controls collection: `admin`, `environment` or `disabled`. Unset or blank means Admin. `admin` ignores `RUN`; `environment` collects only for a valid `RUN`, and every producer (control plane, runner, sandbox manager) needs the same descriptor. `disabled`, or an invalid value (which warns), forbids collection in that process, even for work another process already selected; on the control plane it also makes the Admin switch unavailable. Read once per process; turning collection on or off in Admin needs no restart. The control plane and runner sync in the background (about 30 seconds idle, 5 seconds active, 10 seconds after a failed read), and the runner passes the policy to its sandbox manager. Turning collection off stops new selection while in-flight work keeps its deadline. |
+| `AGENT_OPERATION_PROFILING_DEPLOYMENT` | Which deployment's control row this control plane commands, default `default`. Set it when deployments share a database (staging and production), so neither can see or stop the other's experiment. It comes from configuration, never from a request; a malformed value falls back to `default` with a warning. |
+
+The Compose files pass these through to each producer. Collection starts
+disabled on a fresh database. The **Turn on**/**Turn off** switch on
+**Admin → Measurements** controls the persisted run without a restart, and a
+restart resumes an unexpired run. While collection is disabled no operation
+reads the database, though the background policy sync still runs. A run started
+from the page collects until it is turned off, with no sample cap
+(`budget_scope=unlimited`) beyond bounded export queues, and a host that cannot
+sync keeps collecting until sync resumes. A timed run started through the Admin
+API is capped per process by `max_operations`
+(`budget_scope=producer_instance`).
+
+### Tunnels and relays
+
+A host reaches the control plane only through SSH tunnels, each with its own
+narrowly restricted key.
+
+| Variable | Notes |
+|---|---|
+| `AGENT_MCP_TUNNEL_*` | MCP-only SSH tunnel. Required suffixes: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8001` / `8000`. Its remote destination must be the MCP-only listener; main API port 8000 serves no tools. |
+| `AGENT_MCP_HOSTNAME` | The relay's alias on both container networks. Defaults to `agent-mcp`. |
+| `AGENT_SANDBOX_MCP_URL` | *Host only.* The MCP relay as this host's sandboxes reach it. Host Compose derives it from the MCP tunnel (`http://<AGENT_MCP_HOSTNAME>:<LISTEN_PORT>`) for the runner and sandbox manager, which hand it to every member CLI with tools; the host rules admit it. The control plane does not read it. Without it, a turn whose owner connected a tool fails before any container work, telling the owner to ask an admin to finish setting up the site. |
+| `AGENT_CONTROL_PLANE_TUNNEL_*` | Runner-only SSH tunnel to the main API. Required suffixes: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8000` / `8000`. It joins only the runner network and is unreachable from sandboxes. |
+| `AGENT_CONTROL_PLANE_HOSTNAME` | That tunnel's alias, on the runner network only. Defaults to `agent-control-plane`. |
+| `AGENT_SANDBOX_GITHUB_RELAY_CA_FILE` | *Host only.* The GitHub relay CA's certificate on this host, made by `deploy/control-plane/github-relay-certs.sh`. With it and the `github-relay` Compose profile on this host and the control plane, group bridges resolve `github.com` and `api.github.com` to the host's `github-tunnel` and members trust the CA, so git and `gh` reach GitHub as the conversation's owner through the control plane's GitHub relay. Unset, sandboxes reach GitHub directly and anonymously. See [the GitHub relay](docs/developer/operations.md#the-github-relay). |
+| `AGENT_GITHUB_TUNNEL_*` | The GitHub relay's SSH tunnel, started by the `github-relay` profile. Required with it: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT`: `22` / `127.0.0.1` / `8443`; it listens on 443 under the names `github.com` and `api.github.com`. Its remote destination must be the GitHub relay's listener (`AGENT_GITHUB_RELAY_BIND` / `AGENT_GITHUB_RELAY_PORT` on the control plane, with its certificate and key in `AGENT_GITHUB_RELAY_TLS_DIR`). |
+| `AGENT_SANDBOX_MODEL_RELAY_URL` | *Host only; written by Admin → Servers → Add server.* Where this host's sandboxes reach the model relay: `http://` plus the `model-tunnel` alias and port (`http://agent-models:8000` by default), a name, never an address. Set, `sandbox_host.sh` requires the model tunnel's destination, key and known_hosts, every group bridge carries the relay, and the host advertises `model-relay-v1` and receives turns on connections the deployment provides, and on owners' connections to the sign-in provider while the deployment holds a secret for it. Unset, it receives none; turns on owners' own connections are unaffected. See [Provided models](docs/developer/operations.md#provided-models). |
+| `AGENT_MODEL_TUNNEL_*` | *Written by Add server.* The model relay's SSH tunnel. Its `model-tunnel` service runs on every host and waits idle without `SSH_DESTINATION`. Required with `AGENT_SANDBOX_MODEL_RELAY_URL`: `SSH_DESTINATION`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. Defaults for `SSH_PORT` / `REMOTE_HOST` / `REMOTE_PORT` / `LISTEN_PORT`: `22` / `127.0.0.1` / `8002` / `8000`; `AGENT_MODEL_RELAY_HOSTNAME` (default `agent-models`) is its name on a group bridge. Its remote destination must be the model relay's listener. Add server gives it its own key, with a `permitopen` for that port only, on its own account on the control-plane machine; set these by hand only on a host Add server did not set up. |
+
+### Physical servers and execution environments
+
+`AGENT_RUNNER_HOST` identifies one enrolled execution environment. Two stacks on
+one physical server that talk to one control plane need distinct names,
+credentials, state roots and sandbox manager URLs. Do not rename or re-enroll an
+existing environment to merge its retained chats with another.
+
+`AGENT_PHYSICAL_HOST` names the physical server in the admin inventory: give
+every environment on it the same name, unique within the control plane.
+`deploy/host/sandbox_host.sh` defaults it to the short hostname; direct Compose
+deployments must set it. Runners send it at registration and on each heartbeat
+(`labels.physical_host`). Set it before host activation and follow the
+[rolling deployment order](docs/developer/operations.md#rolling-deployment-order).
+
+The Servers table shows, for each physical server, the executor that matches the
+new-chat execution policy. Keep one placement executor per physical server, and
+retire extra old deployments once their retained conversations are no longer
+needed. Slots are an environment's concurrency limit, not GPU counts. The global
+sandbox location is described in
+[Compute resources](docs/developer/operations-compute.md).
 
 ## Sandbox isolation (host agent reads, sandbox inherits)
 
-| Variable | New? | Notes |
-|---|---|---|
-| `AGENT_SANDBOX_BACKEND` | existing | Defaults to `kata`. `container` is the explicit trusted-repository downgrade. `process` is a non-claimable test seam and cannot serve retained chats. |
-| `AGENT_SANDBOX_RUNTIME` | existing | Unset or `runc` for trusted internal repos. The enforced public/untrusted profile currently requires exactly `io.containerd.kata.v2`; gVisor needs its own future execution profile and is not accepted as Kata evidence. |
-| `AGENT_SANDBOX_IMAGE` | existing | Tag it per environment (`freeinference-cloud-agent-job:staging` / `:prod`) on a machine that runs both, or a rebuild on one side replaces the image the other is running. `-job` and not `-sandbox`, so it cannot be read as `…-sandbox-<env>-runner`, the image the runner container itself is built from. |
-| `AGENT_SANDBOX_NAMESPACE` | **NEW** | Stable deployment namespace stamped onto retained containers and private bridges so sibling Compose stacks on one Docker daemon cannot discover, stop, or prune each other's chats. The host stack requires its unique Compose project; the complete local stack derives it from `LOCAL_PROJECT_NAME`. Direct embeddings default to `default` and must override it when sharing a daemon. |
-| `AGENT_SANDBOX_NETWORK` | existing | Legacy alias for the `platform_only` discovery backplane, honoured so an existing deployment keeps working; the current setting is `AGENT_EGRESS_NETWORK_PLATFORM_ONLY`. It has **no default on purpose** — an unset value used to mean the Docker bridge, i.e. unrestricted egress for untrusted repository code — so a tier that resolves to no network is a preflight failure rather than a fall back to a more open one. |
-| `AGENT_SANDBOX_DOCKER` | existing | |
-| `AGENT_SANDBOX_HOME` | existing | |
-| `AGENT_SANDBOX_UID` / `AGENT_SANDBOX_GID` | existing | Non-root inside the sandbox. |
-| `AGENT_SANDBOX_EXTRA_ARGS` | existing | |
-| `AGENT_MEMBER_PROCESS_REAPER_SOURCE` | **NEW (internal)** | Trusted runner-side path to the root-owned `member-process-reaper` helper copied into a retained container created by an older compatible image. The runner image supplies `/usr/local/libexec/member-process-reaper`; operators normally never set this. It is infrastructure compatibility material, not chat data or a host workspace mount. |
-| `AGENT_SANDBOX_ALLOW_OPEN_NETWORK` | existing | ⚠️ Isolation escape hatch. Must be unset in any environment reachable by untrusted repositories. |
-| `AGENT_SANDBOX_ALLOW_UNISOLATED` | existing | ⚠️ Isolation escape hatch, and narrower than the row above: it only opens the `process` backend, which is a non-claimable test seam and can never serve a retained chat. Must be unset in any environment reachable by untrusted repositories. |
-| `AGENT_EGRESS_SETUP_TIER` | existing | Egress during dependency setup. The standalone host defaults to `trusted`, backed by its checked-in Squid allowlist proxy. Set `platform_only` only when setup needs no registry access. |
-| `AGENT_EGRESS_AGENT_TIER` | existing | Egress during the agent run. `platform_only` is the required safe production default. `trusted` adds the package allowlist proxy, `custom` delegates reachability to an operator network, and `full` is unrestricted; all three widen the reviewed agent-phase boundary. |
-| `AGENT_EGRESS_ALLOWLIST` | existing | Extra domains added to the built-in Trusted package-registry list. Malformed entries and agent-vendor telemetry domains fail closed before Squid starts. |
-| `AGENT_EGRESS_NETWORK_PLATFORM_ONLY` | existing | Internal discovery backplane carrying the fixed inference/MCP relays. Each chat gets a derived private bridge populated from it; chats are not left together on this network. On a host running sibling staging/production stacks this must be each stack's explicit unique name. |
-| `AGENT_EGRESS_NETWORK_TRUSTED` | existing | Internal discovery backplane carrying the setup proxy. Each setup phase gets a derived chat-private bridge. The supported host script derives a Compose-project-specific name when unset. |
-| `AGENT_EGRESS_NETWORK_UPLINK` | **NEW** | Routable network joined only by the allowlist proxy. The supported host script derives a Compose-project-specific name when unset. It must differ from both discovery backplanes. |
-| `AGENT_EGRESS_CHAT_NETWORK_POOL` | **NEW** | Canonical RFC1918 IPv4 CIDR from which Docker atomically allocates one `/29` per active chat generation/phase bridge (default `10.240.0.0/16`, 8192 bridges). Choose a range that does not overlap Docker, VPN, or private-service routes on the host. Collision retries are daemon-arbitrated across broker/runner processes. Setup→agent and idle/lost stop remove bridges immediately; broker reconciliation removes stale interrupted-create/transition bridges after a five-minute grace period so it cannot delete one between creation and sandbox attachment. Stopped retained layers therefore do not consume IPAM forever. |
-| `AGENT_EGRESS_NETWORK_CUSTOM` | existing | |
-| `AGENT_EGRESS_NETWORK_FULL` | existing | |
-| `AGENT_EGRESS_PROXY_URL_TRUSTED` | existing | The proxy a Trusted-tier sandbox is pointed at — the one enforcing the built-in registry list plus `AGENT_EGRESS_ALLOWLIST`. The standalone Compose supplies this from its private service name and `AGENT_EGRESS_PROXY_PORT`; operators do not need to set it there. |
-| `AGENT_EGRESS_PROXY_URL_CUSTOM` | existing | Same for the Custom tier, which supplies its own proxy by definition; nothing here renders a config for it. |
-| `AGENT_EGRESS_PROXY_PORT` | existing | Port the rendered Squid config listens on. A non-numeric value is refused at render rather than defaulted, since a proxy silently on the wrong port is a sandbox with no egress filtering at all. |
-| `AGENT_LIVE_SESSION_ID` / `AGENT_LIVE_WORKDIR` | **NEW (internal)** | Generated by the runtime adapter for the private OpenCode/Kilo stdio bridge. Operators must not set these. They select the already-authorized native session and fixed `/workspace` path inside one member process; neither is a credential or host path. |
+| Variable | Notes |
+|---|---|
+| `AGENT_SANDBOX_BACKEND` | Defaults to `kata`. `container` is the explicit trusted-repository downgrade. `process` is a non-claimable test seam and cannot serve retained chats. |
+| `AGENT_SANDBOX_RUNTIME` | Unset selects `io.containerd.kata.v2` with backend `kata`, or Docker's default runtime with backend `container`. Set `runc` only for the trusted execution profile. The untrusted profile requires exactly `io.containerd.kata.v2`; gVisor needs a separate execution profile. |
+| `AGENT_SANDBOX_IMAGE` | Required sandbox image, with no application default. Use distinct tags for sibling environments, such as `cloud-agent-job:staging` / `:prod`, so one rebuild cannot replace the other's image. This is the job image, distinct from the runner image. |
+| `AGENT_SANDBOX_IMAGE_PULL` | `true` makes a source deployment (`sandbox_host.sh`) pull `AGENT_SANDBOX_IMAGE` instead of building it; default `false`. It pulls only by digest, `<repository>@sha256:<digest>`, and refuses a tag, which anyone who can write to the package can move. A deployment template names the image published for the deployed commit by its tag, `ghcr.io/harvardmadsys/cloud-agent-sandbox:sandbox-{deployment_sha}`; the control plane writes the digest behind it into the Host's `.env` only when the publish workflow's Sigstore attestation proves that workflow built it from that commit, and refuses the deploy otherwise ([automatic setup](docs/developer/operations-compute.md#automatic-setup)). A pulled image is recorded by its registry digest, so another host can restore this host's chats from their checkpoints; a locally built image cannot be fetched elsewhere, so its groups stay on this host. Artifact deployments always pull, by the digests their release manifest names. |
+| `AGENT_SANDBOX_NAMESPACE` | *Required.* Stable deployment namespace stamped onto retained containers and group bridges, so sibling stacks on one Docker daemon cannot discover, stop or prune each other's chats. It also names this deployment's nftables table and bridge-interface prefix; a runner or sandbox manager without one refuses to start. The host stack uses its Compose project; the complete local stack derives it from `LOCAL_PROJECT_NAME`. |
+| `AGENT_SANDBOX_DOCKER` | Docker executable used by the host backend, default `docker`. With the default, the runner and sandbox manager read container and network state from the daemon's Engine API, on the socket `DOCKER_HOST` or the default context names, instead of starting the executable for every read. Any other executable keeps every Docker call on it. |
+| `AGENT_SANDBOX_HOME` | Sandbox user home, default `/home/agent`. |
+| `AGENT_SANDBOX_UID` / `AGENT_SANDBOX_GID` | Sandbox non-root identity, defaults `10001` / `10001`. |
+| `AGENT_SANDBOX_EXTRA_ARGS` | Additional Docker arguments parsed with `shlex.split`. Retained chats reject unsafe options; this is trusted deployment configuration, never job input. |
+| `AGENT_SANDBOX_ALLOW_UNISOLATED` | **Isolation escape hatch.** It only opens the `process` backend, a non-claimable test seam that can never serve a retained chat. It must be unset in any environment untrusted repositories can reach. |
+| `AGENT_EGRESS_CHAT_NETWORK_POOL` | *Required.* This deployment's RFC1918 IPv4 pool; Docker allocates one `/29` per active group bridge (a `/16` holds 8192). No default. It must not overlap another deployment on the machine (the host rules refuse the later of two overlapping pools) or any network the host already routes (LAN, VPN, private services): preflight refuses such a pool, because a bridge there would draw the host's own traffic. Idle and lost stops remove a group's bridge at once; reconciliation removes stale bridges from interrupted creates after five minutes. |
+| `AGENT_EGRESS_DNS_SERVER` | *Required.* The one IPv4 resolver sandboxes may use, on TCP and UDP 53. It is the only exception to the protected ranges, so a site resolver on a private address, or on this host, works. Under runc Docker's embedded resolver forwards to it; a Kata guest is given it in `/etc/resolv.conf` by the trusted guest helper. Not loopback: a sandbox cannot reach the host's `127.0.0.53`. |
+| `AGENT_EGRESS_PROTECTED_CIDRS` | Comma-separated IPv4 blocks sandboxes must not reach, on top of the built-in host, private, link-local/metadata, CGNAT, multicast and reserved ranges, for example an institution's services on public addresses. It can only add protection. The control plane reads the same variable when it checks an owner's SSH server or model connection, and when its API or MCP relay dials an MCP server or its OAuth endpoints, so set it there to the hosts' value. A value the control plane cannot read refuses all of those. |
+| `AGENT_RELAY_NETWORK` | The route-less network the MCP relay is discovered on; no sandbox joins it. Group lifecycle attaches the relay found here, under its alias, to each group's bridge. The host stack derives `<COMPOSE_PROJECT>-agent-relays`, so sibling stacks never find each other's relays; set it only to name an existing network. |
+| `AGENT_COMPAT_CLIENT` / `AGENT_COMPAT_UPSTREAM_URL` / `AGENT_COMPAT_UPSTREAM_KEY` / `AGENT_COMPAT_MODEL` / `AGENT_COMPAT_TOKEN` / `AGENT_COMPAT_REASONING_EFFORT` / `AGENT_COMPAT_UPSTREAM_RELAY` | **Not operator-set.** What a host hands the protocol compatibility launcher when Codex or Claude Code runs on a Chat Completions connection: the CLI's protocol, the upstream URL and key, the model, the member's loopback token from the claim, and the turn's reasoning level (sent upstream as `reasoning_effort`, absent at Auto). `AGENT_COMPAT_UPSTREAM_RELAY=1` marks the host's own model relay as the upstream, for a provided model; only then is a plain `http` upstream accepted, and the key is the member's placeholder. The launcher removes all of them before it becomes the CLI, so the CLI never holds the provider key. |
+| `AGENT_LIVE_SESSION_ID` / `AGENT_LIVE_WORKDIR` | *Internal.* Generated by the runtime adapter for the private OpenCode/Kilo stdio bridge. Operators must not set these. They select the already-authorized native session and fixed `/workspace` path inside one member process; neither is a credential or host path. |
+| `AGENT_PLUGIN_PATHS` | *Internal.* Generated by the host plugin installer for pi, OpenCode, and Kilo. A JSON array of absolute paths to the selected plugins installed in the member's private home; defaults to `[]`. CLI wrappers load these paths explicitly while retaining disabled project plugin discovery. Operators must not set this; each chat's saved selections determine it. |
+| `AGENT_ACTION_UID` | *Internal.* Set by the sandbox manager on a repository environment action it starts in a member's terminal: the scoped UID (31000–31063) the action runs as. Operators must not set it. |
+| `AGENT_ENVIRONMENT_SCRIPT` / `AGENT_SCRIPT_STATUS` | *Internal.* Passed by the sandbox manager to the wrapper that runs one repository environment script (`environment_process.py`): the script, and where to record its exit status. The wrapper removes both from its environment before the script starts. Operators must not set them. |
+
+### Kata runtime qualification generation
+
+The supported host deployment mounts `/var/lib/freeinference/kata-runtime`
+read-only at `/run/agent-kata-runtime` in the runner. After a verified install,
+its root-owned `epoch.json` holds
+`{ "version": 1, "state": "ready", "generation": "<UUID>" }`.
+`setup_kata_runtime.sh` takes a host-wide lock, publishes `updating` before it
+changes the runtime, links or configuration, and publishes a new ready
+generation only after installation and verification succeed. A failed update
+stays `updating`; rerun the installer to repair it. `--check` only verifies.
+Every deployment on the host sees the same generation.
+
+Deployment never writes the marker; runners only read it. A missing epoch
+means full probes, and a malformed or `updating` one fails closed. Change the
+runtime or its configuration only through the supported installer, so every
+runner invalidates qualification before the first changed file.
 
 ### Complete local stack database recovery
 
-`deploy/local/dev.sh` stores the local Postgres password and matching
-`AGENT_DATABASE_URL` in the gitignored `deploy/local/.env.local`. Back up that
-file with any retained local Docker volume. If the file is missing while the
-selected Compose project still owns `agent-postgres`, the script refuses to
-generate a replacement password: PostgreSQL applies `POSTGRES_PASSWORD` only
-when initializing an empty data directory, so a new value cannot unlock the
-old volume.
+`deploy/local/dev.sh` keeps the local Postgres password and matching
+`AGENT_DATABASE_URL` in the gitignored `deploy/local/.env.local`; back it up with
+any retained local Docker volume. If the file is missing while the Compose
+project still owns `agent-postgres`, the script refuses to generate a new
+password: PostgreSQL applies `POSTGRES_PASSWORD` only when it initializes an
+empty data directory, so a new value cannot unlock the old volume. Restore the
+original `AGENT_POSTGRES_PASSWORD` and `AGENT_DATABASE_URL`; the script never
+deletes the volume or resets its password.
 
-`up` builds the required images first. It and `start` then bring up only
-Postgres, wait for readiness, authenticate from the control-plane image using
-the configured DSN, and run Alembic before starting the rest of the stack. On a
-mismatch, restore the original
-`AGENT_POSTGRES_PASSWORD` and `AGENT_DATABASE_URL`. The script never deletes the
-volume or resets its password automatically.
+`up` builds the images first. `up` and `start` then start Postgres alone, wait
+for it, check the DSN from the control-plane image and run Alembic before
+starting the rest.
+
+### Claude inference retry policy
+
+For each resident Claude Code process the runtime adapter sets
+`CLAUDE_CODE_MAX_RETRIES=15` and `CLAUDE_CODE_RETRY_WATCHDOG=0`. These are fixed
+launch settings, not host `.env` options. The CLI retries transient inference
+errors with exponential backoff and jitter within the native turn;
+`AGENT_TIMEOUT_S` still bounds the whole turn, and exhaustion fails the turn
+but keeps its native context. See
+[Runtime boundaries](docs/developer/operations.md#runtime-boundaries).
 
 ### Agent CLI version pins (image build)
 
-The five default versions live in both
+The five default versions are pinned in both
 `deploy/sandbox/Dockerfile.agent-sandbox` and
-`cloud_agent_contracts/shared_protocol.py`. They are one reviewed protocol unit:
-the image installs and labels them, while every runner and the control plane
-use the matching constants to decide whether `shared-sandbox-v1` may be
-advertised or claimed. They are therefore source pins, not per-host `.env`
-settings. Change both locations together and re-run the agent-loop conformance
-suite when intentionally changing a default.
+`apps/backend/cloud_agent_shared/shared_protocol.py`. The image installs and
+labels them, and runners and the control plane use the matching constants to
+decide whether `shared-sandbox-v1` may be advertised or claimed, so they are
+source pins, not `.env` settings. Change both together and rerun the agent-loop
+conformance suite. The Dockerfile checks each exact version against the
+installed binary; a dist-tag (`latest`) or range (`^2.1`) fails the build.
 
-The Dockerfile still verifies every exact version against the installed binary
-at build time. A dist-tag (`latest`) or range (`^2.1`) fails the build, so its
-labels cannot claim a different binary than the image actually contains.
+**Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and pi can
+be updated from the admin Settings page (_Agent versions_ → _Update to …_).
+Every host downloads that exact npm release into a local image beside the
+sandbox image, checks it with one real turn against a model on loopback, and
+reports progress on its heartbeat. The download's containers and the check are
+sized like the host's next sandbox, by its **Container CPU** and **Container
+memory** settings as each download starts, with no more CPUs than Docker counts
+on the host. Once every online host holds it, new chats use it and existing
+chats keep their version; _Roll back_ returns new chats to the previous one.
+Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
-Each runtime takes a `*_EXTRA_VERSIONS` deployment setting — comma-separated,
-blank by default — naming **additional** versions the same image carries beside
-the reviewed default. That list is the *menu*: build time decides what the image
-holds, and an admin picks which item new work runs from the runner-hosts page
-(`agent_runner_policy.runtime_versions`). Blank leaves an image holding exactly
-its defaults, which is where every deployment starts.
+| Variable | Notes |
+|---|---|
+| `AGENT_RUNTIME_REGISTRY_URL` | Host side of the control-plane row above: the registry a host uses before its first heartbeat answer. Default `https://registry.npmjs.org`. |
+| `AGENT_RUNTIME_DOWNLOAD_NETWORK` | The Docker network the download step runs on. Default `bridge`. Only npm runs there, with install scripts disabled and `/bin/false` as its script shell, so a script npm would run all the same, such as a git dependency's `prepare`, fails the download instead. On `bridge` the step runs under the sandboxes' runtime, as the later steps do. A Kata guest can neither join the host's network nor resolve names on a network you create, so on any other network the step runs on Docker's default runtime, as it can with no package code in it. The packages' own scripts and the check run later with no network, under the sandboxes' runtime. Name another network only when the host's default bridge cannot reach the registry. |
 
-The same exactness rule applies, and so does the parser one, harder: putting a
-version on the menu is a claim that `runtimes.py` can read its event stream.
-
-`tests/external/test_runtime_stream_conformance.py` is the gate for that claim,
-and the way to point it at a candidate is to **put the version on the
-Dockerfile's `ARG` line**:
+Changing a pin claims that the new version's event stream still fits its adapter
+in `cloud_agent_host/runtimes/`. `tests/external/test_runtime_stream_conformance.py`
+tests that claim for `claude-code` only; the other four runtimes have contract
+fixtures and adapter unit tests, so their pin changes need careful review. The
+suite reads the candidate from the Dockerfile's `ARG` line and runs that exact
+version with `npx` against a fake model provider, so **put the version on the
+`ARG` line** first:
 
 ```bash
-# deploy/sandbox/Dockerfile.agent-sandbox, beside the reviewed default
-ARG CLAUDE_CODE_VERSION=2.1.220
-ARG CLAUDE_CODE_EXTRA_VERSIONS=2.2.0
+# deploy/sandbox/Dockerfile.agent-sandbox
+ARG CLAUDE_CODE_VERSION=2.2.0
 
 # then, from the checkout — no image build and no deployment needed
 uv run pytest -m external tests/external/test_runtime_stream_conformance.py
 ```
 
-The suite derives its parametrization from those `ARG` lines
-(`test_runtime_stream_conformance.py::_menu`, `_DOCKERFILE`), not from an
-environment variable, not from a built image and not from the deployed `.env`:
-setting `CLAUDE_CODE_EXTRA_VERSIONS=2.2.0` in the shell changes nothing about
-what runs. It then fetches each version with `npx` at exactly that version and
-drives it against a fake gateway, so the measurement is of the real binary — but
-it is a measurement of the **repository's** Dockerfile, so the candidate must be
-on that `ARG` line first.
+A pass shows that the normalizer understands the version's events. It does not
+exercise the deployed image, the sandbox or the dropdown.
 
-Two limits worth knowing before trusting a green run:
+## Web (`apps/frontend/`)
 
-- **`claude-code` only.** This is the one runtime with a stream-conformance
-  suite; the other four have contract fixtures and their adapters' unit tests,
-  and no equivalent gate. Adding a version for them is currently a review
-  obligation rather than a test.
-- **It proves the parser, not the option.** A pass means the version's event
-  shape is intelligible to our normalizer. It does not exercise the deployed
-  image, the sandbox, or the dropdown.
-
-A version nobody checked, offered in a dropdown, is one click from a job that
-dies at its first turn.
-
-| Variable | New? | Notes |
-|---|---|---|
-| `CLAUDE_CODE_EXTRA_VERSIONS` | **NEW** | Extra `@anthropic-ai/claude-code` versions. ~300 MB each. |
-| `CODEX_EXTRA_VERSIONS` | **NEW** | Extra `@openai/codex` versions. |
-| `PI_EXTRA_VERSIONS` | **NEW** | Extra `@mariozechner/pi-coding-agent` versions. |
-| `OPENCODE_EXTRA_VERSIONS` | **NEW** | Extra `opencode-ai` versions. |
-| `KILO_EXTRA_VERSIONS` | **NEW** | Extra `@kilocode/cli` versions. |
-
-## Web (`web/`)
-
-Two classes of configuration, and the difference is what changing one costs.
-Both are **public** — one is compiled into a bundle a browser downloads, the
-other is read by a container a browser reaches — so nothing secret may appear
-in either.
+Frontend configuration is public and may not contain secrets. Build-time routing
+settings are baked into the bundle and need a rebuild. Appearance is saved in
+Admin → Settings and read by the web server per request. Deployment time and
+release identity are runtime metadata.
 
 ### Build-time: the image variant
 
-A `NEXT_PUBLIC_*` variable is substituted into the bundle during `next build`.
-Each one must therefore be an `ARG` in `deploy/control-plane/Dockerfile.web`
-*and* a key under the `web` service's `build.args`: a row here without both is a
-variable an operator can set everywhere and change nothing. Every row names its
-compose argument, and `test_web_build_arguments_are_wired` fails on a row that
-has none. Changing one is a rebuild.
+A `NEXT_PUBLIC_*` variable is substituted into the bundle at `next build`, so it
+must be an `ARG` in `deploy/control-plane/Dockerfile.web` *and* a key under the
+`web` service's `build.args`; `test_web_build_arguments_are_wired` fails
+otherwise. Changing one means a rebuild.
 
-The two are not independent. Every deployment that serves the app and the API
-from one origin has `AGENT_WEB_API_URL` equal to `<AGENT_WEB_BASE_PATH>/api`,
-and `next build` refuses a *relative* value that disagrees with the mount point
-rather than shipping an image whose every request misses the reverse proxy —
-a 404 on a page that looks correct. An absolute value is the cross-origin shape
-(a deployment's own CORS decision) and is left alone, as is an empty one, which
-is the same-origin shape for a deployment that owns its hostname; compose is
-what requires the value under a mount prefix. `web/src/config/variantPairing.test.ts`
-runs the real config file, so the rule is pinned where it is written.
+The web app is served at the root of its own hostname and calls the control
+plane at `/api` on the same origin, which the edge routes. Path-prefix mounting
+is not supported. The build rejects a relative API value other than `/api`; an
+absolute URL is accepted for cross-origin routing.
 
-| Variable | New? | Compose build argument | Notes |
-|---|---|---|---|
-| `NEXT_PUBLIC_BASE_PATH` | | `AGENT_WEB_BASE_PATH` | Prefix the app is mounted under. `/agents` serves it inside the gateway's own hostname — same origin, so the session cookie needs no CORS and no DNS record is involved, and a rollback is a reverse-proxy edit rather than a DNS change waiting out a TTL. Empty for a deployment that owns its hostname. The redirect URI the gateway allowlists is no longer derived from this: sign-in returns to the control plane's `AGENT_SESSION_REDIRECT_URI`, not to a page in this app. This value still has to match `AGENT_WEB_BASE_URL`, which is where the control plane sends the browser afterwards. |
-| `NEXT_PUBLIC_AGENT_API_URL` | | `AGENT_WEB_API_URL` | Control plane base URL. Empty means same-origin, which is the DR4 shape (one host, API under `/api`). Under a base path, the same-origin value is a relative prefix — `/agents/api` — which the reverse proxy strips before forwarding. A cross-origin value additionally needs CORS-with-credentials on the control plane, because the session is a cookie. |
-| `NEXT_PUBLIC_BUILD_SHA` | | `BUILD_SHA` | Optional build identity, baked in by the deploy script. |
-| `NEXT_PUBLIC_BUILD_TIMESTAMP` | | `BUILD_TIMESTAMP` | Optional build identity. |
+| Variable | Compose build argument | Notes |
+|---|---|---|
+| `NEXT_PUBLIC_AGENT_API_URL` | Set to `/api` | Browser API base, fixed at `/api` on the same origin. A build that needs a cross-origin control plane passes an absolute URL, which needs control-plane CORS with credentials because authentication uses a session cookie. |
+| `NEXT_PUBLIC_BUILD_SHA` | `BUILD_SHA` | Optional build identity, baked in by the deploy script. |
+| `NEXT_PUBLIC_BUILD_TIMESTAMP` | `BUILD_TIMESTAMP` | Optional build identity. |
 
 ### Runtime: the deployment's identity
 
-Read by the web server on every request (`web/src/config/site.server.ts`), so
-the same built image serves any deployment and changing one is a restart, not a
-rebuild. Each must be a key under the `web` service's `environment:`;
-`test_web_runtime_variables_are_wired` fails on one that is not.
+The main control plane imports the first six variables below into Admin →
+Settings when it first initializes its settings: set them before the first
+start, then change them in Admin. The web server reads the saved values on every
+request through `GET /v1/agent/site-config`, so one image serves any deployment.
+A web server without `AGENT_CONTROL_PLANE_URL` reads them from its own
+environment, for standalone development.
 
-| Variable | New? | Notes |
-|---|---|---|
-| `AGENT_WEB_APP_NAME` | **MOVED** | Product name in the header and the document title. Empty shows `Cloud Agent`. |
-| `AGENT_WEB_ORG_NAME` | **MOVED** | Optional organisation name beside the product name. Empty hides it. |
-| `AGENT_WEB_ORG_URL` | **MOVED** | Link target for `AGENT_WEB_ORG_NAME`. |
-| `AGENT_WEB_STATUS_URL` | **MOVED** | Status page, opened in a new tab from the header. Empty hides the link — an empty `href` resolves to the current page, so a Status link that is rendered anyway reopens the page the user is standing on. |
-| `AGENT_WEB_GATEWAY_URL` | **MOVED** | `${GATEWAY_BASE_URL}`. The gateway's origin, for the links this app does not host itself — nothing to do with sign-in. It replaced `NEXT_PUBLIC_GATEWAY_AUTHORIZE_URL`, which the browser needed only while it built the authorize URL and redeemed the code itself; both are the control plane's job now (`GATEWAY_AUTHORIZE_URL`). A path in this value is ignored; empty hides the links. |
-| `AGENT_WEB_FEATURE_RAG` | **MOVED** | `true` shows the gateway's Docs Assistant link. `false` or empty hides it; any other value is refused. The page belongs to the gateway, not to this service. |
+| Variable | Notes |
+|---|---|
+| `AGENT_WEB_APP_NAME` | Product name in the header and the document title. Empty shows `Cloud Agent`. |
+| `AGENT_WEB_ORG_NAME` | Optional organisation name beside the product name and above the home page headline. Empty hides it. |
+| `AGENT_WEB_ORG_URL` | Link target for `AGENT_WEB_ORG_NAME`. |
+| `AGENT_WEB_STATUS_URL` | Status page, opened in a new tab from the header. Empty hides the link. |
+| `AGENT_WEB_DOCS_URL` | The deployment's user documentation, opened in a new tab from Help in the account menu and from the My Settings page. Empty hides the link. |
+| `AGENT_WEB_CONTACT_URL` | Where users reach the deployment's operators: an http(s) support page, or `mailto:` and a single address (no `?subject=` or other fields). Shown as Contact us under Help in the account menu. Empty hides the link. |
+| `AGENT_WEB_DEPLOYED_AT` | ISO timestamp with a timezone for the deployment footer. The control-plane deploy script sets the activation time in UTC and records it in `.deployed-at` after successful health checks; redeploying the same release keeps it. When starting Compose by hand, supply the real deployment time. Empty shows `Not available`. |
 
-These moved out of the build: an operator renaming a deployment should not have
-to rebuild the same image. An illegal value — a non-URL, or a boolean that is
-not `true`/`false` — is refused at render time with a message naming the
-variable, rather than read as "unset"; the previous reader turned a typo into a
-missing link and said nothing.
+The web service also receives `AGENT_DEPLOYMENT_SHA` for the footer, which shows
+the first seven characters with the full commit in a tooltip. Saved URLs and
+booleans are validated before an admin update is committed; the standalone
+fallback validates them when rendering.
 
-The source repo's frontend fetched `/site-config` from the gateway at runtime so
-one bundle could serve several deployments. That endpoint is the gateway's and
-is not part of either contract this service consumes, so the deployment's
-identity is configuration instead — runtime for the identity, build-time only
-for where the app is mounted.
+### Site content files
 
-## Set on the HybridInference side — not here
+A deployment's Terms of Service, Team page and source link are files in the
+deployment's own repository, not environment variables or Admin settings, so a
+change is reviewed there and goes live with the next deployment. Copy the
+directory to the control-plane host and point `AGENT_SITE_CONTENT_DIR` at it.
+The control plane picks up a changed file on the next request, without a
+restart. Every file is optional:
 
-These are provisioned in the gateway's environment. Listed so the contract has
-one place to be read from end to end.
+| File | Contents |
+|---|---|
+| `terms.en.txt` | Terms of Service in English, plain UTF-8 text; blank lines separate paragraphs. |
+| `terms.zh-CN.txt` | The same in Simplified Chinese. `/terms` shows the reader's language, else English. |
+| `site.yaml` | `source_url`, the GitHub link in the footer, and `members`, the Team page. |
 
-| Variable | Task | Notes |
-|---|---|---|
-| `IDENTITY_JWT_PRIVATE_KEY` | C1 | RS256 private key, PEM. Public half is served at `/v1/identity/jwks`. |
-| `IDENTITY_JWT_RETIRING_PUBLIC_KEYS` | C1 | Optional. Public PEMs of previously-active signing keys, concatenated and published alongside the current key so tokens issued before a rotation still verify. Keep a key here for at least the maximum token lifetime plus the JWKS cache window, then drop it. Public halves only — a retiring key must not be able to sign. |
-| `IDENTITY_ISSUER` | C3 | The `iss` claim in identity tokens. Falls back to the gateway's `base_url`; unset means issuance is switched off rather than tokens minted with an empty `iss`. Must equal the value this service verifies against. |
-| `IDENTITY_ALLOWED_REDIRECTS` | C2 | Comma-separated exact-match redirect URIs. Matching is equality — no prefix, no suffix — so the agent web callback must be listed verbatim before F5. |
-| `GATEWAY_GRANT_DISPATCH_TOKEN` | C5 | Same value as the control plane's copy above. |
+Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and `AGENT_LOCAL_TERMS_TEXT`
+settings, which Admin then shows read-only. Without `site.yaml` the footer
+hides the Team and GitHub links.
+
+```yaml
+source_url: https://github.com/example/cloud-agent
+members:
+  - name: Ada Lovelace
+    website: https://ada.example.org/   # optional
+    badge: {en: Lead, zh-CN: 负责人}      # optional
+    roles:                               # optional, at most 10
+      - {en: Professor, zh-CN: 教授}
+      - Visiting scholar                 # one text for every language
+```
+
+A label is either text or a mapping of `en` and `zh-CN` to text. URLs must be
+absolute http(s). An unknown key, an invalid value or a file over 256 KiB is
+logged as `site_content_ignored` and the file is treated as absent, so check
+the files before deploying them.
 
 ## Infrastructure (not environment variables)
 
-Recorded here as *what has to be decided*, not as anyone's actual answer.
+Decide these per deployment; record the answers in the private overlay.
 
-- **Domains** (DR4): one host for the web app and the control-plane API, the API
-  under `/api` — e.g. `agents.example.org` and a staging sibling. The exact names
-  go in the overlay, and must match `IDENTITY_ALLOWED_REDIRECTS` on the gateway
-  exactly.
-- **Reaching the gateway**: the control plane needs a route to `GATEWAY_BASE_URL`.
-  The sandbox needs one to the relay and, during the setup phase only, one to
-  the allowlist proxy — nothing else, in either phase. If a deployment fronts
-  either through a tunnel, the port allocation is overlay detail.
-- **Sandbox image registry**: where `AGENT_SANDBOX_IMAGE` is pulled from. Decide
-  before D7.
+- **Domains**: one host for the web app and the control-plane API, the API
+  under `/api`, for example `agents.example.org` and a staging sibling. The
+  names go in `AGENT_WEB_BASE_URL` and `AGENT_PUBLIC_API_URL`.
+- **What a sandbox reaches**: its MCP relay, the resolver in
+  `AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during setup
+  and the agent run. Model calls go to each owner's provider over that public
+  HTTPS; tool calls stay on the MCP-only listener. A sandbox holds its owner's
+  provider key for the turn it runs; that exposure is
+  [accepted](docs/developer/operations.md#mcp-prerequisite-and-accepted-owner-key-exposure)
+  and limited to the owner's own key and quota.
+- **Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from.
 
 ## Adding a variable
 
-1. Add a row here, in the right section, marked **NEW**.
-2. Note who provisions it and whether it differs per environment.
-3. If it is a secret, say where it is stored — never the value itself.
-4. The PR checklist enforces this; a new variable without a row is a review stop.
-
-### Physical servers and execution environments
-
-`AGENT_RUNNER_HOST` identifies one enrolled execution environment. When two
-stacks on the same physical server talk to one control plane, they need distinct
-names, credentials, state roots and broker URLs. Do not rename or re-enroll an
-existing environment to combine its retained chats with another one.
-
-`AGENT_PHYSICAL_HOST` names the physical server for the admin inventory. Give
-all environments on that server the same name, unique within the control plane.
-`deploy/host/sandbox_host.sh` defaults it to the host's short hostname; direct
-Compose deployments must set it explicitly. Runners send it at registration and
-on each heartbeat, stored as `labels.physical_host`. Older runners can omit it
-without erasing existing metadata. No database migration is required.
-
-The Servers table shows the executor matching the new-chat execution policy
-on each physical server. Production Compose defaults to `untrusted-kata-v1`;
-the local Compose overlay explicitly keeps `trusted-v1`. Legacy executors remain
-in the API for retained-session ownership but are not offered for new chats.
-Keep one placement executor per physical server; extra old deployments must be
-retired after their retained conversations are no longer needed.
-
-With one available server there is no placement selector. With multiple servers,
-the persistent New chats selector shows Automatic or the selected server; its
-value does not disappear after changing it. An unavailable saved selection is
-always shown with a recovery action, even if only one server remains available.
-Disabled servers are listed in a collapsed Unavailable servers section, not
-counted as choices. Slots are the displayed environment's concurrency limit, not
-GPU counts or a sum of old and current deployments. Grouping never changes
-credentials, broker routing, or retained sandbox ownership. Server names are
-reported metadata; runtime suffixes are never guessed.
-
-For an existing deployment, update the control plane and web first, then set
-`AGENT_PHYSICAL_HOST` and roll each runner environment when its active turns
-have settled. Existing host credentials and retained sandboxes stay in place.
+1. Add a row here, in the right section, marked NEW.
+2. Say who provisions it and whether it differs per environment.
+3. For a secret, say where it is stored, never the value.
+4. Classify it in `tests/support/env_inventory.py`.
+   `tests/unit/test_environment_inventory.py` and
+   `tests/unit/test_env_classification.py` fail on a variable the code reads
+   without a row here or an entry there.

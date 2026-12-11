@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "source_repository": "HarvardMadSys/cloud-agent",
+  "source_commit": "e16e02bb359b30d7b639ab3e88f8eb3268d6f307",
+  "deploy_protocol": "shared-live-exact-sha-v4",
+  "artifacts": [
+    {
+      "role": "control",
+      "image": "ghcr.io/harvardmadsys/cloud-agent@sha256:d8f826fe132b0dd415d067adf1ab5080e36d1dc74f05b35951470658327588e1",
+      "platforms": [
+        "linux/arm64"
+      ]
+    },
+    {
+      "role": "runner",
+      "image": "ghcr.io/harvardmadsys/cloud-agent@sha256:fc21e9ea4a47a0bf97e64f7d7353ffbea468aa86b6244c35d52e697a5dec0fcf",
+      "platforms": [
+        "linux/amd64"
+      ]
+    },
+    {
+      "role": "sandbox",
+      "image": "ghcr.io/harvardmadsys/cloud-agent-sandbox@sha256:329ac0adeda9ef255eaf79b7aeb9cbc6a10194f860bf27d3756bd94653bef527",
+      "platforms": [
+        "linux/amd64"
+      ]
+    },
+    {
+      "role": "tunnel",
+      "image": "ghcr.io/harvardmadsys/cloud-agent@sha256:d354ba240e8381267574a6a658d7822815b92f9254796566cd2bef1c3ac22fcb",
+      "platforms": [
+        "linux/amd64"
+      ]
+    },
+    {
+      "role": "web",
+      "image": "ghcr.io/harvardmadsys/cloud-agent@sha256:8684b65b6e9cea7edef3a5c37233a30d99084feaf8c07dded7013410ca765ba6",
+      "platforms": [
+        "linux/arm64"
+      ],
+      "variant": "root",
+      "base_path": ""
+    }
+  ],
+  "runtime_catalog": {
+    "claude-code": {
+      "default": "2.1.220",
+      "versions": [
+        "2.1.220"
+      ]
+    },
+    "codex": {
+      "default": "0.145.0",
+      "versions": [
+        "0.145.0"
+      ]
+    },
+    "kilo": {
+      "default": "7.4.17",
+      "versions": [
+        "7.4.17"
+      ]
+    },
+    "opencode": {
+      "default": "1.18.9",
+      "versions": [
+        "1.18.9"
+      ]
+    },
+    "pi": {
+      "default": "0.73.1",
+      "versions": [
+        "0.73.1"
+      ]
+    }
+  },
+  "recipe": {
+    "url": "https://github.com/HarvardMadSys/cloud-agent/releases/download/agent-e16e02bb359b30d7b639ab3e88f8eb3268d6f307/recipe.tar.gz",
+    "sha256": "b28e4de96d6ea2e0f581cc70661935425ef98c0a2921ce97f641fa1a2a384f53",
+    "format_version": 1
+  },
+  "database_revision": "0120_operator_model_budgets",
+  "compatibility": {
+    "minimum_deployer": "shared-live-exact-sha-v4",
+    "verified_upgrade_from": [],
+    "verified_rollback_to": []
+  },
+  "publisher_run_url": "https://github.com/HarvardMadSys/cloud-agent/actions/runs/43867930617"
+}

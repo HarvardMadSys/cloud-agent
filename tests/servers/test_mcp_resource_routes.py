@@ -7,11 +7,6 @@ import asyncio
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-
-from cloud_agent.api import mcp_relay
-from cloud_agent.api.deps import get_storage
-from cloud_agent.mcp.host import arguments_digest, decode_arguments
-from cloud_agent.mcp.registry import invocation_cipher
 from tests.servers.test_mcp_relay_host import (
     FakeStore,
     StubHost,
@@ -21,6 +16,12 @@ from tests.servers.test_mcp_relay_host import (
     _secrets as _secrets,
     _snapshot,
 )
+
+from cloud_agent.api import mcp_relay
+from cloud_agent.api.deps import get_storage
+from cloud_agent.mcp import runtime as mcp_runtime
+from cloud_agent.mcp.host import arguments_digest, decode_arguments
+from cloud_agent.mcp.registry import invocation_cipher
 
 pytestmark = pytest.mark.asyncio
 _TEMPLATE = "repo://files/{path}"
@@ -50,7 +51,7 @@ async def client(store, monkeypatch):
     app.include_router(mcp_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     host = StubHost()
-    monkeypatch.setattr(mcp_relay, "_HOST_INSTANCE", host)
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", host)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
         yield api, host
 
@@ -177,70 +178,6 @@ async def test_pending_resource_approval_cannot_outlive_authority(client, store,
     response = await asyncio.wait_for(task, 3)
     assert "error" in response.json()
     assert client[1].read == []
-
-
-async def test_direct_connection_route_lists_and_reads_templates(client, store, monkeypatch):
-    import json
-
-    from fastapi.responses import JSONResponse
-
-    from cloud_agent.mcp_proxy import filter_json_body
-
-    forwarded = []
-
-    async def proxy(request, *, server, job_id, method, body=b""):
-        payload = json.loads(body)
-        forwarded.append(payload)
-        if payload["method"] == "resources/templates/list":
-            result = {
-                "resourceTemplates": [
-                    {"uriTemplate": _TEMPLATE},
-                    {"uriTemplate": "secret://{path}"},
-                ]
-            }
-        else:
-            result = {"contents": [{"uri": payload["params"]["uri"], "text": "body"}]}
-        return JSONResponse(
-            json.loads(
-                filter_json_body(
-                    json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode(), server
-                )
-            )
-        )
-
-    monkeypatch.setattr(mcp_relay, "_proxy", proxy)
-    api, _ = client
-    listed = await api.post(
-        "/v1/agent/mcp/github", json=_rpc("resources/templates/list"), headers=_auth()
-    )
-    assert listed.json()["result"]["resourceTemplates"] == [{"uriTemplate": _TEMPLATE}]
-    response = await api.post(
-        "/v1/agent/mcp/github",
-        json=_rpc("resources/read", uri="repo://files/a%2Fb"),
-        headers=_auth(),
-    )
-    assert response.json()["result"]["contents"][0]["uri"] == "repo://files/a%2Fb"
-    assert forwarded[-1]["params"] == {"uri": "repo://files/a%2Fb"}
-
-
-async def test_resource_operation_is_part_of_the_approval_identity(client, store, monkeypatch):
-    store.bindings[0]["resource_rules"][_TEMPLATE] = "confirm"
-    looked_up = []
-
-    async def approved(**kwargs):
-        looked_up.append(kwargs)
-        return None
-
-    monkeypatch.setattr(store, "find_approved_mcp_invocation", approved)
-    api, _ = client
-    for method in ("resources/read", "resources/subscribe"):
-        response = await api.post(
-            "/v1/agent/mcp/github", json=_rpc(method, uri="repo://files/one"), headers=_auth()
-        )
-        assert "error" in response.json()
-    assert len(looked_up) == 2
-    assert looked_up[0]["capability_name"] == looked_up[1]["capability_name"] == _TEMPLATE
-    assert looked_up[0]["arguments_digest"] != looked_up[1]["arguments_digest"]
 
 
 async def test_indeterminate_denied_template_cannot_fall_through_to_an_allow_rule(

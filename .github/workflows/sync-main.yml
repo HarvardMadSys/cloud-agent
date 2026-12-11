@@ -29,21 +29,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pools:
+    name: Pick runner pools
+    runs-on: [ubuntu-24.04]
+    permissions:
+      contents: read
+    outputs:
+      general: ${{ steps.pools.outputs.general }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick runner pools
+        id: pools
+        uses: ./.github/actions/runner-pools
+        with:
+          token: ${{ secrets.RUNNER_POOLS_TOKEN }}
+
   sync:
     name: Fast-forward main to dev
-    # Self-hosted, like the rest of this repository's CI: GitHub-hosted jobs are
-    # refused outright when the account's Actions billing lapses or hits its
-    # spending limit, and a sync that silently stops running leaves `main`
-    # arbitrarily far behind without ever going red. The gateway lost 29 commits
-    # that way before moving this job off hosted runners.
-    runs-on: [self-hosted, Linux, ci-general]
+    needs: pools
+    # The `chameleon` pool when one of its runners is online, a hosted VM
+    # otherwise (.github/actions/runner-pools). Self-hosted was the only choice
+    # while the repository was private: hosted jobs are refused when Actions
+    # billing lapses, and the gateway lost 29 commits that way. Public, the
+    # standard hosted runners are free, so they are the fallback.
+    runs-on: ${{ fromJSON(needs.pools.outputs.general) }}
     steps:
-      - uses: actions/checkout@v6
+      # The push is the one command that needs the token, so only the push is
+      # given it. Persisted, it would sit in a credentials file that every git
+      # command after the checkout reads.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Fast-forward main to dev
+        env:
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           # -B rather than a plain checkout: these runners reuse their
@@ -53,7 +76,15 @@ jobs:
           git checkout -B main origin/main
           before="$(git rev-parse HEAD)"
           git merge --ff-only origin/dev
-          git push origin main
+          # The header actions/checkout would have persisted, in the push's own
+          # environment: never in an argument, which any account on a shared
+          # machine can read, and never in a file. printf is a shell builtin.
+          basic="$(printf 'x-access-token:%s' "${PUSH_TOKEN}" | base64 | tr -d '\n')"
+          echo "::add-mask::${basic}"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}" \
+            git push origin main
           after="$(git rev-parse HEAD)"
           if [ "${before}" = "${after}" ]; then
             echo "main was already at ${after}; nothing to do."

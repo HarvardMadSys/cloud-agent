@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
 #
-# Stand up agent-job runners on a machine that is NOT the gateway's.
+# Stand up agent-job runners on a runner host.
 #
-# `agent_runner.sh` assumes the two are colocated: it layers the runner overlay
-# on the main compose file, whose `agent-runner` declares `depends_on: backend`.
-# Point that at a machine with no gateway and it does not fail — it starts one,
-# on a box that was only ever meant to run jobs. This script uses a standalone
-# compose file with no backend in it at all.
-#
-# Three narrow tunnel containers carry model, MCP, and control-plane traffic.
-# Setup dependency traffic has a separate route-less network whose only uplink
-# is the allowlist proxy. Agent turns remain on the closed relay network.
+# A standalone compose file with exactly what a runner host needs: the runner,
+# its sandbox manager and two narrow tunnel containers, one for MCP and one for
+# the control-plane API. Sandboxes run on one routable bridge per group,
+# created by the runner and sandbox manager behind this deployment's host
+# nftables table: public IPv4 on TCP 80/443 (which is how a member reaches its
+# owner's model connection), the named resolver and the MCP relay, nothing
+# else. Setup and the agent share that bridge; there is no proxy and no
+# network switch.
 #
 # Usage, from the repository root on the runner host:
 #
-#   deploy/host/sandbox_host.sh up       # build, start the tunnels, broker and runner
+#   deploy/host/sandbox_host.sh up       # build, start the tunnels, sandbox manager and runner
 #   deploy/host/sandbox_host.sh status   # what is running, and the log tails
-#   deploy/host/sandbox_host.sh check    # prove the tunnel reaches the gateway
+#   deploy/host/sandbox_host.sh check    # prove the tunnels and the stack are ready
 #   deploy/host/sandbox_host.sh down     # stop everything this file started
 #
 # `up` in its two halves, for a deployer that has to put something between them
@@ -31,16 +30,27 @@
 #
 #   COMPOSE_PROJECT                this stack's compose project, unique on this machine
 #   AGENT_SANDBOX_IMAGE            image the sandboxes run
-#   AGENT_TUNNEL_*                 inference tunnel destination/key/known_hosts
 #   AGENT_MCP_TUNNEL_*             MCP-only tunnel destination/key/known_hosts
 #   AGENT_CONTROL_PLANE_TUNNEL_*   control API tunnel destination/key/known_hosts
-#   AGENT_BROKER_REVERSE_*         the control plane's route back to this broker
-#   AGENT_WORKSPACE_BROKER_TOKEN   broker authentication secret
+#   AGENT_SANDBOX_MANAGER_REVERSE_*         the control plane's route back to this sandbox manager
+#   AGENT_SANDBOX_MANAGER_TOKEN   sandbox manager authentication secret
+#   AGENT_EGRESS_CHAT_NETWORK_POOL this deployment's own RFC1918 pool for group bridges
+#   AGENT_EGRESS_DNS_SERVER        the one IPv4 resolver sandboxes may reach
 #
-# Restrict the tunnel key on the gateway host — it needs one forwarded port and
-# no shell:
+# Optional, and written by server setup: AGENT_SANDBOX_MODEL_RELAY_URL with
+# AGENT_MODEL_TUNNEL_*, which give this host the model relay's tunnel. Set,
+# the tunnel's destination, key and known_hosts are required like the others.
 #
-#   command="",restrict,port-forwarding,permitopen="127.0.0.1:8080" ssh-ed25519 AAAA... agent-tunnel
+# Each tunnel key gets its own account on the far host, one authorized_keys
+# line there, and that account's Match block from
+# deploy/host/sshd-tunnels.conf.example; Admin → Servers → Server setup
+# generates all of it. The MCP key needs one forwarded port and no shell:
+#
+#   command="",restrict,port-forwarding,permitopen="127.0.0.1:8001" ssh-ed25519 AAAA... agent-mcp
+#
+# The control-plane key also names the one reverse listener it may open:
+#
+#   command="",restrict,port-forwarding,permitopen="127.0.0.1:8000",permitlisten="172.24.0.1:18092" ssh-ed25519 AAAA... agent-control
 
 set -Eeuo pipefail
 
@@ -59,6 +69,7 @@ cd "$APP_DIR"
 export BUILDX_CONFIG="${APP_DIR}/.buildx"
 
 log() { printf '[sandbox-host] %s\n' "$*"; }
+warn() { printf '[sandbox-host] WARNING: %s\n' "$*" >&2; }
 die() { printf '[sandbox-host] ERROR: %s\n' "$*" >&2; exit 1; }
 
 case "$AGENT_DEPLOY_MODE" in
@@ -159,6 +170,14 @@ fi
 # exotic one. A default would be a value somebody forgets to override exactly
 # once.
 COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
+TUNNEL_PREFIXES=(AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL)
+# The model relay's tunnel is this host's only when it names the relay; its
+# service otherwise waits idle (deploy/host/agent-ssh-tunnel.sh).
+if [[ -n "$(env_or_dotenv AGENT_SANDBOX_MODEL_RELAY_URL)" ]]; then
+  [[ -n "$(env_or_dotenv AGENT_MODEL_TUNNEL_SSH_DESTINATION)" ]] \
+    || die "AGENT_SANDBOX_MODEL_RELAY_URL is set, so AGENT_MODEL_TUNNEL_SSH_DESTINATION must name the model relay's tunnel account (user@control-plane-host); run server setup again or unset the URL"
+  TUNNEL_PREFIXES+=(AGENT_MODEL_TUNNEL)
+fi
 
 # A function rather than an array, so the check happens when a compose command
 # actually runs. `preflight` and `check` answer questions about this machine and
@@ -166,6 +185,7 @@ COMPOSE_PROJECT="$(env_or_dotenv COMPOSE_PROJECT)"
 # to answer "can this host isolate a sandbox" because of how the containers are
 # to be labelled.
 compose() {
+  local compose_file="$COMPOSE_FILE"
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     case "$1" in
       build) die "artifact deployments cannot build images" ;;
@@ -178,7 +198,7 @@ compose() {
   if [[ -f .env ]]; then
     docker compose \
       -p "$COMPOSE_PROJECT" \
-      -f "$COMPOSE_FILE" \
+      -f "$compose_file" \
       --env-file .env "$@"
   else
     # Compose already receives exported configuration from this process. Do not
@@ -187,71 +207,53 @@ compose() {
     # deploy-root .env so credentials survive non-interactive service restarts.
     docker compose \
       -p "$COMPOSE_PROJECT" \
-      -f "$COMPOSE_FILE" "$@"
+      -f "$compose_file" "$@"
   fi
 }
 
 SANDBOX_IMAGE="$(env_or_dotenv AGENT_SANDBOX_IMAGE)"
 SANDBOX_IMAGE="${SANDBOX_IMAGE:-freeinference-cloud-agent-job:latest}"
-GATEWAY_HOSTNAME="$(env_or_dotenv AGENT_GATEWAY_HOSTNAME)"
-GATEWAY_HOSTNAME="${GATEWAY_HOSTNAME:-agent-gateway}"
-TUNNEL_PORT="$(env_or_dotenv AGENT_TUNNEL_LISTEN_PORT)"
-TUNNEL_PORT="${TUNNEL_PORT:-8080}"
+# A source deployment normally builds its sandbox image. With this set it
+# pulls AGENT_SANDBOX_IMAGE instead: the image published for this same commit,
+# whose registry digest every host can fetch, so a group created here can be
+# restored on another host from its checkpoint. Pulled by digest only; see
+# pull_published_sandbox_image.
+SANDBOX_IMAGE_PULL="$(env_or_dotenv AGENT_SANDBOX_IMAGE_PULL)"
+case "${SANDBOX_IMAGE_PULL:-false}" in
+  true|false) ;;
+  *) die "AGENT_SANDBOX_IMAGE_PULL must be true or false" ;;
+esac
 MCP_HOSTNAME="$(env_or_dotenv AGENT_MCP_HOSTNAME)"
 MCP_HOSTNAME="${MCP_HOSTNAME:-agent-mcp}"
 MCP_TUNNEL_PORT="$(env_or_dotenv AGENT_MCP_TUNNEL_LISTEN_PORT)"
 MCP_TUNNEL_PORT="${MCP_TUNNEL_PORT:-8000}"
 CONTROL_PLANE_HOSTNAME="$(env_or_dotenv AGENT_CONTROL_PLANE_HOSTNAME)"
 CONTROL_PLANE_HOSTNAME="${CONTROL_PLANE_HOSTNAME:-agent-control-plane}"
-EGRESS_NETWORK="$(env_or_dotenv AGENT_EGRESS_NETWORK_PLATFORM_ONLY)"
-EGRESS_NETWORK="${EGRESS_NETWORK:-agent-egress}"
-
-# These two networks are new to the standalone stack, so unlike the historical
-# platform-only network they can safely derive collision-free names from the
-# Compose project. An explicit value still wins. The runner creates chat
-# containers through the Docker API, outside Compose, so it must receive the
-# exact daemon-side name Compose creates.
-TRUSTED_EGRESS_NETWORK="$(env_or_dotenv AGENT_EGRESS_NETWORK_TRUSTED)"
-TRUSTED_EGRESS_NETWORK="${TRUSTED_EGRESS_NETWORK:-${COMPOSE_PROJECT:+${COMPOSE_PROJECT}-}agent-egress-trusted}"
-AGENT_EGRESS_NETWORK_TRUSTED="$TRUSTED_EGRESS_NETWORK"
-export AGENT_EGRESS_NETWORK_TRUSTED
-UPLINK_EGRESS_NETWORK="$(env_or_dotenv AGENT_EGRESS_NETWORK_UPLINK)"
-UPLINK_EGRESS_NETWORK="${UPLINK_EGRESS_NETWORK:-${COMPOSE_PROJECT:+${COMPOSE_PROJECT}-}agent-egress-uplink}"
-AGENT_EGRESS_NETWORK_UPLINK="$UPLINK_EGRESS_NETWORK"
-export AGENT_EGRESS_NETWORK_UPLINK
-
-# Extra versions the image also carries, comma-separated, so an admin can switch
-# new chats between them from the admin page without a rebuild. The image's
-# default versions are protocol pins shared by the host and control plane, so
-# they change in source together with `SHARED_SANDBOX_RUNTIME_PINS`, not through
-# one host's environment. Empty is the normal case and means the image holds
-# exactly those reviewed defaults.
-#
-# Build time decides the menu; the admin page decides which item is active. The
-# control plane cannot offer a version this image does not contain, so what goes
-# here is the ceiling on what an admin can pick.
-CLAUDE_CODE_EXTRA_VERSIONS="$(env_or_dotenv CLAUDE_CODE_EXTRA_VERSIONS)"
-CODEX_EXTRA_VERSIONS="$(env_or_dotenv CODEX_EXTRA_VERSIONS)"
-PI_EXTRA_VERSIONS="$(env_or_dotenv PI_EXTRA_VERSIONS)"
-OPENCODE_EXTRA_VERSIONS="$(env_or_dotenv OPENCODE_EXTRA_VERSIONS)"
-KILO_EXTRA_VERSIONS="$(env_or_dotenv KILO_EXTRA_VERSIONS)"
+# Where the MCP relay is discovered: a route-less network no sandbox joins.
+# Derived from the Compose project, so two stacks on one machine never find
+# each other's relays; an explicit value still wins. The runner creates group
+# bridges through the Docker API, outside Compose, so it must receive the exact
+# daemon-side name Compose creates.
+RELAY_NETWORK="$(env_or_dotenv AGENT_RELAY_NETWORK)"
+RELAY_NETWORK="${RELAY_NETWORK:-${COMPOSE_PROJECT:+${COMPOSE_PROJECT}-}agent-relays}"
+AGENT_RELAY_NETWORK="$RELAY_NETWORK"
+export AGENT_RELAY_NETWORK
 
 require_env() {
   # Named up front, because each of these fails much later and much less
   # legibly: a missing token as a 401 per claim, a missing key as a container
   # that restarts forever, a missing known_hosts as a refusal nobody reads.
-  local missing=() name
+  local missing=() name prefix
   for name in AGENT_SANDBOX_IMAGE \
-              AGENT_WORKSPACE_BROKER_TOKEN \
-              AGENT_TUNNEL_SSH_DESTINATION AGENT_TUNNEL_SSH_KEY \
-              AGENT_TUNNEL_SSH_KNOWN_HOSTS \
+              AGENT_SANDBOX_MANAGER_TOKEN \
               AGENT_MCP_TUNNEL_SSH_DESTINATION AGENT_MCP_TUNNEL_SSH_KEY \
               AGENT_MCP_TUNNEL_SSH_KNOWN_HOSTS \
               AGENT_CONTROL_PLANE_TUNNEL_SSH_DESTINATION \
               AGENT_CONTROL_PLANE_TUNNEL_SSH_KEY \
               AGENT_CONTROL_PLANE_TUNNEL_SSH_KNOWN_HOSTS \
-              AGENT_BROKER_REVERSE_BIND AGENT_BROKER_REVERSE_PORT \
-              AGENT_WORKSPACE_BROKER_ADVERTISE_URL; do
+              AGENT_SANDBOX_MANAGER_REVERSE_BIND AGENT_SANDBOX_MANAGER_REVERSE_PORT \
+              AGENT_SANDBOX_MANAGER_ADVERTISE_URL \
+              AGENT_EGRESS_CHAT_NETWORK_POOL AGENT_EGRESS_DNS_SERVER; do
     [[ -n "$(env_or_dotenv "$name")" ]] || missing+=("$name")
   done
   if [[ ${#missing[@]} -gt 0 ]]; then
@@ -271,28 +273,23 @@ require_env() {
   # enrollment default stops being safe.
   if [[ -n "$(env_or_dotenv SIBLING_COMPOSE_PROJECTS)" ]]; then
     local shared=() path unsafe
-    for name in AGENT_HOST_STATE_ROOT AGENT_EGRESS_NETWORK_PLATFORM_ONLY; do
+    for name in AGENT_HOST_STATE_ROOT; do
       path="$(env_or_dotenv "$name")"
-      case "$name" in
-        AGENT_HOST_STATE_ROOT)
-          unsafe="$(python3 -c 'import os; print(os.path.realpath("/var/lib/hybridinference/agent-host"))')"
-          if [[ -n "$path" ]]; then
-            path="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$path")"
-          fi
-          ;;
-        AGENT_EGRESS_NETWORK_PLATFORM_ONLY) unsafe="agent-egress" ;;
-      esac
+      unsafe="$(python3 -c 'import os; print(os.path.realpath("/var/lib/hybridinference/agent-host"))')"
+      if [[ -n "$path" ]]; then
+        path="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$path")"
+      fi
       if [[ -z "$path" || "$path" == "$unsafe" ]]; then
         shared+=("$name")
       fi
     done
     if [[ ${#shared[@]} -gt 0 ]]; then
-      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; unset values and legacy shared defaults mix enrollment credentials or tunnel aliases across environments."
+      die "this host runs another environment (SIBLING_COMPOSE_PROJECTS is set), so ${shared[*]} must be unique to this stack; an unset value or the shared default mixes enrollment credentials across environments."
     fi
   fi
 
-  local prefix key known
-  for prefix in AGENT_TUNNEL AGENT_MCP_TUNNEL AGENT_CONTROL_PLANE_TUNNEL; do
+  local key known
+  for prefix in "${TUNNEL_PREFIXES[@]}"; do
     key="$(env_or_dotenv "${prefix}_SSH_KEY")"
     known="$(env_or_dotenv "${prefix}_SSH_KNOWN_HOSTS")"
     [[ -r "$key" ]] || die "${prefix}_SSH_KEY=$key is not readable on this host"
@@ -302,26 +299,26 @@ require_env() {
        host verification is mandatory for every scoped relay."
   done
 
-  # This compose file is the standalone/remote-host topology: its broker has no
+  # This compose file is the standalone/remote-host topology: its sandbox manager has no
   # published host port and shares no Docker network with the control-plane
   # stack. The reverse forward is therefore not an optional optimisation. A
   # missing half would let the host attest locally, then make the control deploy
   # wait the full readiness timeout on an address it can never reach.
   local reverse_bind reverse_port advertise_url
-  reverse_bind="$(env_or_dotenv AGENT_BROKER_REVERSE_BIND)"
-  reverse_port="$(env_or_dotenv AGENT_BROKER_REVERSE_PORT)"
-  advertise_url="$(env_or_dotenv AGENT_WORKSPACE_BROKER_ADVERTISE_URL)"
+  reverse_bind="$(env_or_dotenv AGENT_SANDBOX_MANAGER_REVERSE_BIND)"
+  reverse_port="$(env_or_dotenv AGENT_SANDBOX_MANAGER_REVERSE_PORT)"
+  advertise_url="$(env_or_dotenv AGENT_SANDBOX_MANAGER_ADVERTISE_URL)"
   case "$reverse_bind" in
     0.0.0.0|127.0.0.1|localhost|::|::1)
-      die "AGENT_BROKER_REVERSE_BIND=$reverse_bind is not the control-plane Docker bridge gateway: loopback is invisible to its containers and a wildcard exposes the broker to the host network"
+      die "AGENT_SANDBOX_MANAGER_REVERSE_BIND=$reverse_bind is not the control-plane Docker bridge gateway: loopback is invisible to its containers and a wildcard exposes the sandbox manager to the host network"
       ;;
   esac
   [[ "$reverse_port" =~ ^[0-9]+$ \
      && "$reverse_port" -ge 1 \
      && "$reverse_port" -le 65535 ]] \
-    || die "AGENT_BROKER_REVERSE_PORT must be an integer from 1 through 65535 (got '$reverse_port')"
+    || die "AGENT_SANDBOX_MANAGER_REVERSE_PORT must be an integer from 1 through 65535 (got '$reverse_port')"
   [[ "$advertise_url" =~ ^https?://[^/]+(:[0-9]+)?(/.*)?$ ]] \
-    || die "AGENT_WORKSPACE_BROKER_ADVERTISE_URL must be an http(s) URL reachable by the control plane (got '$advertise_url')"
+    || die "AGENT_SANDBOX_MANAGER_ADVERTISE_URL must be an http(s) URL reachable by the control plane (got '$advertise_url')"
 }
 
 normalise_host_path() {
@@ -348,13 +345,14 @@ validate_retained_config() {
   # protocol unit. A per-host default override used to build successfully and
   # then make every runner omit shared-sandbox-v1, because the control plane
   # quite correctly rejected the mismatched attestation. Fail at configuration
-  # time instead. A staging/rollback version is added to *_EXTRA_VERSIONS and
-  # selected in Admin; a new default changes both source pin locations.
+  # time instead. Another version of an agent is installed at runtime from
+  # Admin -> Settings -> Agent versions; a new default changes both source pin
+  # locations in one reviewed change.
   local default_pin configured_pin
-  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION; do
+  for default_pin in CLAUDE_CODE_VERSION CODEX_VERSION PI_VERSION OPENCODE_VERSION KILO_VERSION GROK_VERSION; do
     configured_pin="$(env_or_dotenv "$default_pin")"
     [[ -z "$configured_pin" ]] || die \
-      "$default_pin is a source-level shared protocol pin, not a host override. Remove it and put ${default_pin%_VERSION}_EXTRA_VERSIONS=$configured_pin in this host's configuration, then select that version in Admin; or update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change."
+      "$default_pin is a source-level shared protocol pin, not a host override. Remove it from this host's configuration. To change the default, update the Dockerfile and SHARED_SANDBOX_RUNTIME_PINS together in a reviewed change; to run another version of an agent, update it from Admin -> Settings -> Agent versions."
   done
 
   # One spelling, checked once. The runner normalises this value too, and its
@@ -363,11 +361,12 @@ validate_retained_config() {
   # says the metric is switched off. Refusing it here means neither side has to
   # guess what the other made of it.
   local storage_probe
-  storage_probe="$(storage_probe_name)"
+  storage_probe="$(env_or_dotenv AGENT_HOST_STORAGE_PROBE)"
+  storage_probe="${storage_probe:-overlay_root}"
   [[ "$storage_probe" == "overlay_root" || "$storage_probe" == "off" ]] \
     || die "AGENT_HOST_STORAGE_PROBE must be 'overlay_root' or 'off' (got '$storage_probe')"
 
-  local slots resident_capacity chat_idle_timeout
+  local slots resident_capacity chat_idle_timeout source_import_max
   # The limit this host serves until an admin sets one. The Servers page sets
   # size afterwards; this only has to be a valid starting point. Two is the
   # shared-live floor and 128 the pool's own ceiling.
@@ -375,9 +374,6 @@ validate_retained_config() {
   slots="${slots:-3}"
   [[ "$slots" =~ ^[0-9]+$ && "$slots" -ge 2 && "$slots" -le 128 ]] \
     || die "AGENT_HOST_SLOTS must be an integer from 2 through 128 (got '${slots:-unset}')"
-  if [[ -n "$(env_or_dotenv AGENT_RUNNER_REPLICAS)" ]]; then
-    warn "AGENT_RUNNER_REPLICAS is no longer read: this host takes its concurrency limit from the admin Servers page and AGENT_HOST_SLOTS is only the default it starts with. Remove it from .env."
-  fi
   resident_capacity="$(env_or_dotenv AGENT_SHARED_RESIDENT_CAPACITY)"
   resident_capacity="${resident_capacity:-8}"
   [[ "$resident_capacity" =~ ^[0-9]+$ \
@@ -389,37 +385,26 @@ validate_retained_config() {
   [[ "$chat_idle_timeout" =~ ^[0-9]+([.][0-9]+)?$ \
      ]] && awk -v value="$chat_idle_timeout" 'BEGIN { exit !(value > 0) }' \
     || die "AGENT_CHAT_IDLE_TIMEOUT_S must be a positive number of seconds (got '$chat_idle_timeout')"
+  # The runner would fall back to 1024 on anything else; refusing here means
+  # an operator who raised it is not left on the default without noticing.
+  # Base 10 and at most five significant digits, so neither a leading zero
+  # (octal to Bash) nor an overlong value (wraps) decides differently from the
+  # runner's int().
+  source_import_max="$(env_or_dotenv AGENT_SOURCE_IMPORT_MAX_MIB)"
+  source_import_max="${source_import_max:-1024}"
+  [[ "$source_import_max" =~ ^0*[1-9][0-9]{0,4}$ ]] \
+    && (( 10#$source_import_max <= 65536 )) \
+    || die "AGENT_SOURCE_IMPORT_MAX_MIB must be a whole number of MiB from 1 through 65536 (got '$source_import_max')"
 
-  # The Trusted network is closed and the proxy alone straddles it and the
-  # routable uplink. Reusing a name here collapses that boundary and can put a
-  # chat directly on an internet-routable bridge while the config still says
-  # `trusted`.
-  if [[ "$EGRESS_NETWORK" == "$TRUSTED_EGRESS_NETWORK" \
-     || "$EGRESS_NETWORK" == "$UPLINK_EGRESS_NETWORK" \
-     || "$TRUSTED_EGRESS_NETWORK" == "$UPLINK_EGRESS_NETWORK" ]]; then
-    die "platform-only ('$EGRESS_NETWORK'), trusted ('$TRUSTED_EGRESS_NETWORK'), and proxy-uplink ('$UPLINK_EGRESS_NETWORK') networks must be three distinct names"
-  fi
-  # Docker DNS returns every container that claims an alias. If two relays use
+  # Docker DNS returns every container that claims an alias. If two tunnels use
   # one name, requests are round-robined to services that listen on different
   # ports: a readiness probe can win the lottery and a real job can lose it.
-  # All three aliases share the runner's internal network, and the first two
-  # also share the sandbox network, so pairwise uniqueness is mandatory.
-  if [[ "$GATEWAY_HOSTNAME" == "$MCP_HOSTNAME" \
-     || "$GATEWAY_HOSTNAME" == "$CONTROL_PLANE_HOSTNAME" \
-     || "$MCP_HOSTNAME" == "$CONTROL_PLANE_HOSTNAME" ]]; then
-    die "AGENT_GATEWAY_HOSTNAME ('$GATEWAY_HOSTNAME'), AGENT_MCP_HOSTNAME ('$MCP_HOSTNAME'), and AGENT_CONTROL_PLANE_HOSTNAME ('$CONTROL_PLANE_HOSTNAME') must be distinct Docker aliases"
+  # Both aliases share the runner's internal network, so they must differ.
+  if [[ "$MCP_HOSTNAME" == "$CONTROL_PLANE_HOSTNAME" ]]; then
+    die "AGENT_MCP_HOSTNAME ('$MCP_HOSTNAME') and AGENT_CONTROL_PLANE_HOSTNAME ('$CONTROL_PLANE_HOSTNAME') must be distinct Docker aliases"
   fi
-  # The platform-only name predates project-derived defaults and is immutable
-  # for retained containers already attached to it. Inventing a new name on
-  # upgrade would leave stopped chats on the old network while moving their
-  # relays away, so preserve an explicitly provisioned per-stack name.
-  if [[ -n "$(env_or_dotenv SIBLING_COMPOSE_PROJECTS)" \
-     && -z "$(env_or_dotenv AGENT_EGRESS_NETWORK_PLATFORM_ONLY)" ]]; then
-    die "this host runs another environment, so AGENT_EGRESS_NETWORK_PLATFORM_ONLY must name this stack's own existing closed network. Reusing 'agent-egress' lets staging and production resolve each other's relays; changing it blindly strands retained containers on the old network."
-  fi
-
   # Chat files live in Docker's writable layer. Verify the daemon whose socket
-  # the broker receives is the daemon backed by the configured storage root;
+  # the sandbox manager receives is the daemon backed by the configured storage root;
   # otherwise the stack can come up green while retaining state on the wrong
   # disk. Whether that root is a durable mount remains host provisioning's job.
   local expected_root actual_root
@@ -497,756 +482,59 @@ complete_shared_live_marker() {
 
 # ── Storage probe attestation ─────────────────────────────────────────
 #
-# The admin page may say how full the filesystem holding sandbox writable
-# layers is, but only about the right filesystem. The runner reads its own root
-# filesystem — an overlay whose upper layer sits on that disk — and OverlayFS
-# makes `statvfs("/")` describe the upper layer's filesystem. What it cannot
-# tell is whether that filesystem is the disk or a project quota on it: Docker's
-# `overlay2.size` (and a container's `--storage-opt size=`) is implemented as
-# one, and a quota makes the container *and* `df <upperdir>` report the quota,
-# with the same device number, so comparing the two proves nothing.
-#
-# The comparison that does prove something is against the **mount root** of the
-# filesystem containing the upper directory, which no container directory's
-# project covers. This section runs that comparison per replica and writes the
-# result to a file the runner reads every sampling round.
-#
-# **Nothing here is fatal, and nothing here may hang.** A page that cannot say
-# how full a disk is must not be able to stop the work that fills it, and a
-# rollout waiting forever on a `docker exec` has stopped it just as effectively
-# as a failed check. Every call that leaves this process therefore runs under
-# `timeout`, with a bounded force-kill behind it, and each one may only spend
-# what is left of the attestation's budget: a call that cannot be afforded is
-# not made at all. When a call is cut short, or the budget runs out, the
-# affected replicas are left with no entry — which the runner reads as
-# `unverified` — and the deployment continues. The one exception is the verdict
-# file itself, which is a bind-mount source: without it the runner containers
-# cannot start at all, and failing there names the problem instead of letting
-# Compose's own error do it.
-#
-# The honest limit, and it is a narrow one: a process in uninterruptible I/O
-# cannot be killed by any signal, so `timeout` itself waits for it and no
-# budget here can end that wait. Everything else is bounded — a wedged
-# `docker exec`, a probe that ignores SIGTERM, a `df` on a dead mount that
-# still obeys signals — and each call is charged to what is left rather than
-# handed a fixed allowance.
-
-# The diagnostic band's floor. Occupancy moves between the two reads — builds
-# and cleanup interleave, and nothing pauses the world for monitoring — so
-# `used` and `available` are compared within a tolerance and only as a
-# diagnosis. `size` does not move under writes, and it is the actual test.
-STORAGE_DIAGNOSTIC_FLOOR_BYTES=$((1024 * 1024 * 1024))
-
-# Budgets. Each call here is local — a Python start-up in a sibling container,
-# or `df` on a path — and returns in well under a second when it works, so
-# these are orders of magnitude above the normal case. They exist for the case
-# that does not work: a stuck `docker exec`, a `df` blocked on a dead mount.
-#
-# `STORAGE_CALL_TIMEOUT_S` is the SIGTERM point of one call, and
-# `STORAGE_KILL_AFTER_S` the grace it then gets before SIGKILL. GNU `timeout`
-# waits forever for a process that ignores TERM unless `-k` is given, so the
-# pair is what makes "one call cannot outlive N seconds" true rather than
-# nearly true. Both are charged to the attestation's budget, which is itself
-# capped by whatever is left of the rollout's readiness fence — a host that
-# publishes its marker after that fence expired has failed a deployment over a
-# metric, so there is no point spending time on one.
-STORAGE_CALL_TIMEOUT_S=8
-STORAGE_KILL_AFTER_S=2
+# The shell owns invocation timing because rollout deadlines use Bash SECONDS.
+# Pass only the remaining duration: Python establishes its own monotonic
+# deadline from that duration, so the two processes never compare clock epochs.
+# All parsing, proofs, subprocess bounds and verdict persistence live in the
+# stdlib-only sibling executable shipped with both deployment packages.
 STORAGE_ATTEST_BUDGET_S=30
-
-storage_bounded() {
-  # Run one probe call under the smaller of the per-call bound and what is left
-  # of the attestation's budget — the grace reserved for the force-kill, so a
-  # call that has to be killed still fits inside the deadline. Returns 1
-  # without running anything when the budget cannot afford a call at all,
-  # which is how a caller skips work instead of starting it into a deadline it
-  # has already passed.
-  #
-  # `-k` is not decoration: GNU `timeout` sends SIGTERM and then waits, so a
-  # process that ignores it runs as long as it likes. The tests cover exactly
-  # that process.
-  local deadline="$1"
-  shift
-  local remaining=$(( deadline - SECONDS - STORAGE_KILL_AFTER_S ))
-  if (( remaining <= 0 )); then
-    return 1
-  fi
-  if (( remaining > STORAGE_CALL_TIMEOUT_S )); then
-    remaining="$STORAGE_CALL_TIMEOUT_S"
-  fi
-  timeout -k "$STORAGE_KILL_AFTER_S" "$remaining" "$@"
-}
+STORAGE_ATTESTATION_SCRIPT="${SCRIPT_DIR}/storage_attestation.py"
 
 storage_verdict_file() {
-  # The deployment owns this dedicated directory. Runners bind the directory
-  # read-only so they observe deletion/recreation of its verdict, without
-  # gaining a view of the checkout, credentials or other host state.
+  # Runners bind the directory, then open its current verdict each sample.
   printf '%s/.storage-probe/verdict.json' "${PWD%/}"
 }
 
-storage_host_path() {
-  # A mountinfo value escapes space, tab, newline, backslash and comma, and the
-  # runner keeps its upper directory in that escaped form on purpose: the
-  # string is the key its verdict is looked up by, so unescaping one side of
-  # that lookup would break it. Host tools want the real bytes — `findmnt -T`,
-  # `df` and `docker --mount src=` each stat the path they are handed, and a
-  # literal `\040` names nothing — so the translation happens here, at that
-  # boundary, and the key is never translated at all.
-  #
-  # Every backslash in such a value opens a three-digit octal escape, so
-  # turning each one into `\0NNN` is precisely what `%b` reads back.
-  local escaped="$1"
-  printf '%b' "${escaped//\\/\\0}"
-}
-
-storage_probe_name() {
-  # The deployment declares the topology; the collector never guesses it. An
-  # absent value takes the same default the compose file interpolates.
-  local probe
-  probe="$(env_or_dotenv AGENT_HOST_STORAGE_PROBE)"
-  printf '%s' "${probe:-overlay_root}"
-}
-
-write_storage_verdict() {
-  # Replace the verdict document with the entries listed in "$1".
-  #
-  # Written beside the document and renamed over it, never truncated in place.
-  # Runners bind the *directory* and open its current entry on every sample, so
-  # a rename is seen — while a truncating write leaves whoever samples during
-  # it holding an empty or half-written document. That reader has only one
-  # conclusion available, "unverified", which is a host that has just passed
-  # its attestation reported as unmeasured until its next cycle.
-  #
-  # Warns and returns non-zero rather than dying: both callers decide for
-  # themselves, because one of them is preparing a mount source and the other
-  # is refreshing a metric.
-  local entries_file="$1" verdict_file
-  verdict_file="$(storage_verdict_file)"
-  if ! mkdir -p "${verdict_file%/*}" || ! chmod 0755 "${verdict_file%/*}"; then
-    warn "could not prepare the storage-probe directory ${verdict_file%/*}; storage attestation not refreshed"
-    return 1
-  fi
-  if ! python3 - "$entries_file" "$verdict_file" "${AGENT_DEPLOYMENT_SHA:-}" <<'PY'
-import datetime
-import json
-import os
-import sys
-
-entries_file, verdict_file, deployment_sha = sys.argv[1:4]
-entries = {}
-with open(entries_file, encoding="utf-8") as handle:
-    for line in handle:
-        key, _, rest = line.rstrip("\n").partition("\t")
-        verdict, _, rest = rest.partition("\t")
-        mount_root, _, rest = rest.partition("\t")
-        fstype, _, rest = rest.partition("\t")
-        size, _, reason = rest.partition("\t")
-        if not key or not verdict:
-            continue
-        entries[key] = {
-            "verdict": verdict,
-            "mount_root": mount_root or None,
-            "fstype": fstype or None,
-            "size_bytes": int(size) if size.isdigit() else None,
-            "reason": reason or None,
-        }
-
-written_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-document = {
-    "schema_version": 1,
-    "written_at": written_at,
-    "deployment_sha": deployment_sha,
-    "entries": entries,
-}
-# Same directory, so the rename is atomic: a replica sampling at any instant
-# opens either the previous document or this one, and never a partial file.
-# The mode is set before the rename for the same reason -- the document must
-# not be readable-by-nobody for even the moment between the two.
-temporary = verdict_file + ".tmp"
-with open(temporary, "w", encoding="utf-8") as handle:
-    json.dump(document, handle, sort_keys=True)
-    handle.write("\n")
-os.chmod(temporary, 0o644)
-os.replace(temporary, verdict_file)
-PY
-  then
-    rm -f "${verdict_file}.tmp"
-    warn "could not write the storage verdict to ${verdict_file}; storage attestation not refreshed"
-    return 1
-  fi
-  log "storage verdict written to ${verdict_file} ($(wc -l <"$entries_file" | tr -d '[:space:]') entries)"
-}
-
 prepare_storage_verdict() {
-  # Keep the bound directory itself in place across up/check. The file inside
-  # it can be deleted or replaced: every sample opens its current directory
-  # entry, rather than an inode pinned by a file bind.
-  # Fail-closed on purpose — a runner that starts while the checks are still
-  # running reads "unverified", never the previous deployment's verdict. This
-  # one dies where the refresh only warns: the directory is a mount source, and
-  # without it the runner containers cannot start at all.
-  write_storage_verdict /dev/null \
+  # This is the one fatal storage path: the directory is a required bind source.
+  python3 "$STORAGE_ATTESTATION_SCRIPT" prepare \
+    --verdict-file "$(storage_verdict_file)" \
+    --deployment-sha "${AGENT_DEPLOYMENT_SHA:-}" \
     || die "could not write the storage-probe verdict to $(storage_verdict_file)"
 }
 
-storage_quota_configured() {
-  # Best effort, and known to be: `df` cannot distinguish a project quota on
-  # the mount root itself from the disk, so the configuration is checked as
-  # well. `overlay2.size` is the only quota this deployment can impose.
-  #
-  # The bracket in the pattern is load-bearing: `ps` snapshots the grep process
-  # too, and a pattern spelled with a literal dot would match its own command
-  # line and report a quota on every host.
-  #
-  # The file read is left unbounded on purpose — it is a local read with no
-  # process to signal — while `ps`, which is a process like any other, is not.
-  local deadline="${1:-$SECONDS}" daemon_json="${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}"
-  if [[ -r "$daemon_json" ]] && grep -q 'overlay2[.]size' "$daemon_json" 2>/dev/null; then
-    return 0
-  fi
-  if storage_bounded "$deadline" ps -eo args= 2>/dev/null | grep -q -- 'overlay2[.]size'; then
-    return 0
-  fi
-  return 1
-}
-
-storage_df_size() {
-  # Bytes of the filesystem containing the path in `$1`, as GNU df reports it.
-  # `-B1` with `--output=size` prints one exact integer: no human rounding, and
-  # no dependence on the terminal's idea of a block. Prints nothing when df
-  # cannot answer — including when it ran out of time or budget — so the caller
-  # can tell "no answer" from a real zero.
-  #
-  # Bounded rather than optional: this runs inside the rollout, and an
-  # unbounded `df` is how a monitoring check becomes a hung deployment.
-  local value
-  value="$(
-    storage_bounded "$2" df -B1 --output=size "$1" 2>/dev/null \
-      | tail -n1 | tr -d '[:space:]' || true
-  )"
-  if [[ ! "$value" =~ ^[0-9]+$ ]]; then
-    return 0
-  fi
-  printf '%s' "$value"
-}
-
-storage_describe_fields() {
-  # One separator-delimited line for a describe document: ok, reason, upperdir,
-  # fstype, total, free, available.
-  #
-  # The separator is ASCII unit separator (0x1f), not a tab, and that is not
-  # decoration: a tab is IFS *whitespace*, so `read` collapses runs of it and
-  # an empty field — a null reason, say — would silently shift every field
-  # after it. A non-whitespace separator preserves empty fields, which matters
-  # because the reader below indexes them by position.
-  python3 - "$1" <<'PY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8", errors="replace") as handle:
-        document = json.load(handle)
-except (OSError, ValueError):
-    document = {}
-if not isinstance(document, dict):
-    document = {}
-
-
-def text(name):
-    value = document.get(name)
-    return "" if value is None else str(value)
-
-
-print(
-    "\x1f".join(
-        [
-            "1" if document.get("ok") else "0",
-            text("reason"),
-            text("upperdir"),
-            text("fstype"),
-            text("total_bytes") or "0",
-            text("free_bytes") or "0",
-            text("available_bytes") or "0",
-        ]
-    )
-)
-PY
-}
-
-storage_host_helper() {
-  # Docker can resolve source directories that the deployment user cannot
-  # traverse. Select a candidate mount from the *table*, without stat'ing the
-  # path; the helper must independently prove the two actual binds match it.
-  # Only those two directories are bound, non-recursively and read-only. No
-  # host proc tree, capabilities, socket, credentials or network are passed.
-  #
-  # `bind-recursive=disabled` is the only spelling that works, and the choice
-  # is not free. Both keys set the same field, but each is refused by half the
-  # versions: the CLI parses this one and added it in 25, while the older
-  # `bind-nonrecursive=true` is not merely deprecated on a current CLI — 29.2.1
-  # rejects the whole `--mount` with "use bind-recursive=disabled instead" and
-  # exits 125. Trying to reach older hosts with the old key therefore breaks
-  # every host that is not old, which is all of them; this deployment needs
-  # Docker 25 or newer for the helper path, and `docs/operations.md` says so.
-  # A host below that gets `unverified` and a warning quoting the CLI's own
-  # complaint, which is the honest outcome. Nothing here requires root: the
-  # helper opens its two binds with `O_PATH`, which needs no permission on the
-  # object, and answers with `fstatvfs`, so it runs as `nobody` and cannot read
-  # a host file that merely happens to share the bound filesystem.
-  local id="$1" upperdir="$2" deadline="$3" image helper_name helper_seconds rc=0
-  local plan_file target fstype device fsroot upper_root
-  plan_file="$4/${id}.mount-plan.json"
-  if ! storage_bounded "$deadline" findmnt --kernel --list --json \
-      --output TARGET,FSTYPE,MAJ:MIN,FSROOT >"$plan_file" 2>/dev/null; then
-    rm -f "$plan_file"
-    return 1
-  fi
-  target=""; fstype=""; device=""; fsroot=""; upper_root=""
-  IFS=$'\037' read -r target fstype device fsroot upper_root < <(
-    python3 - "$plan_file" "$upperdir" <<'PY_PLAN'
-import json
-import posixpath
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        mounts = json.load(handle)["filesystems"]
-    path = sys.argv[2]
-    if not path.startswith("/") or posixpath.normpath(path) != path:
-        raise ValueError("non-canonical upperdir")
-    candidates = [m for m in mounts if path == m["target"] or path.startswith(m["target"].rstrip("/") + "/")]
-    # Later wins among equal-length targets: findmnt lists the mount table in
-    # creation order, so an over-mounted path appears twice and the second
-    # entry is the one a bind of that path actually resolves to. Taking the
-    # first would hand the helper a plan for the mount it cannot reach, and
-    # its identity check would then reject a sound host on every run.
-    mount = max(reversed(candidates), key=lambda m: len(m["target"]))
-    target, root = mount["target"], mount["fsroot"]
-    upper_root = posixpath.join(root, posixpath.relpath(path, target))
-    fields = [target, mount["fstype"], mount["maj:min"], root, posixpath.normpath(upper_root)]
-    if not all(isinstance(v, str) and v and not any(ord(c) < 32 or c == "," for c in v)
-               for v in [*fields, path]):
-        raise ValueError("unsafe mount path")
-except (OSError, ValueError, KeyError, TypeError):
-    raise SystemExit(0)
-print("\x1f".join(fields))
-PY_PLAN
-  ) || true
-  rm -f "$plan_file"
-  [[ -n "$target" && "$target" == /* && -n "$upper_root" ]] || return 1
-  image="$(storage_bounded "$deadline" docker inspect --format '{{.Image}}' "$id" 2>/dev/null)" || return 1
-  [[ "$image" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
-  helper_seconds=$(( deadline - SECONDS - STORAGE_KILL_AFTER_S - 1 ))
-  (( helper_seconds > 0 )) || return 1
-  if (( helper_seconds > 5 )); then helper_seconds=5; fi
-  helper_name="agent-storage-attest-${BASHPID:-$$}-${RANDOM}"
-  storage_bounded "$deadline" docker run --rm --pull=never --name "$helper_name" \
-    --label org.freeinference.storage-attestation=true \
-    --runtime runc --network none --read-only --user 65534:65534 \
-    --cap-drop ALL --security-opt no-new-privileges:true \
-    --pids-limit 16 --memory 64m --cpus 0.25 \
-    --mount "type=bind,src=${target},dst=/disk,readonly,bind-recursive=disabled,bind-propagation=rslave" \
-    --mount "type=bind,src=${upperdir},dst=/upper,readonly,bind-recursive=disabled,bind-propagation=rslave" \
-    --env PYTHONDONTWRITEBYTECODE=1 --entrypoint python "$image" \
-    -m cloud_agent_host.storage_attestation "$target" "$device" "$fsroot" "$upper_root" "$fstype" "$helper_seconds" || rc=$?
-  if (( rc != 0 )); then
-    # --rm handles completed helpers; explicit cleanup also covers create or
-    # start failures. It may only use the same remaining attestation budget.
-    storage_bounded "$deadline" docker rm -f "$helper_name" >/dev/null 2>&1 || true
-  fi
-  return "$rc"
-}
-
-storage_helper_fields() {
-  # A malformed/partial helper response is absence, never zero capacity.
-  python3 - "$1" <<'PY_HELPER'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        value = json.load(handle)
-    fields = [value[name] for name in (
-        "mount_root", "fstype", "total_bytes", "upper_total_bytes", "used_bytes", "available_bytes"
-    )]
-    if not all(isinstance(item, str) and item and not any(ord(c) < 32 for c in item)
-               for item in fields[:2]) or not fields[0].startswith("/"):
-        raise ValueError("invalid mount")
-    if not all(type(item) is int and 0 <= item <= 2**53 - 1 for item in fields[2:]):
-        raise ValueError("invalid counters")
-    if fields[4] + fields[5] > fields[2]:
-        raise ValueError("invalid occupancy")
-except (OSError, ValueError, KeyError, TypeError):
-    raise SystemExit(0)
-print("\x1f".join(map(str, fields)))
-PY_HELPER
-}
-
-storage_occupancy_fields() {
-  # "used available" from a describe document, or nothing at all.
-  #
-  # Nothing rather than zeroes: a document that timed out, arrived empty or
-  # cannot be parsed must not read as a filesystem with nothing on it, which is
-  # a reading the comparison would happily accept.
-  python3 - "$1" <<'PY_OCCUPANCY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as handle:
-        reading = json.load(handle)
-except (OSError, ValueError):
-    raise SystemExit(0)
-if not isinstance(reading, dict):
-    raise SystemExit(0)
-size = reading.get("total_bytes")
-free = reading.get("free_bytes")
-available = reading.get("available_bytes")
-if not all(isinstance(value, int) and not isinstance(value, bool)
-           for value in (size, free, available)):
-    raise SystemExit(0)
-print(size - free, available)
-PY_OCCUPANCY
-}
-
-storage_usage_agrees() {
-  # Compare the container's occupancy figures with the host's, up to three
-  # times, and print a note describing the last discrepancy. Returns 0 when the
-  # two agree within max(1 GiB, 1% of the size).
-  #
-  # Used and available are diagnostics rather than a topology test: they move
-  # between the two reads because builds and cleanup interleave, so requiring
-  # equality would fail on any busy host. A monotonic assumption is not
-  # available either — nothing here pauses the world for monitoring.
-  #
-  # Both calls are bounded, and the whole loop stops at the caller's deadline
-  # instead of retrying into it: three attempts plus their pauses is the most
-  # this can add to a rollout.
-  local id="$1" mount_root="$2" size="$3" deadline="${4:-$SECONDS}" attempt tolerance pause
-  local container_used container_avail host_used host_avail delta_used delta_avail
-  local note="the reading could not be taken" container_line host_line
-  local helper_upper="${5:-}" helper_file="${6:-}" helper_root helper_type helper_size helper_upper_size
-  # The document the parallel phase already saved for this replica. Retries
-  # overwrite it, so it always holds the most recent describe for this runner.
-  local describe_file="$7"
-  tolerance=$(( size / 100 ))
-  if (( tolerance < STORAGE_DIAGNOSTIC_FLOOR_BYTES )); then
-    tolerance="$STORAGE_DIAGNOSTIC_FLOOR_BYTES"
-  fi
-  for attempt in 1 2 3; do
-    if (( deadline - SECONDS <= STORAGE_KILL_AFTER_S )); then
-      note="the attestation ran out of its budget before the occupancy could be compared"
-      break
-    fi
-    if (( attempt == 1 )) && [[ -s "$describe_file" ]]; then
-      # The parallel phase ran this exact command moments ago and kept what it
-      # said. Asking again costs a second interpreter start inside the
-      # container, charged to the same fence — and on a rollout with little
-      # left, that is the call that cannot be afforded, which leaves the host
-      # unverified over a reading already in hand. Seconds of drift are what
-      # the tolerance below exists for.
-      container_line="$(storage_occupancy_fields "$describe_file")"
-    else
-      storage_bounded "$deadline" docker exec "$id" \
-        python -m cloud_agent_host.host_capacity describe >"$describe_file" 2>/dev/null \
-        || : >"$describe_file"
-      container_line="$(storage_occupancy_fields "$describe_file")"
-    fi
-    if [[ -n "$helper_upper" ]]; then
-      # Refresh the independent host reading on retries as occupancy moves.
-      if (( attempt > 1 )); then
-        storage_host_helper "$id" "$helper_upper" "$deadline" "${helper_file%/*}" >"$helper_file" 2>/dev/null || : >"$helper_file"
-      fi
-      host_used=""; host_avail=""; helper_root=""; helper_size=""; helper_upper_size=""
-      IFS=$'\037' read -r helper_root helper_type helper_size helper_upper_size host_used host_avail \
-        < <(storage_helper_fields "$helper_file") || true
-      host_line=""
-      if [[ "$helper_root" == "$mount_root" && "$helper_size" == "$size" && "$helper_upper_size" == "$size" ]]; then
-        host_line="$host_used $host_avail"
-      fi
-    else
-      host_line="$(
-        storage_bounded "$deadline" df -B1 --output=used,avail "$mount_root" 2>/dev/null \
-          | tail -n1 || true
-      )"
-    fi
-    # Cleared first: `read` leaves its targets alone at EOF, so a second
-    # attempt would otherwise compare the previous attempt's numbers.
-    container_used=""; container_avail=""; host_used=""; host_avail=""
-    read -r container_used container_avail <<<"$container_line" || true
-    read -r host_used host_avail <<<"$host_line" || true
-    if [[ -z "$container_used" || -z "$container_avail" || -z "$host_used" || -z "$host_avail" ]]; then
-      note="a reading did not arrive within ${STORAGE_CALL_TIMEOUT_S}s (the probe or df was cut short)"
-    elif [[ ! "$container_used" =~ ^[0-9]+$ || ! "$container_avail" =~ ^[0-9]+$ \
-       || ! "$host_used" =~ ^[0-9]+$ || ! "$host_avail" =~ ^[0-9]+$ ]]; then
-      note="one of the two readings was not numeric"
-    else
-      delta_used=$(( container_used - host_used ))
-      delta_avail=$(( container_avail - host_avail ))
-      if (( delta_used < 0 )); then delta_used=$(( -delta_used )); fi
-      if (( delta_avail < 0 )); then delta_avail=$(( -delta_avail )); fi
-      note="used differs by ${delta_used} B and available by ${delta_avail} B (tolerance ${tolerance} B)"
-      if (( delta_used <= tolerance && delta_avail <= tolerance )); then
-        printf '%s' "$note"
-        return 0
-      fi
-    fi
-    if (( attempt < 3 )); then
-      # The wait is inside the budget as well: a retry that cannot afford its
-      # own pause has nothing left to spend on the attempt after it.
-      pause=$(( deadline - SECONDS ))
-      if (( pause > 2 )); then pause=2; fi
-      if (( pause > 0 )); then sleep "$pause"; fi
-    fi
-  done
-  printf '%s' "$note"
-  return 1
-}
-
-append_storage_entry() {
-  # Key, verdict, mount root, filesystem type, size and reason; the file last.
-  local key="$1" verdict="$2" mount_root="$3" fstype="$4" size="$5" reason="$6" file="$7"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
-    "$key" "$verdict" "$mount_root" "$fstype" "$size" "$reason" >>"$file"
-}
-
 verify_storage_probe() {
-  # Attest every replica's storage reading and write the verdict document.
-  #
-  # Takes the attestation directory, the runner ids, the readiness deadline and
-  # whether that deadline is a fence, from check_shared_live_stack — which has
-  # already proven the replicas are alive, because a verdict about a container
-  # that is not running would be about nothing.
-  #
-  # The two kinds of caller need different budgets and the difference is not
-  # cosmetic. A rollout's deadline is a promise to the control plane: whatever
-  # the readiness probes have already spent is gone, and a fence that has
-  # already expired means this attestation gets nothing at all — the marker is
-  # late whether or not it runs. A manual `check` has no fence; its deadline is
-  # "now", and it is the path the design gives operators to refresh a verdict,
-  # so it gets the attestation's own budget.
-  local attest_dir="$1" runner_ids="$2" deadline="${3:-$SECONDS}" fenced="${4:-0}"
-  local entries_file id index storage_rc ok reason upperdir fstype
-  local total upper_size root_size mount_root host_fstype host_upperdir helper_rc note storage_deadline
-  local helper_upper helper_file helper_used helper_available
-  local -a ids=() pids=()
-
-  if [[ "$(storage_probe_name)" == "off" ]]; then
-    # Clear the entries rather than leaving the previous verdict in place. A
-    # replica started before the switch still carries `overlay_root` in its
-    # environment — an environment is fixed when the container is created — and
-    # against a stale verdict it would go on publishing capacity for a host the
-    # operator has just switched off. Emptying the document stops the figures
-    # now; the `up` that recreates the container stops the measuring.
-    log "storage measurement is switched off; clearing the verdict so replicas from before the switch stop publishing capacity"
-    : >"${attest_dir}/storage-entries.tsv"
-    write_storage_verdict "${attest_dir}/storage-entries.tsv" || true
-    return 0
-  fi
-  if [[ -z "$runner_ids" ]]; then
-    warn "no runner replica is available to attest storage against"
-    return 0
-  fi
-  # `timeout` is what makes the per-call bound real, and every call below is
-  # local work with no business outliving a few seconds. Without it this host
-  # gets no storage measurement at all, rather than an unbounded `docker exec`
-  # in the rollout path: "no number" is the right answer when the only way to
-  # get one is to risk holding a deployment open.
-  if ! command -v timeout >/dev/null 2>&1; then
-    warn "coreutils 'timeout' is not on PATH; skipping storage attestation rather than risking an unbounded probe call"
-    return 0
-  fi
+  # Storage refresh remains nonfatal. Every fatal readiness proof has already
+  # run before this function, so the attestation spends only their unused time.
+  local runner_ids="$2" deadline="${3:-$SECONDS}" fenced="${4:-0}"
+  local probe remaining id
+  local -a runner_arguments=()
+  probe="$(env_or_dotenv AGENT_HOST_STORAGE_PROBE)"
+  probe="${probe:-overlay_root}"
   if (( fenced )); then
-    storage_deadline="$deadline"
-    if (( storage_deadline > SECONDS + STORAGE_ATTEST_BUDGET_S )); then
-      storage_deadline=$((SECONDS + STORAGE_ATTEST_BUDGET_S))
+    remaining=$((deadline - SECONDS))
+    if (( remaining > STORAGE_ATTEST_BUDGET_S )); then
+      remaining="$STORAGE_ATTEST_BUDGET_S"
     fi
   else
-    storage_deadline=$((SECONDS + STORAGE_ATTEST_BUDGET_S))
+    remaining="$STORAGE_ATTEST_BUDGET_S"
   fi
-  if (( storage_deadline - SECONDS <= STORAGE_KILL_AFTER_S )); then
-    warn "the rollout's readiness fence has no room left for a storage attestation; leaving storage unverified"
-    return 0
-  fi
-
-  # Asked in parallel and through the same command the runner samples with: a
-  # shell re-implementation could agree with itself while both differ from
-  # what the heartbeat will carry.
   for id in $runner_ids; do
-    (
-      storage_rc=0
-      storage_bounded "$storage_deadline" docker exec "$id" \
-        python -m cloud_agent_host.host_capacity describe \
-        >"${attest_dir}/${id}.storage.json" 2>"${attest_dir}/${id}.storage.stderr" \
-        || storage_rc=$?
-      printf '%s' "${storage_rc}" >"${attest_dir}/${id}.storage.status"
-    ) &
-    ids+=("$id")
-    pids+=("$!")
+    runner_arguments+=(--runner "$id")
   done
-  for index in "${!pids[@]}"; do
-    wait "${pids[index]}" || true
-  done
-
-  entries_file="${attest_dir}/storage-entries.tsv"
-  : >"$entries_file"
-  for index in "${!ids[@]}"; do
-    id="${ids[index]}"
-    if (( storage_deadline - SECONDS <= STORAGE_KILL_AFTER_S )); then
-      # No entry for the replicas that were not reached: the runner draws the
-      # same conclusion from an absent entry, which is `unverified`.
-      warn "the storage attestation ran out of its budget; the remaining replicas keep reporting unverified"
-      break
-    fi
-    storage_rc="$(cat "${attest_dir}/${id}.storage.status" 2>/dev/null || true)"
-    if [[ "$storage_rc" == "124" || "$storage_rc" == "137" ]]; then
-      # 124 is timeout's own verdict; 137 is what it reports when the call had
-      # to be SIGKILLed after ignoring SIGTERM.
-      warn "runner $id did not answer the storage probe description within its budget; leaving its storage unverified"
-      continue
-    fi
-    if [[ "$storage_rc" != "0" ]]; then
-      warn "runner $id could not run the storage probe description; leaving its storage unverified"
-      continue
-    fi
-    ok=""; reason=""; upperdir=""; fstype=""; total=""
-    # The two free-space fields are deliberately dropped here: occupancy is
-    # compared by storage_usage_agrees below, under a tolerance, and reading
-    # them into names nobody reads is how a stricter check than the design's
-    # gets added by accident.
-    # shellcheck disable=SC2034
-    IFS=$'\037' read -r ok reason upperdir fstype total ignored_free ignored_avail \
-      < <(storage_describe_fields "${attest_dir}/${id}.storage.json") || true
-    if [[ "$ok" != "1" || -z "$upperdir" ]]; then
-      # No entry is written: the runner reaches the same conclusion on its own,
-      # and reporting it "unsupported" here would speak for a probe that has
-      # not been asked. A reason of `source_unavailable` may be transient.
-      warn "runner $id cannot describe its storage filesystem (${reason:-no reason}); it will report no reading"
-      continue
-    fi
-    # Every use below hands this path to a host tool, which wants the real
-    # bytes. `$upperdir` keeps its escapes: it is the key the runner looks its
-    # own verdict up by, and a key translated on one side is not a key.
-    host_upperdir="$(storage_host_path "$upperdir")"
-
-    # The mount root, not the upper directory: a project quota on the upper
-    # directory's project returns the quota from both, so the two would agree
-    # while neither describes the disk.
-    root_size=""; upper_size=""; helper_upper=""; helper_rc=0
-    mount_root=""; host_fstype=""
-    helper_file="${attest_dir}/${id}.host-storage.json"
-    # Both fields from one call, and the type first. Two separately bounded
-    # calls are two chances to be cut short and two reads of a mount table that
-    # moves, so the pair they return need not describe the same mount; and the
-    # type never contains a blank, which leaves the rest of the line — blanks
-    # and all — to the mount point.
-    #
-    # That type is the *host's*, not the container's: inside the container `/`
-    # is an overlay, and the entry names the filesystem the writable layers
-    # actually live on. When it cannot be established the entry says nothing,
-    # rather than repeating the `overlay` every container would report.
-    read -r host_fstype mount_root < <(
-      storage_bounded "$storage_deadline" findmnt -n -o FSTYPE,TARGET -T "$host_upperdir" 2>/dev/null \
-        | head -n1 || true
-    ) || true
-    if [[ -z "$mount_root" || "$mount_root" != /* ]]; then
-      # The ordinary host-user path remains useful on accessible filesystems.
-      # A permission failure needs independent metadata, not a guessed parent.
-      if storage_host_helper "$id" "$host_upperdir" "$storage_deadline" "$attest_dir" >"$helper_file" \
-          2>"${attest_dir}/${id}.host-storage.stderr"; then
-        IFS=$'\037' read -r mount_root host_fstype root_size upper_size helper_used helper_available \
-          < <(storage_helper_fields "$helper_file") || true
-        if [[ -n "$root_size" ]]; then helper_upper="$host_upperdir"; fi
-      else
-        helper_rc=$?
-      fi
-    fi
-    if [[ -z "$mount_root" || "$mount_root" != /* ]]; then
-      if (( helper_rc != 0 )); then
-        # Name the tool that failed. The helper exists exactly where findmnt
-        # cannot answer, so reporting its failure as findmnt's sends the reader
-        # to a permission problem that is not the one they have — and the
-        # helper's own diagnosis is on a stream nothing else ever prints.
-        append_storage_entry "$upperdir" "unverified" "" "$host_fstype" "$total" \
-          "the read-only storage helper exited ${helper_rc} instead of locating the filesystem containing ${host_upperdir}" \
-          "$entries_file"
-        warn "runner $id: the read-only storage helper exited ${helper_rc}; leaving its storage unverified"
-        if [[ -s "${attest_dir}/${id}.host-storage.stderr" ]]; then
-          printf '[sandbox-host] %s storage helper said:\n' "$id" >&2
-          tail -n 5 "${attest_dir}/${id}.host-storage.stderr" >&2 || true
-        fi
-      else
-        append_storage_entry "$upperdir" "unverified" "" "$host_fstype" "$total" \
-          "the host could not locate the filesystem containing ${host_upperdir}" "$entries_file"
-        warn "runner $id: findmnt could not locate the filesystem containing ${host_upperdir}"
-      fi
-      continue
-    fi
-    if [[ -z "$helper_upper" ]]; then
-      root_size="$(storage_df_size "$mount_root" "$storage_deadline")"
-    fi
-    if [[ -z "$root_size" ]]; then
-      append_storage_entry "$upperdir" "unverified" "$mount_root" "$host_fstype" "$total" \
-        "df could not size ${mount_root} on the host" "$entries_file"
-      warn "runner $id: df could not size ${mount_root}"
-      continue
-    fi
-    if storage_quota_configured "$storage_deadline"; then
-      append_storage_entry "$upperdir" "unsupported" "$mount_root" "$host_fstype" "$root_size" \
-        "the Docker daemon is configured with overlay2.size, so this reading is a project quota" \
-        "$entries_file"
-      warn "runner $id: daemon configuration sets overlay2.size; storage capacity would be a quota, not the disk"
-      continue
-    fi
-    if [[ -z "$helper_upper" ]]; then
-      upper_size="$(storage_df_size "$host_upperdir" "$storage_deadline")"
-    fi
-    if [[ -z "$upper_size" ]]; then
-      # "No answer" is not "a different answer". A `df` that was cut short, or
-      # skipped because the budget ran out, returns nothing — and comparing
-      # that nothing against the mount root's size disagrees with it, which is
-      # how a missing measurement becomes a statement about the host's
-      # configuration that nobody established.
-      append_storage_entry "$upperdir" "unverified" "$mount_root" "$host_fstype" "$root_size" \
-        "df could not size ${host_upperdir} within the attestation's budget" "$entries_file"
-      warn "runner $id: df could not size ${host_upperdir}; leaving its storage unverified"
-      continue
-    fi
-    if [[ "$upper_size" != "$root_size" ]]; then
-      append_storage_entry "$upperdir" "unsupported" "$mount_root" "$host_fstype" "$root_size" \
-        "df reports ${upper_size} B for ${host_upperdir} but ${root_size} B for its mount root, which is a project quota" \
-        "$entries_file"
-      warn "runner $id: the upper directory and its mount root disagree on size; treating the topology as unsupported"
-      continue
-    fi
-    if [[ "$total" != "$root_size" ]]; then
-      # `size` is the hard criterion: it does not move under writes, so a
-      # mismatch means the container is not looking at the filesystem the host
-      # just measured.
-      append_storage_entry "$upperdir" "unsupported" "$mount_root" "$host_fstype" "$root_size" \
-        "the container reports ${total} B for its root filesystem but the host reports ${root_size} B for ${mount_root}" \
-        "$entries_file"
-      warn "runner $id: the container and the host disagree on the filesystem's size; treating the topology as unsupported"
-      continue
-    fi
-    if note="$(storage_usage_agrees "$id" "$mount_root" "$root_size" "$storage_deadline" \
-        "$helper_upper" "$helper_file" "${attest_dir}/${id}.storage.json")"; then
-      append_storage_entry "$upperdir" "verified" "$mount_root" "$host_fstype" "$root_size" "" "$entries_file"
-      log "runner $id: storage verified against ${mount_root} (${host_fstype:-unknown filesystem}, ${root_size} B)"
-    else
-      append_storage_entry "$upperdir" "unverified" "$mount_root" "$host_fstype" "$root_size" \
-        "the container's occupancy never matched the host's: ${note}" "$entries_file"
-      warn "runner $id: occupancy readings did not agree; ${note}"
-    fi
-  done
-
-  write_storage_verdict "$entries_file" || return 0
+  python3 "$STORAGE_ATTESTATION_SCRIPT" verify \
+    --verdict-file "$(storage_verdict_file)" \
+    --deployment-sha "${AGENT_DEPLOYMENT_SHA:-}" \
+    --daemon-json "${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}" \
+    --probe "$probe" \
+    --budget-seconds "$remaining" \
+    "${runner_arguments[@]}" \
+    || warn "storage attestation failed unexpectedly; storage attestation not refreshed"
 }
-
 probe_sandbox_relay() {
   local network="$1" url="$2" label="$3" deadline="$4" diagnostic="$5"
-  local relay_service="$6" relay_id relay_ip relay_host
-  local backend code="" first_failure=1
+  local relay_service="$6" relay_id relay_ip relay_host relay_error=""
+  local backend code="" first_failure=1 relay_ready
   local runtime_args=()
   backend="$(env_or_dotenv AGENT_SANDBOX_BACKEND)"
   backend="${backend:-kata}"
@@ -1255,21 +543,32 @@ probe_sandbox_relay() {
   fi
 
   while true; do
+    relay_ready=1
     if [[ "$backend" == "kata" ]]; then
       # Docker's embedded resolver is not inside the Kata VM. Resolve only
       # this compose-owned relay's endpoint on the exact probe bridge.
-      relay_id="$(compose ps -q "$relay_service")"
-      relay_ip="$(docker inspect "$relay_id" | python3 -c \
-        'import json, sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][sys.argv[1]]["IPAddress"])' "$network")"
-      [[ -n "$relay_ip" ]] || die "${label} has no address on ${network}"
-      relay_host="${url#*://}"
-      relay_host="${relay_host%%:*}"
-      runtime_args=(--runtime "$KATA_RUNTIME" --add-host "${relay_host}=${relay_ip}")
+      relay_id="$(compose ps -q "$relay_service" 2>/dev/null || true)"
+      relay_ip=""
+      relay_error="compose service has no container ID"
+      if [[ -n "$relay_id" ]]; then
+        relay_ip="$(docker inspect "$relay_id" 2>/dev/null | python3 -c \
+          'import json, sys; print(json.load(sys.stdin)[0]["NetworkSettings"]["Networks"][sys.argv[1]]["IPAddress"])' "$network" 2>/dev/null || true)"
+        relay_error="container has no address on ${network}"
+      fi
+      if [[ -n "$relay_ip" ]]; then
+        relay_error=""
+        relay_host="${url#*://}"
+        relay_host="${relay_host%%:*}"
+        runtime_args=(--runtime "$KATA_RUNTIME" --add-host "${relay_host}=${relay_ip}")
+      else
+        relay_ready=0
+        code=""
+      fi
     fi
     # Pass the URL as an argv value rather than interpolating operator config
     # into shell source. `-f` matters: a tunnel that reaches a 503 is reachable
     # but not ready, and must not publish the exact-SHA capability.
-    if code="$(docker run --rm --network "$network" \
+    if [[ "$relay_ready" == "1" ]] && code="$(docker run --rm --network "$network" \
          ${runtime_args[@]+"${runtime_args[@]}"} \
          --entrypoint /bin/sh "$SANDBOX_IMAGE" \
          -c 'curl -fsS -o /dev/null -w "%{http_code}" --max-time 15 "$1"' \
@@ -1278,6 +577,9 @@ probe_sandbox_relay() {
       return 0
     fi
     if (( SECONDS >= deadline )); then
+      if [[ -n "$relay_error" ]]; then
+        die "${label} is not available on ${network} (${relay_error}). ${diagnostic}"
+      fi
       die "a sandbox on ${network} cannot reach a healthy ${url} (last HTTP status: ${code:-none}). ${diagnostic}"
     fi
     if [[ "$first_failure" == "1" ]]; then
@@ -1301,10 +603,10 @@ cleanup_attest_dir() {
   fi
 }
 
-wait_for_broker_health() {
-  # The runners' preflight asks the broker for its retained sandboxes, and it
+wait_for_sandbox_manager_health() {
+  # The runners' preflight asks the sandbox manager for its retained sandboxes, and it
   # asks exactly once. `compose up -d` returns as soon as the containers are
-  # created, so on a rollout that replaced the broker the replicas were judging
+  # created, so on a rollout that replaced the sandbox manager the replicas were judging
   # one that had been alive for a second: long enough to accept a connection,
   # not long enough to have finished reconciling the sandboxes it serves. Every
   # replica then reported "chat Session Supervisor is unavailable" and the
@@ -1312,16 +614,16 @@ wait_for_broker_health() {
   #
   # Waiting here is what taking the fixed five-second pause out of this path was
   # supposed to leave behind: a wait on the fact the next step depends on rather
-  # than on a timer. A broker that is already serving costs one exec.
-  local deadline="${1:-$SECONDS}" broker_id
-  broker_id="$(compose ps -q workspace-broker)" || broker_id=""
-  [[ -n "$broker_id" ]] \
-    || die "no workspace-broker replica is running; shared-live cannot be attested"
+  # than on a timer. A sandbox manager that is already serving costs one exec.
+  local deadline="${1:-$SECONDS}" sandbox_manager_id
+  sandbox_manager_id="$(compose ps -q sandbox-manager)" || sandbox_manager_id=""
+  [[ -n "$sandbox_manager_id" ]] \
+    || die "no sandbox-manager replica is running; shared-live cannot be attested"
   while :; do
     # Any HTTP answer settles it, including the 401 an unauthenticated probe
     # gets: this waits for the server to be serving, not for it to authorize.
     # A refused connection is the state worth waiting out.
-    if docker exec "$broker_id" python3 -c 'import urllib.error, urllib.request
+    if docker exec "$sandbox_manager_id" python3 -c 'import urllib.error, urllib.request
 try:
     urllib.request.urlopen("http://127.0.0.1:8092/health", timeout=2)
 except urllib.error.HTTPError:
@@ -1329,8 +631,8 @@ except urllib.error.HTTPError:
       return 0
     fi
     if (( SECONDS >= deadline )); then
-      die "the workspace broker did not answer /health before the readiness deadline.
-     'docker logs ${broker_id}' shows why it is not serving; a reconcile that
+      die "the sandbox manager did not answer /health before the readiness deadline.
+     'docker logs ${sandbox_manager_id}' shows why it is not serving; a reconcile that
      raises at startup exits the process and every runner then reports the chat
      session supervisor as unavailable."
     fi
@@ -1342,9 +644,9 @@ check_shared_live_stack() {
   local deadline="${1:-$SECONDS}" fenced="${2:-0}"
   # Ask the runner container to complete the same executable preflight as its
   # turns' own processes, then attest the exact image labels, helper pins,
-  # runtime drivers, broker settings and default pool size used by the claim
+  # runtime drivers, sandbox manager settings and default pool size used by the claim
   # path.  Calling preflight here is intentional: a freshly started runner may
-  # still be blocked inside its own proxy/kernel/network probe while
+  # still be blocked inside its own kernel/host-rule/relay probe while
   # `docker exec` already works.  Static capability inspection during that
   # window would publish the ready marker immediately before the runner
   # crash-looped.
@@ -1354,9 +656,9 @@ check_shared_live_stack() {
   [[ -n "$runner_ids" ]] || die "no running runner container is available to attest shared-sandbox-v1"
 
   # Only once the container that will be asked is known to be there: this is
-  # about what it is about to ask the broker, so it must not pre-empt a more
+  # about what it is about to ask the sandbox manager, so it must not pre-empt a more
   # specific verdict about the runner itself.
-  wait_for_broker_health "$deadline"
+  wait_for_sandbox_manager_health "$deadline"
 
   # Every listed container attests at the same time — a rollout can briefly
   # list the old one beside the new. The preflight is dominated by the real
@@ -1364,7 +666,7 @@ check_shared_live_stack() {
   # reads another's answer, so a serial loop bought nothing and cost the sum
   # of the waits. Verdicts are still reported per container, in listing order,
   # so a failure names the container it came from and the first one is still
-  # the one asked to start a turn process and dial the broker below.
+  # the one asked to start a turn process and dial the sandbox manager below.
   #
   # Each container's exit status goes to a file because `wait` is reaped in a
   # second pass, after every one has been started — and it is captured with
@@ -1389,8 +691,12 @@ check_shared_live_stack() {
     [[ -n "$first_id" ]] || first_id="$id"
     (
       attest_rc=0
-      docker exec "$id" python -c \
-        'from cloud_agent_host.runner import _shared_live_host_capabilities as capabilities; from cloud_agent_host.sandbox import build_backend_from_env; backend = build_backend_from_env(); backend.preflight(); print(",".join(capabilities(backend, backend.version_stamp())))' \
+      docker exec "$id" python -c '
+from cloud_agent_host.container.sandbox import build_backend_from_env
+from cloud_agent_host.service.host_capabilities import _shared_live_host_capabilities as capabilities
+backend = build_backend_from_env()
+backend.preflight()
+print(",".join(capabilities(backend, backend.version_stamp())))' \
         >"${ATTEST_DIR}/${id}.capability" 2>"${ATTEST_DIR}/${id}.stderr" || attest_rc=$?
       printf '%s' "${attest_rc}" >"${ATTEST_DIR}/${id}.status"
     ) &
@@ -1418,11 +724,7 @@ check_shared_live_stack() {
     capability="$(<"${ATTEST_DIR}/${id}.capability")"
     case ",${capability}," in
       *,shared-sandbox-v1,*) ;;
-      *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and broker configuration") ;;
-    esac
-    case ",${capability}," in
-      *,native-fork-at-anchor-v1,*) ;;
-      *) verdicts+=("runner $id did not attest native-fork-at-anchor-v1 (reported '${capability:-no capability}'); historical Fork/Edit & rewind is not deployment-ready") ;;
+      *) verdicts+=("runner $id did not attest shared-sandbox-v1 (reported '${capability:-no capability}'); check slots, runtime/helper pins, sandbox image labels and sandbox manager configuration") ;;
     esac
   done
   if [[ "${#verdicts[@]}" -gt 0 ]]; then
@@ -1469,27 +771,27 @@ check_shared_live_stack() {
     die "runner $first_id started a turn process that answered '${turn_probe:-nothing}' instead of declining an empty turn; the image cannot run turns"
   fi
 
-  # Capability attestation proves the runner is configured to dial the broker;
-  # make the dial as well. This catches a broker crash-loop (including a
+  # Capability attestation proves the runner is configured to dial the sandbox manager;
+  # make the dial as well. This catches a sandbox manager crash-loop (including a
   # DockerRootDir mismatch) before the control plane begins assigning chats.
-  local broker_root expected_root control_status recent_runner_logs
-  while ! broker_root="$(docker exec "$first_id" python -c \
-    'import json, os, urllib.request; url = os.environ["AGENT_WORKSPACE_BROKER_URL"].rstrip("/") + "/health"; request = urllib.request.Request(url, headers={"X-Agent-Workspace-Token": os.environ["AGENT_WORKSPACE_BROKER_TOKEN"]}); print(json.load(urllib.request.urlopen(request, timeout=10)).get("retained_docker_data_root") or "")')"; do
+  local sandbox_manager_root expected_root control_status recent_runner_logs
+  while ! sandbox_manager_root="$(docker exec "$first_id" python -c \
+    'import json, os, urllib.request; url = os.environ["AGENT_SANDBOX_MANAGER_URL"].rstrip("/") + "/health"; request = urllib.request.Request(url, headers={"X-Agent-Workspace-Token": os.environ["AGENT_SANDBOX_MANAGER_TOKEN"]}); print(json.load(urllib.request.urlopen(request, timeout=10)).get("retained_docker_data_root") or "")')"; do
     (( SECONDS < deadline )) \
-      || die "runner $first_id cannot authenticate to the workspace broker health endpoint"
-    log "workspace broker is not ready yet; retrying"
+      || die "runner $first_id cannot authenticate to the sandbox manager health endpoint"
+    log "sandbox manager is not ready yet; retrying"
     sleep 3
   done
   expected_root="$(env_or_dotenv AGENT_RETAINED_DOCKER_DATA_ROOT)"
   expected_root="$(normalise_host_path "${expected_root:-/var/lib/docker}")"
-  broker_root="$(normalise_host_path "$broker_root")"
-  [[ "$broker_root" == "$expected_root" ]] \
-    || die "workspace broker reports retained DockerRootDir '${broker_root:-unset}', expected '$expected_root'"
+  sandbox_manager_root="$(normalise_host_path "$sandbox_manager_root")"
+  [[ "$sandbox_manager_root" == "$expected_root" ]] \
+    || die "sandbox manager reports retained DockerRootDir '${sandbox_manager_root:-unset}', expected '$expected_root'"
 
-  # The inference-gateway probe above is a different tunnel. Prove the runner
-  # can also reach the control plane that receives its capability heartbeat.
+  # The MCP relay probe above is a different tunnel. Prove the runner can also
+  # reach the control plane that receives its capability heartbeat.
   # The control-plane deployment performs the authoritative second half: it
-  # waits for a fresh database heartbeat and dials this broker in reverse.
+  # waits for a fresh database heartbeat and dials this sandbox manager in reverse.
   while ! control_status="$(docker exec "$first_id" python -c \
     'import os, urllib.request; url = os.environ["AGENT_CONTROL_PLANE_URL"].rstrip("/") + "/healthz"; print(urllib.request.urlopen(url, timeout=10).status)')"; do
     (( SECONDS < deadline )) \
@@ -1522,17 +824,13 @@ check_shared_live_stack() {
   verify_storage_probe "$ATTEST_DIR" "$runner_ids" "$deadline" "$fenced"
   cleanup_attest_dir
 
-  log "host-local shared-live ready: the runner attests shared-sandbox-v1 and native-fork-at-anchor-v1, can start a turn process, reaches the control plane, and broker storage is ${broker_root}"
+  log "host-local shared-live ready: the runner attests shared-sandbox-v1, can start a turn process, reaches the control plane, and sandbox manager storage is ${sandbox_manager_root}"
 }
 
 # ── Isolation ─────────────────────────────────────────────────────────
 #
-# Ported at H4 from the gateway's own runner script, which was deleted with the
-# rest of its agent tooling. The gateway had two runner scripts and only this
-# one migrated; the check lived in the other. Without this port the split would
-# have left **no runner script anywhere that verifies its own isolation
-# boundary** — while the sandbox image, the compose file and the docs all still
-# say Kata. `git log` in the source repository has the original.
+# This script verifies its own isolation boundary, which the sandbox image, the
+# compose file and the docs all say is Kata.
 #
 # The default backend is a claim about what every job gets. These two checks
 # cover the ways that claim is false while everything still looks fine.
@@ -1542,8 +840,6 @@ KATA_SETUP_SCRIPT="${KATA_SETUP_SCRIPT:-deploy/host/setup_kata_runtime.sh}"
 if [[ "$AGENT_DEPLOY_MODE" == "artifacts" && "$KATA_SETUP_SCRIPT" == "deploy/host/setup_kata_runtime.sh" ]]; then
   KATA_SETUP_SCRIPT="$SCRIPT_DIR/setup_kata_runtime.sh"
 fi
-
-warn() { printf '[sandbox-host] WARNING: %s\n' "$*" >&2; }
 
 require_kata_host() {
   # Gate before anything starts. The runner's own preflight would fail per job
@@ -1617,7 +913,7 @@ check_candidate() {
   # Compose resolves both the source-built name and artifact-mode digest.
   # Use a separate container with no live stack mounts or credentials. This
   # runs the full Kata observer probe before the first disruptive operation,
-  # including on a cold host where no Compose network or broker exists yet.
+  # including on a cold host where no Compose network or sandbox manager exists yet.
   local runner_image backend
   # --images runner includes dependency images too. Read this service only;
   # a source build without an explicit image uses Compose's project-service tag.
@@ -1632,6 +928,21 @@ check_candidate() {
     -e "AGENT_SANDBOX_BACKEND=${backend:-kata}" \
     -e "AGENT_SANDBOX_IMAGE=$SANDBOX_IMAGE" \
     "$runner_image" python -m cloud_agent_host.candidate_check
+  # The network settings, read by the parser the new runners will use, and
+  # nothing more: no socket, no network, no rules installed. A pool that is
+  # public, a resolver inside the pool, or a relay given as an address would
+  # otherwise surface only as runners refusing to start, after the old ones
+  # were drained.
+  log "checking this deployment's sandbox network settings with the candidate's parser"
+  docker run --rm --network none \
+    -e "AGENT_SANDBOX_NAMESPACE=$COMPOSE_PROJECT" \
+    -e "AGENT_RELAY_NETWORK=$RELAY_NETWORK" \
+    -e "AGENT_EGRESS_CHAT_NETWORK_POOL=$(env_or_dotenv AGENT_EGRESS_CHAT_NETWORK_POOL)" \
+    -e "AGENT_EGRESS_DNS_SERVER=$(env_or_dotenv AGENT_EGRESS_DNS_SERVER)" \
+    -e "AGENT_EGRESS_PROTECTED_CIDRS=$(env_or_dotenv AGENT_EGRESS_PROTECTED_CIDRS)" \
+    -e "AGENT_SANDBOX_MCP_URL=http://${MCP_HOSTNAME}:${MCP_TUNNEL_PORT}" \
+    "$runner_image" python -c 'from cloud_agent_shared.egress import network_from_env; network_from_env()' \
+    || die "the sandbox network settings were refused (see the error above); fix AGENT_EGRESS_CHAT_NETWORK_POOL, AGENT_EGRESS_DNS_SERVER or AGENT_EGRESS_PROTECTED_CIDRS before any runner is drained"
 }
 
 # This machine's name in the admin host switch. Resolved here because the
@@ -1658,6 +969,22 @@ resolve_host_identity() {
     log "this machine joins the host pool as '${AGENT_RUNNER_HOST}'" \
         "(set AGENT_RUNNER_HOST in .env to rename it)"
   fi
+}
+
+# A tag names whatever was last pushed to it, by anyone who can write to the
+# package, so a pulled sandbox is named by its digest: the control plane writes
+# one into .env only after the image's Sigstore attestation proved that this
+# repository's publish workflow built it from the commit being deployed
+# (cloud_agent/providers/compute/sandbox_provenance.py). A tag here was never
+# through that check (a hand-written .env, say), and this host cannot make it,
+# so it refuses rather than pulling whatever the tag names. Pulling by digest
+# makes Docker check the bytes it receives against it.
+pull_published_sandbox_image() {
+  if [[ ! "$SANDBOX_IMAGE" =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+    die "AGENT_SANDBOX_IMAGE_PULL=true pulls a sandbox image by digest (<repository>@sha256:<digest>), not '${SANDBOX_IMAGE}': a tag can be moved after the image it named was verified"
+  fi
+  log "pulling the published sandbox image (${SANDBOX_IMAGE})"
+  docker pull "$SANDBOX_IMAGE"
 }
 
 # Everything a rollout does while the generation it replaces is still serving.
@@ -1689,18 +1016,12 @@ cmd_prepare() {
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     log "pulling sandbox image (${SANDBOX_IMAGE})"
     docker pull "$SANDBOX_IMAGE"
+  elif [[ "${SANDBOX_IMAGE_PULL:-false}" == "true" ]]; then
+    pull_published_sandbox_image
   else
-    # Only extra, operator-approved menu entries are passed. The defaults fall
-    # through to the Dockerfile's reviewed pins and are attested as one protocol
-    # unit by both the runner and control plane.
-    local build_args=() name
-    for name in CLAUDE_CODE_EXTRA_VERSIONS CODEX_EXTRA_VERSIONS PI_EXTRA_VERSIONS \
-                OPENCODE_EXTRA_VERSIONS KILO_EXTRA_VERSIONS; do
-      [[ -n "${!name}" ]] || continue
-      log "runtime menu: ${name}=${!name} (adds to the reviewed Dockerfile default)"
-      build_args+=(--build-arg "${name}=${!name}")
-    done
-
+    # No build argument is passed: the image carries exactly the Dockerfile's
+    # reviewed pins, which the runner and control plane attest as one protocol
+    # unit.
     log "building the sandbox image (${SANDBOX_IMAGE})"
     # `--provenance=false` is load-bearing, not tidiness. Buildx attaches a
     # provenance attestation by default and regenerates it on *every* build, so
@@ -1711,8 +1032,8 @@ cmd_prepare() {
     #
     #   * Compose sees every image it rebuilt as new and replaces every container
     #     built from it. Measured before this flag: all eight containers of the
-    #     sandbox stack replaced on every deploy, 10.3s of it the egress proxy
-    #     sitting out Docker's stop timeout.
+    #     sandbox stack replaced on every deploy, 10.3s of it the since-removed
+    #     Squid proxy sitting out Docker's stop timeout.
     #   * `sandbox_image_digest` — which the runner attests and a retained group
     #     records immutably — moves, and the previous value stops resolving.
     #     Verified on staging: the index a deploy produced at 14:07 was
@@ -1723,11 +1044,7 @@ cmd_prepare() {
     # `docker compose build`; `SOURCE_DATE_EPOCH` and `BUILDKIT_PROVENANCE` were
     # both measured and change nothing. With the flag, two builds of the real
     # runner image, every layer CACHED, return the same id.
-    #
-    # The `+` guard is load-bearing under `set -u`: with no overrides at all,
-    # a bare `"${build_args[@]}"` is an unbound reference on bash before 4.4,
-    # and this script also runs on developer machines.
-    docker build ${build_args[@]+"${build_args[@]}"} --provenance=false \
+    docker build --provenance=false \
       -f deploy/sandbox/Dockerfile.agent-sandbox -t "$SANDBOX_IMAGE" .
   fi
 
@@ -1736,7 +1053,7 @@ cmd_prepare() {
   # Build every replacement while the old, proven generation is still serving.
   # Only after all builds and the Kata probe succeed do we invalidate its
   # marker and drain runners. That keeps a failed build from pausing the queue
-  # and prevents Compose from replacing the broker underneath an active turn.
+  # and prevents Compose from replacing the sandbox manager underneath an active turn.
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     log "pulling host release images"
     compose pull
@@ -1751,8 +1068,45 @@ cmd_prepare() {
   check_candidate
 }
 
-# The half that replaces things: invalidate the marker, drain the runners,
-# start the target generation and prove it.
+# Resolve every project-owned process before mutating any of them, then let
+# each process finish its own bounded shutdown work. In particular the sandbox manager
+# archives every retained group from its lifespan finalizer; a Compose grace
+# period cannot safely represent that serial work.
+drain_runners_then_sandbox_manager() {
+  local runner_ids_text sandbox_manager_ids_text
+  local -a runner_ids=()
+  local -a sandbox_manager_ids=()
+  if ! runner_ids_text="$(compose ps -q runner)"; then
+    die "could not resolve the existing runner containers; refusing to stop the stack"
+  fi
+  if ! sandbox_manager_ids_text="$(compose ps -q sandbox-manager)"; then
+    die "could not resolve the existing sandbox-manager containers; refusing to stop the stack"
+  fi
+  if [[ -n "$runner_ids_text" ]]; then
+    mapfile -t runner_ids <<< "$runner_ids_text"
+  fi
+  if [[ -n "$sandbox_manager_ids_text" ]]; then
+    mapfile -t sandbox_manager_ids <<< "$sandbox_manager_ids_text"
+  fi
+  if (( ${#runner_ids[@]} > 0 )); then
+    # The runner treats SIGTERM as a drain: it stops claiming, waits for every
+    # child turn, then exits. Ask the Engine to wait indefinitely so activation
+    # can never turn that graceful drain into SIGKILL. Resolve the IDs through
+    # Compose first so this cannot stop an unrelated container on the host.
+    log "draining existing runners without a forced-kill deadline"
+    docker stop --time=-1 "${runner_ids[@]}"
+  fi
+  if (( ${#sandbox_manager_ids[@]} > 0 )); then
+    # Runners settle first because active turns still use the sandbox manager. Once they
+    # have gone, SIGTERM runs the sandbox manager lifespan finalizer and its own archive
+    # deadlines govern every retained group instead of Compose's fixed grace.
+    log "draining the existing sandbox manager without a forced-kill deadline"
+    docker stop --time=-1 "${sandbox_manager_ids[@]}"
+  fi
+}
+
+# The half that replaces things: invalidate the marker, drain the runners and
+# sandbox manager, start the target generation and prove it.
 #
 # Assumes `prepare` has run in this deployment root — for the same release, on
 # this machine. It does not re-check that, because the check would be the
@@ -1772,16 +1126,13 @@ cmd_activate() {
   # container that comes up before the checks finish report `unverified`
   # instead of the previous deployment's reading.
   prepare_storage_verdict
-  if [[ -n "$(compose ps -q runner 2>/dev/null || true)" ]]; then
-    log "draining existing runners before replacing their workspace broker"
-    compose stop runner
-  fi
+  drain_runners_then_sandbox_manager
 
-  log "starting the three purpose-scoped tunnels, egress proxy, broker, and the runner service"
+  log "starting the deployment's scoped tunnels, sandbox manager, and runner"
   # `--remove-orphans` because a renamed service leaves its old container
   # running otherwise: compose only replaces containers for services the file
   # still declares, so `agent-runner` outliving `runner` would mean two sets of
-  # runners claiming from one host, which is the two-brokers incident again.
+  # runners claiming from one host, which is the two-sandbox-managers incident again.
   AGENT_SANDBOX_IMAGE="$SANDBOX_IMAGE" \
     compose up -d --no-build --remove-orphans
 
@@ -1806,7 +1157,7 @@ cmd_activate() {
   compose logs --tail 20 runner
   if [[ "$probe_ok" -ne 0 ]]; then
     die "the containers started but the deployment readiness check failed (see
-     the probe output above). Fix the reported tunnel, broker, retained-storage
+     the probe output above). Fix the reported tunnel, sandbox manager, retained-storage
      or shared-live attestation error, then re-run 'check'."
   fi
   if [[ "${DEFER_SHARED_READY_MARKER:-0}" != "1" ]]; then
@@ -1817,11 +1168,11 @@ cmd_activate() {
   log "done. 'deploy/host/sandbox_host.sh status' shows the live tail."
 }
 
-# Both halves, in order. What every caller before the split invoked, and what
-# `deploy/host/deploy.sh` still invokes when it is given no phase.
+# Both halves, in order: what `deploy/host/deploy.sh` invokes when it is given
+# no phase.
 cmd_up() {
   if [[ $# -gt 0 ]]; then
-    die "'up' no longer takes a replica count: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
+    die "'up' takes no arguments: this host takes its concurrency limit from the admin Servers page, and AGENT_HOST_SLOTS in .env is only the default it starts with"
   fi
   cmd_prepare
   cmd_activate
@@ -1838,19 +1189,14 @@ cmd_check() {
   local fenced=0
   if (( wait_seconds > 0 )); then fenced=1; fi
   validate_retained_config
-  # Ask from inside the closed network, which is the only vantage point whose
-  # answer means anything: reaching the gateway from this host's shell proves
-  # nothing about what a sandbox can reach.
-  local network="$EGRESS_NETWORK"
-  local url="http://${GATEWAY_HOSTNAME}:${TUNNEL_PORT}/health"
-  log "probing ${url} from the ${network} network"
-  probe_sandbox_relay "$network" "$url" "inference gateway" "$deadline" \
-    "Check 'docker logs' for the gateway-tunnel container: an SSH connection that cannot authenticate or bind its forward restarts." "gateway-tunnel"
-
-  # MCP is a second deliberately narrow destination on the same closed
-  # network. A healthy model tunnel does not prove this separate SSH key,
-  # listener, alias, or forward. Probe it from the sandbox's actual network
-  # before publishing the exact-SHA readiness marker.
+  # Ask from the relay network, where group lifecycle finds the MCP relay it
+  # attaches to every group bridge: reaching it from this host's shell proves
+  # nothing about the tunnel a sandbox will be handed. The group bridge
+  # itself, with this deployment's host rules around it, is proved per group by
+  # the guest check that runs before any repository code. Probe it before
+  # publishing the exact-SHA readiness marker.
+  local network="$RELAY_NETWORK"
+  local url
   url="http://${MCP_HOSTNAME}:${MCP_TUNNEL_PORT}/healthz"
   log "probing ${url} from the ${network} network"
   probe_sandbox_relay "$network" "$url" "MCP-only relay" "$deadline" \
@@ -1862,15 +1208,17 @@ cmd_check() {
 cmd_status() {
   compose ps
   printf '\n'
-  compose logs --tail 20 \
-    gateway-tunnel mcp-tunnel control-plane-tunnel \
-    agent-egress-proxy workspace-broker runner
+  local services=(mcp-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
+  compose logs --tail 20 "${services[@]}"
 }
 
 cmd_down() {
+  if [[ $# -gt 0 ]]; then
+    die "'down' takes no arguments"
+  fi
+  drain_runners_then_sandbox_manager
   compose down
-  log "stopped. Jobs that were running were interrupted; they are retried when"
-  log "their lease expires."
+  log "stopped after runners settled and the sandbox manager finished cleanup."
 }
 
 cmd_mark_ready() {
@@ -1884,7 +1232,7 @@ case "${1:-}" in
   preflight) cmd_preflight ;;
   check) cmd_check 0 ;;
   status) cmd_status ;;
-  down) cmd_down ;;
+  down) shift; cmd_down "$@" ;;
   mark-ready) shift; cmd_mark_ready "$@" ;;
   *) die "usage: $0 {up|prepare|activate|preflight|check|status|down|mark-ready SHA}" ;;
 esac

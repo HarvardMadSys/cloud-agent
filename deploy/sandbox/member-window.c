@@ -17,6 +17,18 @@
  *   register <uid> <measurement_id>   open a window and take its baseline
  *   close    <uid> <measurement_id>   stop tracking a window
  *   probe    <uid>                    report which counters this guest reads
+ *   serve                             answer the requests above, one per line
+ *
+ * ``serve`` exists for the host's census, which asks about every running
+ * member once a second. Starting this program for each of those cost the host
+ * a Docker CLI process per member per second, and the guest a process tree -
+ * the runtime's wrapper, then this program - whose every fork, exec and exit
+ * the observer journals beside the census record itself. Under ``serve`` one
+ * process answers them all: each line on standard input carries exactly the
+ * one-shot form's arguments, separated by single spaces, and is answered with
+ * one line on standard output carrying exactly the exit status that form
+ * would have returned. Each request still opens its own socket, so an answer
+ * the observer sends too late can never be read as a later request's.
  */
 
 #define _GNU_SOURCE
@@ -36,6 +48,9 @@
 #include "guest-observer.h"
 
 #define REQUEST_TIMEOUT_MS 1500
+/* Longer than any request line: "register", a uid, a 63-byte measurement
+ * identifier and a sequence number come to about 100 bytes. */
+#define SERVE_LINE_BYTES 256
 
 static int connect_window_socket(void)
 {
@@ -98,6 +113,8 @@ static const char *status_text(uint32_t status)
         return "measurement does not belong to this member";
     case FI_WINDOW_ERR_JOURNAL:
         return "journal write failed";
+    case FI_WINDOW_ERR_INCOMPLETE:
+        return "census could not read every address space";
     default:
         return "unknown status";
     }
@@ -162,7 +179,7 @@ static int send_request(const struct fi_window_request *request)
     return 0;
 }
 
-int main(int argc, char **argv)
+static int run_request(int argc, char **argv)
 {
     struct fi_window_request request = {.version = FI_WINDOW_REQUEST_VERSION};
     const char *command;
@@ -172,7 +189,9 @@ int main(int argc, char **argv)
     if (argc < 3 || argc > 5) {
         fprintf(stderr,
                 "usage: %s sample|register|close <uid> <measurement-id> [sample-seq]\n"
-                "       %s probe <uid>\n",
+                "       %s probe <uid>\n"
+                "       %s serve\n",
+                argv[0],
                 argv[0],
                 argv[0]);
         return 2;
@@ -208,4 +227,57 @@ int main(int argc, char **argv)
         return 2;
     }
     return send_request(&request);
+}
+
+/* One request line as the one-shot form's argv: split on single spaces, so an
+ * empty argument (a doubled, leading or trailing space) stays an empty
+ * argument and is refused exactly as the same empty argv would be. */
+static int serve_line(char *line, char *program)
+{
+    char *args[SERVE_LINE_BYTES + 2];
+    int count = 0;
+
+    args[count++] = program;
+    for (char *cursor = line;;) {
+        char *space = strchr(cursor, ' ');
+
+        args[count++] = cursor;
+        if (!space)
+            break;
+        *space = '\0';
+        cursor = space + 1;
+    }
+    args[count] = NULL;
+    return run_request(count, args);
+}
+
+static int serve(char *program)
+{
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length;
+
+    while ((length = getline(&line, &capacity, stdin)) >= 0) {
+        int status = 2;
+
+        /* Only a whole line of text is a request. One cut off by the end of
+         * input, holding a NUL, or longer than any request is refused, so
+         * that every line still gets exactly one answer. */
+        if (length > 0 && length <= SERVE_LINE_BYTES && line[length - 1] == '\n' &&
+            strlen(line) == (size_t)length) {
+            line[length - 1] = '\0';
+            status = serve_line(line, program);
+        }
+        if (dprintf(STDOUT_FILENO, "%d\n", status) < 0)
+            break;
+    }
+    free(line);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && strcmp(argv[1], "serve") == 0)
+        return serve(argv[0]);
+    return run_request(argc, argv);
 }

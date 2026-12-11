@@ -10,12 +10,20 @@ a change to the workflow has to change a test.
 
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import yaml
-
-from deploy.release import publish_inputs as pi, release_manifest as rm
+from deploy.release import (
+    artifact_catalog,
+    generate_artifact_contracts,
+    publish_inputs as pi,
+    release_manifest as rm,
+)
+from scripts.ci_image_matrix import image_matrix
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLISH = REPO_ROOT / ".github/workflows/publish.yml"
@@ -66,12 +74,16 @@ def live_lines(script: str) -> list[str]:
 
 
 def test_publication_is_never_reachable_from_a_pull_request() -> None:
-    """No `pull_request`, no `push`: a run is CI finishing on dev, or a hand.
+    """No `pull_request`: a run is a push to dev, CI finishing on dev, or a hand.
 
-    `workflow_run` executes the copy of this file on the default branch, so a
-    pull request cannot even edit its way in.
+    A `push` fires only for commits on dev and runs dev's copy, and
+    `workflow_run` executes the copy of this file on the default branch, which
+    is main: either runs merged code, so a pull request cannot even edit its way
+    in. A dispatch runs the copy on the ref it is dispatched from, which this
+    file cannot constrain.
     """
-    assert set(triggers()) == {"workflow_run", "workflow_dispatch"}
+    assert set(triggers()) == {"push", "workflow_run", "workflow_dispatch"}
+    assert triggers()["push"] == {"branches": ["dev"]}
     assert triggers()["workflow_run"] == {
         "workflows": ["CI"],
         "branches": ["dev"],
@@ -80,10 +92,11 @@ def test_publication_is_never_reachable_from_a_pull_request() -> None:
     assert workflow()["concurrency"]["cancel-in-progress"] is False
 
 
-def test_the_gate_admits_only_ci_finishing_green_on_a_push_to_dev() -> None:
+def test_the_gate_admits_a_push_to_dev_or_ci_finishing_green_on_one() -> None:
     condition = job("commit")["if"]
     for fragment in (
         "github.event_name == 'workflow_dispatch'",
+        "(github.event_name == 'push' && github.ref == 'refs/heads/dev')",
         "github.event.workflow_run.event == 'push'",
         "github.event.workflow_run.head_branch == 'dev'",
         "github.event.workflow_run.head_repository.full_name == github.repository",
@@ -104,7 +117,11 @@ def test_a_named_commit_must_be_on_dev_with_its_own_green_ci() -> None:
         "the ancestry check is against dev, whatever was dispatched"
     )
 
-    script = str(step("Require the commit's own CI", "commit")["with"]["script"])
+    required = step("Require the commit's own CI", "commit")
+    # A push's CI is still running when this job does; the `ci` job waits for
+    # it before anything is published.
+    assert required["if"] == "github.event_name != 'push'"
+    script = str(required["with"]["script"])
     for fragment in (
         "listWorkflowRuns",
         "workflow_id: 'ci.yml'",
@@ -121,33 +138,82 @@ def test_a_published_release_is_never_rebuilt_or_rewritten() -> None:
     assert "getReleaseByTag" in script
     assert "core.setOutput('existing', 'true')" in script
     assert "error.status !== 404" in script
-    for name in ("artifacts", "acceptance", "publish"):
+    for name in ("artifacts", "acceptance", "ci"):
         assert job(name)["if"] == "needs.commit.outputs.existing == ''", name
+    assert job("publish")["if"] == (
+        "needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'"
+    )
     assert job("artifacts")["needs"] == "commit"
     assert job("acceptance")["needs"] == ["commit", "artifacts"]
-    assert job("publish")["needs"] == ["commit", "acceptance"]
+    assert job("ci")["needs"] == ["commit", "acceptance"]
+    assert job("publish")["needs"] == ["commit", "acceptance", "ci"]
+
+
+def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
+    """A push builds alongside CI; only CI's own verdict on it releases it.
+
+    The wait reads CI's newest push run for this commit and says green only
+    when it completed with success: a failed run, or one cancelled by the next
+    push, leaves `publish` skipped.
+    """
+    ci = job("ci")
+    assert ci["permissions"] == {"actions": "read"}
+    assert ci["outputs"] == {"green": "${{ steps.verdict.outputs.green }}"}
+    wait = step("Wait for CI to conclude", "ci")
+    assert wait["id"] == "verdict"
+    assert wait["with"]["script"]
+    script = live_lines(str(wait["with"]["script"]))
+    joined = "\n".join(script)
+    for fragment in (
+        "listWorkflowRuns",
+        "workflow_id: 'ci.yml'",
+        "head_sha: sha,",
+        "event: 'push',",
+        "run.status === 'completed'",
+        "const green = run.conclusion === 'success';",
+        "core.setOutput('green', green ? 'true' : 'false');",
+        "core.setFailed(",
+    ):
+        assert fragment in joined, fragment
+    assert "status: 'success'" not in joined, "the wait must see a run that is still going"
+    assert wait["env"]["SHA"] == "${{ needs.commit.outputs.sha }}"
 
 
 # --------------------------------------------------------------------- matrix
 
 
 def test_the_matrix_is_the_one_ci_verifies() -> None:
-    """Same cells, pools and arguments; CI alone also selects a hosted PR runner."""
+    """Both workflows consume projections of the reviewed catalog.
+
+    The same cells, field for field, except the runner: CI may build them on
+    the self-hosted pools, and publication builds each on a hosted VM.
+    """
     mine = job("artifacts")["strategy"]["matrix"]["artifact"]
-    theirs = yaml.safe_load(CI.read_text())["jobs"]["artifacts"]["strategy"]["matrix"]["artifact"]
-
-    def release_fields(cell: dict) -> dict:
-        return {key: value for key, value in cell.items() if key != "pull_request_runner"}
-
-    assert sorted(mine, key=lambda cell: cell["name"]) == sorted(
-        map(release_fields, theirs), key=lambda cell: cell["name"]
-    )
+    assert yaml.safe_load(CI.read_text())["jobs"]["artifacts"]["strategy"]["matrix"][
+        "artifact"
+    ] == ("${{ fromJSON(needs.changes.outputs.artifacts) }}")
+    assert mine == [entry.matrix_cell(publish=True) for entry in artifact_catalog.artifacts()]
+    verified = image_matrix("all")
+    assert [cell["name"] for cell in mine] == [cell["name"] for cell in verified]
+    for published, checked in zip(mine, verified, strict=True):
+        assert {**published, "runner": ""} == {**checked, "runner": ""}, published["name"]
+    assert generate_artifact_contracts.stale_outputs() == []
     assert job("artifacts")["strategy"]["fail-fast"] is False
 
 
 def test_the_cells_are_the_ones_the_collector_assembles() -> None:
     names = {cell["name"] for cell in job("artifacts")["strategy"]["matrix"]["artifact"]}
-    assert names == set(pi.expected_cells())
+    assert (
+        names
+        == set(pi.expected_cells())
+        == {
+            "control",
+            "web-root",
+            "runner",
+            "sandbox",
+            "tunnel",
+        }
+    )
 
 
 def test_every_checkout_pins_the_vetted_commit() -> None:
@@ -240,6 +306,58 @@ def test_the_human_tag_names_the_cell_and_the_commit() -> None:
     )
 
 
+def test_the_sandbox_is_attested_by_the_digest_it_was_pushed_as() -> None:
+    """A Host is given a sandbox digest only if this attestation names it.
+
+    Signed by dev's copy of this workflow, and only for the commit the run was
+    started for, since that is the commit its certificate names; the control
+    plane accepts nothing else (`sandbox_provenance.py`). After the smoke, so
+    only an image that started is attested; before the tag, so a tag names an
+    attested image.
+    """
+    attest = step("Attest the sandbox's build provenance")
+    assert attest["uses"] == (
+        "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+    )
+    assert attest["with"] == {
+        "subject-name": "${{ env.PUBLISH_REPOSITORY }}",
+        "subject-digest": "${{ env.IMAGE_DIGEST }}",
+    }
+    condition = " ".join(str(attest["if"]).split())
+    for clause in (
+        "matrix.artifact.name == 'sandbox'",
+        "github.ref == 'refs/heads/dev'",
+        "github.sha == needs.commit.outputs.sha",
+    ):
+        assert clause in condition, clause
+    assert not attest.get("continue-on-error")
+    recorded = str(step("Record the digest")["run"])
+    assert 'echo "IMAGE_DIGEST=${digest}" >> "${GITHUB_ENV}"' in recorded
+    assert position("Start it") < position("Attest the sandbox") < position("Tag the digest")
+
+
+def test_the_sandbox_s_tag_names_the_digest_its_attestation_names() -> None:
+    """Hosts find a commit's sandbox by its `sandbox-<sha>` tag, then need an
+    attestation for the digest the tag names. `imagetools create` copies an
+    image index as it is, and the build pushes one because buildx attaches its
+    own provenance by default: measured on a release, the tag and the pushed
+    digest agree. A build told `provenance: false` would push a single
+    manifest, which `imagetools create` wraps in a new index of its own, under
+    a digest nothing attests, and every Host would be refused.
+    """
+    for fragment in (
+        "Build ${{ matrix.artifact.name }} and push it by digest",
+        "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
+    ):
+        options = step(fragment)["with"]
+        assert "provenance" not in options, fragment
+        assert "attests" not in options, fragment
+    tag = str(step("Tag the digest")["run"])
+    assert "imagetools create --tag" in tag and '"${IMAGE_REF}"' in tag
+    # An annotation would make it write a new index, as a manifest would.
+    assert "--annotation" not in tag
+
+
 def test_cleanup_is_scoped_to_this_cell_and_always_runs() -> None:
     cleanup = step("Drop this run's")
     assert cleanup["if"] == "always()"
@@ -256,13 +374,191 @@ def test_cleanup_is_scoped_to_this_cell_and_always_runs() -> None:
     )
 
 
+_RECORDING_DOCKER = r"""#!/bin/sh
+printf '%s\n' "$*" >> "$DOCKER_CALLS"
+if [ "$1" = ps ]; then printf '%s\n' $EXISTING_CONTAINERS; fi
+exit 0
+"""
+
+
+def run_builder_step(tmp_path: Path, existing: list[str]) -> tuple[dict[str, str], list[str]]:
+    """Execute the cell's builder step against a recording `docker`.
+
+    No daemon or registry is contacted. Returns what the step exported to
+    later steps and every docker invocation it made.
+    """
+    script = str(step("Make this job's own builder")["run"]).replace(
+        "${{ matrix.artifact.name }}", "sandbox"
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text(_RECORDING_DOCKER)
+    (bin_dir / "docker").chmod(0o755)
+    calls = tmp_path / "docker-calls"
+    github_env = tmp_path / "github-env"
+    env = {
+        **os.environ,
+        "BASH_ENV": "/dev/null",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "DOCKER_CALLS": str(calls),
+        "EXISTING_CONTAINERS": " ".join(existing),
+        "GITHUB_REPOSITORY": "HarvardMadSys/cloud-agent",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "2",
+        "GITHUB_ENV": str(github_env),
+        "RUNNER_TEMP": str(tmp_path / "job-temp"),
+        "RUNNER_WORKSPACE": str(tmp_path / "persistent-runner" / "work"),
+        "RUNNER_NAME": "image-verify-x64-1",
+    }
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        cwd=tmp_path,
+        env=env,
+        check=True,
+    )
+    outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
+    return outputs, calls.read_text().splitlines()
+
+
+def test_each_cell_builds_through_a_fresh_builder_no_other_job_used(tmp_path: Path) -> None:
+    """A release must not consume layer or cache-mount state another job left.
+
+    CI's trusted cells keep a persistent `ci-<runner>` builder under `_work`
+    on the self-hosted runners, and that state outlives whoever wrote it. The
+    publisher therefore creates its own builder, configured under this job's
+    RUNNER_TEMP, and never reuses or self-heals into an existing one, on
+    whatever runner it lands. The only layers it reuses are the release
+    cache's, read from the registry.
+    """
+    outputs, calls = run_builder_step(tmp_path, existing=[])
+    builder = "publish-harvardmadsys-cloud-agent-image-verify-x64-1-123-2-sandbox"
+    assert outputs["BUILDER"] == builder
+    assert outputs["BUILDX_CONFIG"] == str(tmp_path / "job-temp" / "buildx")
+    assert not (tmp_path / "persistent-runner").exists(), "touched the runner's _work state"
+    assert f"buildx create --name {builder} --driver docker-container --use" in calls
+    assert f"buildx inspect {builder} --bootstrap" in calls
+    assert not any("ci-" in call or call.startswith("buildx use") for call in calls), calls
+
+
+def test_a_cell_sweeps_only_its_own_runners_orphaned_publish_builders(tmp_path: Path) -> None:
+    prefix = "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-1-"
+    orphan = f"{prefix}99-1-web-root0"
+    kept = [
+        "buildx_buildkit_ci-image-verify-x64-10",
+        "buildx_buildkit_publish-harvardmadsys-cloud-agent-image-verify-x64-2-7-1-tunnel0",
+        f"{prefix}b-7-1-tunnel0",
+    ]
+    _, calls = run_builder_step(tmp_path, existing=[orphan, *kept])
+    removed = {call.split()[-1] for call in calls if call.startswith(("rm ", "volume rm "))}
+    assert removed == {orphan, f"{orphan}_state"}
+
+
+def test_the_cells_builder_is_removed_whatever_happened() -> None:
+    """Its state volume goes with it, so the next job cannot read what it built."""
+    cleanup = step("Drop this job's builder")
+    assert cleanup["if"] == "always()"
+    assert 'docker buildx rm "${BUILDER}"' in str(cleanup["run"])
+    assert "--keep-state" not in str(cleanup["run"])
+    assert steps("artifacts")[-1] == cleanup
+    assert position("Make this job's own builder") < position(
+        "Build ${{ matrix.artifact.name }} and push it by digest"
+    )
+
+
+def test_both_builds_read_and_write_the_release_cache() -> None:
+    """Every stage's layers, and a failed export never fails the release."""
+    for fragment in (
+        "Build ${{ matrix.artifact.name }} and push it by digest",
+        "Build ${{ matrix.artifact.name }} and push it by digest (retry)",
+    ):
+        build = step(fragment)["with"]
+        assert build["cache-from"] == "type=registry,ref=${{ env.RELEASE_CACHE }}", fragment
+        assert build["cache-to"] == (
+            "type=registry,ref=${{ env.RELEASE_CACHE }},mode=max,ignore-error=true"
+        ), fragment
+    assert position("Name the release cache") < position(
+        "Build ${{ matrix.artifact.name }} and push it by digest"
+    )
+
+
+def test_the_release_cache_sits_in_the_cells_package_and_turns_over_weekly(
+    tmp_path: Path,
+) -> None:
+    """A week's name, so no reused layer holds packages older than a week.
+
+    ISO year with ISO week: `%Y-w%V` names the last days of some Decembers
+    as week 1 of the year they end, and would reuse that January's cache.
+    """
+    script = str(step("Name the release cache")["run"]).replace(
+        "${{ matrix.artifact.name }}", "sandbox"
+    )
+    assert "date -u +%G-w%V" in script
+    github_env = tmp_path / "github-env"
+    subprocess.run(
+        ["bash", "--noprofile", "--norc", "-c", script],
+        env={
+            **os.environ,
+            "BASH_ENV": "/dev/null",
+            "GITHUB_ENV": str(github_env),
+            "PUBLISH_REPOSITORY": "ghcr.io/harvardmadsys/cloud-agent-sandbox",
+        },
+        check=True,
+    )
+    name, value = github_env.read_text().strip().split("=", 1)
+    assert name == "RELEASE_CACHE"
+    assert re.fullmatch(
+        r"ghcr\.io/harvardmadsys/cloud-agent-sandbox:buildcache-sandbox-\d{4}-w\d{2}", value
+    ), value
+
+
+def test_no_other_workflow_touches_the_release_cache() -> None:
+    """CI and the pull-request caches neither read nor write what releases reuse."""
+    for path in PUBLISH.parent.glob("*.yml"):
+        if path == PUBLISH:
+            continue
+        text = path.read_text()
+        assert "buildcache-" not in text, path.name
+        assert "RELEASE_CACHE" not in text, path.name
+        assert "type=registry" not in text, path.name
+
+
+def test_every_uv_installed_here_is_ci_s_pinned_one_and_none_is_restored() -> None:
+    """Not whichever release setup-uv would fetch today, and nothing cached.
+
+    Each job runs uv with its credentials. The Actions cache is no input either:
+    CI's push jobs, some of them on the shared self-hosted machines, can write
+    dev's cache, and an entry they wrote would be restored here.
+    """
+    installs = [
+        (name, candidate)
+        for name, body in workflow()["jobs"].items()
+        for candidate in body["steps"]
+        if str(candidate.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert sorted(name for name, _ in installs) == ["acceptance", "artifacts", "publish"]
+    for name, install in installs:
+        assert install["with"]["version"] == "${{ env.UV_VERSION }}", name
+        assert install["with"]["enable-cache"] is False, name
+    assert workflow()["env"]["UV_VERSION"] == yaml.safe_load(CI.read_text())["env"]["UV_VERSION"]
+    document = str(workflow())
+    assert "actions/cache" not in document
+    assert "type=gha" not in document
+
+
 # ------------------------------------------------------------------- publish
 
 
 def test_write_permissions_sit_only_where_writing_happens() -> None:
     assert workflow()["permissions"] == {"contents": "read"}
     assert job("commit")["permissions"] == {"contents": "read", "actions": "read"}
-    assert job("artifacts")["permissions"] == {"contents": "read", "packages": "write"}
+    # `id-token` and `attestations` are for signing the sandbox's provenance.
+    assert job("artifacts")["permissions"] == {
+        "contents": "read",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
+    assert job("ci")["permissions"] == {"actions": "read"}
     assert job("publish")["permissions"] == {"contents": "write"}
 
 
@@ -320,7 +616,7 @@ def test_a_release_is_deployed_before_it_is_published() -> None:
     assert "deploy/release/acceptance.py" in deploy
     assert "--manifest release/release.json" in deploy
     assert "--recipe release/recipe.tar.gz" in deploy
-    assert "--variant agents" in deploy
+    assert "--variant root" in deploy
     assert '--project "${PROJECT}"' in deploy
     assert '--workdir "${WORKDIR}"' in deploy
 
@@ -349,8 +645,9 @@ def test_the_acceptance_may_pull_the_release_but_never_write_one() -> None:
     assert sorted(registries) == ["docker.io", "ghcr.io"], (
         "the stack pulls Postgres and nginx from Docker Hub and the release's own images from GHCR"
     )
-    assert "ARM64" in str(job("acceptance")["runs-on"]), (
-        "the acceptance starts the control and web images, which are built for arm64"
+    assert job("acceptance")["runs-on"] == ["ubuntu-24.04-arm"], (
+        "the acceptance starts the control and web images, which are built for arm64, and "
+        "writes the documents `publish` attaches, so it runs on a hosted VM"
     )
 
 

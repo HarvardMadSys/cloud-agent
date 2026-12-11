@@ -1,75 +1,87 @@
 # Complete local stack
 
-This is the development topology that exercises the product rather than only
-starting the control-plane half of it. It runs entirely in Docker and includes:
+Run the browser, control plane, runner and real Agent CLIs together on one
+machine, without production accounts or credentials. The stack has the web
+app behind a same-origin proxy, the account system, Postgres, host enrollment,
+the sandbox manager, the sandbox image with pinned Claude Code, Codex, Pi,
+OpenCode and Kilo CLIs, and a read-only `local/demo` Git repository on the
+private control-plane network.
 
-- the web app and a same-origin reverse proxy;
-- a loopback-only gateway implementing PKCE/JWKS, account/model lookups,
-  inference grants, and a deterministic model response;
-- Postgres plus migrations;
-- an enrolled runner and workspace/session broker;
-- the real sandbox image and all five pinned Agent CLIs;
-- a read-only `local/demo` Git repository on a private Docker network.
-
-No production authentication bypass is enabled. The browser performs the real
-PKCE flow, the control plane verifies an RS256 identity token through JWKS, and
-the sandbox receives a real short-lived grant-shaped credential. The local
-gateway and repository are deterministic substitutes for external services,
-not alternate code paths in the application.
+Accounts work as in production, and turns run on a model connection the
+account adds with its own provider key; the stack ships no model. Sandboxes
+reach public addresses only, so the provider must be public. Isolation is
+plain Docker, for trusted development; public multi-tenant deployments need
+Kata.
 
 ## Run
 
-Prerequisites: Docker with Compose, `openssl`, `curl`, and Python 3. The script
-prefers the Compose v2 plugin and falls back to the standalone command. The
-single runner container runs up to `LOCAL_HOST_SLOTS` turns at once (default 2),
-which the concurrent-fork smoke needs; the admin Servers page can change that
-limit while the stack runs. Give Docker Desktop at least 4 GiB of memory; 8 GiB is
-recommended for the all-five-runtime and concurrent-fork smoke. A roughly
-2 GiB VM can OOM Kilo before the session protocol is exercised.
+From the repository root, with Docker 28 or newer (for the route priority used
+on sandbox networks) and Compose, `openssl`, `curl` and Python 3:
 
 ```bash
 ./deploy/local/dev.sh up
 ./deploy/local/dev.sh smoke
 ```
 
-Then open <http://127.0.0.1:13002>. The first sign-in displays an explicit
-local consent page. The generated credentials live in the git-ignored
-`deploy/local/.env.local` with mode `0600`.
+Give Docker Desktop at least 4 GiB of memory, 8 GiB when running turns; about
+2 GiB can run out while Kilo starts. The first `up` builds every image, which
+is slow, then migrates, starts the services and waits for readiness.
 
-To use another loopback port, change `LOCAL_EDGE_PORT` in `.env.local` before
-starting the stack, or export it for that invocation. `dev.sh` derives
-readiness checks, smoke-test URLs, console output, and the default OAuth
-callback allowlist from that value. An explicit
-`LOCAL_IDENTITY_ALLOWED_REDIRECTS` remains authoritative when testing a custom
-identity setup.
+Open <http://127.0.0.1:13002/setup/administrator> and create the first
+administrator with the one-time code from `./deploy/local/dev.sh logs
+control-plane`. It signs in with a login name and needs no mail server. Email
+sign-up stays closed until you set an email transport, or turn off email
+verification, under Admin → Settings → Accounts.
 
-For an isolated second stack, also export a distinct `LOCAL_PROJECT_NAME`,
-`LOCAL_SANDBOX_IMAGE`, `LOCAL_AGENT_EGRESS_NETWORK`, `AGENT_NETWORK_NAME`, and
-the four published ports. New env files derive a project-scoped sandbox image
-tag automatically; an explicit value remains necessary when overriding an
-existing env file. This keeps its Docker images, volumes, service discovery,
-and sandbox egress backplane separate from another checkout's local stack.
-Each retained sandbox then gets its own labelled internal
-`freeinference-chat-net-*` bridge; the backplane is used only to discover the
-local inference and MCP relay endpoints.
-`up`, `start`, and `smoke` fail before changing containers when either named
-network already belongs to a different Compose project; Compose's warning is
-not safe here because duplicate service aliases can route bootstrap or agent
-traffic into the other stack.
+`dev.sh` generates local credentials in the git-ignored
+`deploy/local/.env.local` (mode `0600`). Keep it with the Postgres volume: if
+the file is missing while the volume exists, the script refuses to generate
+new credentials, and you must restore the original, especially
+`AGENT_POSTGRES_PASSWORD` and `AGENT_DATABASE_URL`.
 
-`up` may take a while the first time because the sandbox image installs exact
-versions of Claude Code, Codex, Pi, OpenCode, and Kilo. Later builds use Docker
-layer cache. The bootstrap also writes a stack-scoped completed-deployment
-marker into `local-host-state`; local runners and the control plane use that
-same marker, so local claims exercise the production exact-generation fence
-rather than bypassing it.
+| Command | Use |
+|---|---|
+| `./deploy/local/dev.sh status` | List service state |
+| `./deploy/local/dev.sh logs runner` | Follow a service's logs; omit the name for all |
+| `./deploy/local/dev.sh config` | Validate the Compose configuration without printing secrets |
+| `./deploy/local/dev.sh stop` | Stop the containers and keep their state, retained chat containers included |
+| `./deploy/local/dev.sh start` | Check credentials, migrate and start existing services |
+| `./deploy/local/dev.sh up` | Rebuild and reconcile after code or configuration changes |
 
-### Building through a local proxy
+## Ports and parallel stacks
 
-On Docker Desktop, a proxy listening on the host (for example Clash on port
-7890) is reachable from builds through `host.docker.internal`. Prebuild with
-Docker's standard proxy arguments, then start the stack using those cached
-images:
+`LOCAL_EDGE_PORT`, in `.env.local` or exported, changes the browser port. For a
+second checkout on the same Docker engine, give it different values for all
+of these, and use them on every `dev.sh` call:
+
+- `LOCAL_PROJECT_NAME`, `LOCAL_SANDBOX_IMAGE`, `AGENT_NETWORK_NAME` and
+  `LOCAL_RELAY_NETWORK`;
+- `LOCAL_CHAT_NETWORK_POOL`, not overlapping the first stack's pool;
+- `LOCAL_EDGE_PORT`, `AGENT_CONTROL_PLANE_PORT`, `AGENT_MCP_RELAY_PORT` and
+  `AGENT_WEB_PORT`.
+
+An existing `.env.local` names its sandbox image tag explicitly, so change it
+when you change the project name. `up`, `start` and `smoke` refuse networks
+another Compose project owns, and the host rules refuse overlapping pools; do
+not accept Compose's network warning, or traffic can reach the wrong stack.
+
+## Sandbox networking
+
+Each retained sandbox group gets its own routable `freeinference-chat-net-*`
+bridge, and the runner or sandbox manager installs and verifies this stack's
+nftables rules before a sandbox joins it. The rules allow public IPv4 on TCP
+80/443, DNS to `LOCAL_EGRESS_DNS_SERVER` on TCP/UDP 53, and the group's MCP
+relay port. They block the engine's own addresses, private and special-purpose
+ranges, other groups, other ports and IPv6, as in production. On first setup,
+`dev.sh` records a non-loopback IPv4 resolver from the Docker engine (Colima's
+`192.168.5.1`, for example), or `1.1.1.1`; change `LOCAL_EGRESS_DNS_SERVER` if
+it does not work for you.
+
+## Building through a proxy
+
+On Docker Desktop, builds can reach a proxy on the host through
+`host.docker.internal`. Prebuild with Docker's proxy arguments, then start
+without building, using the same overrides for both commands:
 
 ```bash
 ./deploy/local/dev.sh build \
@@ -79,60 +91,26 @@ images:
 ./deploy/local/dev.sh up --no-build
 ```
 
-Use the same project, image and port environment overrides for both commands
-when running an isolated second stack. `up --no-build` starts the exact images
-you prebuilt, without rebuilding with the default mirror arguments. Re-run
-`build` after code changes before using this option. The proxy must already accept the
-Docker Desktop connection. These arguments apply to build downloads; no proxy
-environment is added to the running agent containers. Python dependency
-downloads allow 120 seconds of inactivity by default; the corresponding
-`PIP_DEFAULT_TIMEOUT` and runner `UV_HTTP_TIMEOUT` build arguments can be
-overridden for slower links. Certificate and package-signature checks remain
-enabled.
+Re-run `build` after code changes. The proxy applies to build downloads only,
+not to sandboxes, and certificate and signature checks stay on. Python downloads allow 120 seconds of
+inactivity; raise `PIP_DEFAULT_TIMEOUT` and the runner's `UV_HTTP_TIMEOUT`
+build arguments on slow links. If a Debian mirror fails, pass
+`--build-arg DEBIAN_MIRROR=http://mirrors.aliyun.com` (default
+`http://deb.debian.org`); it changes only the mirror URLs, not the signed
+keyring.
 
-If Debian's default mirror returns intermittent errors, select another Debian
-mirror at build time, for example `--build-arg
-DEBIAN_MIRROR=http://mirrors.aliyun.com`. The default remains
-`http://deb.debian.org`; the override changes both the archive and security
-mirror while preserving the distribution, components and signed keyring.
-Index downloads retry transient failures and fail the build if an index is
-still unavailable, rather than proceeding with an incomplete package list.
-The sandbox also retries package downloads and keeps Debian/npm downloads in
-BuildKit caches, so retrying a failed build can reuse completed downloads.
-These build caches are not mounted into running agent containers.
+## What the smoke test covers
 
-`smoke` logs in through PKCE, runs a first turn and native-session follow-up
-through **each of those five real CLI binaries**, waits for every chat group to
-stop at the idle deadline, and proves each third turn restores the same
-mount-free container id. It then native-forks each session at its second turn
-while the source is already at turn three, verifies the child contains exactly
-that historical prefix, and proves source and child are independently LIVE inside the same
-container/workspace, holds the local model responses long enough to observe
-both post-fork turns simultaneously `RUNNING`, and requires both CLI processes
-to overlap at a two-party local inference barrier before either receives its
-response. It then wakes the stopped group from the child. A passing result
-therefore covers
-`NEW → LIVE → stopped → RESTORED`, historical prompt-free same-container Fork, concurrent
-source/child admission, group stop/restore, and completion of the final
-quiescent publication snapshot for all five CLIs.
+`smoke` runs first-run setup with the code from the control plane's log,
+checks the session cookie and an administrator reading settings, checks that
+the configuration reports `model_connection_required` and that a turn without
+a connection gets 409, and signs out. On a stack that already has an
+administrator it accepts `setup_complete` instead, and it fails while setup is
+pending but the log shows no code.
 
-Useful commands:
-
-```bash
-./deploy/local/dev.sh status
-./deploy/local/dev.sh logs runner
-./deploy/local/dev.sh stop
-./deploy/local/dev.sh start
-```
-
-`stop` uses `docker compose stop`, not `down`: service containers, named
-volumes, the private networks, and retained chat containers remain Docker-owned
-and can be started again. There are no host workspace or database bind mounts;
-the Docker socket is the runner/broker control channel, and Docker's own data
-root holds the state.
-
-The local chat inactivity timeout is 15 seconds so stop/resume is easy to see
-and the five-runtime smoke does not keep five heavyweight CLI groups resident
-at once on a small Docker Desktop VM. Active turns are never stopped by this
-idle clock.
-Production remains 1800 seconds unless configured otherwise.
+It runs no turn: the stack has no model. To exercise the CLIs, add a model
+connection for a public provider in the browser and start a task. The runner
+takes two concurrent turns by default (`LOCAL_HOST_SLOTS`, at least 2 for
+concurrent forks; the Servers page can change it live). The local idle
+timeout is 15 seconds instead of production's 1800, and it never stops an
+active turn.

@@ -28,17 +28,13 @@ compose() {
 }
 
 configure_browser_urls() {
-  # These three URLs and the URL printed by this script must use one canonical
-  # hostname. A host-only login-flow cookie set on 127.0.0.1 is not sent to a
-  # callback on localhost (or vice versa), even though both reach the same
-  # socket. Derive from the effective port on every invocation; explicit shell
-  # values still win, while stale values in an older .env.local cannot split
-  # the OAuth round trip or point a second stack back at the first one's port.
+  # Derive from the effective port on every invocation: explicit shell values
+  # win, while the URLs .env.local holds cannot point a second stack back at
+  # the first one's port.
   edge_port=$(local_edge_port)
-  GATEWAY_AUTHORIZE_URL=${GATEWAY_AUTHORIZE_URL:-http://127.0.0.1:${edge_port}/authorize}
-  AGENT_SESSION_REDIRECT_URI=${AGENT_SESSION_REDIRECT_URI:-http://127.0.0.1:${edge_port}/api/v1/session/callback}
   AGENT_WEB_BASE_URL=${AGENT_WEB_BASE_URL:-http://127.0.0.1:${edge_port}}
-  export GATEWAY_AUTHORIZE_URL AGENT_SESSION_REDIRECT_URI AGENT_WEB_BASE_URL
+  AGENT_PUBLIC_API_URL=${AGENT_PUBLIC_API_URL:-http://127.0.0.1:${edge_port}/api}
+  export AGENT_WEB_BASE_URL AGENT_PUBLIC_API_URL
 }
 
 local_project_name() {
@@ -77,7 +73,20 @@ local_host_slots() {
 
 local_deployment_sha() {
   deployment_sha=$(env_file_value AGENT_DEPLOYMENT_SHA)
-  printf '%s\n' "${deployment_sha:-local-$(local_project_name)}"
+  case "$deployment_sha" in
+    '' | unknown)
+      # Host bundles accept only an exact reviewed commit or the explicit
+      # development sentinel; never mislabel dirty local source as HEAD.
+      printf '%s\n' unknown
+      ;;
+    *)
+      if ! printf '%s\n' "$deployment_sha" | grep -Eq '^[0-9a-f]{40}$'; then
+        echo "AGENT_DEPLOYMENT_SHA must be 'unknown' or an exact 40-character lowercase commit." >&2
+        return 1
+      fi
+      printf '%s\n' "$deployment_sha"
+      ;;
+  esac
 }
 
 local_control_network() {
@@ -88,12 +97,34 @@ local_control_network() {
   printf '%s\n' "${network_name:-cloud-agent}"
 }
 
-local_agent_egress_network() {
-  network_name=${LOCAL_AGENT_EGRESS_NETWORK:-}
+local_relay_network() {
+  network_name=${LOCAL_RELAY_NETWORK:-}
   if [ -z "$network_name" ] && [ -f "$ENV_FILE" ]; then
-    network_name=$(sed -n 's/^LOCAL_AGENT_EGRESS_NETWORK=//p' "$ENV_FILE" | tail -n 1)
+    network_name=$(sed -n 's/^LOCAL_RELAY_NETWORK=//p' "$ENV_FILE" | tail -n 1)
   fi
-  printf '%s\n' "${network_name:-freeinference-local-agent-egress}"
+  printf '%s\n' "${network_name:-freeinference-local-agent-relays}"
+}
+
+local_default_dns_server() {
+  # The resolver this Docker engine already hands an ordinary container, which
+  # is by construction one a container can reach: Colima's VM forwarder,
+  # Docker Desktop's, or a Linux host's upstream behind systemd-resolved. A
+  # loopback or IPv6 answer is not one a sandbox can use, and no answer at all
+  # falls back to a public resolver. The image is the stack's own pinned
+  # Postgres, which this stack pulls anyway.
+  detected=$(docker run --rm --network bridge --entrypoint awk \
+    postgres:16.16-alpine@sha256:0adbf25a9e96d38823bb813f3ac0ed41fadb665c88f1df7fe6dbfb060cbdc106 \
+    '/^nameserver [0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$/ && $2 !~ /^127[.]/ { print $2; exit }' \
+    /etc/resolv.conf 2>/dev/null) || detected=
+  printf '%s\n' "${detected:-1.1.1.1}"
+}
+
+append_dns_server_if_missing() {
+  # Detected once and written down, so it is visible, editable, and not a
+  # container start on every invocation.
+  if ! grep -q '^LOCAL_EGRESS_DNS_SERVER=' "$ENV_FILE"; then
+    append_env_if_missing LOCAL_EGRESS_DNS_SERVER "$(local_default_dns_server)"
+  fi
 }
 
 validate_network_owner() {
@@ -109,7 +140,7 @@ validate_network_owner() {
   }
   if [ "$owner" != "$expected_project" ]; then
     echo "Docker network '$network_name' belongs to Compose project '${owner:-<unlabelled>}', not '$expected_project'." >&2
-    echo "Choose unique LOCAL_PROJECT_NAME, AGENT_NETWORK_NAME, LOCAL_AGENT_EGRESS_NETWORK, and published ports before starting this checkout." >&2
+    echo "Choose unique LOCAL_PROJECT_NAME, AGENT_NETWORK_NAME, LOCAL_RELAY_NETWORK, LOCAL_CHAT_NETWORK_POOL, and published ports before starting this checkout." >&2
     return 1
   fi
 }
@@ -117,13 +148,13 @@ validate_network_owner() {
 validate_local_network_ownership() {
   project_name=$(local_project_name)
   control_network=$(local_control_network)
-  egress_network=$(local_agent_egress_network)
-  if [ "$control_network" = "$egress_network" ]; then
-    echo "AGENT_NETWORK_NAME and LOCAL_AGENT_EGRESS_NETWORK must be different." >&2
+  relay_network=$(local_relay_network)
+  if [ "$control_network" = "$relay_network" ]; then
+    echo "AGENT_NETWORK_NAME and LOCAL_RELAY_NETWORK must be different." >&2
     return 1
   fi
   validate_network_owner "$control_network" "$project_name"
-  validate_network_owner "$egress_network" "$project_name"
+  validate_network_owner "$relay_network" "$project_name"
 }
 
 random_hex() {
@@ -160,44 +191,21 @@ refuse_lost_database_credentials() {
   fi
 }
 
-upgrade_existing_env() {
-  # Keep every existing credential and operator-selected port.  Local env
-  # files predate both retained-only deployment and the server-side OAuth
-  # round trip; simply returning when one exists makes an otherwise valid
-  # checkout fail Compose interpolation after an update.
-  edge_port=$(sed -n 's/^LOCAL_EDGE_PORT=//p' "$ENV_FILE" | tail -n 1)
-  edge_port=${edge_port:-13002}
-  append_env_if_missing AGENT_WORKSPACE_BROKER_TOKEN "$(random_hex)"
-  append_env_if_missing LOCAL_PROJECT_NAME freeinference-local
-  append_env_if_missing LOCAL_SANDBOX_IMAGE "$(local_sandbox_image)"
-  append_env_if_missing LOCAL_HOST_SLOTS 2
-  append_env_if_missing AGENT_DEPLOYMENT_SHA "local-$(local_project_name)"
-  append_env_if_missing LOCAL_AGENT_EGRESS_NETWORK freeinference-local-agent-egress
-  append_env_if_missing LOCAL_CHAT_NETWORK_POOL 10.240.0.0/16
-  append_env_if_missing GATEWAY_ISSUER "freeinference-local"
-  append_env_if_missing GATEWAY_AUTHORIZE_URL "http://127.0.0.1:${edge_port}/authorize"
-  append_env_if_missing AGENT_SESSION_REDIRECT_URI \
-    "http://127.0.0.1:${edge_port}/api/v1/session/callback"
-  append_env_if_missing AGENT_WEB_BASE_URL "http://127.0.0.1:${edge_port}"
-  append_env_if_missing AGENT_WEB_GATEWAY_URL ""
-}
-
 ensure_env() {
   if [ -f "$ENV_FILE" ]; then
     umask 077
-    upgrade_existing_env
     return
   fi
   refuse_lost_database_credentials
   umask 077
   postgres_password=$(random_hex)
-  dispatch_token=$(random_hex)
   enroll_token=$(random_hex)
   enroll_hash=$(printf '%s' "$enroll_token" | openssl dgst -sha256 -r | awk '{print $1}')
   session_secret=$(random_hex)
+  settings_key=$(random_hex)
   control_secret=$(random_hex)
   source_secret=$(random_hex)
-  broker_token=$(random_hex)
+  sandbox_manager_token=$(random_hex)
 
   {
     printf '%s\n' \
@@ -206,20 +214,16 @@ ensure_env() {
       'AGENT_POSTGRES_DB=cloudagent' \
       "AGENT_POSTGRES_PASSWORD=$postgres_password" \
       "AGENT_DATABASE_URL=postgresql://cloudagent:$postgres_password@postgres:5432/cloudagent" \
-      'GATEWAY_BASE_URL=http://local-gateway:8080' \
-      'GATEWAY_ISSUER=freeinference-local' \
-      'GATEWAY_JWKS_URL=http://local-gateway:8080/v1/identity/jwks' \
-      "GATEWAY_GRANT_DISPATCH_TOKEN=$dispatch_token" \
-      "AGENT_SESSION_SECRET=$session_secret" \
+      "AGENT_LOCAL_SESSION_SECRET=$session_secret" \
+      "AGENT_SETTINGS_ENCRYPTION_KEY=$settings_key" \
       "AGENT_CONTROL_TOKEN_SECRET=$control_secret" \
       "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY=$source_secret" \
-      "AGENT_WORKSPACE_BROKER_TOKEN=$broker_token" \
+      "AGENT_SANDBOX_MANAGER_TOKEN=$sandbox_manager_token" \
       "LOCAL_ENROLL_TOKEN=$enroll_token" \
       "LOCAL_ENROLL_TOKEN_SHA256=$enroll_hash" \
       'AGENT_SESSION_COOKIE_SECURE=false' \
       'AGENT_REPO_ALLOWLIST=local/demo' \
-      'AGENT_SANDBOX_MCP_URL=http://mcp-relay:8001' \
-      'AGENT_BROKER_URL_ALLOWED_HOSTS=workspace-broker' \
+      'AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS=sandbox-manager' \
       'AGENT_NETWORK_NAME=freeinference-local-control' \
       'AGENT_CONTROL_PLANE_BIND=127.0.0.1' \
       'AGENT_CONTROL_PLANE_PORT=18000' \
@@ -231,20 +235,17 @@ ensure_env() {
       'LOCAL_PROJECT_NAME=freeinference-local' \
       'LOCAL_SANDBOX_IMAGE=freeinference-cloud-agent-sandbox-freeinference-local:local' \
       'LOCAL_HOST_SLOTS=2' \
-      'AGENT_DEPLOYMENT_SHA=local-freeinference-local' \
-      'LOCAL_AGENT_EGRESS_NETWORK=freeinference-local-agent-egress' \
+      'AGENT_DEPLOYMENT_SHA=unknown' \
+      'LOCAL_RELAY_NETWORK=freeinference-local-agent-relays' \
       'LOCAL_CHAT_NETWORK_POOL=10.240.0.0/16' \
-      'GATEWAY_AUTHORIZE_URL=http://127.0.0.1:13002/authorize' \
-      'AGENT_SESSION_REDIRECT_URI=http://127.0.0.1:13002/api/v1/session/callback' \
       'AGENT_WEB_BASE_URL=http://127.0.0.1:13002' \
-      'AGENT_WEB_BASE_PATH=' \
-      'AGENT_WEB_API_URL=/api' \
-      'AGENT_WEB_GATEWAY_URL=' \
+      'AGENT_PUBLIC_API_URL=http://127.0.0.1:13002/api' \
       'AGENT_WEB_APP_NAME=FreeInference Cloud Agent (local)' \
       'LOCAL_CHAT_IDLE_TIMEOUT_S=15' \
       'LOCAL_AGENT_TIMEOUT_S=600' \
       'AGENT_RETAINED_DOCKER_DATA_ROOT=/var/lib/docker'
   } >"$ENV_FILE"
+  append_dns_server_if_missing
   echo "Generated $ENV_FILE with local-only random credentials."
 }
 
@@ -327,19 +328,15 @@ local_base_url() {
 
 wait_ready() {
   base_url=$(local_base_url)
-  expected_stack=$(local_project_name)
+  expected_project=$(local_project_name)
   attempts=0
-  until health=$(curl --fail --silent --show-error "$base_url/health") \
-    && actual_stack=$(printf '%s' "$health" | python3 -c \
-      'import json, sys; print(json.load(sys.stdin).get("stack_id", ""))') \
-    && [ "$actual_stack" = "$expected_stack" ] \
+  # The edge's published port names this project, so another stack answering
+  # on the same port is not mistaken for this one.
+  until [ "$(compose port local-edge 8088 2>/dev/null)" = "127.0.0.1:$(local_edge_port)" ] \
     && curl --fail --silent --show-error "$base_url/api/healthz" >/dev/null; do
     attempts=$((attempts + 1))
     if [ "$attempts" -ge 90 ]; then
-      echo "Local stack '$expected_stack' did not become ready at $base_url." >&2
-      if [ "${actual_stack:-}" ]; then
-        echo "That port answered as a different stack: '$actual_stack'." >&2
-      fi
+      echo "Local stack '$expected_project' did not become ready at $base_url." >&2
       echo "Recent logs:" >&2
       compose logs --tail=120 >&2
       return 1
@@ -349,6 +346,7 @@ wait_ready() {
 }
 
 command=${1:-up}
+
 case "$command" in
   build)
     ensure_env
@@ -368,13 +366,15 @@ case "$command" in
     if [ "${1:-}" = --no-build ]; then
       build_flag=--no-build
     else
-      compose build sandbox-image migrate
+      # `keys` builds the control-plane image `migrate` runs below.
+      compose build sandbox-image keys
     fi
     start_database_and_probe
     compose up --detach "$build_flag"
     wait_ready
     echo "Local Cloud Agent is ready: $(local_base_url)"
-    echo "Run '$0 smoke' for an automated login/config/agent lifecycle check."
+    echo "Create the first administrator at $(local_base_url)/setup/administrator with the code in '$0 logs control-plane'."
+    echo "Run '$0 smoke' for an automated setup and sign-in check."
     ;;
   start)
     ensure_env
@@ -402,7 +402,9 @@ case "$command" in
     ensure_env
     validate_local_network_ownership
     wait_ready
-    exec python3 "$SCRIPT_DIR/smoke.py" "${2:-$(local_base_url)}"
+    setup_code=$(compose logs --no-log-prefix control-plane 2>/dev/null \
+      | sed -n 's/.*one-time setup code: \([A-Z2-9-]*\).*/\1/p' | tail -n 1)
+    LOCAL_SETUP_CODE=$setup_code exec python3 "$SCRIPT_DIR/smoke.py" "${2:-$(local_base_url)}"
     ;;
   config)
     ensure_env

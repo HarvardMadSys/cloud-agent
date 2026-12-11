@@ -5,6 +5,9 @@
 #
 #   install-runtimes.sh <runtime-id> <npm-package> <binary> <versions-csv>
 #
+# Grok Build is not on npm: its second argument is the base URL of xAI's
+# release binaries instead.
+#
 # Build-time only, and deleted from the image afterwards: an agent that can
 # install another CLI version into its own sandbox is an agent that can escape
 # the version stamp.
@@ -15,15 +18,14 @@
 #   /opt/runtimes/<runtime-id>/<version>/bin/<binary>
 #
 # so the runner selects one by prepending a directory to the sandbox's PATH and
-# nothing else has to change. All five CLIs resolve their binary through PATH —
-# `binary = "claude"` in runtimes.py, and the pi/opencode/kilo wrappers end in
+# nothing else has to change. All six CLIs resolve their binary through PATH —
+# `binary = "claude"` in runtimes/claude/adapter.py, `grok` at the head of
+# runtimes/acp/adapter.py's argv, and the pi/opencode/kilo wrappers end in
 # `os.execvp("pi", ...)` — so the adapters and the wrappers stay untouched by
 # version selection. That is the whole reason for this layout.
 #
 # **The first version in the list is the default** and is symlinked onto PATH.
-# A job whose attempt carries no version — an older control plane, a host that
-# never reported its menu — gets it, which is exactly the behaviour of the image
-# before it could hold more than one.
+# A job whose attempt carries no version gets it.
 #
 # **Each version is verified against its own binary before it counts.** The
 # labels this image carries are derived from these same arguments, and the
@@ -35,12 +37,23 @@
 set -euo pipefail
 
 runtime_id="${1:?runtime id}"
-package="${2:?npm package}"
+package="${2:?npm package, or the Grok Build release URL}"
 binary="${3:?binary name}"
 versions="${4:?comma-separated versions}"
 
 root="/opt/runtimes/${runtime_id}"
 default=""
+
+# Whether `--version` output names exactly this version, as a whole token:
+# `2.1` is not in `2.1.220`, nor `0.145.0` in `10.145.0` or `0.145.0-alpha.1`.
+# Shared, character for character, with the image's final check in
+# Dockerfile.agent-sandbox, which runs under `sh`.
+reports_version() {
+    case " $1 " in
+        *[!0-9.]"$2"[!0-9A-Za-z.+-]*) return 0 ;;
+    esac
+    return 1
+}
 
 # `read -a` on a comma-separated string, so an empty entry from a stray comma
 # becomes a loud failure below rather than an `npm install pkg@`.
@@ -52,29 +65,66 @@ for version in "${wanted[@]}"; do
         echo "A stray comma would otherwise install whatever 'pkg@' resolves to." >&2
         exit 1
     fi
+    # npm reads a partial version such as `2.1` as a range, and a dist-tag or a
+    # range installs whatever it resolves to today; only an exact version is
+    # what its label claims.
+    if ! [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+        echo "ERROR: ${runtime_id} version '${version}' is not an exact version." >&2
+        echo "Name MAJOR.MINOR.PATCH (optionally -PRERELEASE): a partial version, a" >&2
+        echo "range or a dist-tag makes the version label, and every record derived" >&2
+        echo "from it, a lie." >&2
+        exit 1
+    fi
 
     prefix="${root}/${version}"
     if [ "${runtime_id}" = kilo ]; then
-        # Every selectable Kilo version must carry the reviewed isolation fix.
-        # Refuse an unreviewed extra version at build time, before advertising it.
+        # Kilo runs only its reviewed build, which carries the isolation fix.
+        # Refuse any other version at build time, before advertising it.
         test "${version}" = 7.4.17
         mkdir -p "${prefix}"
         cp -a /opt/kilo/. "${prefix}/"
         ln -sf kilo "${prefix}/bin/kilocode"
+    elif [ "${runtime_id}" = grok ]; then
+        # One static executable per architecture. xAI's own installer checks no
+        # digest, so each release is pinned here by the SHA-256 of the artifact
+        # x.ai served on 2026-12-06; a version without digests of its own is
+        # refused rather than installed unchecked. The mirror xAI's installer
+        # falls back to serves the same files, and the digest decides either way.
+        case "${version}/$(dpkg --print-architecture)" in
+            1.0.92/amd64)
+                arch=x86_64
+                sum=add4d201dbf2c0bd6077a36feb55a76939de30bae48dbb06f16b2307d38ceacb
+                ;;
+            1.0.92/arm64)
+                arch=aarch64
+                sum=8c74f1dc6cdc1befff6b9faada06bec4cf6759d04f2a60cdc28ece5ff696b44f
+                ;;
+            *)
+                echo "ERROR: no Grok Build ${version} release digest for $(dpkg --print-architecture)." >&2
+                echo "Record the SHA-256 of each architecture's release here before pinning it." >&2
+                exit 1
+                ;;
+        esac
+        mkdir -p "${prefix}/bin"
+        artifact="grok-${version}-linux-${arch}"
+        curl -fsSLo "${prefix}/bin/grok" "${package}/${artifact}" \
+            || curl -fsSLo "${prefix}/bin/grok" \
+                "https://storage.googleapis.com/grok-build-public-artifacts/cli/${artifact}"
+        echo "${sum}  ${prefix}/bin/grok" | sha256sum -c -
+        chmod 0755 "${prefix}/bin/grok"
     else
         npm install -g --prefix "${prefix}" "${package}@${version}"
     fi
 
     got="$("${prefix}/bin/${binary}" --version 2>&1 | tail -1)"
-    case "${got}" in
-        *"${version}"*) echo "${runtime_id} ${version}: ${got}" ;;
-        *)
-            echo "ERROR: ${runtime_id} ${version} installed a binary reporting '${got}'." >&2
-            echo "A runtime version must be exact — a dist-tag or a range makes the" >&2
-            echo "version label, and every record derived from it, a lie." >&2
-            exit 1
-            ;;
-    esac
+    if reports_version "${got}" "${version}"; then
+        echo "${runtime_id} ${version}: ${got}"
+    else
+        echo "ERROR: ${runtime_id} ${version} installed a binary reporting '${got}'." >&2
+        echo "A runtime version must be exact — a dist-tag or a range makes the" >&2
+        echo "version label, and every record derived from it, a lie." >&2
+        exit 1
+    fi
 
     if [ -z "${default}" ]; then
         default="${version}"

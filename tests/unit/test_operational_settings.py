@@ -1,0 +1,113 @@
+"""Operational consumers adopt admin changes without restarting their workers."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cloud_agent import settings
+from cloud_agent.api import mcp_authorization, mcp_connections_shared
+from cloud_agent.deployment import operational_health
+from cloud_agent.source_control import entitlement
+from cloud_agent.storage.repositories import host_pool
+from cloud_agent.workers import capacity_history
+
+
+def test_oauth_callbacks_and_repository_access_use_current_settings(monkeypatch):
+    values = {
+        "AGENT_PUBLIC_API_URL": "https://agents.example/agents/api",
+        "AGENT_WEB_BASE_URL": "https://agents.example/agents",
+        "AGENT_REPO_ALLOWLIST": "team/first",
+    }
+    for module in (mcp_connections_shared, mcp_authorization, entitlement, settings):
+        monkeypatch.setattr(module, "setting_env", lambda name: values.get(name))
+
+    assert mcp_connections_shared._public_base_url() == "https://agents.example/agents/api"
+    assert entitlement.repo_is_allowed("team/first")
+    values["AGENT_REPO_ALLOWLIST"] = "team/second"
+    values["AGENT_WEB_BASE_URL"] = "https://new.example/work"
+    assert not entitlement.repo_is_allowed("team/first")
+    assert entitlement.repo_is_allowed("team/second")
+    assert entitlement.repo_is_allowed("other/repo", {"AGENT_REPO_ALLOWLIST": "other/repo"})
+    redirect = mcp_authorization._callback_redirect("github", ok=True, message="")
+    assert redirect.headers["location"].startswith("https://new.example/work/settings/plugins?")
+
+
+async def test_capacity_retention_uses_the_current_limit(monkeypatch):
+    monkeypatch.setattr(capacity_history, "number_setting", lambda key: 7200.0)
+    capacity = SimpleNamespace(prune_capacity_history=AsyncMock(return_value=0))
+    await capacity_history._prune(capacity, limit=23, timeout_seconds=1)
+    capacity.prune_capacity_history.assert_awaited_once_with(older_than_seconds=7200.0, limit=23)
+
+
+async def test_background_workers_pick_up_interval_changes_between_passes(monkeypatch):
+    interval = 5.0
+    delays = []
+
+    async def tick(delay):
+        nonlocal interval
+        delays.append(delay)
+        interval = 12.0
+        if len(delays) == 2:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(operational_health, "number_setting", lambda key: interval)
+    monkeypatch.setattr(
+        operational_health,
+        "asyncio",
+        SimpleNamespace(sleep=tick, timeout=asyncio.timeout),
+    )
+    queue = SimpleNamespace(
+        queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 0})
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await operational_health.monitor_queue(queue)
+    assert delays == [5.0, 12.0]
+
+
+async def test_queue_age_is_bound_as_a_runtime_value_in_health_query():
+    duration = 600.0
+
+    class Transaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+    connection = SimpleNamespace(
+        fetchrow=AsyncMock(
+            side_effect=[
+                None,
+                {"queued": 2, "unavailable": 1, "running": 0},
+                None,
+                {"queued": 2, "unavailable": 1, "running": 0},
+            ]
+        ),
+        execute=AsyncMock(),
+        transaction=Transaction,
+    )
+
+    class Acquire:
+        async def __aenter__(self):
+            return connection
+
+        async def __aexit__(self, *args):
+            return None
+
+    repository = host_pool.PostgresHostPoolRepository(SimpleNamespace(acquire=Acquire))
+    assert await repository.queue_health(
+        expected_deployment_sha="release", queue_alert_after_s=duration
+    ) == {
+        "queued": 2,
+        "unavailable": 1,
+        "running": 0,
+    }
+    assert connection.fetchrow.call_args.args[3] == 600.0
+    assert "$3 * INTERVAL '1 second'" in connection.fetchrow.call_args.args[0]
+    duration = 1200.0
+    await repository.queue_health(expected_deployment_sha="release", queue_alert_after_s=duration)
+    assert connection.fetchrow.call_args.args[3] == 1200.0

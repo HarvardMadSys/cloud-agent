@@ -1,0 +1,78 @@
+{
+  "manifest_contract": {
+    "schema_version": 1,
+    "artifact_shape_sha256": "0796bc4a2abb7a77f292c751600d285f871b68c67aaa00459257f5d8b47c510f"
+  },
+  "artifacts": [
+    {
+      "name": "control",
+      "role": "control",
+      "variant": null,
+      "base_path": null,
+      "api_url": null,
+      "platform": "linux/arm64",
+      "architecture": "arm64",
+      "dockerfile": "deploy/control-plane/Dockerfile",
+      "runner_labels": ["ubuntu-24.04-arm"],
+      "publish_runner_labels": ["ubuntu-24.04-arm"],
+      "smoke_key": "control",
+      "ci_scopes": ["backend"]
+    },
+    {
+      "name": "web-root",
+      "role": "web",
+      "variant": "root",
+      "base_path": "",
+      "api_url": "/api",
+      "platform": "linux/arm64",
+      "architecture": "arm64",
+      "dockerfile": "deploy/control-plane/Dockerfile.web",
+      "runner_labels": ["ubuntu-24.04-arm"],
+      "publish_runner_labels": ["ubuntu-24.04-arm"],
+      "smoke_key": "web-root",
+      "ci_scopes": ["web"]
+    },
+    {
+      "name": "runner",
+      "role": "runner",
+      "variant": null,
+      "base_path": null,
+      "api_url": null,
+      "platform": "linux/amd64",
+      "architecture": "amd64",
+      "dockerfile": "deploy/host/Dockerfile.agent-runner",
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
+      "publish_runner_labels": ["ubuntu-24.04"],
+      "smoke_key": "runner",
+      "ci_scopes": ["backend"]
+    },
+    {
+      "name": "sandbox",
+      "role": "sandbox",
+      "variant": null,
+      "base_path": null,
+      "api_url": null,
+      "platform": "linux/amd64",
+      "architecture": "amd64",
+      "dockerfile": "deploy/sandbox/Dockerfile.agent-sandbox",
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
+      "publish_runner_labels": ["ubuntu-24.04"],
+      "smoke_key": "sandbox",
+      "ci_scopes": ["backend"]
+    },
+    {
+      "name": "tunnel",
+      "role": "tunnel",
+      "variant": null,
+      "base_path": null,
+      "api_url": null,
+      "platform": "linux/amd64",
+      "architecture": "amd64",
+      "dockerfile": "deploy/host/Dockerfile.agent-ssh-tunnel",
+      "runner_labels": ["self-hosted", "Linux", "X64", "chameleon"],
+      "publish_runner_labels": ["ubuntu-24.04"],
+      "smoke_key": "tunnel",
+      "ci_scopes": []
+    }
+  ]
+}

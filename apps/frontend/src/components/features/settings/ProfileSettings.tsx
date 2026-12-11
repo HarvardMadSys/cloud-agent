@@ -1,0 +1,428 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAuth, useT } from '@/components/providers';
+import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
+import { APIError } from '@/lib/utils/errors';
+import { AvatarImage } from '@/components/features/profile/AvatarImage';
+import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
+
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/**
+ * The types the server keeps (`_IMAGE_FORMATS` in the backend's
+ * `profile/user_profile.py`), each with the first bytes by which its image
+ * library (Pillow) knows that format. The server refuses an image whose bytes
+ * are another format than its type says, though a browser shows it anyway. A
+ * JPEG holding several pictures (MPO) starts as any JPEG does, and the server
+ * takes it as one.
+ */
+const IMAGE_TYPES = new Map<string, (head: string) => boolean>([
+  ['image/png', (head) => head.startsWith('\x89PNG\r\n\x1a\n')],
+  ['image/jpeg', (head) => head.startsWith('\xff\xd8\xff')],
+  [
+    'image/webp',
+    (head) =>
+      head.startsWith('RIFF') &&
+      head.slice(8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8X', 'VP8L'].includes(head.slice(12, 16)),
+  ],
+]);
+/** The server's bound (`MAX_PROFILE_IMAGE_PIXELS`). */
+const MAX_IMAGE_PIXELS = 16_000_000;
+/**
+ * The type of the 422 by which the server refuses the picture (`IMAGE_REFUSED`
+ * in the backend's `api/user_profile.py`). A name it refuses is a 422 too,
+ * with no type, and says nothing about the picture.
+ */
+const IMAGE_REFUSED = 'invalid_profile_image';
+
+/** Whether the browser can show this image within the server's pixel bound. */
+function decodes(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => {
+      const pixels = probe.naturalWidth * probe.naturalHeight;
+      resolve(pixels > 0 && pixels <= MAX_IMAGE_PIXELS);
+    };
+    probe.onerror = () => resolve(false);
+    probe.src = url;
+  });
+}
+
+/**
+ * Whether the server would keep this image, as far as the browser can tell:
+ * its bytes are the format its type names, and it decodes within the bound.
+ * A file's type comes from its name, so a renamed file that is no image, or
+ * an image of another format, reached the preview and was refused at Save.
+ */
+async function usable(url: string, type: string): Promise<boolean> {
+  const data = url.indexOf(',') + 1;
+  // 24 base64 characters are the first 18 bytes, enough for every type's.
+  const head = atob(url.slice(data, data + 24));
+  return Boolean(IMAGE_TYPES.get(type)?.(head)) && (await decodes(url));
+}
+
+const ROW =
+  'grid gap-3 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-center md:gap-6';
+const INPUT =
+  'ui-focus-ring w-full min-w-0 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground disabled:opacity-50';
+
+/**
+ * Whether Save would send `draft`, the picture the server refused at Save,
+ * `refused`. Save sends no picture while the draft is the `saved` one, so the
+ * saved picture holds nothing back, even when it is the one once refused.
+ */
+function isRefused(
+  draft: string | null,
+  refused: string | null,
+  saved: string | null | undefined,
+): boolean {
+  return refused !== null && draft === refused && draft !== saved;
+}
+
+type ImageError = 'type' | 'size' | 'read';
+
+/**
+ * What is wrong with the picture. `picked` is why the last pick was refused:
+ * that file never became the draft. `refused` means the draft is the picture
+ * the server refused at Save, which is why Save waits, so that is said for as
+ * long as it is true, whatever was picked since. It reads as a pick refused
+ * for its contents does, and the two are said once.
+ */
+function ImageAlerts({ picked, refused }: { picked: ImageError | null; refused: boolean }) {
+  const t = useT();
+  const alert = (reason: ImageError) => (
+    <p role="alert" className="w-full text-sm text-red-600 dark:text-red-400">
+      {t(`settings.profile.imageError.${reason}`)}
+    </p>
+  );
+  return (
+    <>
+      {refused && picked !== 'read' ? alert('read') : null}
+      {picked ? alert(picked) : null}
+    </>
+  );
+}
+
+export function ProfileSettings() {
+  const { state } = useAuth();
+  const t = useT();
+  return (
+    <section aria-labelledby="profile-heading" className="mt-6">
+      <h2 id="profile-heading" className="mb-3 text-base font-medium text-foreground">
+        {t('settings.profile.title')}
+      </h2>
+      {state.user?.id ? (
+        <ProfileEditor key={state.user.id} userId={state.user.id} />
+      ) : (
+        <p className="text-sm text-muted">{t('settings.profile.signIn')}</p>
+      )}
+    </section>
+  );
+}
+
+function ProfileEditor({ userId }: { userId: string }) {
+  const t = useT();
+  const [saved, setSaved] = useState<UserProfile | null>(null);
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [image, setImage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [readingImage, setReadingImage] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState<'load' | 'save' | 'conflict' | null>(null);
+  // Why the last pick was refused. A file refused when it is picked never
+  // becomes the draft, so this blocks nothing.
+  const [imageError, setImageError] = useState<ImageError | null>(null);
+  // The picture the server refused at Save. Save waits, and says why, while
+  // it is still the draft: another picture, or none, frees it; the same file
+  // picked again does not. A reload forgets it.
+  const [refusedImage, setRefusedImage] = useState<string | null>(null);
+  const imageRefused = isRefused(image, refusedImage, saved?.image_data_url);
+  const [notice, setNotice] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const reader = useRef<FileReader | null>(null);
+  const savingRequest = useRef<AbortController | null>(null);
+
+  const applyProfile = useCallback(
+    (profile: UserProfile) => {
+      cacheUserProfile(userId, profile);
+      setSaved(profile);
+      setFirstName(profile.first_name);
+      setLastName(profile.last_name);
+      setImage(profile.image_data_url);
+    },
+    [userId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // A reload replaces the drafts, a file still being read among them: it
+    // must not land on the profile read here, after it.
+    reader.current?.abort();
+    reader.current = null;
+    setReadingImage(false);
+    setLoading(true);
+    setError(null);
+    setImageError(null);
+    setRefusedImage(null);
+    setNotice(false);
+    void getUserProfile(controller.signal)
+      .then((profile) => {
+        if (!controller.signal.aborted) applyProfile(profile);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError('load');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [applyProfile, reload]);
+
+  useEffect(
+    () => () => {
+      savingRequest.current?.abort();
+      reader.current?.abort();
+      reader.current = null;
+    },
+    [],
+  );
+
+  const chooseImage = (file?: File) => {
+    if (!file) return;
+    reader.current?.abort();
+    reader.current = null;
+    setReadingImage(false);
+    setImageError(null);
+    setNotice(false);
+    if (!IMAGE_TYPES.has(file.type)) {
+      setImageError('type');
+      return;
+    }
+    if (!file.size || file.size > MAX_IMAGE_BYTES) {
+      setImageError('size');
+      return;
+    }
+    const next = new FileReader();
+    reader.current = next;
+    setReadingImage(true);
+    next.onload = () => {
+      if (reader.current !== next) return;
+      const url = next.result;
+      const checked = typeof url === 'string' ? usable(url, file.type) : Promise.resolve(false);
+      void checked.then((ok) => {
+        // Another file, a reload, or leaving the page took over meanwhile.
+        if (reader.current !== next) return;
+        // A picture the server refused, picked again, needs nothing here:
+        // its refusal is said for as long as it is the draft.
+        if (ok) setImage(url as string);
+        else setImageError('read');
+        setReadingImage(false);
+        reader.current = null;
+      });
+    };
+    next.onerror = () => {
+      if (reader.current !== next) return;
+      setImageError('read');
+      setReadingImage(false);
+      reader.current = null;
+    };
+    next.readAsDataURL(file);
+  };
+
+  const dirty =
+    saved !== null &&
+    (firstName.trim() !== saved.first_name ||
+      lastName.trim() !== saved.last_name ||
+      image !== saved.image_data_url);
+  const disabled = loading || saving || !saved;
+
+  const save = async () => {
+    if (
+      !saved ||
+      !dirty ||
+      disabled ||
+      readingImage ||
+      imageRefused ||
+      error === 'conflict' ||
+      savingRequest.current
+    )
+      return;
+    const controller = new AbortController();
+    savingRequest.current = controller;
+    setSaving(true);
+    setError(null);
+    // What a refused pick said is about a file this save does not send.
+    setImageError(null);
+    setNotice(false);
+    try {
+      const profile = await saveUserProfile(
+        {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          expected_revision: saved.revision,
+          ...(image !== saved.image_data_url ? { image_data_url: image } : {}),
+        },
+        controller.signal,
+      );
+      if (!controller.signal.aborted) {
+        applyProfile(profile);
+        setNotice(true);
+      }
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        if (cause instanceof APIError && cause.statusCode === 409) setError('conflict');
+        else if (
+          cause instanceof APIError &&
+          cause.code === IMAGE_REFUSED &&
+          image !== saved.image_data_url
+        ) {
+          setRefusedImage(image);
+        } else setError('save');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setSaving(false);
+        savingRequest.current = null;
+      }
+    }
+  };
+
+  return (
+    <form
+      className="rounded-2xl border border-border bg-surface-raised px-4 shadow-xs sm:px-6"
+      aria-busy={loading || saving}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <div className={ROW}>
+        <span id="profile-email-label" className="text-sm text-foreground">
+          {t('settings.profile.email')}
+        </span>
+        <p aria-labelledby="profile-email-label" className="min-w-0 break-all text-sm text-muted">
+          {loading ? t('settings.profile.loading') : (saved?.email ?? '—')}
+        </p>
+      </div>
+      <div className={ROW}>
+        <span className="text-sm text-foreground">{t('settings.profile.image')}</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-muted text-lg text-foreground">
+            <AvatarImage imageDataUrl={image} companionDataUrl={saved?.companion_data_url} />
+          </div>
+          <input
+            ref={input}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            className="hidden"
+            tabIndex={-1}
+            aria-label={t('settings.profile.upload')}
+            aria-describedby="profile-image-help"
+            disabled={disabled}
+            onChange={(event) => {
+              chooseImage(event.target.files?.[0]);
+              event.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="ui-button ui-button-secondary ui-focus-ring shrink-0 rounded-lg"
+            disabled={disabled || readingImage}
+            onClick={() => input.current?.click()}
+          >
+            {readingImage ? t('settings.profile.reading') : t('settings.profile.upload')}
+          </button>
+          {image ? (
+            <button
+              type="button"
+              className="ui-focus-ring rounded px-1 py-2 text-sm text-muted hover:text-foreground"
+              disabled={disabled || readingImage}
+              onClick={() => {
+                setImage(null);
+                setImageError(null);
+                setNotice(false);
+              }}
+            >
+              {t('settings.profile.remove')}
+            </button>
+          ) : null}
+          <div id="profile-image-help" className="text-xs leading-5 text-muted">
+            <p>{t('settings.profile.imageHelp')}</p>
+            <p>{t('settings.profile.defaultImageHelp')}</p>
+          </div>
+          <ImageAlerts picked={imageError} refused={imageRefused} />
+        </div>
+      </div>
+      <div className={ROW}>
+        <label htmlFor="profile-first-name" className="text-sm text-foreground">
+          {t('settings.profile.firstName')}
+        </label>
+        <input
+          id="profile-first-name"
+          name="given-name"
+          autoComplete="given-name"
+          maxLength={100}
+          className={INPUT}
+          value={firstName}
+          disabled={disabled}
+          onChange={(event) => {
+            setFirstName(event.target.value);
+            setNotice(false);
+          }}
+        />
+      </div>
+      <div className={`${ROW} border-b-0`}>
+        <label htmlFor="profile-last-name" className="text-sm text-foreground">
+          {t('settings.profile.lastName')}
+        </label>
+        <input
+          id="profile-last-name"
+          name="family-name"
+          autoComplete="family-name"
+          maxLength={100}
+          className={INPUT}
+          value={lastName}
+          disabled={disabled}
+          onChange={(event) => {
+            setLastName(event.target.value);
+            setNotice(false);
+          }}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-3 pb-5 pt-2">
+        {error ? (
+          <div
+            role="alert"
+            className="mr-auto flex min-w-0 flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400"
+          >
+            <span>{t(`settings.profile.error.${error}`)}</span>
+            {error === 'load' || error === 'conflict' ? (
+              <button
+                type="button"
+                className="ui-button ui-button-secondary ui-focus-ring rounded-lg"
+                onClick={() => setReload((value) => value + 1)}
+              >
+                {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {notice ? (
+          <p role="status" className="mr-auto text-sm text-muted">
+            {t('settings.profile.saved')}
+          </p>
+        ) : null}
+        <button
+          type="submit"
+          className="ui-button ui-button-primary ui-focus-ring rounded-lg"
+          disabled={disabled || !dirty || readingImage || imageRefused || error === 'conflict'}
+        >
+          {saving ? t('settings.profile.saving') : t('settings.profile.save')}
+        </button>
+      </div>
+    </form>
+  );
+}

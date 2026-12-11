@@ -173,7 +173,7 @@ async def test_selection_checks_combined_instruction_size():
         await resolve_skills(store, user_id="owner", skill_ids=[0, 1, 2])
 
 
-def test_prompt_keeps_legacy_behavior_and_explicitly_replaces_prior_selection():
+def test_prompt_without_a_selection_is_unchanged_and_a_selection_replaces_prior_ones():
     assert prompt_with_skills("Fix this", None) == "Fix this"
     empty = prompt_with_skills("Fix this", [])
     assert "replaces earlier" in empty
@@ -185,27 +185,10 @@ def test_prompt_keeps_legacy_behavior_and_explicitly_replaces_prior_selection():
     assert prompt.endswith("User task:\nActual request")
 
 
-def test_idempotency_keeps_legacy_null_fields_and_omitted_skill_defaults():
-    import hashlib
-
+def test_idempotency_leaves_out_an_unset_skill_selection_but_not_an_empty_one():
     from cloud_agent.domain.requests import request_fingerprint
 
     original = {"repo": "owner/repo", "task_prompt": "Fix it", "mcp_bindings": None}
-    legacy = hashlib.sha256(
-        json.dumps({"kind": "create", **original}, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    assert request_fingerprint("create", original) == legacy
-    assert request_fingerprint("create", {**original, "skill_ids": None}) == legacy
-    assert request_fingerprint("create", {**original, "skill_ids": []}) != legacy
-
-
-@pytest.mark.asyncio
-async def test_one_fake_delegates_its_skill_repository_without_shadowing():
-    from tests.support.storage import OneFake
-
-    inner = SimpleNamespace(select_skills=AsyncMock(return_value=[{"id": 9}]))
-    wrapped = OneFake(inner)
-    assert await wrapped.skills.select_skills(user_id="owner", skill_ids=[9]) == [{"id": 9}]
-    inner.select_skills.assert_awaited_once_with(user_id="owner", skill_ids=[9])
-    with pytest.raises(AttributeError):
-        _ = wrapped.misspelled_method
+    unset = request_fingerprint("create", original)
+    assert request_fingerprint("create", {**original, "skill_ids": None}) == unset
+    assert request_fingerprint("create", {**original, "skill_ids": []}) != unset

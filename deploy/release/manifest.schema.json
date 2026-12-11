@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/HarvardMadSys/hybridInference-cloud-agent/deploy/release/manifest.schema.json",
+  "$id": "https://github.com/HarvardMadSys/cloud-agent/deploy/release/manifest.schema.json",
   "title": "Cloud Agent release manifest",
   "description": "One Cloud Agent release: the commit it was built from, every artifact the deployment must run, pinned by digest, and what those artifacts claim about themselves. Written by deploy/release/release_manifest.py. FreeInference pins the sha256 of this document's bytes and nothing else, so the fields here are the whole contract between the two repositories.",
   "type": "object",
@@ -23,8 +23,8 @@
       "description": "Manifest format version. A consumer that does not know this number must refuse the document rather than guess."
     },
     "source_repository": {
-      "const": "HarvardMadSys/hybridInference-cloud-agent",
-      "description": "The repository whose commit produced every artifact below."
+      "const": "HarvardMadSys/cloud-agent",
+      "description": "The repository whose commit produced every artifact below. A consumer accepts no other value: this exact string, with no case folding."
     },
     "source_commit": {
       "type": "string",
@@ -32,17 +32,17 @@
       "description": "Full 40-hex commit. Must equal the org.opencontainers.image.revision label of every platform image in every artifact, which is what a resolver checks against the registry rather than taking this document's word for it."
     },
     "deploy_protocol": {
-      "const": "shared-live-exact-sha-v3",
+      "const": "shared-live-exact-sha-v4",
       "description": "The deployment protocol these artifacts require, read from deploy/DEPLOY_PROTOCOL rather than typed. A deployer that does not implement it must refuse the release; an application rollback must not carry an old deployer back with it."
     },
     "artifacts": {
       "type": "array",
-      "minItems": 7,
+      "minItems": 5,
       "description": "Every image the deployment runs: exactly one entry per role, and web exactly one per build variant because basePath is resolved at build time. A release is not consumable until all of them exist: a missing artifact is not a smaller release, it is a broken one, and a list of the right length holding the wrong roles is the same failure wearing a valid-looking shape. The cardinality is enforced with contains/minContains/maxContains per role rather than by counting entries.",
       "items": {
         "$ref": "#/$defs/artifact"
       },
-      "maxItems": 7,
+      "maxItems": 5,
       "allOf": [
         {
           "contains": {
@@ -104,42 +104,10 @@
           "contains": {
             "properties": {
               "role": {
-                "const": "egress"
-              }
-            },
-            "required": [
-              "role"
-            ]
-          },
-          "minContains": 1,
-          "maxContains": 1
-        },
-        {
-          "contains": {
-            "properties": {
-              "role": {
                 "const": "web"
               },
               "variant": {
                 "const": "root"
-              }
-            },
-            "required": [
-              "role",
-              "variant"
-            ]
-          },
-          "minContains": 1,
-          "maxContains": 1
-        },
-        {
-          "contains": {
-            "properties": {
-              "role": {
-                "const": "web"
-              },
-              "variant": {
-                "const": "agents"
               }
             },
             "required": [
@@ -166,15 +134,15 @@
     "database_revision": {
       "type": "string",
       "minLength": 1,
-      "description": "The Alembic revision this release migrates to, derived from migrations/versions rather than typed. A preflight compares it with the database it is about to migrate."
+      "description": "The Alembic revision this release migrates to, derived from apps/backend/migrations/versions rather than typed. A preflight compares it with the database it is about to migrate."
     },
     "compatibility": {
       "$ref": "#/$defs/compatibility"
     },
     "publisher_run_url": {
       "type": "string",
-      "pattern": "^https://github\\.com/HarvardMadSys/hybridInference-cloud-agent/actions/runs/[0-9]+$",
-      "description": "The trusted workflow run that built and published this release, so the document points at the process that produced it rather than at whoever handed it over."
+      "pattern": "^https://github\\.com/HarvardMadSys/cloud-agent/actions/runs/[0-9]+$",
+      "description": "The trusted workflow run that built and published this release, so the document points at the process that produced it rather than at whoever handed it over. It is a run of source_repository."
     }
   },
   "$defs": {
@@ -193,22 +161,19 @@
             "web",
             "runner",
             "sandbox",
-            "tunnel",
-            "egress"
+            "tunnel"
           ],
           "description": "What the image is for. Verified against the image's own io.hybridinference.artifact.role label, not against the registry path: which package or tag an image lives in is storage layout, and a deployment must not depend on it."
         },
         "variant": {
           "enum": [
-            "root",
-            "agents"
+            "root"
           ],
           "description": "Web only. The build variant, implied by basePath."
         },
         "base_path": {
           "enum": [
-            "",
-            "/agents"
+            ""
           ],
           "description": "Web only. The prefix the app is built to serve under, which is a property of the image rather than of the deployment."
         },
@@ -255,16 +220,6 @@
                   },
                   "base_path": {
                     "const": ""
-                  }
-                }
-              },
-              {
-                "properties": {
-                  "variant": {
-                    "const": "agents"
-                  },
-                  "base_path": {
-                    "const": "/agents"
                   }
                 }
               }

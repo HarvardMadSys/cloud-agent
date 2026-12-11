@@ -2,8 +2,8 @@
 
 ``apply_migrations`` runs Alembic exactly as a deploy does: a fresh database
 plus ``upgrade head`` must leave every store test passing, with no
-application-startup DDL anywhere. ``downgrade_to`` exists for round-trip
-tests of the (single) baseline revision.
+application-startup DDL anywhere. ``downgrade_to`` exists for the round-trip
+test, which steps each revision down to its parent and up again.
 """
 
 from __future__ import annotations
@@ -25,8 +25,7 @@ def dsn_from(db_config: dict[str, Any]) -> str:
 def _alembic_config(db_config: dict[str, Any]):
     from alembic.config import Config
 
-    config = Config(str(REPO / "alembic.ini"))
-    config.set_main_option("script_location", str(REPO / "migrations"))
+    config = Config(toml_file=str(REPO / "pyproject.toml"))
     config.set_main_option("sqlalchemy.url", dsn_from(db_config))
     return config
 

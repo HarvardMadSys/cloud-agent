@@ -15,11 +15,22 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from deploy.release import build_recipe
+
+from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_RUNTIME_PINS
 
 REPO = Path(__file__).resolve().parents[3]
 COMMIT = "a" * 40
+# Packaged images already carry their reviewed default pins. Test processes may
+# run under a launcher with its own CLI version; that is not host configuration.
+_RUNTIME_DEFAULT_VARIABLES = {
+    "CLAUDE_CODE_VERSION",
+    "CODEX_VERSION",
+    "PI_VERSION",
+    "OPENCODE_VERSION",
+    "KILO_VERSION",
+    "GROK_VERSION",
+}
 
 
 def manifest() -> dict:
@@ -27,11 +38,9 @@ def manifest() -> dict:
     for role, variant in (
         ("control", None),
         ("web", "root"),
-        ("web", "agents"),
         ("runner", None),
         ("sandbox", None),
         ("tunnel", None),
-        ("egress", None),
     ):
         digest = hashlib.sha256(f"{role}:{variant}".encode()).hexdigest()
         entry = {
@@ -40,27 +49,32 @@ def manifest() -> dict:
             "platforms": ["linux/arm64" if role in {"control", "web"} else "linux/amd64"],
         }
         if variant:
-            entry.update(variant=variant, base_path="/agents" if variant == "agents" else "")
+            entry.update(variant=variant, base_path="")
         artifacts.append(entry)
     return {
         "schema_version": 1,
-        "source_repository": "HarvardMadSys/hybridInference-cloud-agent",
+        "source_repository": "HarvardMadSys/cloud-agent",
         "source_commit": COMMIT,
-        "deploy_protocol": "shared-live-exact-sha-v3",
+        "deploy_protocol": "shared-live-exact-sha-v4",
         "artifacts": artifacts,
-        "runtime_catalog": {"codex": {"default": "0.145.0", "versions": ["0.145.0"]}},
+        "runtime_catalog": {
+            "codex": {
+                "default": SHARED_SANDBOX_RUNTIME_PINS["codex"],
+                "versions": [SHARED_SANDBOX_RUNTIME_PINS["codex"]],
+            }
+        },
         "recipe": {
-            "url": "https://github.com/HarvardMadSys/hybridInference-cloud-agent/releases/download/test/recipe.tgz",
+            "url": "https://github.com/HarvardMadSys/cloud-agent/releases/download/test/recipe.tgz",
             "sha256": "b" * 64,
             "format_version": 1,
         },
         "database_revision": "0004_residency_on_membership",
         "compatibility": {
-            "minimum_deployer": "shared-live-exact-sha-v3",
+            "minimum_deployer": "shared-live-exact-sha-v4",
             "verified_upgrade_from": [],
             "verified_rollback_to": [],
         },
-        "publisher_run_url": "https://github.com/HarvardMadSys/hybridInference-cloud-agent/actions/runs/1",
+        "publisher_run_url": "https://github.com/HarvardMadSys/cloud-agent/actions/runs/1",
     }
 
 
@@ -70,9 +84,13 @@ a = sys.argv[1:]
 log = pathlib.Path(os.environ["TEST_COMMAND_LOG"])
 with log.open("a") as f:
     f.write(json.dumps({"args": a, "sha": os.getenv("AGENT_DEPLOYMENT_SHA"),
+                       "deployed_at": os.getenv("AGENT_WEB_DEPLOYED_AT"),
                        "sandbox": os.getenv("AGENT_SANDBOX_IMAGE"),
                        "edge": os.getenv("AGENT_EDGE_CONFIG_FILE"),
+                       "pgadmin_servers": os.getenv("AGENT_PGADMIN_SERVERS_FILE"),
+                       "pgadmin_entrypoint": os.getenv("AGENT_PGADMIN_ENTRYPOINT_FILE"),
                        "physical_host": os.getenv("AGENT_PHYSICAL_HOST"),
+                       "control_ssh_host": os.getenv("AGENT_CONTROL_PLANE_SSH_HOST"),
                        "runner_host": os.getenv("AGENT_RUNNER_HOST")}) + "\n")
 if "config" in a and "--environment" in a:
     if os.getenv("TEST_REAL_COMPOSE"):
@@ -97,9 +115,7 @@ elif "config" in a and "--format" in a:
 elif a[:1] == ["compose"]:
     if "build" in a: raise SystemExit(91)
     if "pull" in a: raise SystemExit(int(os.getenv("TEST_PULL_EXIT", "0")))
-    if "run" in a and "cloud_agent.identity_namespace" in a:
-        raise SystemExit(int(os.getenv("TEST_IDENTITY_EXIT", "0")))
-    if "run" in a and "cloud_agent.deploy_readiness" in a:
+    if "run" in a and "cloud_agent.deployment.deploy_readiness" in a:
         raise SystemExit(int(os.getenv("TEST_READINESS_EXIT", "0")))
     if "ps" in a:
         if a[-1] == "runner": print("runner-1\nrunner-2\nrunner-3")
@@ -107,6 +123,11 @@ elif a[:1] == ["compose"]:
             if os.getenv("TEST_RUNNING", "1") == "1": print("existing-" + a[-1])
         else: print("test-" + a[-1])
 elif a[:1] == ["build"]: raise SystemExit(92)
+elif a[:2] == ["volume", "ls"]:
+    if os.getenv("TEST_DOCKER_DOWN") == "1": raise SystemExit(1)
+    print(os.getenv("TEST_LABELLED_VOLUMES" if "--filter" in a else "TEST_VOLUMES", ""))
+elif a[:2] == ["ps", "-aq"]:
+    print(os.getenv("TEST_PROJECT_CONTAINERS", ""))
 elif a[:1] == ["ps"]:
     print(os.getenv("TEST_STRAY_STACK", ""))
 elif a[:1] == ["pull"]:
@@ -115,11 +136,11 @@ elif a[:1] == ["info"]:
     if "--format" in a: print("/var/lib/docker")
 elif a[:1] == ["inspect"]:
     print(json.dumps([{"NetworkSettings": {"Networks": {
-        "agent-egress": {"IPAddress": "172.24.0.2"}}}}]))
+        "artifact-test-agent-relays": {"IPAddress": "172.24.0.2"}}}}]))
 elif a[:1] == ["exec"]:
     command = " ".join(a)
     if "_shared_live_host_capabilities" in command:
-        print("shared-sandbox-v1,native-fork-at-anchor-v1")
+        print("shared-sandbox-v1")
     elif "--turn" in command:
         print("declined no turn was delivered")
     elif "retained_docker_data_root" in command: print("/var/lib/docker")
@@ -160,21 +181,23 @@ def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tup
     release.write_text(json.dumps(manifest()))
     config = {
         "COMPOSE_PROJECT": "artifact-test",
-        "AGENT_WEB_VARIANT": "agents",
+        "AGENT_WEB_VARIANT": "root",
         "AGENT_HOST_STATE_ROOT": str(host_state),
         "AGENT_HOST_SLOTS": "3",
         "AGENT_SANDBOX_BACKEND": "kata",
         "AGENT_RETAINED_DOCKER_DATA_ROOT": "/var/lib/docker",
-        "AGENT_WORKSPACE_BROKER_TOKEN": "fixture-broker-token",
-        "AGENT_BROKER_REVERSE_BIND": "172.24.0.1",
-        "AGENT_BROKER_REVERSE_PORT": "18092",
-        "AGENT_WORKSPACE_BROKER_ADVERTISE_URL": "http://172.24.0.1:18092",
+        "AGENT_SANDBOX_MANAGER_TOKEN": "fixture-sandbox-manager-token",
+        "AGENT_SANDBOX_MANAGER_REVERSE_BIND": "172.24.0.1",
+        "AGENT_SANDBOX_MANAGER_REVERSE_PORT": "18092",
+        "AGENT_SANDBOX_MANAGER_ADVERTISE_URL": "http://172.24.0.1:18092",
+        "AGENT_EGRESS_CHAT_NETWORK_POOL": "10.240.0.0/16",
+        "AGENT_EGRESS_DNS_SERVER": "1.1.1.1",
     }
     for compose in recipe.rglob("docker-compose*.yml"):
         for key in re.findall(r"\$\{([A-Z_]+):\?", compose.read_text()):
             if not key.endswith("_IMAGE") and key != "AGENT_DEPLOYMENT_SHA":
                 config.setdefault(key, "fixture-value")
-    for prefix in ("AGENT_TUNNEL", "AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"):
+    for prefix in ("AGENT_MCP_TUNNEL", "AGENT_CONTROL_PLANE_TUNNEL"):
         key, known = state / f"{prefix}.key", state / f"{prefix}.known-hosts"
         key.write_text("fixture key")
         known.write_text("fixture host fingerprint")
@@ -200,7 +223,14 @@ def deployment(tmp_path: Path, stack: str, *, real_compose: bool = False) -> tup
         k: v
         for k, v in os.environ.items()
         if not k.startswith(("AGENT_", "COMPOSE_", "TEST_"))
-        and k not in {"DEPLOY_SHA", "REPLICAS", "SIBLING_COMPOSE_PROJECTS", "ALLOW_STRAY_STACK"}
+        and k
+        not in {
+            "DEPLOY_SHA",
+            "REPLICAS",
+            "SIBLING_COMPOSE_PROJECTS",
+            "ALLOW_STRAY_STACK",
+            *_RUNTIME_DEFAULT_VARIABLES,
+        }
     }
     env.update(
         {
@@ -235,6 +265,32 @@ def run(script: Path, env: dict, *arguments: str) -> tuple[subprocess.CompletedP
     return result, calls
 
 
+@pytest.mark.parametrize("custom_definitions", [False, True])
+def test_pgadmin_definitions_resolve_from_recipe_or_operator_override(
+    tmp_path: Path, custom_definitions: bool
+):
+    """The generated Compose file runs outside the extracted recipe directory."""
+    script, env = deployment(tmp_path, "control-plane")
+    definitions = script.parent / "pgadmin-servers.json"
+    entrypoint = script.parent / "pgadmin-entrypoint.py"
+    if custom_definitions:
+        definitions = tmp_path / "custom-servers.json"
+        definitions.write_text('{"Servers": {}}\n')
+        with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
+            config.write(f"AGENT_PGADMIN_SERVERS_FILE={definitions}\n")
+        entrypoint = tmp_path / "custom-pgadmin-entrypoint.py"
+        entrypoint.write_text("# custom pgAdmin entrypoint\n")
+        with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
+            config.write(f"AGENT_PGADMIN_ENTRYPOINT_FILE={entrypoint}\n")
+    result, calls = run(script, env)
+    assert result.returncode == 0, result.stdout + result.stderr
+    activation = next(call for call in calls if "--remove-orphans" in call["args"])
+    assert activation["pgadmin_servers"] == str(definitions)
+    assert definitions.is_file()
+    assert activation["pgadmin_entrypoint"] == str(entrypoint)
+    assert entrypoint.is_file()
+
+
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
 def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path, stack: str):
     script, env = deployment(tmp_path, stack)
@@ -256,11 +312,30 @@ def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path
             assert call["args"][call["args"].index("-p") + 1] == "artifact-test"
             assert "--no-build" in call["args"]
             assert call["sha"] == COMMIT
+    if stack == "control-plane":
+        deployed_at = (state / ".deployed-at").read_text().strip()
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", deployed_at)
+        activation = next(c for c in calls if "--remove-orphans" in c["args"])
+        assert (
+            activation["control_ssh_host"]
+            == subprocess.check_output(["hostname", "-f"], text=True).strip()
+        )
+        assert activation["deployed_at"] == deployed_at
+        preserved = "2026-08-07T12:00:00Z"
+        (state / ".deployed-at").write_text(preserved + "\n")
+        repeated, repeated_calls = run(script, env)
+        assert repeated.returncode == 0, repeated.stdout + repeated.stderr
+        assert (state / ".deployed-at").read_text().strip() == preserved
+        assert repeated_calls[-1]["deployed_at"] == preserved
     if stack == "host":
         assert (state / ".shared-live-ready").read_text().strip() == COMMIT
         sandbox = next(a["image"] for a in manifest()["artifacts"] if a["role"] == "sandbox")
         assert any(c["args"] == ["pull", sandbox] for c in calls)
-        drain = next(i for i, c in enumerate(calls) if c["args"][-2:] == ["stop", "runner"])
+        drain = next(
+            i
+            for i, c in enumerate(calls)
+            if c["args"] == ["stop", "--time=-1", "runner-1", "runner-2", "runner-3"]
+        )
         pulls = [
             i
             for i, c in enumerate(calls)
@@ -269,13 +344,59 @@ def test_packaged_deployers_run_without_source_and_preserve_state(tmp_path: Path
         assert pulls and max(pulls) < drain
     else:
         readiness = next(
-            i for i, c in enumerate(calls) if "cloud_agent.deploy_readiness" in c["args"]
+            i for i, c in enumerate(calls) if "cloud_agent.deployment.deploy_readiness" in c["args"]
         )
         replace = next(i for i, c in enumerate(calls) if "--remove-orphans" in c["args"])
         assert readiness < replace
         assert "--expected-deployment-sha" in calls[readiness]["args"]
         assert COMMIT in calls[readiness]["args"]
-        assert "/agents" in Path(env["TEST_CURL_LOG"]).read_text()
+        assert "--draining-host" not in calls[readiness]["args"]
+        assert "http://127.0.0.1:3002/" in Path(env["TEST_CURL_LOG"]).read_text()
+
+
+@pytest.mark.parametrize("source", ["environment", "dotenv"])
+def test_control_plane_preserves_an_explicit_ssh_address(tmp_path: Path, source: str):
+    script, env = deployment(tmp_path, "control-plane")
+    address = "control-ssh.example.org"
+    if source == "environment":
+        env["AGENT_CONTROL_PLANE_SSH_HOST"] = address
+    else:
+        with (Path(env["DEPLOY_ROOT"]) / ".env").open("a") as config:
+            config.write(f"AGENT_CONTROL_PLANE_SSH_HOST={address}\n")
+
+    result, calls = run(script, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    activation = next(call for call in calls if "--remove-orphans" in call["args"])
+    assert activation["control_ssh_host"] == address
+
+
+def test_control_plane_defaults_to_node_hostname_when_fqdn_is_unavailable(tmp_path: Path):
+    script, env = deployment(tmp_path, "control-plane")
+    executable(
+        tmp_path / "bin/hostname",
+        '#!/bin/sh\nif [ "$1" = "-f" ]; then exit 1; fi\nprintf "service-node\\n"\n',
+    )
+
+    result, calls = run(script, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    activation = next(call for call in calls if "--remove-orphans" in call["args"])
+    assert activation["control_ssh_host"] == "service-node"
+
+
+def test_control_readiness_accepts_the_exact_draining_host(tmp_path: Path):
+    script, env = deployment(tmp_path, "control-plane")
+    env["AGENT_DEPLOY_DRAINING_HOST"] = "runner-draining"
+
+    result, calls = run(script, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    readiness = next(
+        call for call in calls if "cloud_agent.deployment.deploy_readiness" in call["args"]
+    )
+    index = readiness["args"].index("--draining-host")
+    assert readiness["args"][index + 1] == "runner-draining"
 
 
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
@@ -333,7 +454,7 @@ def test_real_compose_precedence_reaches_the_deployer(tmp_path: Path, exported: 
     dotenv = Path(env["DEPLOY_ROOT"]) / ".env"
     with dotenv.open("a") as file:
         file.write(f"AGENT_DEPLOYMENT_SHA={'c' * 40 if exported == COMMIT else COMMIT}\n")
-        file.write("PREFIX=/agents\nAGENT_WEB_BASE_PATH=$PREFIX\n")
+        file.write("PREFIX=Cloud\nAGENT_WEB_APP_NAME=$PREFIX\n")
     env["AGENT_DEPLOYMENT_SHA"] = exported
     result, calls = run(script, env)
     assert (result.returncode == 0) == (exported == COMMIT), result.stdout + result.stderr
@@ -388,6 +509,18 @@ def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path,
             == (state / ".shared-live-ready").resolve()
         )
         assert str(state / "enrollment") in mounts
+        receipt_target = "/var/lib/hybridinference/upload-receipts"
+        manager_mounts = {
+            mount["target"]: mount for mount in document["services"]["sandbox-manager"]["volumes"]
+        }
+        for service_mounts in (mounts, manager_mounts):
+            receipt = service_mounts[receipt_target]
+            assert (
+                Path(receipt["source"]).resolve()
+                == (state / "enrollment/upload-receipts").resolve()
+            )
+            assert not receipt.get("read_only", False)
+        assert str(state / "enrollment") not in manager_mounts
     else:
         edge = document["services"]["edge"]["volumes"][0]
         assert Path(edge["source"]).resolve() == (script.parent / "edge.nginx.conf").resolve()
@@ -396,10 +529,6 @@ def test_real_compose_keeps_persistent_mounts_outside_the_recipe(tmp_path: Path,
 
 def test_root_web_variant_controls_both_image_and_health_path(tmp_path: Path):
     script, env = deployment(tmp_path, "control-plane")
-    dotenv = Path(env["DEPLOY_ROOT"]) / ".env"
-    dotenv.write_text(
-        dotenv.read_text().replace("AGENT_WEB_VARIANT=agents", "AGENT_WEB_VARIANT=root")
-    )
     result, _ = run(script, env)
     assert result.returncode == 0, result.stdout + result.stderr
     generated = next((Path(env["DEPLOY_ROOT"]) / "deploy/control-plane").glob(".release-*.yml"))
@@ -408,6 +537,19 @@ def test_root_web_variant_controls_both_image_and_health_path(tmp_path: Path):
     probes = Path(env["TEST_CURL_LOG"]).read_text()
     assert "http://127.0.0.1:3002/" in probes
     assert "/agents" not in probes
+
+
+def test_a_web_variant_that_is_not_built_is_refused_before_anything_starts(tmp_path: Path):
+    """Only the root web image is built; another variant is named, not ignored."""
+    script, env = deployment(tmp_path, "control-plane")
+    dotenv = Path(env["DEPLOY_ROOT"]) / ".env"
+    dotenv.write_text(
+        dotenv.read_text().replace("AGENT_WEB_VARIANT=root\n", "") + "AGENT_WEB_VARIANT=agents\n"
+    )
+    result, calls = run(script, env)
+    assert result.returncode != 0
+    assert "AGENT_WEB_VARIANT=agents" in result.stderr
+    assert all("pull" not in c["args"] and "up" not in c["args"] for c in calls)
 
 
 def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):
@@ -436,8 +578,8 @@ def test_manifest_validation_and_rendering_use_the_same_bytes(tmp_path: Path):
 # ------------------------------------------------------------------ phases
 #
 # The release design sequences a deployment across two machines: both sides
-# prepare, the control plane then prepares its database and checks the identity
-# namespace, the runner host then publishes its generation, and only then does
+# prepare, the control plane then prepares its database, the runner host then
+# publishes its generation, and only then does
 # the control plane switch public services. A deployer could not express that
 # while each side had one entry point that did all of it (#270).
 #
@@ -487,8 +629,7 @@ def test_the_control_planes_database_phase_migrates_and_stops_there(tmp_path: Pa
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert any("migrate" in c["args"] for c in calls)
-    assert any("cloud_agent.identity_namespace" in c["args"] for c in calls)
-    assert not any("cloud_agent.deploy_readiness" in c["args"] for c in calls), (
+    assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence belongs to activation"
     )
     assert not any("--remove-orphans" in c["args"] for c in calls)
@@ -517,18 +658,6 @@ def test_the_phases_together_do_what_one_invocation_does(tmp_path: Path, stack: 
     assert (state / ".deployed-sha").read_text().strip() == COMMIT
     if stack == "host":
         assert (state / ".shared-live-ready").read_text().strip() == COMMIT
-
-
-@pytest.mark.parametrize("stack", ["control-plane", "host"])
-def test_no_phase_is_the_whole_deployment_it_always_was(tmp_path: Path, stack: str):
-    """Every existing caller passes a commit and nothing else."""
-    script, env = deployment(tmp_path, stack)
-
-    result, calls = run(script, env)
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert (Path(env["DEPLOY_ROOT"]) / ".deployed-sha").read_text().strip() == COMMIT
-    assert any(replaces_something(c) for c in calls), "it still replaces the stack"
 
 
 @pytest.mark.parametrize("stack", ["control-plane", "host"])
@@ -585,7 +714,7 @@ def test_a_cold_machine_has_its_listeners_before_the_host_activates(tmp_path: Pa
         "control-plane",
         "mcp-relay",
     ]
-    assert not any("cloud_agent.deploy_readiness" in c["args"] for c in calls), (
+    assert not any("cloud_agent.deployment.deploy_readiness" in c["args"] for c in calls), (
         "the fence is still activation's"
     )
 
@@ -657,7 +786,9 @@ def test_retrying_a_failed_activation_restores_what_its_cleanup_stopped(tmp_path
         call for call in second if "up" in call["args"] and "--no-deps" in call["args"]
     )
     assert "control-plane" in restarted["args"] and "mcp-relay" in restarted["args"]
-    fence = next(i for i, c in enumerate(second) if "cloud_agent.deploy_readiness" in c["args"])
+    fence = next(
+        i for i, c in enumerate(second) if "cloud_agent.deployment.deploy_readiness" in c["args"]
+    )
     started = next(
         i for i, c in enumerate(second) if "up" in c["args"] and "--no-deps" in c["args"]
     )
@@ -752,3 +883,70 @@ def test_abandoning_twice_is_not_an_error(tmp_path: Path):
 
     assert first.returncode == 0 and second.returncode == 0
     assert not any("stop" in call["args"] for call in calls), [c["args"] for c in calls]
+
+
+def test_private_override_is_last_for_every_artifact_stack_compose_call(tmp_path: Path):
+    script, env = deployment(tmp_path, "control-plane")
+    override = tmp_path / "control-plane-private.yml"
+    override.write_text("services:\n  control-plane:\n    environment:\n      TEST_OVERRIDE: set\n")
+    configuration = Path(env["DEPLOY_ROOT"]) / ".env"
+    with configuration.open("a") as output:
+        output.write(f"AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE={override}\n")
+
+    result, calls = run(script, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    compose_calls = [
+        call["args"] for call in calls if call["args"][:1] == ["compose"] and "-p" in call["args"]
+    ]
+    assert compose_calls
+    for arguments in compose_calls:
+        compose_files = [
+            arguments[index + 1] for index, argument in enumerate(arguments) if argument == "-f"
+        ]
+        assert compose_files[-1] == str(override)
+
+
+def test_compute_credentials_reach_only_the_main_control_plane(tmp_path: Path):
+    script, env = deployment(tmp_path, "control-plane", real_compose=True)
+    configuration = Path(env["DEPLOY_ROOT"]) / ".env"
+    with configuration.open("a") as output:
+        output.write(
+            "AGENT_COMPUTE_SECRET_KEY=test-only-independent-key-material\n"
+            "AGENT_CLOUDLAB_API_URL=https://api.example.org\n"
+        )
+    result, _ = run(script, env, "--phase", "prepare")
+    assert result.returncode == 0, result.stdout + result.stderr
+    generated = next((Path(env["DEPLOY_ROOT"]) / "deploy/control-plane").glob(".release-*.yml"))
+    config = subprocess.run(
+        [
+            env["TEST_REAL_COMPOSE"],
+            "compose",
+            "--env-file",
+            str(configuration),
+            "-f",
+            str(generated),
+            "config",
+            "--format",
+            "json",
+        ],
+        env={**env, "AGENT_DEPLOYMENT_SHA": COMMIT},
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert config.returncode == 0, config.stderr
+    model = json.loads(config.stdout)
+    for name, service in model["services"].items():
+        keys = {
+            key
+            for key in service.get("environment", {})
+            if key.startswith("AGENT_COMPUTE_") or key == "AGENT_CLOUDLAB_API_URL"
+        }
+        if name == "control-plane":
+            assert (
+                service["environment"]["AGENT_COMPUTE_SECRET_KEY"]
+                == "test-only-independent-key-material"
+            )
+        else:
+            assert not keys, f"compute authority leaked to {name}"

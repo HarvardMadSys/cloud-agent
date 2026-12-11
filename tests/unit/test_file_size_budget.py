@@ -1,0 +1,90 @@
+"""Production and test modules have separate file-size budgets.
+
+The file-size half of the complexity ratchet (#771). No production module may
+exceed LIMIT lines: the last ones over it were split, and none is excepted.
+
+Tests have a deliberately wider 2,000-line limit: route and state-machine
+cases need readable arrange/assert blocks, but no test module needs unbounded
+growth. A test module listed below was over that limit when it arrived. Its
+entry is the most it may hold, so new code goes somewhere else, and shrinking
+it is how the list empties. The baseline is checked as well as enforced, so a
+shrink or split must lower or remove its entry instead of leaving spare room
+behind.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+LIMIT = 1500
+TEST_LIMIT = 2000
+
+#: Exact line counts of test modules over their calibrated limit after #894's
+#: first behavior-focused splits. These entries become stale on any shrink, so
+#: they can only move downward.
+TEST_BASELINE = {
+    "tests/integration/servers/test_pending_message_queue.py": 2078,
+    "tests/integration/storage/test_agent_job_store.py": 4995,
+    "tests/integration/storage/test_compute_resources.py": 3830,
+    "tests/integration/storage/test_goal_store.py": 2114,
+    "tests/integration/storage/test_host_pool_store.py": 3063,
+    "tests/integration/storage/test_mcp_connection_store.py": 2711,
+    "tests/servers/test_admin_compute.py": 2013,
+    "tests/servers/test_agent_jobs_api.py": 5760,
+    "tests/unit/test_agent_runner.py": 2227,
+    "tests/unit/test_agent_sandbox_manager.py": 3128,
+    "tests/unit/test_chat_sandbox.py": 2829,
+    "tests/unit/test_host_pool_api.py": 3197,
+    "tests/unit/test_mcp_connections_api.py": 2797,
+    "tests/unit/test_retained_deploy.py": 2054,
+    "tests/unit/test_runner_host_service.py": 2587,
+    "tests/unit/test_shared_session_supervisor.py": 4604,
+}
+
+
+def _modules() -> dict[str, int]:
+    """Every module under ``apps/backend`` and its line count, as ``wc -l`` counts them."""
+    return {
+        path.relative_to(REPO).as_posix(): path.read_bytes().count(b"\n")
+        for path in (REPO / "apps" / "backend").rglob("*.py")
+    }
+
+
+def _test_modules() -> dict[str, int]:
+    """Every Python test/support module and its physical line count."""
+    return {
+        path.relative_to(REPO).as_posix(): path.read_bytes().count(b"\n")
+        for path in (REPO / "tests").rglob("*.py")
+    }
+
+
+def test_no_module_grows_past_its_budget() -> None:
+    over = {name: (lines, LIMIT) for name, lines in _modules().items() if lines > LIMIT}
+    assert not over, (
+        f"over budget (lines, budget); move the new code to a module of its own: {over}"
+    )
+
+
+def test_no_test_module_grows_past_its_budget() -> None:
+    over = {
+        name: (lines, TEST_BASELINE.get(name, TEST_LIMIT))
+        for name, lines in _test_modules().items()
+        if lines > TEST_BASELINE.get(name, TEST_LIMIT)
+    }
+    assert not over, (
+        f"test module over budget (lines, budget); split by behavior without weakening it: {over}"
+    )
+
+
+def test_the_test_baseline_is_exact_and_only_lists_offenders() -> None:
+    modules = _test_modules()
+    stale = {
+        name: (modules.get(name), budget)
+        for name, budget in TEST_BASELINE.items()
+        if modules.get(name) != budget or budget <= TEST_LIMIT
+    }
+    assert not stale, (
+        "test baseline is stale (lines, budget); lower it after a shrink, or remove the "
+        f"entry once it reaches {TEST_LIMIT}: {stale}"
+    )

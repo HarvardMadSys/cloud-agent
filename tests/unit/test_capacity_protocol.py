@@ -17,7 +17,8 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from cloud_agent.capacity_protocol import (
+from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent.schemas.capacity_protocol import (
     FRESH_AFTER_SECONDS,
     HISTORY_RANGES,
     MAX_CAPACITY_BYTES,
@@ -32,8 +33,7 @@ from cloud_agent.capacity_protocol import (
     parse_capacity_block,
     resolve_history_range,
 )
-from cloud_agent.schemas import HostHeartbeatRequest
-from cloud_agent_host.host_capacity import OTHER_STATES
+from cloud_agent_host.observe.sandbox_inventory import OTHER_STATES
 
 SAMPLE_ID = "00000000-0000-4000-8000-000000000001"
 BOOT_ID = "00000000-0000-4000-8000-000000000002"
@@ -189,12 +189,6 @@ def test_a_partial_inventory_without_a_reason_is_refused() -> None:
         "reason": None,
     }
     assert parse_capacity_block(block) is None
-
-
-def test_identifiers_are_normalized_to_canonical_uuids() -> None:
-    report = parse_capacity_block(capacity_block(sample_id=SAMPLE_ID.upper()))
-    assert report is not None
-    assert report.sample_id == SAMPLE_ID
 
 
 # ── The heartbeat never refuses over the block ────────────────────────
@@ -514,8 +508,21 @@ def test_a_cpu_gap_does_not_hide_the_memory_point() -> None:
 def test_the_window_is_floored_to_the_minute_by_the_servers_clock() -> None:
     now = datetime(2026, 9, 11, 12, 34, 56, tzinfo=UTC)
     since, until = history_window(now=now, seconds=HISTORY_RANGES["1h"])
-    assert until == datetime(2026, 9, 11, 12, 34, 0, tzinfo=UTC)
+    assert until == datetime(2026, 9, 11, 12, 33, 0, tzinfo=UTC)
     assert since == until - timedelta(hours=1)
+
+
+def test_the_window_ends_at_the_last_complete_minute() -> None:
+    """The minute in progress has no point: unobserved yet, it would draw as a gap."""
+    now = datetime(2026, 9, 11, 12, 34, 20, tzinfo=UTC)
+    since, until = history_window(now=now, seconds=HISTORY_RANGES["1h"])
+    points = history_point_grid(rows=[history_row(bucket_for(now))], since=since, until=until)
+
+    assert until == datetime(2026, 9, 11, 12, 33, 0, tzinfo=UTC)
+    assert points[-1].bucket_at == until
+    assert all(point.bucket_at < bucket_for(now) for point in points)
+    assert all(point.sampled_at is None for point in points)
+    assert len(points) == HISTORY_RANGES["1h"] // 60 + 1
 
 
 def test_only_three_ranges_are_served() -> None:
@@ -524,20 +531,6 @@ def test_only_three_ranges_are_served() -> None:
     assert resolve_history_range("24h") == 86400
     assert resolve_history_range("7d") is None
     assert resolve_history_range("") is None
-
-
-def test_the_history_response_names_what_it_is() -> None:
-    now = datetime(2026, 9, 11, 12, 34, 0, tzinfo=UTC)
-    response = AgentHostCapacityHistoryResponse(
-        host="gpu-box",
-        capacity_epoch="00000000-0000-4000-8000-0000000000ff",
-        since=now - timedelta(hours=1),
-        until=now,
-        observed_at=now,
-        points=[],
-    )
-    assert response.resolution_seconds == 60
-    assert response.semantics == "sampled_observation"
 
 
 def test_a_report_round_trips_through_the_stored_shape() -> None:

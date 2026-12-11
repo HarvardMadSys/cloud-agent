@@ -13,8 +13,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from cloud_agent_host.chat_sandbox import MEMBER_UID_BASE, ChatSandboxManager, ChatSandboxSpec
-from cloud_agent_host.sandbox import ContainerBackend
+from cloud_agent_host.container.chat_sandbox import (
+    MEMBER_UID_BASE,
+    ChatSandboxManager,
+    ChatSandboxSpec,
+)
+from cloud_agent_host.container.sandbox import ContainerBackend
 
 pytestmark = pytest.mark.external
 
@@ -95,13 +99,12 @@ def test_claude_process_registry_does_not_break_member_settlement(
     image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
     if not image:
         pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux UID regression")
-    manager = ChatSandboxManager(ContainerBackend(image="unused", network="unused"))
+    manager = ChatSandboxManager(ContainerBackend(image="unused"))
     spec = ChatSandboxSpec(
         thread_id="athr_permissions",
         sandbox_id="asbx_permissions",
         generation=1,
         runtime_id="claude-code",
-        shared_live=True,
         resident_slot_capacity=2,
     )
     commands: list[list[str]] = []
@@ -159,8 +162,13 @@ def test_claude_process_registry_does_not_break_member_settlement(
     assert observed["history_content"] == "native conversation stays unchanged\n", observed
     assert observed["workspace_mode"] & 0o060 == 0o060, observed
     if deny_history:
+        # A sibling's history the member cannot search fails the pass, not
+        # skipped as a sibling's directory is in the workspace. What find
+        # prints is thrown away, so the message names the root, not the entry.
         assert observed["returncode"] != 0, observed
-        assert "inaccessible-native-history" in observed["stderr"], observed
+        assert observed["stderr"] == (
+            "files under /agent-state/claude/projects could not be opened to the group\n"
+        ), observed
     else:
         assert observed["returncode"] == 0, observed
         assert observed["history_mode"] & 0o060 == 0o060, observed

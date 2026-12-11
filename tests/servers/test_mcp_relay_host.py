@@ -1,15 +1,15 @@
 """The merged host endpoint: every connection of one job behind a single URL.
 
-The per-connection route forwards JSON-RPC and lets the CLI own the protocol.
-This one owns it: the platform answers ``initialize``, merges the catalogues,
-namespaces the tool names and routes a call back to the connection it came from.
+The platform owns the protocol here: it answers ``initialize``, merges the
+catalogues, namespaces the tool names and routes a call back to the connection
+it came from.
 
-Four properties carry the weight, and each is a way the merged surface could be
-worse than the per-connection one:
+Three properties carry the weight, and each is a way a merged surface could go
+wrong:
 
-- **The decision path is shared, not copied.** A held call here creates the same
-  pending invocation the other route does, so an approval granted on the
-  Integrations page is consumed by whichever surface the retry arrives on.
+- **A held call is the owner's to decide.** ``confirm`` records the same
+  pending invocation the Integrations page lists, so an approval granted there
+  is consumed by the retry that matches it.
 - **Routing is a catalogue lookup, not a string split.** An alias may itself
   contain the separator, so ``a__b`` plus tool ``c`` and alias ``a`` plus tool
   ``b__c`` present the same string; only the map built from the catalogue can
@@ -17,9 +17,6 @@ worse than the per-connection one:
 - **One broken connection does not empty the catalogue.** A server that is
   disconnected or needs re-authorization is skipped with a log, because losing
   every other tool is a far worse outcome than the failure that caused it.
-- **The bare prefix is unshadowable.** ``/{server_name}`` needs a non-empty
-  segment, so the merged endpoint cannot be reached as a connection named
-  ``host`` or anything else a user could pick.
 """
 
 from __future__ import annotations
@@ -32,14 +29,19 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.storage import AllCapabilities, OneFake
 
-from cloud_agent.api import mcp_relay as agent_mcp_router
+from cloud_agent.api import _mcp_relay_callers, mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
+from cloud_agent.mcp import protocol, runtime as mcp_runtime
 from cloud_agent.mcp.host import ContentBlock, Session, ToolResult
+from cloud_agent.mcp.invocations import MAX_HELD_ARGUMENTS_BYTES
+from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.protocol import Handshake
 from cloud_agent.mcp.registry import mcp_cipher
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token
-from tests.support.storage import AllCapabilities, OneFake
+from cloud_agent.memory import memory_tool
+from cloud_agent.ports.web_search import WebSearchAdmission
+from cloud_agent.tokens import mint_residency_mcp_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -48,6 +50,7 @@ _JOB = "ajob_host"
 _THREAD = "athr_host"
 _ATTEMPT = 5
 _LEASE = 2
+_RESIDENCY = 3
 _ENCRYPTION_KEY = "mcp-host-test-encryption-key"
 _HOST_URL = "/v1/agent/mcp"
 
@@ -57,10 +60,7 @@ def _secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     """Provide the signing secret and the key connection credentials use."""
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "mcp-host-secret-value-32-bytes-xx")
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _ENCRYPTION_KEY)
-    # The target above is loopback and plain HTTP, so the deployment has to
-    # admit both for the guard to let the per-connection route through.
-    monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
-    monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
+    monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: False)
     yield
 
 
@@ -79,7 +79,6 @@ def _connection(connection_id: int, label: str, **overrides: Any) -> dict[str, A
         "launch_spec": None,
         "auth_kind": "static",
         "auth_config": {"header_name": "Authorization", "scheme": "Bearer"},
-        "connector_id": None,
         "status": "active",
         "error_kind": "none",
         "error_detail": None,
@@ -207,15 +206,43 @@ class FakeStore(AllCapabilities):
         self.wait_action = "expired"
         self.finished = []
         self.invocation_created = asyncio.Event()
+        self.search_admission = WebSearchAdmission(call_id="search-call-1", reason="admitted")
+        self.search_admission_error = False
+        self.search_acquired: list[dict[str, Any]] = []
+        self.search_released: list[str] = []
+        #: The turns whose attempts are live, and the one the chat's residency
+        #: is serving (``None`` between turns).
+        self.live_turns = {(_JOB, _ATTEMPT, _LEASE)}
+        self.residency_turn: tuple[str, int, int] | None = (_JOB, _ATTEMPT, _LEASE)
+        self.residency_lookups: list[tuple[str, int]] = []
+
+    async def resolve_residency_attempt(
+        self, *, thread_id: str, residency_generation: int
+    ) -> dict[str, Any] | None:
+        self.residency_lookups.append((thread_id, residency_generation))
+        if (thread_id, residency_generation) != (_THREAD, _RESIDENCY) or not self.residency_turn:
+            return None
+        job_id, attempt_id, lease_generation = self.residency_turn
+        return {"job_id": job_id, "attempt_id": attempt_id, "lease_generation": lease_generation}
 
     async def resolve_model_credential(
-        self, *, job_id: str, attempt_id: int, lease_generation: int
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        residency_generation: int | None = None,
     ) -> dict[str, Any] | None:
-        if not (self.live and (job_id, attempt_id, lease_generation) == (_JOB, _ATTEMPT, _LEASE)):
+        if not (self.live and (job_id, attempt_id, lease_generation) in self.live_turns):
+            return None
+        if residency_generation is not None and (
+            residency_generation != _RESIDENCY
+            or self.residency_turn != (job_id, attempt_id, lease_generation)
+        ):
             return None
         return {
             "user_id": _OWNER,
-            "job_id": _JOB,
+            "job_id": job_id,
             "thread_id": _THREAD,
             "mcp_bindings": [dict(binding) for binding in self.bindings],
             "model": "glm-5.1",
@@ -234,12 +261,18 @@ class FakeStore(AllCapabilities):
         return dict(row) if row is not None else None
 
     async def find_approved_mcp_invocation(self, **kwargs: Any) -> dict[str, Any] | None:
+        if self.approved is not None and self.approved.get("residency_generation") != kwargs.get(
+            "residency_generation"
+        ):
+            return None
         return self.approved
 
     async def claim_mcp_invocation(
         self, *, invocation_id: int, **fence: Any
     ) -> dict[str, Any] | None:
         if self.approved is None or int(self.approved["id"]) != int(invocation_id):
+            return None
+        if self.approved.get("residency_generation") != fence.get("residency_generation"):
             return None
         self.claimed.append(invocation_id)
         return {**self.approved, "status": "dispatching", "dispatch_generation": 1}
@@ -263,6 +296,34 @@ class FakeStore(AllCapabilities):
 
     async def finish_mcp_invocation(self, **kwargs):
         self.finished.append(kwargs)
+        return True
+
+    async def acquire_web_search(
+        self,
+        *,
+        job_id: str,
+        attempt_id: int,
+        lease_generation: int,
+        residency_generation: int | None = None,
+    ) -> WebSearchAdmission:
+        if self.search_admission_error:
+            raise RuntimeError("web search admission storage unavailable")
+        self.search_acquired.append(
+            {
+                "job_id": job_id,
+                "attempt_id": attempt_id,
+                "lease_generation": lease_generation,
+                **(
+                    {"residency_generation": residency_generation}
+                    if residency_generation is not None
+                    else {}
+                ),
+            }
+        )
+        return self.search_admission
+
+    async def release_web_search(self, *, call_id: str) -> bool:
+        self.search_released.append(call_id)
         return True
 
 
@@ -311,7 +372,7 @@ class StubHost:
 def host(monkeypatch: pytest.MonkeyPatch) -> StubHost:
     """Replace the process-wide host and restore it afterwards."""
     stub = StubHost()
-    monkeypatch.setattr(agent_mcp_router, "_HOST_INSTANCE", stub)
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", stub)
     return stub
 
 
@@ -321,13 +382,23 @@ def store() -> FakeStore:
     return FakeStore()
 
 
-def _token(scope: str = SCOPE_MCP) -> str:
-    """An attempt-fenced worker token for the test job."""
-    return mint_worker_token(job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_LEASE, scope=scope)
+def _token() -> str:
+    """The test chat's residency MCP credential, which a member's CLI holds.
+
+    The store resolves it to the test job's attempt, the turn its residency is
+    serving: the only credential the relay accepts.
+    """
+    return mint_residency_mcp_token(thread_id=_THREAD, residency_generation=_RESIDENCY)
 
 
-def _auth(scope: str = SCOPE_MCP) -> dict[str, str]:
-    return {"Authorization": f"Bearer {_token(scope)}"}
+def _auth() -> dict[str, str]:
+    return {"Authorization": f"Bearer {_token()}"}
+
+
+def _residency_auth(thread_id: str = _THREAD, generation: int = _RESIDENCY) -> dict[str, str]:
+    """The credential a chat's resident process keeps across its turns."""
+    token = mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _rpc(method: str, request_id: Any = 1, **params: Any) -> dict[str, Any]:
@@ -342,6 +413,15 @@ def _tool_names(response: Any) -> list[str]:
     return [tool["name"] for tool in _result(response)["tools"]]
 
 
+def _catalogue(*connections: str) -> list[str]:
+    """The names the merged catalogue advertises, in listing order.
+
+    The connections' namespaced tools, plus the platform's memory tools, which
+    every task is offered whatever connections it selected.
+    """
+    return sorted([*connections, *memory_tool.TOOL_NAMES])
+
+
 @pytest.fixture()
 async def client(store: FakeStore) -> AsyncClient:
     """Mount the relay router against the fake store."""
@@ -350,6 +430,73 @@ async def client(store: FakeStore) -> AsyncClient:
     app.dependency_overrides[get_storage] = lambda: OneFake(store)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
         yield api
+
+
+class TestAResidentProcessCredential:
+    """One credential for a chat's process, resolved to whichever turn is running."""
+
+    async def test_it_reaches_the_tools_of_the_turn_its_residency_is_serving(
+        self, client: AsyncClient, store: FakeStore, host: StubHost
+    ) -> None:
+        listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_residency_auth())
+        assert _tool_names(listed) == _catalogue("docs__search", "github__get_issue")
+        called = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
+            headers=_residency_auth(),
+        )
+        assert _result(called)["content"][0]["text"] == "upstream says hi"
+        assert store.residency_lookups[-1] == (_THREAD, _RESIDENCY)
+        # The upstream session belongs to the resolved attempt, as a turn's
+        # own token would have named it.
+        key = host.opened[-1]["key"]
+        assert (key.member, key.owner_lease_generation) == (f"{_JOB}:{_ATTEMPT}", _LEASE)
+
+    async def test_it_follows_the_chat_to_its_next_turn(
+        self, client: AsyncClient, store: FakeStore, host: StubHost
+    ) -> None:
+        store.live_turns.add(("ajob_next", 9, 1))
+        store.residency_turn = ("ajob_next", 9, 1)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
+            headers=_residency_auth(),
+        )
+        assert response.status_code == 200
+        assert host.opened[-1]["key"].member == "ajob_next:9"
+
+    async def test_it_buys_nothing_between_turns(
+        self, client: AsyncClient, store: FakeStore, host: StubHost
+    ) -> None:
+        store.residency_turn = None
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
+            headers=_residency_auth(),
+        )
+        assert response.status_code == 401
+        assert host.opened == [] and host.called == []
+
+    async def test_a_stopped_turn_refuses_it_like_its_own_token(
+        self, client: AsyncClient, store: FakeStore, host: StubHost
+    ) -> None:
+        store.live = False
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_residency_auth())
+        assert response.status_code == 401
+        assert host.opened == []
+
+    @pytest.mark.parametrize("which", ["rotated", "another-chat", "forged"])
+    async def test_another_or_forged_residency_is_refused(
+        self, client: AsyncClient, host: StubHost, which: str
+    ) -> None:
+        headers = {
+            "rotated": lambda: _residency_auth(generation=_RESIDENCY + 1),
+            "another-chat": lambda: _residency_auth(thread_id="athr_other"),
+            "forged": lambda: {"Authorization": "Bearer amr.e30.AAAA"},
+        }[which]()
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=headers)
+        assert response.status_code == 401
+        assert host.opened == []
 
 
 class TestTheMergedCatalogue:
@@ -361,7 +508,7 @@ class TestTheMergedCatalogue:
         """A single URL has to distinguish two servers' tools by name alone."""
         response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert response.status_code == 200
-        assert _tool_names(response) == ["docs__search", "github__get_issue"]
+        assert _tool_names(response) == _catalogue("docs__search", "github__get_issue")
 
     async def test_a_capability_the_session_did_not_enable_is_not_advertised(
         self, client: AsyncClient
@@ -393,7 +540,57 @@ class TestTheMergedCatalogue:
         app.dependency_overrides[get_storage] = lambda: OneFake(store)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
             response = await api.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert _tool_names(response) == ["github__get_issue"]
+        assert _tool_names(response) == _catalogue("github__get_issue")
+
+    async def test_a_connection_that_no_longer_exists_is_skipped_and_the_rest_survive(
+        self, client: AsyncClient, store: FakeStore
+    ) -> None:
+        """The binding survived; the row it names did not: skipped, not a crash.
+
+        One binding whose connection is gone must not turn the whole listing
+        into a server error and take every other connection's tools with it.
+        """
+        del store.connections[7]
+
+        response = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+
+        assert response.status_code == 200
+        assert _tool_names(response) == _catalogue("docs__search")
+
+    async def test_a_binding_owned_by_somebody_else_is_not_listed_or_reached(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        host: StubHost,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A binding whose connection is another owner's is not this job's to use.
+
+        The owner is read from the fence rather than from the caller, so a
+        binding must name the job's owner before its connection is listed,
+        refreshed or dialled with that other owner's credential.
+        """
+        store.connections[7] = _connection(7, "GitHub", user_id="someone-else")
+        store.bindings[0]["owner_id"] = "someone-else"
+        refreshed: list[int] = []
+
+        async def refresh(repository, *, row, policy):
+            refreshed.append(row["id"])
+            return row
+
+        monkeypatch.setattr(_mcp_relay_callers, "ensure_fresh", refresh)
+        listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        called = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="github__get_issue", arguments={}),
+            headers=_auth(),
+        )
+
+        assert _tool_names(listed) == _catalogue("docs__search")
+        assert "error" in called.json()
+        assert refreshed == []
+        assert host.opened == []
+        assert host.called == []
 
     async def test_an_alias_containing_the_separator_still_routes_by_lookup(
         self, client: AsyncClient, store: FakeStore, host: StubHost
@@ -412,7 +609,10 @@ class TestTheMergedCatalogue:
         store.snapshots = {7: _snapshot(7, "c"), 8: _snapshot(8, "b__c")}
 
         listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert len(set(_tool_names(listing))) == 2
+        # Two connections, each advertising one tool under the same presented
+        # name: the catalogue deduplicates by name, so two is the whole surface
+        # besides the platform's memory tools.
+        assert len(set(_tool_names(listing)) - memory_tool.TOOL_NAMES) == 2
         name = next(
             item["name"] for item in _result(listing)["tools"] if item["description"] == "c on 7"
         )
@@ -444,8 +644,77 @@ class TestRoutingACall:
         assert host.called[-1]["name"] == "search"
         assert host.called[-1]["arguments"] == {"q": "nsi"}
         assert host.opened[-1]["connection"].connection_id == "8"
-        # The connection's own credential, not the sandbox's job token.
+        # The connection's own credential, not the sandbox's MCP credential.
         assert host.opened[-1]["secret"] == "Docs-secret"
+
+    @pytest.mark.parametrize(
+        ("tool", "presented"),
+        [
+            ("search", "docs__search"),
+            ("git.hub/search", protocol.presented_name("docs", "git.hub/search")),
+        ],
+    )
+    async def test_a_call_reads_only_the_connection_that_presents_its_name(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        host: StubHost,
+        monkeypatch: pytest.MonkeyPatch,
+        tool: str,
+        presented: str,
+    ) -> None:
+        """Routing one call does not read and decrypt every bound connection."""
+        store.bindings[1]["rules"] = {tool: {"policy": "allow", "fingerprint": ""}}
+        store.snapshots[8] = _snapshot(8, tool)
+        read: list[int] = []
+        original = store.get_mcp_connection
+
+        async def recording(*, connection_id: int, user_id: str | None = None):
+            read.append(int(connection_id))
+            return await original(connection_id=connection_id, user_id=user_id)
+
+        monkeypatch.setattr(store, "get_mcp_connection", recording)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name=presented, arguments={}),
+            headers=_auth(),
+        )
+        assert response.status_code == 200
+        assert "result" in response.json()
+        assert host.called[-1]["name"] == tool
+        assert host.opened[-1]["connection"].connection_id == "8"
+        assert read and set(read) == {8}
+
+    async def test_a_refresh_runs_under_the_deployment_egress_policy(
+        self, client: AsyncClient, host: StubHost, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The refresh before a call uses the policy authorization and Test use.
+
+        This deployment admits private plain-HTTP targets, as one whose MCP
+        servers live on its own network does. A refresh that fell back to
+        the default policy would refuse that token endpoint only when a job
+        asked, and the connection would read as needing reconnection mid-job
+        while Test, which refreshes under the deployment's policy, kept
+        succeeding.
+        """
+        monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
+        monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
+        seen: list[EgressPolicy | None] = []
+
+        async def refresh(repository, *, row, policy=None):
+            seen.append(policy)
+            return row
+
+        monkeypatch.setattr(_mcp_relay_callers, "ensure_fresh", refresh)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="docs__search", arguments={"q": "nsi"}),
+            headers=_auth(),
+        )
+
+        assert "result" in response.json()
+        assert seen == [EgressPolicy(allow_private=True, allow_plain_http=True)]
+        assert host.called[-1]["name"] == "search"
 
     async def test_an_unknown_name_is_refused_without_dialling_anything(
         self, client: AsyncClient, host: StubHost
@@ -463,7 +732,7 @@ class TestRoutingACall:
     async def test_a_held_call_is_recorded_and_not_dispatched(
         self, store: FakeStore, host: StubHost
     ) -> None:
-        """``confirm`` holds on this surface exactly as it does on the other."""
+        """``confirm`` holds the call and records it for the owner to decide."""
         store.bindings = [
             _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
         ]
@@ -482,6 +751,33 @@ class TestRoutingACall:
         assert len(store.created_invocations) == 1
         assert store.created_invocations[0]["capability_name"] == "get_issue"
 
+    async def test_a_call_too_large_to_review_is_refused_rather_than_held(
+        self, client: AsyncClient, store: FakeStore, host: StubHost
+    ) -> None:
+        """A held call's arguments are stored for its owner, so they are bounded.
+
+        The body is well inside the relay's request bound, and still far more
+        than a person reviews before approving; storing it would only grow a
+        table every tenant shares.
+        """
+        store.bindings = [
+            _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
+        ]
+        arguments = {"body": "x" * MAX_HELD_ARGUMENTS_BYTES}
+
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="github__get_issue", arguments=arguments),
+            headers=_auth(),
+        )
+
+        assert response.status_code == 200
+        assert response.json()["error"]["code"] == -32602
+        assert "not held or sent" in response.json()["error"]["message"]
+        assert store.created_invocations == []
+        assert host.opened == []
+        assert host.called == []
+
     async def test_an_approved_retry_is_dispatched_once(
         self, host: StubHost, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -492,6 +788,8 @@ class TestRoutingACall:
                 "status": "approved",
                 "arguments_digest": "",
                 "capability_name": "get_issue",
+                # Approved for the residency the credential names.
+                "residency_generation": _RESIDENCY,
             }
         )
         store.bindings = [
@@ -616,37 +914,96 @@ class TestTheHandshake:
 
 
 class TestTheBarePrefix:
-    """Why the merged endpoint cannot be shadowed."""
+    """The merged endpoint is the relay's only address."""
 
-    async def test_the_bare_prefix_reaches_the_host_not_a_connection(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
+    async def test_an_alias_has_no_route_of_its_own(
+        self, client: AsyncClient, store: FakeStore
     ) -> None:
-        """``/{server_name}`` needs a non-empty segment, so there is no collision.
+        """A connection is reached through the catalogue, never at ``/<alias>``.
 
-        A connection literally named ``host`` would still be addressed at
-        ``/v1/agent/mcp/host``; the merged endpoint is reachable only at the
-        bare prefix, which no alias can produce.
+        A connection literally named ``host`` is listed like any other, and the
+        address its alias would name answers nothing.
         """
         store.bindings = [
             _binding(7, "host", rules={"get_issue": {"policy": "allow", "fingerprint": ""}})
         ]
         merged = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert _tool_names(merged) == ["host__get_issue"]
+        assert _tool_names(merged) == _catalogue("host__get_issue")
 
-        # The per-connection route still answers for the alias itself.
-        per_connection = await client.post(
-            "/v1/agent/mcp/host",
-            json=_rpc("tools/list", 2),
-            headers=_auth(),
+        by_alias = await client.post(
+            f"{_HOST_URL}/host", json=_rpc("tools/list", 2), headers=_auth()
         )
-        assert per_connection.status_code in (200, 502)
+        assert by_alias.status_code == 404
 
-    async def test_the_merged_endpoint_requires_an_mcp_scoped_token(
+    async def test_the_merged_endpoint_requires_the_mcp_credential(
         self, client: AsyncClient
     ) -> None:
         """A second door is still the same door."""
         response = await client.post(_HOST_URL, json=_rpc("tools/list"))
         assert response.status_code == 401
+
+
+class TestTheRequestBounds:
+    """One request cannot make the relay every tenant shares hold or run without limit."""
+
+    async def test_a_declared_length_over_the_bound_is_refused_unread(
+        self, client: AsyncClient, host: StubHost, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A body announced as too large is refused before any of it is read."""
+        monkeypatch.setattr(agent_mcp_router, "MAX_RELAY_BODY_BYTES", 64)
+        body = json.dumps(
+            _rpc("tools/call", name="github__get_issue", arguments={"pad": "x" * 64})
+        ).encode()
+
+        response = await client.post(
+            _HOST_URL, content=body, headers={**_auth(), "content-type": "application/json"}
+        )
+
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == -32600
+        assert host.called == []
+
+    async def test_a_chunked_body_stops_being_read_at_the_bound(
+        self, client: AsyncClient, host: StubHost, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A body with no declared length is measured as it arrives, not afterwards."""
+        monkeypatch.setattr(agent_mcp_router, "MAX_RELAY_BODY_BYTES", 64)
+        produced: list[int] = []
+
+        async def endless() -> Any:
+            for _ in range(1_000):
+                produced.append(32)
+                yield b" " * 32
+
+        response = await client.post(_HOST_URL, content=endless(), headers=_auth())
+
+        assert response.status_code == 413
+        assert sum(produced) < 1_000 * 32
+        assert host.called == []
+
+    async def test_a_batch_over_the_cap_runs_nothing(
+        self, client: AsyncClient, host: StubHost
+    ) -> None:
+        """An oversized batch is refused whole, before its first message runs."""
+        batch = [
+            _rpc("tools/call", index, name="github__get_issue")
+            for index in range(agent_mcp_router.MAX_RELAY_BATCH_MESSAGES + 1)
+        ]
+
+        response = await client.post(_HOST_URL, json=batch, headers=_auth())
+
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == -32600
+        assert host.called == []
+
+    async def test_a_batch_at_the_cap_is_answered(self, client: AsyncClient) -> None:
+        """The cap is a ceiling, not a ban on batching."""
+        batch = [_rpc("ping", index) for index in range(agent_mcp_router.MAX_RELAY_BATCH_MESSAGES)]
+
+        response = await client.post(_HOST_URL, json=batch, headers=_auth())
+
+        assert response.status_code == 200
+        assert len(response.json()) == agent_mcp_router.MAX_RELAY_BATCH_MESSAGES
 
 
 def agent_mcp_relay_app_router() -> Any:
@@ -722,7 +1079,7 @@ def real_host(monkeypatch: pytest.MonkeyPatch) -> FakeUpstream:
     Two things are arranged rather than mocked away. The connection's URL is an
     https loopback literal, so the egress check keeps its default scheme rule
     and needs no resolver; only the private-address rule is widened, the way a
-    deployment with a private connector bridge widens it. The transport is then
+    deployment with MCP servers on a private network widens it. The transport is then
     mocked, so everything above it -- version negotiation, ``tools/list``, the
     call itself, the result rendering -- is the code that runs in production.
     """
@@ -734,7 +1091,7 @@ def real_host(monkeypatch: pytest.MonkeyPatch) -> FakeUpstream:
     )
     # ``_host()`` caches its instance; None makes it build one under the patched
     # policy, and monkeypatch restores the global afterwards.
-    monkeypatch.setattr(agent_mcp_router, "_HOST_INSTANCE", None)
+    monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", None)
     return upstream
 
 
@@ -790,7 +1147,9 @@ class TestAgainstARealProtocolHost:
         app.dependency_overrides[get_storage] = lambda: OneFake(store)
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
             response = await api.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-        assert [tool["name"] for tool in _result(response)["tools"]] == ["github__get_issue"]
+        assert [tool["name"] for tool in _result(response)["tools"]] == _catalogue(
+            "github__get_issue"
+        )
 
 
 class TestResourcesAndPrompts:
@@ -956,7 +1315,14 @@ async def test_disabling_a_tool_does_not_reassign_its_cached_name(client, store,
     assert "error" in response.json()
     assert host.called == []
     listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-    allowed_name = _result(listing)["tools"][0]["name"]
+    # By description, not by position: the catalogue also carries the
+    # platform's own tools, and which of them sorts first is not what this
+    # case is about.
+    allowed_name = next(
+        item["name"]
+        for item in _result(listing)["tools"]
+        if item["description"].endswith(f"{second} on 7")
+    )
     response = await client.post(
         _HOST_URL, json=_rpc("tools/call", name=allowed_name, arguments={}), headers=_auth()
     )
@@ -976,14 +1342,14 @@ async def test_inactive_connection_never_refreshes_or_delays_healthy_tools(
         store.connections[7]["deleted_at"] = "disconnected"
     refreshed = []
 
-    async def refresh(repository, *, row):
+    async def refresh(repository, *, row, policy):
         refreshed.append(row["id"])
         assert row["id"] == 8, "inactive connection must not enter refresh"
         return row
 
-    monkeypatch.setattr(agent_mcp_router, "ensure_fresh", refresh)
+    monkeypatch.setattr(_mcp_relay_callers, "ensure_fresh", refresh)
     listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-    assert _tool_names(listed) == ["docs__search"]
+    assert _tool_names(listed) == _catalogue("docs__search")
     assert refreshed == []
     for _ in range(2):
         response = await client.post(
@@ -994,7 +1360,7 @@ async def test_inactive_connection_never_refreshes_or_delays_healthy_tools(
     assert host.called[-1]["name"] == "search"
 
 
-@pytest.mark.parametrize("surface", ["tool", "resource", "prompt", "direct"])
+@pytest.mark.parametrize("surface", ["tool", "resource", "prompt"])
 async def test_legacy_duplicate_aliases_cannot_route_to_the_first_connection(
     client, store, host, surface
 ):
@@ -1003,15 +1369,294 @@ async def test_legacy_duplicate_aliases_cannot_route_to_the_first_connection(
         "tool": _rpc("tools/call", name="github__get_issue"),
         "resource": _rpc("resources/read", uri="mcp-resource://7/repo://notes"),
         "prompt": _rpc("prompts/get", name="github__summary"),
-        "direct": _rpc("tools/call", name="get_issue"),
     }[surface]
     listed = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
-    assert _tool_names(listed) == ["docs__search"]
-    response = await client.post(
-        f"{_HOST_URL}/github" if surface == "direct" else _HOST_URL,
-        json=request,
-        headers=_auth(),
-    )
+    assert _tool_names(listed) == _catalogue("docs__search")
+    response = await client.post(_HOST_URL, json=request, headers=_auth())
     assert response.status_code == 403 or "error" in response.json()
     assert host.opened == []
     assert host.called == []
+
+
+class TestBuiltInWebSearch:
+    """The platform tool shares the fenced host without becoming a fake connection."""
+
+    async def test_unconfigured_search_is_neither_listed_nor_callable(
+        self, client: AsyncClient, host: StubHost
+    ) -> None:
+        listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        assert "web_search" not in _tool_names(listing)
+
+        call = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="web_search", arguments={"query": "latest release"}),
+            headers=_auth(),
+        )
+        assert "error" in call.json()
+        assert host.opened == []
+        assert host.called == []
+
+    async def test_configured_search_has_a_bounded_public_schema(
+        self, client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+
+        listing = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
+        assert _tool_names(listing).count("web_search") == 1
+        tool = next(item for item in _result(listing)["tools"] if item["name"] == "web_search")
+
+        assert tool["inputSchema"]["required"] == ["query"]
+        assert tool["inputSchema"]["properties"]["num_results"]["maximum"] == 10
+        assert tool["inputSchema"]["additionalProperties"] is False
+        assert "Serper.dev" in tool["description"]
+        assert "Brave Search" in tool["description"]
+        assert "Parallel Search" in tool["description"]
+
+    async def test_search_call_uses_the_platform_dispatch_not_a_user_connection(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        host: StubHost,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        calls: list[dict[str, Any]] = []
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+
+        async def search(arguments, *, client=None):
+            calls.append(arguments)
+            return {
+                "query": arguments["query"],
+                "organic": [{"title": "Result", "link": "https://example.com"}],
+            }
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", search)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc(
+                "tools/call",
+                name="web_search",
+                arguments={"query": "current package version", "num_results": 3},
+            ),
+            headers=_auth(),
+        )
+
+        assert response.status_code == 200
+        assert calls == [{"query": "current package version", "num_results": 3}]
+        assert json.loads(_result(response)["content"][0]["text"]) == {
+            "query": "current package version",
+            "organic": [{"title": "Result", "link": "https://example.com"}],
+        }
+        assert store.search_acquired == [
+            {
+                "job_id": _JOB,
+                "attempt_id": _ATTEMPT,
+                "lease_generation": _LEASE,
+                "residency_generation": _RESIDENCY,
+            }
+        ]
+        assert store.search_released == ["search-call-1"]
+        assert host.opened == []
+        assert host.called == []
+
+    async def test_searches_borrow_the_listeners_shared_pool(
+        self, store: FakeStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One connection to the provider serves consecutive searches, not one each."""
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+        borrowed: list[Any] = []
+
+        async def search(arguments, *, client=None):
+            borrowed.append(client)
+            return {"query": arguments["query"], "organic": []}
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", search)
+        app = FastAPI()
+        app.include_router(agent_mcp_router.router)
+        app.dependency_overrides[get_storage] = lambda: OneFake(store)
+        async with httpx.AsyncClient() as shared:
+            app.state.http = shared
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as api:
+                for query in ("first", "second"):
+                    response = await api.post(
+                        _HOST_URL,
+                        json=_rpc("tools/call", name="web_search", arguments={"query": query}),
+                        headers=_auth(),
+                    )
+                    assert "isError" not in _result(response)
+        assert borrowed == [shared, shared]
+
+    async def test_provider_failure_is_a_tool_error_with_no_provider_body(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+
+        async def failed(arguments, *, client=None):
+            del arguments
+            raise agent_mcp_router.web_search.WebSearchError(
+                "Web search is rate limited. Try again later.",
+                kind="rate_limited",
+            )
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", failed)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="web_search", arguments={"query": "anything"}),
+            headers=_auth(),
+        )
+
+        assert _result(response)["isError"] is True
+        assert _result(response)["content"] == [
+            {"type": "text", "text": "Web search is rate limited. Try again later."}
+        ]
+        assert store.search_released == ["search-call-1"]
+
+    async def test_invalid_arguments_consume_no_shared_key_admission(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="web_search", arguments={"unexpected": True}),
+            headers=_auth(),
+        )
+
+        assert response.json()["error"]["code"] == agent_mcp_router.INVALID_PARAMS
+        assert store.search_acquired == []
+        assert store.search_released == []
+
+    @pytest.mark.parametrize(
+        ("provider_name", "arguments"),
+        [
+            (
+                "brave",
+                {"query": "current package version", "language": "en-us"},
+            ),
+            (
+                "parallel",
+                {"query": "current package version", "language": "en"},
+            ),
+            (
+                "parallel",
+                {"query": "current package version", "country": "sg"},
+            ),
+            ("parallel", {"query": "x" * 201}),
+        ],
+    )
+    async def test_unsupported_provider_options_consume_no_shared_key_admission(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        monkeypatch: pytest.MonkeyPatch,
+        provider_name: str,
+        arguments: dict[str, Any],
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+        monkeypatch.setattr(
+            agent_mcp_router.web_search,
+            "selected_provider",
+            lambda: provider_name,
+        )
+
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc(
+                "tools/call",
+                name="web_search",
+                arguments=arguments,
+            ),
+            headers=_auth(),
+        )
+
+        assert response.json()["error"]["code"] == agent_mcp_router.INVALID_PARAMS
+        assert store.search_acquired == []
+        assert store.search_released == []
+
+    async def test_usage_refusal_does_not_call_a_provider_or_user_connection(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        host: StubHost,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+        store.search_admission = WebSearchAdmission(call_id=None, reason="user_rate_limited")
+
+        async def unexpected(arguments, *, client=None):
+            raise AssertionError(f"rate-limited search reached a provider: {arguments!r}")
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", unexpected)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="web_search", arguments={"query": "anything"}),
+            headers=_auth(),
+        )
+
+        assert _result(response)["isError"] is True
+        assert "usage limit" in _result(response)["content"][0]["text"]
+        assert store.search_released == []
+        assert host.opened == []
+        assert host.called == []
+
+    async def test_admission_storage_failure_fails_closed(
+        self,
+        client: AsyncClient,
+        store: FakeStore,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(agent_mcp_router.web_search, "configured", lambda: True)
+        store.search_admission_error = True
+
+        async def unexpected(arguments, *, client=None):
+            raise AssertionError(f"unadmitted search reached a provider: {arguments!r}")
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", unexpected)
+        response = await client.post(
+            _HOST_URL,
+            json=_rpc("tools/call", name="web_search", arguments={"query": "anything"}),
+            headers=_auth(),
+        )
+
+        assert _result(response)["isError"] is True
+        assert _result(response)["content"][0]["text"] == (
+            "Web search is temporarily unavailable. Try again."
+        )
+        assert store.search_released == []
+
+    async def test_cancellation_releases_the_admission(
+        self, store: FakeStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        started = asyncio.Event()
+
+        async def blocked(arguments, *, client=None):
+            del arguments
+            started.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(agent_mcp_router.web_search, "search", blocked)
+        identity = await store.resolve_model_credential(
+            job_id=_JOB, attempt_id=_ATTEMPT, lease_generation=_LEASE
+        )
+        assert identity is not None
+        # The fence hands its resolved attempt on with the identity.
+        identity = {**identity, "attempt_id": _ATTEMPT, "lease_generation": _LEASE}
+        task = asyncio.create_task(
+            agent_mcp_router._host_web_search(
+                {"query": "anything"},
+                request_id=1,
+                identity=identity,
+                store=store,
+                stateless=False,
+            )
+        )
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert store.search_released == ["search-call-1"]

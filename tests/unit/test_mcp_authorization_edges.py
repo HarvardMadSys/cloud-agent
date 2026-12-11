@@ -16,7 +16,7 @@ platform has to pick the earliest of whichever ones are present.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -172,7 +172,7 @@ class TestRefusals:
             capability=_capability(),
         )
         assert decision.code == "needs_confirmation"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
         assert not decision.allowed and not decision.refused
 
 
@@ -206,7 +206,7 @@ class TestWhatIsVisible:
         visible = authorization.visible_capabilities(binding, snapshot, CapabilityKind.TOOL)
         assert [capability.name for capability in visible] == ["search", "delete"]
         decision = _decide(connection, binding, capability=_capability("delete"))
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     async def test_a_binding_with_an_empty_selection_offers_nothing(self) -> None:
         """``selection_pending`` false and no rules means the owner chose nothing."""
@@ -287,10 +287,9 @@ class TestSelecting:
             prompts={"summarize": ToolPolicy.CONFIRM},
         )
         assert binding.enabled
-        assert binding.policy_for(CapabilityKind.RESOURCE, "repo://notes") is ToolPolicy.ALLOW
-        assert binding.policy_for(CapabilityKind.PROMPT, "summarize") is ToolPolicy.CONFIRM
-        # And an absent one still denies, whatever the other two surfaces say.
-        assert binding.policy_for(CapabilityKind.TOOL, "search") is ToolPolicy.DENY
+        assert binding.resource_rules == {"repo://notes": ToolPolicy.ALLOW}
+        assert binding.prompt_rules == {"summarize": ToolPolicy.CONFIRM}
+        assert binding.rules == {}
 
 
 class TestTheTimeoutContract:
@@ -298,7 +297,7 @@ class TestTheTimeoutContract:
 
     def test_the_decision_window_is_the_answer_when_nothing_else_waits(self) -> None:
         """There is always a deadline, even with no other clock configured."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         deadline = invocations.deadline_for(created_at=created)
         assert deadline.source == "decision_window"
         assert deadline.expires_at == created + invocations.DEFAULT_DECISION_WINDOW
@@ -306,7 +305,7 @@ class TestTheTimeoutContract:
     def test_the_relay_timeout_wins_when_it_is_tighter_than_the_cli(self) -> None:
         """Both are configured, and the shorter one is what the caller lives
         with."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         deadline = invocations.deadline_for(
             created_at=created,
             cli_timeout=timedelta(minutes=5),
@@ -316,7 +315,7 @@ class TestTheTimeoutContract:
 
     def test_a_runner_deadline_is_an_instant_not_a_duration(self) -> None:
         """The whole job's wall clock, not a per-call slice of it."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         deadline = invocations.deadline_for(
             created_at=created, runner_deadline=created + timedelta(seconds=10)
         )
@@ -325,128 +324,16 @@ class TestTheTimeoutContract:
     def test_a_naive_timestamp_is_read_as_utc(self) -> None:
         """The store writes tz-aware values; a fixture may not, and reading one
         as local time would move a deadline by hours."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         naive = created.replace(tzinfo=None) + timedelta(seconds=5)
         deadline = invocations.deadline_for(created_at=created, lease_expires_at=naive)
         assert deadline.source == "lease"
 
     def test_a_passed_deadline_reports_no_time_left_rather_than_a_negative(self) -> None:
         """A caller subtracting it should not have to clamp."""
-        deadline = invocations.deadline_for(
-            created_at=datetime.now(timezone.utc) - timedelta(hours=1)
-        )
+        deadline = invocations.deadline_for(created_at=datetime.now(UTC) - timedelta(hours=1))
         assert deadline.passed
         assert deadline.remaining() == timedelta(0)
-
-
-class TestTheStateMachine:
-    """Every transition a held call can take, and the ones it cannot."""
-
-    def test_the_happy_path_runs_pending_to_completed(self) -> None:
-        """Approved, claimed by exactly one dispatcher, and finished."""
-        status = invocations.InvocationStatus.PENDING
-        for event, expected in (
-            ("approve", invocations.InvocationStatus.APPROVED),
-            ("claim", invocations.InvocationStatus.DISPATCHING),
-            ("dispatch_ok", invocations.InvocationStatus.COMPLETED),
-        ):
-            status = invocations.transition(status, event)  # type: ignore[arg-type]
-            assert status is expected
-
-    def test_a_denied_call_stays_denied(self) -> None:
-        """A decision is a decision; nothing revives it."""
-        status = invocations.transition(invocations.InvocationStatus.PENDING, "deny")
-        assert status is invocations.InvocationStatus.DENIED
-        assert status in invocations.TERMINAL_STATUSES
-
-    def test_a_cancelled_call_expires_rather_than_failing(self) -> None:
-        """The runtime gave up, which is not the same as the call going wrong."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.PENDING, "cancel")
-            is invocations.InvocationStatus.EXPIRED
-        )
-        assert (
-            invocations.transition(invocations.InvocationStatus.APPROVED, "cancel")
-            is invocations.InvocationStatus.EXPIRED
-        )
-
-    def test_a_failed_dispatch_is_terminal_and_answered_by_a_person(self) -> None:
-        """No automatic retry: the external effect may already have landed."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.DISPATCHING, "dispatch_error")
-            is invocations.InvocationStatus.FAILED
-        )
-
-    @pytest.mark.parametrize(
-        "status",
-        [
-            invocations.InvocationStatus.DENIED,
-            invocations.InvocationStatus.EXPIRED,
-            invocations.InvocationStatus.COMPLETED,
-            invocations.InvocationStatus.FAILED,
-            invocations.InvocationStatus.OUTCOME_UNKNOWN,
-        ],
-    )
-    def test_a_terminal_call_refuses_every_event(
-        self, status: invocations.InvocationStatus
-    ) -> None:
-        """Including the ones that would look harmless, like a late denial.
-
-        Rewriting a finished call is how a record stops being a record.
-        """
-        for event in ("approve", "deny", "timeout", "cancel", "claim", "dispatch_ok"):
-            assert not invocations.can_transition(status, event)  # type: ignore[arg-type]
-            with pytest.raises(invocations.TransitionRefused):
-                invocations.transition(status, event)  # type: ignore[arg-type]
-
-
-class TestTheFence:
-    """One moved version is enough to refuse a dispatch."""
-
-    def _invocation(self, **overrides: object) -> invocations.Invocation:
-        base: dict[str, object] = {
-            "invocation_id": "1",
-            "job_id": "j",
-            "attempt_id": "a",
-            "lease_generation": 3,
-            "thread_id": "t",
-            "connection_id": "7",
-            "capability_name": "search",
-            "arguments_digest": "d",
-            "config_revision": 1,
-            "authorization_epoch": 1,
-            "capability_revision": 1,
-            "policy_revision": 1,
-        }
-        base.update(overrides)
-        return invocations.Invocation(**base)  # type: ignore[arg-type]
-
-    @pytest.mark.parametrize(
-        "moved",
-        [
-            {"config_revision": 2},
-            {"authorization_epoch": 2},
-            {"capability_revision": 2},
-            {"policy_revision": 2},
-            {"lease_generation": 4},
-        ],
-    )
-    def test_any_moved_version_refuses_the_dispatch(self, moved: dict[str, int]) -> None:
-        """The catalogue grew, the session narrowed, the job was taken over --
-        each is a reason the approval no longer describes this call."""
-        invocation = self._invocation()
-        fence = invocations.DispatchFence(1, 1, 1, 1, 3, 0)
-        for field, value in moved.items():
-            moved_fence = invocations.DispatchFence(
-                **{**fence.__dict__, field: value}  # type: ignore[arg-type]
-            )
-            assert not invocations.fence_matches(invocation, moved_fence), field
-
-    def test_the_dispatch_generation_is_not_part_of_the_fence(self) -> None:
-        """It fences the *dispatcher*, not the approval: the claim that bumps it
-        is the same transition that makes the call dispatchable."""
-        invocation = self._invocation()
-        assert invocations.fence_matches(invocation, invocations.DispatchFence(1, 1, 1, 1, 3, 9))
 
 
 class TestWhatTheOwnerIsTold:

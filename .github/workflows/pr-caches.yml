@@ -1,0 +1,91 @@
+name: Warm pull-request caches
+
+# Keep cache warming outside CI: Publish waits for the entire CI workflow to
+# conclude, so even a continue-on-error job in it would delay publication while
+# a hosted VM is queued or the cache build is running.
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-caches-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  UV_VERSION: "0.9.7"
+  NODE_VERSION: "22"
+
+# A hosted VM uses the image and cache paths that pull requests restore. The
+# caches trusted CI leaves behind are arm64 or use a persistent runner's own
+# paths, both of which are part of the cache key. Fill the uv and npm entries
+# under dev's scope once per push, and export the sandbox build's intermediate
+# layers; pull requests only import those layers.
+#
+# No release consumes this workflow's result or layers. Publication builds on
+# hosted VMs, each cell through a builder of its own, and restores nothing
+# from the Actions cache.
+jobs:
+  pr-caches:
+    name: Warm pull-request caches
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: [ubuntu-24.04]
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The paths the pull-request jobs set: they are part of each entry's key.
+      - name: Use the pull-request cache paths
+        run: |
+          echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+          echo "npm_config_cache=${RUNNER_TEMP}/npm-cache" >> "${GITHUB_ENV}"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          prune-cache: false
+
+      - name: Fill the uv cache
+        run: |
+          uv python install ${{ env.PYTHON_VERSION }}
+          uv sync --locked
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+
+      - name: Fill the npm cache
+        working-directory: ./apps/frontend
+        run: npm ci --ignore-scripts
+
+      - name: Make a builder
+        run: |
+          docker buildx create --name pr-caches --driver docker-container --use >/dev/null
+          docker buildx inspect pr-caches --bootstrap >/dev/null
+
+      # `cacheonly`: the layers are the product, and nothing loads or pushes an
+      # image. `mode=max` keeps the intermediate stages, so a cell skips the
+      # Kilo and guest-observer builds as well as the final stage.
+      - name: Export the sandbox layers pull requests import
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          builder: pr-caches
+          context: .
+          file: deploy/sandbox/Dockerfile.agent-sandbox
+          push: false
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=sandbox-amd64
+          cache-to: type=gha,scope=sandbox-amd64,mode=max
+          build-args: |
+            SOURCE_COMMIT=${{ github.sha }}

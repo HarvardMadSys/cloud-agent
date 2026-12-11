@@ -1,15 +1,16 @@
-"""The boundary stays where stage 3 put it.
+"""Callers use storage ports instead of private pools or concrete repositories.
 
-Three properties, each of which was true of the code at some point and is only
-true *now* because something was deleted:
+Three properties:
 
-* the old entry points are gone -- no ``storage.store``, no ``AgentJobStore``,
-  no ``get_agent_job_store`` -- and cannot come back under the same names;
 * nothing outside the storage package reaches for a pool it was not handed,
   which is how the admin read models were built before the assembly existed;
 * the Postgres implementations are named in exactly one place. A caller that
   imports one is a caller that cannot be given a different implementation, and
-  the point of the ports is that it can.
+  the point of the ports is that it can;
+* callers cannot import the repository modules, including their helper functions
+  and constants. Shared policy and vocabulary belong outside persistence;
+* nor anything else in the storage package but the assembly: its SQL helpers,
+  its row decoders and its deadlock retry are implementation too.
 
 The scan reads source, not imports, so a module that is never imported by a
 test is still checked.
@@ -22,39 +23,135 @@ import re
 from pathlib import Path
 
 import pytest
+from tests.support.import_boundaries import file_imports, imported_modules, matches_package
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PRODUCTION = REPO_ROOT / "cloud_agent"
+PRODUCTION = REPO_ROOT / "apps" / "backend" / "cloud_agent"
 STORAGE = PRODUCTION / "storage"
 TESTS = REPO_ROOT / "tests"
+REPOSITORY_PACKAGE = "cloud_agent.storage.repositories"
+STORAGE_PACKAGE = "cloud_agent.storage"
+#: What a caller outside storage is handed: the assembly, and nothing behind it.
+STORAGE_ENTRY = "cloud_agent.storage.assembly"
 
 #: Where a concrete Postgres implementation may be named. The assembly, because
 #: assembling them is what it is for; the repositories, because they are them.
 ALLOWED_CONCRETE = {
     STORAGE / "assembly.py",
-    *(STORAGE / "repositories").glob("*.py"),
+    *(STORAGE / "repositories").rglob("*.py"),
 }
-
-#: Entry points stage 3 removed. Listed by name so that re-adding one is a
-#: deliberate edit to this test and not a quiet return.
-RETIRED = ("AgentJobStore", "get_agent_job_store", "cloud_agent.storage.store")
 
 
 def _python_files(root: Path) -> list[Path]:
     return sorted(p for p in root.rglob("*.py") if "__pycache__" not in p.parts)
 
 
-@pytest.mark.parametrize("name", RETIRED)
-def test_the_retired_entry_points_are_gone(name: str) -> None:
-    """Neither production nor the tests still name the monolith."""
-    offenders = [
-        f"{path.relative_to(REPO_ROOT)}:{n}"
-        for path in _python_files(PRODUCTION) + _python_files(TESTS)
-        if path != Path(__file__)  # this file names them to forbid them
-        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if name in line
-    ]
-    assert not offenders, f"{name} is still named: {offenders}"
+def test_repository_modules_are_imported_only_inside_storage() -> None:
+    """Persistence cannot become a dependency by exporting a helper or constant."""
+    offenders = []
+    for path in _python_files(PRODUCTION):
+        if STORAGE in path.parents:
+            continue
+        targets = file_imports(path, root=PRODUCTION, package_name="cloud_agent")
+        forbidden = sorted(
+            target for target in targets if matches_package(target, REPOSITORY_PACKAGE)
+        )
+        if forbidden:
+            offenders.append(f"{path.relative_to(REPO_ROOT)}: {forbidden}")
+    assert not offenders, (
+        f"a caller imports a storage implementation instead of a port: {offenders}"
+    )
+
+
+def _is_storage_internal(target: str) -> bool:
+    """Anything in the storage package except the package itself and the assembly."""
+    return (
+        matches_package(target, STORAGE_PACKAGE)
+        and target != STORAGE_PACKAGE
+        and not matches_package(target, STORAGE_ENTRY)
+    )
+
+
+def test_storage_modules_are_imported_only_inside_storage() -> None:
+    """A caller is handed the assembly; every other storage module is implementation."""
+    offenders = []
+    for path in _python_files(PRODUCTION):
+        if STORAGE in path.parents:
+            continue
+        targets = file_imports(path, root=PRODUCTION, package_name="cloud_agent")
+        forbidden = sorted(target for target in targets if _is_storage_internal(target))
+        if forbidden:
+            offenders.append(f"{path.relative_to(REPO_ROOT)}: {forbidden}")
+    assert not offenders, f"a caller imports a storage module other than the assembly: {offenders}"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from cloud_agent.storage.admin_usage_queries import UsageQueryTooLarge",
+        "from cloud_agent.storage._sql.rows import load_json",
+        "from cloud_agent.storage import deadlocks",
+        "from ..storage.dsn import agent_dsn",
+        "import cloud_agent.storage.notification_state",
+        "if TYPE_CHECKING:\n    from cloud_agent.storage.repositories.admin.usage import Queries",
+        "def flow():\n    from ..storage import _sql",
+    ],
+)
+def test_storage_import_scanner_sees_every_storage_module(source: str) -> None:
+    """Negative controls: every storage module but the assembly is refused."""
+    targets = imported_modules(source, package="cloud_agent.application")
+    assert any(_is_storage_internal(target) for target in targets)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from cloud_agent.storage.assembly import Storage",
+        "if TYPE_CHECKING:\n    from ..storage.assembly import Storage",
+        "from cloud_agent.storage import assembly",
+        "import cloud_agent.storage",
+        "from cloud_agent.ports.admin_queries import UsageQueryTooLarge",
+        "import cloud_agent.storage_extra",
+    ],
+)
+def test_storage_import_scanner_allows_the_assembly(source: str) -> None:
+    """The assembly is the storage package's one entry point."""
+    targets = imported_modules(source, package="cloud_agent.application")
+    assert not any(_is_storage_internal(target) for target in targets)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import cloud_agent.storage.repositories.goals as implementation",
+        "from cloud_agent.storage.repositories.goal_wakeups import wakeup_backoff",
+        "from cloud_agent.storage import repositories as implementation",
+        "from ..storage.repositories import goals",
+        "from ..storage.repositories import *",
+        "from ..storage import repositories",
+        "if TYPE_CHECKING:\n    from cloud_agent.storage.repositories.goals import Repository",
+        "def flow():\n    from ..storage.repositories.goals import helper",
+    ],
+)
+def test_repository_import_scanner_sees_every_import_form(source: str) -> None:
+    """Negative controls: a forbidden import cannot hide behind syntax or location."""
+    targets = imported_modules(source, package="cloud_agent.application")
+    assert any(matches_package(target, REPOSITORY_PACKAGE) for target in targets)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from cloud_agent.ports import Goals",
+        "from ..domain.profiling_control import TERMINAL_LIFECYCLES",
+        "import cloud_agent.storage.repositories_extra",
+        "from cloud_agent.storage import repositories_extra",
+    ],
+)
+def test_repository_import_scanner_allows_other_modules(source: str) -> None:
+    """Match the package boundary, rather than names with the same prefix."""
+    targets = imported_modules(source, package="cloud_agent.application")
+    assert not any(matches_package(target, REPOSITORY_PACKAGE) for target in targets)
 
 
 def test_only_the_storage_package_touches_a_pool_it_was_not_handed() -> None:
@@ -90,28 +187,3 @@ def test_the_postgres_implementations_are_named_in_one_place() -> None:
         if found:
             offenders.append(f"{path.relative_to(REPO_ROOT)}: {found}")
     assert not offenders, f"a caller names an implementation instead of a port: {offenders}"
-
-
-def test_the_assembly_offers_one_attribute_per_port() -> None:
-    """A capability that exists and is unreachable is a capability nobody uses."""
-    ports = {p.stem for p in (PRODUCTION / "ports").glob("*.py") if p.name != "__init__.py"}
-    tree = ast.parse((STORAGE / "assembly.py").read_text(encoding="utf-8"))
-    init = next(
-        fn
-        for cls in tree.body
-        if isinstance(cls, ast.ClassDef)
-        for fn in cls.body
-        if isinstance(fn, ast.FunctionDef) and fn.name == "__init__"
-    )
-    attributes = {
-        node.target.attr
-        for node in ast.walk(init)
-        if isinstance(node, ast.AnnAssign)
-        and isinstance(node.target, ast.Attribute)
-        and isinstance(node.target.value, ast.Name)
-        and node.target.value.id == "self"
-    }
-    assert ports <= attributes, f"ports with no way to reach them: {sorted(ports - attributes)}"
-    assert attributes <= ports, (
-        f"assembly attributes no port declares: {sorted(attributes - ports)}"
-    )

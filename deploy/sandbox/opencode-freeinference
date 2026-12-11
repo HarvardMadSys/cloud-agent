@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Point OpenCode at this deployment's gateway, then run it.
 
 OpenCode does not honour ``OPENAI_BASE_URL``, and its startup normally fetches
-the models.dev catalog — which in the deny-all sandbox fails every time. This
-wrapper closes both gaps: it writes an ``OPENCODE_CONFIG`` file declaring a
+the models.dev catalog — a download no job needs, and one that makes every
+start depend on a third party. This wrapper closes both gaps: it writes an ``OPENCODE_CONFIG`` file declaring a
 ``freeinference`` provider over the **bundled** ``@ai-sdk/openai-compatible``
 package (compiled into the CLI binary — nothing is downloaded at run time),
 disables the catalog fetch and other phone-home paths, and ``exec``s the real
@@ -21,16 +21,17 @@ Same properties as the pi wrapper, deliberately:
 import json
 import os
 import sys
+from pathlib import Path
 
 
 #: The environment variable the control plane publishes the relay entry in, as
 #: ``{name: url}`` -- one entry, at the relay's merged endpoint, which answers
 #: for every connection the job bound rather than for one alias each. Kept in
-#: step with ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes.py``.
+#: step with ``MCP_SERVERS_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_SERVERS_ENV = "AGENT_MCP_SERVERS"
 
 #: The per-attempt token, referenced from the config rather than written into
-#: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes.py``.
+#: it. Kept in step with ``MCP_TOKEN_ENV`` in ``cloud_agent_host/runtimes/base.py``.
 MCP_TOKEN_ENV = "AGENT_MCP_TOKEN"
 
 #: How this CLI interpolates an environment variable in a config file. Checked
@@ -45,6 +46,21 @@ _ENV_REFERENCE = "{env:" + MCP_TOKEN_ENV + "}"
 #: backslash would corrupt the document. Tokens this platform mints are
 #: base64url and contain neither; this guards a future format.
 _UNSAFE_IN_TOKEN = ('"', "\\")
+
+
+def plugin_sources() -> list[str]:
+    """Point the CLI at packages already installed in the member's home."""
+    try:
+        paths = json.loads(os.environ.get("AGENT_PLUGIN_PATHS") or "[]")
+    except ValueError:
+        sys.stderr.write("opencode-freeinference: AGENT_PLUGIN_PATHS is not valid JSON.\n")
+        raise SystemExit(64) from None
+    if not isinstance(paths, list) or any(
+        not isinstance(path, str) or not os.path.isabs(path) for path in paths
+    ):
+        sys.stderr.write("opencode-freeinference: AGENT_PLUGIN_PATHS must contain absolute paths.\n")
+        raise SystemExit(64)
+    return [Path(path).as_uri() for path in paths]
 
 
 def mcp_servers() -> dict[str, object]:
@@ -133,6 +149,8 @@ def main() -> None:
     if effort:
         model_entry["options"] = {"reasoningEffort": effort}
     config = {
+        # Explicit local modules are supported by the pinned native loader.
+        "plugin": plugin_sources(),
         # One reviewed source, written every run -- including when it is empty.
         # The project config is disabled below, so this is the only MCP source
         # the CLI will see.
@@ -150,6 +168,17 @@ def main() -> None:
             }
         }
     }
+    # The platform's instructions (how git and gh reach GitHub here), as the
+    # config's instruction-file list. A file of their own beside the config,
+    # written every run: absent, a previous run's must not linger.
+    instructions_path = os.path.join(os.path.dirname(config_path), "freeinference-instructions.md")
+    instructions = os.environ.get("OPENCODE_FREEINFERENCE_INSTRUCTIONS", "")
+    if instructions:
+        with open(instructions_path, "w", encoding="utf-8") as handle:
+            handle.write(instructions)
+        config["instructions"] = [instructions_path]
+    elif os.path.exists(instructions_path):
+        os.remove(instructions_path)
     with open(config_path, "w", encoding="utf-8") as handle:
         json.dump(config, handle)
 
@@ -166,8 +195,8 @@ def main() -> None:
             # broken model.
             "OPENCODE_DISABLE_MODELS_FETCH": "1",
             "OPENCODE_DISABLE_AUTOUPDATE": "1",
-            # Default plugins are installed from npm at startup; the sandbox
-            # has no route to a registry, so loading them must not be tried.
+            # Keep automatic/default plugins disabled. The user's selected
+            # packages above were installed during member initialization.
             "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
         }
     )

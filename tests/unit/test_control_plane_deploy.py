@@ -1,4 +1,4 @@
-"""The control plane's own deployment files (task E11's dependency).
+"""The control plane's own deployment files.
 
 `tests/unit/test_deploy_config.py` does this for the *host* stack, which is the
 one that executes untrusted code. This file covers the other machine, where the
@@ -10,9 +10,6 @@ properties worth pinning are different:
 - **The schema is Alembic's.** Nothing creates a table at startup, so an API
   container that can start before migrations have run is a crash loop against
   tables that do not exist.
-- **The image ships the host package.** `patch_gate` crosses the host/control
-  boundary; without it this image builds, starts, serves, and fails at the
-  first publish.
 - **Every variable it sets is one the code reads.** A compose that configures
   something nothing consumes is documentation that lies — and two such
   variables were found and removed while writing it.
@@ -24,6 +21,7 @@ rule, so the list of forbidden names has exactly one definition.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -41,10 +39,8 @@ DEPLOY_SCRIPT_PATH = REPO_ROOT / "deploy" / "control-plane" / "deploy.sh"
 #: Signing and encryption keys. Each must be `:?` — required — rather than
 #: `:-` — defaulted.
 REQUIRED_SECRETS = (
-    "AGENT_SESSION_SECRET",
     "AGENT_CONTROL_TOKEN_SECRET",
     "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
-    "GATEWAY_GRANT_DISPATCH_TOKEN",
 )
 
 
@@ -59,26 +55,73 @@ def control_plane_env(compose: dict) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("variable", REQUIRED_SECRETS)
-def test_a_secret_is_required_rather_than_defaulted(control_plane_env: dict, variable: str) -> None:
-    """`:-` here would be a deployment signing with a public value and no sign
-    that anything is wrong."""
-    assert variable in control_plane_env, f"{variable} is not configured at all"
-    assert ":?" in control_plane_env[variable], (
-        f"{variable} has a default; a secret that can be omitted will be omitted"
-    )
+def test_missing_migrated_secrets_allow_setup_without_using_a_public_default(
+    control_plane_env: dict, variable: str, monkeypatch
+) -> None:
+    """Setup can start with empty imports; credential use still fails closed."""
+    from cloud_agent import settings, tokens
+    from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
+
+    assert control_plane_env[variable] == "${" + variable + ":-}"
+    monkeypatch.delenv(variable, raising=False)
+    settings.reset_settings()
+    operations = {
+        "AGENT_CONTROL_TOKEN_SECRET": (tokens._signing_key, ValueError),
+        "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": (SourceControlCipher, SourceControlError),
+    }
+    operation, error = operations[variable]
+    with pytest.raises(error):
+        operation()
 
 
-def test_the_database_is_required_and_the_service_owns_it(control_plane_env: dict) -> None:
+#: The services that read the deployment keys, and so wait for the `keys` service.
+KEY_READERS = ("migrate", "control-plane", "mcp-relay", "github-relay")
+
+
+def _waits_for_keys(compose: dict, service: str) -> bool:
+    """Whether ``service`` starts only after ``keys``, directly or through Postgres."""
+    depends = compose["services"][service].get("depends_on", {})
+    if depends.get("keys", {}).get("condition") == "service_completed_successfully":
+        return True
+    return any(_waits_for_keys(compose, name) for name in depends)
+
+
+def test_the_database_comes_from_the_keys_volume_never_a_default(compose: dict) -> None:
     """Defaulting the DSN points a fresh deployment at whatever is on
-    localhost, which in a co-located cutover is the gateway's own database."""
-    assert ":?" in control_plane_env["AGENT_DATABASE_URL"]
+    localhost, which in a co-located cutover is the gateway's own database.
+    Only the deployment's environment or its own keys volume supplies it."""
+    for service in KEY_READERS:
+        definition = compose["services"][service]
+        assert definition["environment"]["AGENT_DATABASE_URL"] == "${AGENT_DATABASE_URL:-}"
+        assert "agent-keys:/run/cloud-agent/keys:ro" in definition["volumes"]
+        assert _waits_for_keys(compose, service), service
 
 
-def test_both_listeners_receive_the_same_required_identity_issuer(compose: dict) -> None:
-    """The shared lifespan checks the database binding in both processes."""
-    expected = "${GATEWAY_ISSUER:?exact iss from the Gateway identity token}"
+def test_both_listeners_read_the_account_key(compose: dict) -> None:
+    """Both listeners read sessions. The key has no default: the keys volume
+    supplies it where the environment does not."""
     for service in ("control-plane", "mcp-relay"):
-        assert compose["services"][service]["environment"]["GATEWAY_ISSUER"] == expected
+        environment = compose["services"][service]["environment"]
+        assert environment["AGENT_LOCAL_SESSION_SECRET"] == "${AGENT_LOCAL_SESSION_SECRET:-}"
+
+
+def test_the_keys_service_is_isolated_and_the_postgres_password_is_its_file(
+    compose: dict,
+) -> None:
+    """Root to give each key file to its reader, and nothing else."""
+    keys = compose["services"]["keys"]
+    assert keys["network_mode"] == "none"
+    assert keys["read_only"] is True
+    assert keys["cap_drop"] == ["ALL"]
+    assert sorted(keys["cap_add"]) == ["CHOWN", "DAC_READ_SEARCH"]
+    assert "agent-postgres:/run/cloud-agent/database:ro" in keys["volumes"]
+    assert "ports" not in keys
+    postgres = compose["services"]["postgres"]
+    assert "POSTGRES_PASSWORD" not in postgres["environment"]
+    assert postgres["environment"]["POSTGRES_PASSWORD_FILE"] == (
+        "/run/cloud-agent/keys/AGENT_POSTGRES_PASSWORD"
+    )
+    assert _waits_for_keys(compose, "postgres")
 
 
 def test_postgres_publishes_no_port(compose: dict) -> None:
@@ -121,27 +164,114 @@ def test_the_cookie_and_proxy_switches_default_to_the_safe_answer(
     assert control_plane_env["AGENT_TRUST_PROXY_HEADERS"] == "${AGENT_TRUST_PROXY_HEADERS:-false}"
 
 
-def test_the_image_ships_the_host_package() -> None:
-    """`patch_gate` is imported by the publisher and the publish worker here
-    and by the runner and the snapshotter on a host. The manifest called it
-    host-only, which was wrong; an image without it builds, starts, serves, and
-    fails at the first publish."""
-    dockerfile = DOCKERFILE_PATH.read_text()
-    assert re.search(r"^COPY cloud_agent_host/ cloud_agent_host/", dockerfile, re.MULTILINE), (
-        "the control-plane image drops cloud_agent_host/, so publishing will fail at runtime"
-    )
-
-
 def test_the_image_ships_the_migrations_it_is_told_to_run() -> None:
     """The `migrate` service runs `alembic upgrade head` in *this* image."""
     dockerfile = DOCKERFILE_PATH.read_text()
-    assert "COPY alembic.ini" in dockerfile
-    assert re.search(r"^COPY migrations/ migrations/", dockerfile, re.MULTILINE)
+    assert re.search(
+        r"^COPY apps/backend/migrations/ apps/backend/migrations/", dockerfile, re.MULTILINE
+    )
+    # `alembic` finds its configuration in the pyproject.toml beside the venv.
+    assert re.search(r"^COPY pyproject\.toml ", dockerfile, re.MULTILINE)
 
 
 def test_the_container_does_not_run_as_root() -> None:
     """It holds a git credential and a database connection."""
     assert re.search(r"^USER (?!root)", DOCKERFILE_PATH.read_text(), re.MULTILINE)
+
+
+#: The services that run the control-plane image `keys` builds.
+CONTROL_IMAGE_FOLLOWERS = ("migrate", "control-plane", "mcp-relay", "github-relay")
+
+
+def test_one_service_builds_the_control_plane_image_and_the_rest_run_it(compose: dict) -> None:
+    """Five builds of one Dockerfile are five images: Compose labels each with its
+    service. Automatic Server setup refuses an API and MCP relay that run
+    different images, so a source deployment could not add a server. `keys`
+    builds it because every follower waits for `keys`, so any `up` of one of them
+    builds it first; `pull_policy: never` keeps Compose from looking for a name
+    only this machine makes in a registry."""
+    services = compose["services"]
+    builders = [
+        name
+        for name, service in services.items()
+        if (service.get("build") or {}).get("dockerfile") == "deploy/control-plane/Dockerfile"
+    ]
+    assert builders == ["keys"]
+    image = services["keys"]["image"]
+    assert image == "${COMPOSE_PROJECT_NAME}-control-plane:${AGENT_DEPLOYMENT_SHA:-unknown}"
+    assert services["keys"]["build"]["args"]["SOURCE_COMMIT"] == "${AGENT_DEPLOYMENT_SHA:-unknown}"
+    for name in CONTROL_IMAGE_FOLLOWERS:
+        service = services[name]
+        assert "build" not in service, name
+        assert service["image"] == image, name
+        assert service["pull_policy"] == "never", name
+        assert _waits_for_keys(compose, name), name
+
+
+def _resolved_images(project: str) -> dict[str, str]:
+    docker = shutil.which("docker")
+    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+        pytest.skip("Docker Compose CLI is needed for its actual interpolation")
+    rendered = subprocess.run(
+        [
+            *(docker, "compose", "-p", project, "-f", str(COMPOSE_PATH)),
+            *("--profile", "github-relay", "config", "--format", "json"),
+        ],
+        env={"PATH": os.environ["PATH"], "AGENT_DEPLOYMENT_SHA": "0" * 40},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = json.loads(rendered.stdout)["services"]
+    return {name: services[name]["image"] for name in ("keys", *CONTROL_IMAGE_FOLLOWERS)}
+
+
+def test_compose_resolves_every_control_plane_service_to_one_image_per_project() -> None:
+    """What setup compares is the running containers' image, so check what
+    Compose itself resolves: one name for all five, and another project's own."""
+    images = _resolved_images("one-image-a")
+    assert set(images.values()) == {"one-image-a-control-plane:" + "0" * 40}
+    assert set(_resolved_images("one-image-b").values()) == {
+        "one-image-b-control-plane:" + "0" * 40
+    }
+
+
+def _rendered_services(environment: dict[str, str]) -> dict:
+    docker = shutil.which("docker")
+    if not docker or subprocess.run([docker, "compose", "version"], capture_output=True).returncode:
+        pytest.skip("Docker Compose CLI is needed for its actual interpolation")
+    rendered = subprocess.run(
+        [
+            *(docker, "compose", "-p", "bundled-database", "-f", str(COMPOSE_PATH)),
+            *("--profile", "pgadmin", "config", "--format", "json"),
+        ],
+        env={"PATH": os.environ["PATH"], "AGENT_DEPLOYMENT_SHA": "0" * 40, **environment},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(rendered.stdout)["services"]
+
+
+@pytest.mark.parametrize("named", ["", "cloudagent_accounts"])
+def test_everything_that_opens_the_bundled_database_opens_the_one_named(named: str) -> None:
+    """One setting, `AGENT_POSTGRES_DB`, rather than a literal in each place.
+
+    A deployment that moved `AGENT_DATABASE_URL` to another database on the
+    bundled server (the independent-accounts cutover's new one) sets it to that
+    database; a new installation leaves it unset and gets `cloudagent` for both.
+    """
+    services = _rendered_services({"AGENT_POSTGRES_DB": named} if named else {})
+
+    database = named or "cloudagent"
+    assert services["postgres"]["environment"]["POSTGRES_DB"] == database
+    assert services["postgres"]["healthcheck"]["test"] == [
+        "CMD-SHELL",
+        f"pg_isready -U cloudagent -d {database}",
+    ]
+    # The new installation's generated connection, and pgAdmin's bundled server.
+    assert services["keys"]["environment"]["AGENT_POSTGRES_DB"] == database
+    assert services["pgadmin"]["environment"]["AGENT_POSTGRES_DB"] == database
 
 
 def test_the_compose_only_sets_variables_the_code_reads(control_plane_env: dict) -> None:
@@ -154,7 +284,12 @@ def test_the_compose_only_sets_variables_the_code_reads(control_plane_env: dict)
     """
     sources = "\n".join(
         path.read_text()
-        for path in (REPO_ROOT / "cloud_agent").rglob("*.py")
+        for root, pattern in (
+            (REPO_ROOT / "apps" / "backend" / "cloud_agent", "*.py"),
+            (REPO_ROOT / "apps" / "backend" / "cloud_agent_shared", "operation_profiling.py"),
+            (REPO_ROOT / "apps" / "backend" / "cloud_agent_shared" / "profiling", "*.py"),
+        )
+        for path in root.rglob(pattern)
         if "__pycache__" not in str(path)
     )
     unread = [name for name in control_plane_env if f'"{name}"' not in sources]
@@ -165,17 +300,17 @@ def test_a_default_the_code_relies_on_is_not_blanked_out(control_plane_env: dict
     """**`:-` is not "leave it unset".**
 
     Compose passes an empty string as a *set* variable, and
-    `os.getenv(name, "dev")` returns that empty string rather than the default.
-    So `${AGENT_PUBLISH_BASE_BRANCH:-}` silently means "open the PR against a
-    branch called `''`", and `${AGENT_GITHUB_API:-}` means "talk to an empty
-    API base" — both from a compose file that looks like it configured nothing.
+    `os.getenv(name, "INFO")` returns that empty string rather than the default.
+    So `${AGENT_LOG_LEVEL:-}` silently means "log at level `''`", and
+    `${AGENT_GITHUB_API:-}` means "talk to an empty API base" — both from a
+    compose file that looks like it configured nothing.
 
     Variables whose *code* carries a default must repeat it here or be omitted
     entirely. Listed by name because the rule only applies to the ones with a
     default behind them; a genuinely optional variable is right to be blank.
     """
     for name, default in (
-        ("AGENT_PUBLISH_BASE_BRANCH", "dev"),
+        ("AGENT_LOG_LEVEL", "INFO"),
         ("AGENT_GITHUB_API", "https://api.github.com"),
     ):
         assert control_plane_env[name].endswith(f":-{default}}}"), (
@@ -188,41 +323,12 @@ def test_control_plane_has_no_shared_claim_credential(control_plane_env: dict) -
     assert "AGENT_DISPATCHER_TOKEN" not in control_plane_env
 
 
-def test_shared_live_readiness_is_proved_before_any_running_service_is_replaced() -> None:
-    """The target host generation must be usable before the API rolls.
-
-    The readiness command is an unconditional compatibility fence for the
-    only supported topology. It is not a switch between legacy and retained
-    execution.
-    """
-    script = DEPLOY_SCRIPT_PATH.read_text()
-    build = script.index("compose build")
-    database = script.index('compose up -d --wait --wait-timeout "${HEALTH_TIMEOUT}" postgres')
-    migration = script.index("compose run --rm --no-deps migrate")
-    identity = script.index("python -m cloud_agent.identity_namespace --check")
-    running_probe = script.index("compose ps --status running -q control-plane")
-    readiness = script.index("python -m cloud_agent.deploy_readiness")
-    bring_up = script.index("compose up -d --remove-orphans")
-
-    assert build < database < migration < identity < running_probe < readiness < bring_up
-    assert "compose run --rm --no-deps control-plane" in script
-    assert "BOOTSTRAP_SERVICES+=(control-plane)" in script
-    assert "BOOTSTRAP_SERVICES+=(mcp-relay)" in script
-    assert 'compose up -d --no-deps "${BOOTSTRAP_SERVICES[@]}"' in script
-    assert '--timeout-seconds "${SHARED_READY_TIMEOUT}"' in script
-    assert '--expected-deployment-sha "${SHA}"' in script
-    assert "AGENT_SHARED_LIVE_SANDBOX" not in script
-
-
 def _run_control_deploy(
     tmp_path: Path,
     *,
     readiness_exit: int,
-    identity_exit: int = 0,
     control_running: bool = True,
     mcp_running: bool = True,
-    shared_live: str = "1",
-    deployment_environment: str = "production",
     dotenv: str = "",
     failed_health_match: str = "",
     deploy_protocol: bool | str = True,
@@ -269,9 +375,7 @@ def _run_control_deploy(
         '    [ "${CONTROL_RUNNING}" = "1" ] && printf "%s\\n" existing-control ; exit 0 ;;\n'
         "  *' ps --status running -q mcp-relay')\n"
         '    [ "${MCP_RUNNING}" = "1" ] && printf "%s\\n" existing-mcp ; exit 0 ;;\n'
-        "  *' run --rm --no-deps control-plane python -m cloud_agent.identity_namespace --check')\n"
-        '    exit "${IDENTITY_EXIT}" ;;\n'
-        "  *' run --rm --no-deps control-plane python -m cloud_agent.deploy_readiness '*)\n"
+        "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
         '    exit "${READINESS_EXIT}" ;;\n'
         "esac\n"
         "exit 0\n"
@@ -291,20 +395,24 @@ def _run_control_deploy(
     )
     curl.chmod(0o755)
 
+    # Failed health probes exercise the real deadline loop without spending
+    # three wall-clock seconds on each retry. Bash's SECONDS is the clock the
+    # script reads, so advancing it preserves the timeout condition.
+    bash_env = tmp_path / "bash-env"
+    bash_env.write_text("sleep() { SECONDS=$((SECONDS + $1)); }\n")
+
     result = subprocess.run(
         ["bash", str(DEPLOY_SCRIPT_PATH), sha],
         env={
             **os.environ,
+            "BASH_ENV": str(bash_env),
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
             "SOURCE_REPO": str(source),
             "DEPLOY_ROOT": str(deploy_root),
-            "DEPLOYMENT_ENVIRONMENT": deployment_environment,
-            "AGENT_SHARED_LIVE_SANDBOX": shared_live,
             "SHARED_READY_TIMEOUT": "1",
             "HEALTH_TIMEOUT": "1",
             "DOCKER_LOG": str(docker_log),
             "READINESS_EXIT": str(readiness_exit),
-            "IDENTITY_EXIT": str(identity_exit),
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_HEALTH_MATCH": failed_health_match,
@@ -316,35 +424,18 @@ def _run_control_deploy(
     return result, docker_log.read_text() if docker_log.exists() else ""
 
 
-@pytest.mark.parametrize("running", [True, False])
-def test_a_failed_identity_check_does_not_start_or_replace_listeners(tmp_path: Path, running: bool):
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        identity_exit=18,
-        control_running=running,
-        mcp_running=running,
-    )
-    assert result.returncode == 18
-    assert docker_calls.index(" run --rm --no-deps migrate") < docker_calls.index(
-        "cloud_agent.identity_namespace --check"
-    )
-    assert "cloud_agent.deploy_readiness" not in docker_calls
-    assert " up -d --no-deps " not in docker_calls
-    assert " up -d --remove-orphans" not in docker_calls
-    assert " stop " not in docker_calls
-
-
 def test_a_failed_readiness_probe_never_replaces_the_running_stack(
     tmp_path: Path,
 ) -> None:
     result, docker_calls = _run_control_deploy(tmp_path, readiness_exit=17)
 
     assert result.returncode == 17
-    assert " build" in docker_calls
-    assert " up -d --wait --wait-timeout 1 postgres" in docker_calls
-    assert " run --rm --no-deps migrate" in docker_calls
-    assert "cloud_agent.deploy_readiness" in docker_calls
+    assert (
+        docker_calls.index(" build")
+        < docker_calls.index(" up -d --wait --wait-timeout 1 postgres")
+        < docker_calls.index(" run --rm --no-deps migrate")
+        < docker_calls.index("cloud_agent.deployment.deploy_readiness")
+    )
     assert " up -d --remove-orphans" not in docker_calls
 
 
@@ -368,7 +459,7 @@ def test_online_rollback_to_an_old_protocol_is_refused_before_docker(tmp_path: P
     )
 
     assert result.returncode != 0
-    assert "does not implement shared-live-exact-sha-v3" in result.stderr
+    assert "does not implement shared-live-exact-sha-v4" in result.stderr
     assert docker_calls == ""
 
 
@@ -376,9 +467,64 @@ def test_a_successful_readiness_probe_allows_the_shared_only_service(tmp_path: P
     result, docker_calls = _run_control_deploy(tmp_path, readiness_exit=0)
 
     assert result.returncode == 0, result.stderr
-    assert "cloud_agent.deploy_readiness" in docker_calls
+    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
     assert re.search(r"--expected-deployment-sha [0-9a-f]{40}(?:\s|$)", docker_calls)
     assert " up -d --remove-orphans" in docker_calls
+
+
+def test_private_override_is_the_last_compose_file_for_every_source_stack_call(
+    tmp_path: Path,
+) -> None:
+    override = tmp_path / "control-plane-private.yml"
+    override.write_text("services:\n  control-plane:\n    environment:\n      TEST_OVERRIDE: set\n")
+
+    result, docker_calls = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        dotenv=f"AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE={override}\n",
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    compose_calls = [
+        line.split() for line in docker_calls.splitlines() if line.startswith("compose ")
+    ]
+    assert compose_calls
+    for arguments in compose_calls:
+        compose_files = [
+            arguments[index + 1] for index, argument in enumerate(arguments) if argument == "-f"
+        ]
+        assert compose_files[-1] == str(override)
+
+
+def test_private_override_path_must_be_absolute_before_source_compose_runs(
+    tmp_path: Path,
+) -> None:
+    result, docker_calls = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        dotenv="AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE=relative.yml\n",
+    )
+
+    assert result.returncode != 0
+    assert "must be an absolute path" in result.stderr
+    assert docker_calls == ""
+
+
+def test_private_override_path_must_name_a_regular_file_before_source_compose_runs(
+    tmp_path: Path,
+) -> None:
+    override = tmp_path / "private-override-directory"
+    override.mkdir()
+
+    result, docker_calls = _run_control_deploy(
+        tmp_path,
+        readiness_exit=0,
+        dotenv=f"AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE={override}\n",
+    )
+
+    assert result.returncode != 0
+    assert "must name a regular file" in result.stderr
+    assert docker_calls == ""
 
 
 def test_a_cold_start_bootstraps_both_services_needed_for_host_readiness(
@@ -393,7 +539,7 @@ def test_a_cold_start_bootstraps_both_services_needed_for_host_readiness(
 
     assert result.returncode == 0, result.stderr
     bootstrap = docker_calls.index(" up -d --no-deps control-plane mcp-relay")
-    readiness = docker_calls.index("cloud_agent.deploy_readiness")
+    readiness = docker_calls.index("cloud_agent.deployment.deploy_readiness")
     full_up = docker_calls.index(" up -d --remove-orphans")
     assert bootstrap < readiness < full_up
     assert "parallel host readiness" in result.stdout
@@ -424,7 +570,7 @@ def test_post_gate_health_failure_does_not_stop_bootstrap_services(tmp_path: Pat
     )
 
     assert result.returncode != 0
-    assert "cloud_agent.deploy_readiness" in docker_calls
+    assert "cloud_agent.deployment.deploy_readiness" in docker_calls
     assert " up -d --remove-orphans" in docker_calls
     assert " stop control-plane" not in docker_calls
     assert " stop mcp-relay" not in docker_calls
@@ -460,7 +606,7 @@ def test_a_missing_mcp_relay_is_bootstrapped_without_replacing_the_live_api(
     assert " up -d --no-deps mcp-relay" in docker_calls
     assert " up -d --no-deps control-plane" not in docker_calls
     assert docker_calls.index(" up -d --no-deps mcp-relay") < docker_calls.index(
-        "cloud_agent.deploy_readiness"
+        "cloud_agent.deployment.deploy_readiness"
     )
 
 
@@ -493,35 +639,6 @@ def test_a_missing_api_is_bootstrapped_without_restarting_a_live_mcp_relay(
     assert " up -d --no-deps control-plane" in docker_calls
     assert " up -d --no-deps control-plane mcp-relay" not in docker_calls
     assert "bootstrap MCP relay" not in result.stdout
-
-
-def test_removed_default_off_switch_is_inert(
-    tmp_path: Path,
-) -> None:
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        shared_live="0",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "cloud_agent.deploy_readiness" in docker_calls
-    assert " up -d --remove-orphans" in docker_calls
-
-
-def test_manual_staging_deploy_reads_its_persistent_environment(tmp_path: Path) -> None:
-    result, docker_calls = _run_control_deploy(
-        tmp_path,
-        readiness_exit=0,
-        shared_live="",
-        deployment_environment="",
-        dotenv="DEPLOYMENT_ENVIRONMENT=staging\n",
-    )
-
-    assert result.returncode == 0, result.stderr
-    assert "shared-live scheduling gate" not in result.stdout
-    assert "cloud_agent.deploy_readiness" in docker_calls
-    assert " up -d --remove-orphans" in docker_calls
 
 
 def test_every_configured_file_path_is_actually_mounted(compose: dict) -> None:

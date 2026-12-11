@@ -1,31 +1,27 @@
 # Contributing
 
-Read `AGENTS.md` first: it is the onboarding guide for people and coding
-agents alike, and it names the quality gates.
+Read [AGENTS.md](AGENTS.md) first: it holds the repository's rules and security
+boundaries. The [developer guide](docs/developer/development.md) covers local
+setup, the checks each kind of change needs, and what CI runs.
 
-## The short version
+1. Branch from `dev` as `<user>/<scope>/<name>`, and keep the change to one
+   feature, fix or documentation update.
+2. Cover the behavior you change with tests. Fix regressions instead of
+   weakening assertions.
+3. Update affected contracts, migrations and documentation in the same change.
+   A schema change is a new additive Alembic migration; service startup never
+   creates or alters the schema. Document new environment variables in
+   [ENVIRONMENT.md](ENVIRONMENT.md).
+4. Run `make check` and the other checks your change needs
+   ([Run the relevant checks](docs/developer/development.md#run-the-relevant-checks)).
+   Review the formatting and lint fixes it applies.
+5. Open a pull request against `dev`. Describe the resulting behavior, and list
+   the checks you ran and their results. The
+   [pull request template](.github/pull_request_template.md) has the checklist.
 
-- Branch from `dev`; pull requests target `dev`. `main` only ever
-  fast-forwards from `dev`.
-- Run `make format` and make sure `make test` passes before opening a PR.
-  The web app has its own gates: `npm run lint`, `npm run type-check`,
-  `npm run test` under `web/`.
-- Commit subjects are conventional (`type(scope): summary`). PRs are squash
-  merged, so the PR title becomes the commit subject on `dev`.
-- A change to an environment variable, a compose file or a workflow is
-  incomplete until the tests that pin them pass — several exist precisely
-  because "written but not wired" has bitten this repository before.
+Commit subjects and pull request titles use the conventional format,
+`type(scope): summary`. Pull requests are squash merged, so the title becomes
+the commit subject on `dev`; `main` advances through the manual
+[fast-forward workflow](.github/workflows/sync-main.yml).
 
-## Pull requests from forks
-
-CI runs pull requests on GitHub-hosted runners and never on the self-hosted
-pool, so a fork's PR gets the same checks as anyone else's. Deployments are
-not triggered by pull requests.
-
-## Contracts
-
-`contracts/*.openapi.yaml` describe the gateway HTTP contracts this service
-consumes. They are transcriptions of the gateway's routers, and tests pin what
-this service reads against what they declare. If you change what the client
-reads, change the contract file in the same PR and say which gateway change it
-tracks.
+Treat every commit as public: never commit secrets, tokens or keys.

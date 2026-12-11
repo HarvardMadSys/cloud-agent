@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,13 +11,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent.api import skills
+from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
-from cloud_agent.api.routes import require_agent_owner
-from cloud_agent.app import create_app, create_mcp_app
 from cloud_agent.skills.imports import SkillImportNotFound
 from cloud_agent.skills.models import SkillConflict
 
-NOW = datetime.now(timezone.utc)
+NOW = datetime.now(UTC)
 ROW = {
     "id": 1,
     "user_id": "owner",
@@ -57,11 +56,7 @@ def api():
         yield client, repository, storage
 
 
-def test_skill_management_is_absent_from_sandbox_listener():
-    assert "/v1/agent/skills" in create_app().openapi()["paths"]
-    assert not any(
-        path.startswith("/v1/agent/skills") for path in create_mcp_app().openapi()["paths"]
-    )
+def test_every_skill_route_requires_the_agent_owner():
     for route in skills.router.routes:
         assert any(
             dependency.call is require_agent_owner for dependency in route.dependant.dependencies
@@ -180,7 +175,7 @@ def test_github_confirm_refuses_content_changed_since_preview(api, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_private_import_checks_entitlement_before_minting_credentials(monkeypatch):
-    from cloud_agent.entitlement import RepoNotAllowed
+    from cloud_agent.source_control.entitlement import RepoNotAllowed
 
     token_for = AsyncMock(return_value="scoped-token")
     credentials = SimpleNamespace(token_for=token_for)

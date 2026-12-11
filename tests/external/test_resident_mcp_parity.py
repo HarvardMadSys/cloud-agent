@@ -12,46 +12,53 @@ import asyncio
 import contextlib
 import json
 import os
-import pathlib
 import subprocess
 import threading
 from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import httpx
 import pytest
 import uvicorn
-
-from cloud_agent.mcp.protocol import presented_name
-from cloud_agent.storage.assembly import Storage
-from cloud_agent.tokens import SCOPE_MCP, mint_worker_token, parse_worker_token
-from cloud_agent_host.chat_sandbox import ChatSandboxManager
-from cloud_agent_host.codex_mcp import INSTALL_POLICY
-from cloud_agent_host.drivers import LaunchContext, TurnInput, get_driver
-from cloud_agent_host.kilo_mcp import ensure_kilo_runtime
-from cloud_agent_host.mcp_helpers import install_mcp_helpers
-from cloud_agent_host.runtimes import RuntimeMCPConfig, get_runtime
-from cloud_agent_host.sandbox import _PopenProcess
 from tests.external.test_agent_mcp_end_to_end import (
     _ENCRYPTION_KEY,
+    _LOCAL_SESSION_SECRET,
     _MCP_TOKEN_SECRET,
     _RESOURCE_TEXT,
     _TOOL_TEXT,
-    _db_config,
     _decode,
     _free_port,
     _handler,
     _Recorder,
+    _rotate_residency,
     _seed,
 )
 from tests.support.claude_cli import sse
+from tests.support.db import db_config
 from tests.support.migrations import apply_migrations
+from tests.support.one_shot import one_shot_argv, one_shot_env
+
+from cloud_agent.mcp.protocol import presented_name
+from cloud_agent.settings import initialize_settings
+from cloud_agent.storage.assembly import Storage
+from cloud_agent.tokens import parse_residency_mcp_token
+from cloud_agent_host.container.docker_engine import run_docker
+from cloud_agent_host.container.exact_container import ExactContainer
+from cloud_agent_host.container.sandbox import _PopenProcess
+from cloud_agent_host.drivers import LaunchContext, TurnInput
+from cloud_agent_host.member_setup.mcp_helpers import install_mcp_helpers_once
+from cloud_agent_host.runtimes import RuntimeMCPConfig, get_runtime
+from cloud_agent_host.runtimes.codex.mcp import install_policy_argv
+from cloud_agent_host.runtimes.http_bridge.kilo_mcp import KILO_MCP_VERSION, ensure_kilo_runtime
+from cloud_agent_host.runtimes.live import get_driver
+
+if TYPE_CHECKING:
+    import pathlib
 
 pytestmark = [pytest.mark.external, pytest.mark.asyncio]
-_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class Gateway(_Recorder):
@@ -319,11 +326,7 @@ def _resident_turns(
         "--user",
         "0:0",
         container,
-        "python3",
-        "-I",
-        "-c",
-        INSTALL_POLICY,
-        relay + "/v1/agent/mcp",
+        *install_policy_argv(relay + "/v1/agent/mcp", python="python3"),
     )
     _docker(
         "exec",
@@ -399,8 +402,20 @@ for directory in (".kilo", ".kilocode"):
         for key in [*env, "HOME"]:
             command.extend(["--env", key])
         if runtime == "kilo":
+            # `debug config` boots a whole Kilo instance and can exit while its
+            # background snapshot work is taking Kilo's cross-process lock,
+            # leaving an empty lock directory that Kilo treats as held for
+            # 60 s. The next turn then trips the 10 s slow-snapshot question
+            # and waits out its 120 s timeout. No Kilo process is running here.
             resolved = subprocess.run(
-                [*command, container, "kilo-freeinference", "debug", "config"],
+                [
+                    *command,
+                    container,
+                    "sh",
+                    "-c",
+                    "kilo-freeinference debug config; status=$?; "
+                    'rm -rf -- "${XDG_STATE_HOME:?}/kilo/locks"; exit "$status"',
+                ],
                 env=child_env,
                 capture_output=True,
                 text=True,
@@ -422,7 +437,7 @@ for directory in (".kilo", ".kilocode"):
 
     context = LaunchContext(
         workdir="/workspace",
-        gateway_base_url=f"http://{host}:{model_port}",
+        model_base_url=f"http://{host}:{model_port}",
         credential="test-model-key",
         provides_isolation=True,
         state_dir="/agent-state/mcp-test",
@@ -480,11 +495,13 @@ for directory in (".kilo", ".kilocode"):
             answers.append(result.final_output)
             session.close()
         if runtime in {"codex", "kilo"}:
-            argv, env = get_runtime(runtime).prepare(
+            # The platform launches only resident processes, but a headless
+            # `codex exec` or `kilo run` in the same container is held to the
+            # same MCP policy, so the test starts one itself.
+            live_argv, env = get_runtime(runtime).prepare_live(
                 workdir=context.workdir,
-                task_prompt="Read issue 7 through exec/run",
                 model="test-model",
-                gateway_base_url=context.gateway_base_url,
+                model_base_url=context.model_base_url,
                 credential=context.credential,
                 provides_isolation=True,
                 mcp_config=replace(context.mcp_config, credential=rotate()),
@@ -492,7 +509,15 @@ for directory in (".kilo", ".kilocode"):
                 activation_dir=context.activation_dir,
                 resume_session_id=native_id,
             )
-            process = spawn(argv, env)
+            argv = one_shot_argv(
+                runtime,
+                live_argv,
+                prompt="Read issue 7 through exec/run",
+                model="test-model",
+                session_state_dir=context.session_state_dir,
+                resume_session_id=native_id,
+            )
+            process = spawn(argv, one_shot_env(env))
             process.close_stdin()
             output = "".join(process.lines())
             assert process.wait() == 0, process.stderr_text()
@@ -534,18 +559,23 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
     if not image:
         pytest.skip("set MCP_TEST_SANDBOX_IMAGE to the built sandbox image")
-    db = _db_config()
+    db = db_config()
     pool = await asyncpg.create_pool(**db, min_size=1, max_size=4)
     assert pool is not None
     apply_migrations(db)
     for name, value in {
         "AGENT_DATABASE_URL": f"postgresql://{db['user']}:{db['password']}@{db['host']}:{db['port']}/{db['database']}",
         "AGENT_CONTROL_TOKEN_SECRET": _MCP_TOKEN_SECRET,
+        "AGENT_LOCAL_SESSION_SECRET": _LOCAL_SESSION_SECRET,
+        "AGENT_SETTINGS_ENCRYPTION_KEY": "e2e-admin-settings-secret-32-bytes-long",
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": _ENCRYPTION_KEY,
         "AGENT_MCP_ALLOW_PRIVATE_TARGETS": "1",
         "AGENT_MCP_ALLOW_PLAIN_HTTP": "1",
     }.items():
         monkeypatch.setenv(name, value)
+    # The main listener imports deployment settings before the relay starts.
+    # This test runs only the relay, so perform the same real seed first.
+    await initialize_settings(Storage(pool).settings)
     upstream = Gateway(tmp_path / "model.jsonl", tool_name=tool_name)
     upstream_port, model_port = upstream.start()
     relay_port = _free_port()
@@ -553,10 +583,14 @@ async def test_resident_mcp_call_followup_resume_and_fork(
 
     relay_app = create_mcp_app()
     request_connections = []
+    request_transports = []
 
     async def traced_relay(scope, receive, send):
         if scope["type"] == "http" and scope["method"] == "POST":
             request_connections.append(tuple(scope["client"]))
+            # Uvicorn binds receive to its request cycle. Retain the transport
+            # itself so a closed connection's Python id cannot be recycled.
+            request_transports.append(receive.__self__.transport)
         await relay_app(scope, receive, send)
 
     server = uvicorn.Server(
@@ -567,6 +601,12 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     approver = None
     decisions = []
     try:
+        # The relay's own startup binds the empty database to accounts, as a
+        # deployment's does before anyone signs up; it refuses a database that
+        # already holds owner rows without that binding. So seed once it is up.
+        while not server.started:
+            assert not serving.done(), "the relay exited before it started"
+            await asyncio.sleep(0.02)
         token = await _seed(
             pool,
             upstream_url=f"http://127.0.0.1:{upstream_port}/mcp",
@@ -574,8 +614,12 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             policy=policy,
             tool_name=tool_name,
         )
-        claims = parse_worker_token(token)
         store = Storage(pool)
+        # The turn the seeded residency is serving, as the relay resolves it.
+        claims = await store.credential_queries.resolve_residency_attempt(
+            **parse_residency_mcp_token(token)
+        )
+        assert claims is not None
 
         async def approve_pending() -> None:
             while True:
@@ -607,17 +651,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         async def rotate_token() -> str:
             nonlocal current_token
             old_token = current_token
-            async with pool.acquire() as conn:
-                generation = await conn.fetchval(
-                    "UPDATE agent_attempts SET lease_generation = lease_generation + 1 WHERE id = $1 RETURNING lease_generation",
-                    claims["attempt_id"],
-                )
-            current_token = mint_worker_token(
-                job_id=claims["job_id"],
-                attempt_id=claims["attempt_id"],
-                lease_generation=generation,
-                scope=SCOPE_MCP,
-            )
+            # Each relaunched process gets a residency of its own, whose
+            # credential replaces the last process's: that one buys nothing.
+            current_token = await _rotate_residency(pool, old_token)
             async with httpx.AsyncClient() as client:
                 refused = await client.post(
                     f"http://127.0.0.1:{relay_port}/v1/agent/mcp",
@@ -661,13 +697,25 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             )
 
         manager = SimpleNamespace(
-            _require=lambda spec: SimpleNamespace(container_id=container),
-            backend=SimpleNamespace(docker_binary="docker", image=image),
+            exact=SimpleNamespace(
+                require=lambda spec: SimpleNamespace(container_id=container),
+                run=run_docker,
+                run_bytes=ExactContainer.run_bytes,
+                # No container is proven here, so every adapter is probed and
+                # installed, and nothing is remembered as found.
+                proven_container=lambda spec: None,
+                holds_helper=lambda proven, key: False,
+                forget_helpers=lambda proven, prefix: None,
+                note_helper=lambda proven, key: None,
+            ),
+            backend=SimpleNamespace(
+                docker_binary="docker", image=image, sandbox_namespace="resident-mcp-parity"
+            ),
             exec_capture=capture,
-            _run=ChatSandboxManager._run,
-            _run_bytes=ChatSandboxManager._run_bytes,
         )
-        await asyncio.to_thread(install_mcp_helpers, manager, None, runtime)
+        await asyncio.to_thread(
+            install_mcp_helpers_once, manager, SimpleNamespace(container_name=container), runtime
+        )
         if runtime == "kilo":
             await asyncio.to_thread(
                 _docker,
@@ -676,9 +724,9 @@ async def test_resident_mcp_call_followup_resume_and_fork(
                 "0:0",
                 container,
                 "rm",
-                "/opt/runtimes/kilo/7.4.17/mcp-isolation-patch.sha256",
+                f"/opt/runtimes/kilo/{KILO_MCP_VERSION}/mcp-isolation-patch.sha256",
             )
-            await asyncio.to_thread(ensure_kilo_runtime, manager, None, "7.4.17")
+            await asyncio.to_thread(ensure_kilo_runtime, manager, None, KILO_MCP_VERSION)
         answers = await asyncio.wait_for(
             asyncio.to_thread(
                 _resident_turns,
@@ -708,10 +756,17 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         assert "upstream-secret-token" not in model_transcript
         if runtime == "kilo":
             # Kilo's Bun HTTP pool can race a relay's idle socket closure.
-            # Check actual TCP connections, not just the generated config:
+            # Check actual TCP transports, not just the generated config:
             # each protocol request must use a fresh connection, with no
             # application retry that could repeat a dispatched tool write.
-            assert len(request_connections) == len(set(request_connections)), request_connections
+            # A fresh connection may recycle an earlier client's source port;
+            # its peer tuple alone does not identify the underlying connection.
+            assert len(request_transports) == len(
+                {id(transport) for transport in request_transports}
+            ), [
+                (peer, id(transport))
+                for peer, transport in zip(request_connections, request_transports, strict=True)
+            ]
         # Also exercise the resource protocol with the same member's current
         # token, through the actual relay, protocol host, upstream and DB.
         async with httpx.AsyncClient(timeout=20) as resource_client:
@@ -759,7 +814,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             with contextlib.suppress(asyncio.CancelledError):
                 await approver
         if container:
-            await asyncio.to_thread(_docker, "rm", "-f", container)
+            await asyncio.to_thread(_docker, "rm", "-fv", container)
         server.should_exit = True
         await serving
         upstream.stop()

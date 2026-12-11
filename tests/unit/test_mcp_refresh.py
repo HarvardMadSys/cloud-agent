@@ -14,7 +14,7 @@ refresh that started before that must not put it back.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -45,13 +45,12 @@ def _row(**overrides: Any) -> dict[str, Any]:
         "access_token_ciphertext": cipher.encrypt("old-access"),
         "refresh_token_ciphertext": cipher.encrypt("old-refresh"),
         "client_secret_ciphertext": None,
-        "expires_at": datetime.now(timezone.utc) + timedelta(seconds=30),
+        "expires_at": datetime.now(UTC) + timedelta(seconds=30),
         "scopes": ["read"],
         "issuer": "https://auth.example.com",
         "resource": "https://mcp.example.com/mcp",
         "refresh_rotates": False,
         "token_endpoint": "https://auth.example.com/token",
-        "revocation_endpoint": None,
         "registration_endpoint": None,
         "client_auth_method": "none",
         "registration": "preregistered",
@@ -127,6 +126,7 @@ class FakeStore:
         for key, column in (
             ("expected_oauth_generation", "oauth_generation"),
             ("expected_config_revision", "config_revision"),
+            ("expected_credential_version", "credential_version"),
         ):
             expected = kwargs.get(key)
             if expected is not None and int(self.row.get(column) or 0) != expected:
@@ -208,7 +208,7 @@ class TestWhenToRefresh:
 
     def test_a_comfortably_valid_token_is_left_alone(self) -> None:
         """Refreshing on every call would hammer the authorization server."""
-        row = _row(expires_at=datetime.now(timezone.utc) + timedelta(hours=2))
+        row = _row(expires_at=datetime.now(UTC) + timedelta(hours=2))
         assert not refresh.should_refresh(row)
 
     def test_no_expiry_means_no_refresh(self) -> None:
@@ -400,6 +400,35 @@ class TestRefresh:
         assert cipher.decrypt(store.row["access_token_ciphertext"]) == "old-access"
 
     @pytest.mark.asyncio
+    async def test_a_refresh_does_not_overwrite_a_callback_that_lands_first(
+        self, monkeypatch
+    ) -> None:
+        """A flow already started when the refresh claimed shares its generation.
+
+        Its callback can then write the new account's tokens while the refresh
+        is on the network. That write moves only the credential version, so the
+        version the refresh claimed is what keeps the old grant's answer out.
+        """
+        store = FakeStore(_row(oauth_generation=3, config_revision=5))
+        cipher = mcp_cipher(_KEY)
+
+        async def post_while_a_callback_lands(
+            request: Any, *, policy: Any, fetcher: Any
+        ) -> dict[str, Any]:
+            store.row["access_token_ciphertext"] = cipher.encrypt("callback-access")
+            store.row["credential_version"] = int(store.row["credential_version"]) + 1
+            return {"access_token": "stale-access", "expires_in": 3600}
+
+        monkeypatch.setattr(refresh, "_post", post_while_a_callback_lands)
+        with pytest.raises(refresh.RefreshRefused):
+            await refresh.refresh_credential(
+                store,
+                row=store.row,
+                policy=EgressPolicy(),  # type: ignore[arg-type]
+            )
+        assert cipher.decrypt(store.row["access_token_ciphertext"]) == "callback-access"
+
+    @pytest.mark.asyncio
     async def test_a_non_rotating_issuer_keeps_the_refresh_token(self, monkeypatch) -> None:
         """Omitting one there means "keep using the old one"."""
         store = FakeStore(_row(refresh_rotates=False))
@@ -484,9 +513,7 @@ class TestRefresh:
     @pytest.mark.asyncio
     async def test_an_expired_connection_with_no_refresh_token_says_reconnect(self) -> None:
         """There is nothing to try, and "expired" is what the user can act on."""
-        store = FakeStore(
-            _row(refresh_token_ciphertext=None, expires_at=datetime.now(timezone.utc))
-        )
+        store = FakeStore(_row(refresh_token_ciphertext=None, expires_at=datetime.now(UTC)))
         with pytest.raises(refresh.RefreshRefused):
             await refresh.refresh_credential(
                 store,
@@ -540,6 +567,89 @@ class TestTheLeaseAfterANetworkFailure:
         # And the lease is what the next caller meets, rather than the network.
         outcome = await refresh.refresh_credential(store, row=store.row, policy=_ALLOW_LOOPBACK)
         assert outcome.contended
+
+    @pytest.mark.asyncio
+    async def test_an_answer_that_trickles_ends_while_the_lease_is_held(self, monkeypatch) -> None:
+        """httpx's timeout is per read, so a trickled answer never trips it.
+
+        An exchange that outlived the lease would let a second caller claim it
+        and present the same rotating refresh token while the first request was
+        still in flight -- the reuse a rotating issuer revokes the grant for.
+        The exchange ends inside the lease instead, and keeps it, because the
+        request was on the wire.
+        """
+        import asyncio
+
+        import httpx
+
+        class _Trickle(httpx.AsyncByteStream):
+            async def __aiter__(self) -> Any:
+                yield b'{"access_token": "'
+                while True:
+                    await asyncio.sleep(0.01)
+                    yield b"x"
+
+            async def aclose(self) -> None:
+                """Nothing to release."""
+
+        real_client = httpx.AsyncClient
+
+        def factory(**kwargs: Any) -> Any:
+            kwargs.pop("transport", None)
+            return real_client(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(200, stream=_Trickle())
+                ),
+                **kwargs,
+            )
+
+        monkeypatch.setattr(httpx, "AsyncClient", factory)
+        monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.2)
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await asyncio.wait_for(
+                refresh.refresh_credential(store, row=store.row, policy=_ALLOW_LOOPBACK),
+                timeout=5,
+            )
+        assert raised.value.uncertain
+        assert store.released == []
+        assert store.leased == {1}
+
+    @pytest.mark.asyncio
+    async def test_a_resolver_that_does_not_answer_in_time_releases_the_lease(
+        self, monkeypatch
+    ) -> None:
+        """The deadline covers resolution too, and nothing was sent before it."""
+        import asyncio
+
+        async def unanswered(*args: Any, **kwargs: Any) -> Any:
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unanswered)
+        monkeypatch.setattr(refresh, "REFRESH_EXCHANGE_SECONDS", 0.2)
+        store = FakeStore(_row(token_endpoint="https://slow-resolver.example/token"))
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await asyncio.wait_for(
+                refresh.refresh_credential(store, row=store.row, policy=EgressPolicy()),
+                timeout=5,
+            )
+        assert not raised.value.uncertain
+        assert raised.value.kind == "unreachable"
+        assert store.released == [1]
+
+    def test_the_exchange_ends_before_the_lease_does(self) -> None:
+        """The margin is what the fenced write after the exchange runs in."""
+        assert 0 < refresh.REFRESH_EXCHANGE_SECONDS < refresh.REFRESH_LEASE_SECONDS
+
+    @pytest.mark.asyncio
+    async def test_an_answer_nested_too_deeply_to_read_keeps_the_lease(self, monkeypatch) -> None:
+        """Unreadable like any other mangled 2xx, rather than a crash past the lease logic."""
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        _client_that_answers(monkeypatch, status_code=200, text="[" * 100_000 + "]" * 100_000)
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await refresh.refresh_credential(store, row=store.row, policy=_ALLOW_LOOPBACK)
+        assert raised.value.uncertain
+        assert store.leased == {1}
 
     @pytest.mark.asyncio
     async def test_an_answer_that_cannot_be_read_keeps_the_lease(self, monkeypatch) -> None:
@@ -626,6 +736,25 @@ class TestTheLeaseAfterANetworkFailure:
         assert not raised.value.uncertain
         assert store.released == [1]
 
+    @pytest.mark.asyncio
+    async def test_with_no_policy_given_the_deployments_protected_blocks_are_refused(
+        self, monkeypatch
+    ) -> None:
+        """A token endpoint there is never sent the refresh token."""
+        import asyncio
+        import socket
+
+        async def protected_address(_host: str, port: Any, **_kwargs: Any) -> Any:
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port))]
+
+        monkeypatch.setenv("AGENT_EGRESS_PROTECTED_CIDRS", "93.184.216.0/24")
+        monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", protected_address)
+        store = FakeStore(_row())
+        with pytest.raises(refresh.RefreshRefused, match="this deployment protects") as raised:
+            await refresh.refresh_credential(store, row=store.row)
+        assert raised.value.kind == "blocked_target"
+        assert store.released == [1]
+
 
 class TestEnsureFresh:
     """The one entry point callers should use."""
@@ -633,7 +762,7 @@ class TestEnsureFresh:
     @pytest.mark.asyncio
     async def test_a_fresh_credential_costs_nothing(self, monkeypatch) -> None:
         """No claim, no request: the common case is a dictionary read."""
-        store = FakeStore(_row(expires_at=datetime.now(timezone.utc) + timedelta(hours=1)))
+        store = FakeStore(_row(expires_at=datetime.now(UTC) + timedelta(hours=1)))
         row = await refresh.ensure_fresh(store, row=store.row)  # type: ignore[arg-type]
         assert store.claims == 0
         assert row["id"] == 7
@@ -654,8 +783,8 @@ class TestEnsureFresh:
 
         store = FakeStore(
             _row(
-                expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
-                refresh_lease_expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+                refresh_lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
             )
         )
         store.leased.add(0)
@@ -672,7 +801,7 @@ class TestEnsureFresh:
         assert not task.done()
         store.row.update(
             access_token_ciphertext=mcp_cipher(_KEY).encrypt("fresh-access"),
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
             credential_version=5,
             refresh_lease_expires_at=None,
         )
@@ -689,22 +818,18 @@ class TestEnsureFresh:
         store = FakeStore(
             _row(
                 credential_version=5,
-                expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
             )
         )
         if change == "expired-lease":
-            store.row["refresh_lease_expires_at"] = datetime.now(timezone.utc) - timedelta(
-                seconds=1
-            )
+            store.row["refresh_lease_expires_at"] = datetime.now(UTC) - timedelta(seconds=1)
         elif change == "timeout":
             monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.01)
-            store.row["refresh_lease_expires_at"] = datetime.now(timezone.utc) + timedelta(
-                seconds=60
-            )
+            store.row["refresh_lease_expires_at"] = datetime.now(UTC) + timedelta(seconds=60)
         elif change == "disabled":
             store.row["status"] = "disabled"
         elif change == "deleted":
-            store.row["deleted_at"] = datetime.now(timezone.utc)
+            store.row["deleted_at"] = datetime.now(UTC)
         with pytest.raises(refresh.RefreshRefused):
             await refresh.ensure_fresh(store, row={**store.row, "credential_version": 4})
         assert store.claims == 1
@@ -716,8 +841,8 @@ class TestEnsureFresh:
 
         store = FakeStore(
             _row(
-                expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
-                refresh_lease_expires_at=datetime.now(timezone.utc) + timedelta(seconds=60),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+                refresh_lease_expires_at=datetime.now(UTC) + timedelta(seconds=60),
             )
         )
         store.leased.add(0)

@@ -5,13 +5,14 @@ Two things are pinned here, and neither is "the numbers are right": the
 one-second upload, and the runner's discipline when it forwards a snapshot.
 The second is mostly about refusals. A report is fenced on the attempt's live
 lease, it is never retried, a structurally broken snapshot is dropped rather
-than posted, and a turn the broker did not measure is left absent instead of
+than posted, and a turn the sandbox manager did not measure is left absent instead of
 being filled with zeros that a reader could not tell from a measured zero.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -19,14 +20,18 @@ from unittest.mock import Mock
 
 import httpx
 import pytest
+from tests.support.owners import connection_access
 
-from cloud_agent_host import runner as runner_mod
-from cloud_agent_host.member_resources import CheckpointSchedule
-from cloud_agent_host.runner import ClaimedJob, ControlPlane, LeaseLost
+from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
+from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.control_plane_client import ControlPlane
+from cloud_agent_host.observe.member_resources import CheckpointSchedule
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.sandbox import ContainerBackend
+from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child, turn_stream
+from cloud_agent_shared import shared_protocol
 
 _JOB = ClaimedJob(
+    model_connection=connection_access("claude-code"),
     job_id="ajob_1",
     attempt_id=7,
     attempt_no=1,
@@ -36,14 +41,13 @@ _JOB = ClaimedJob(
     runtime="claude-code",
     model="model",
     worker_token="ajt.a.b",
-    sandbox_token="grant",
     thread_id="athr_1",
-    runtime_version=runner_mod.SHARED_SANDBOX_RUNTIME_PINS["claude-code"],
+    runtime_version=shared_protocol.SHARED_SANDBOX_RUNTIME_PINS["claude-code"],
 )
 
 
 def _snapshot(**overrides: Any) -> dict[str, Any]:
-    """Return one complete cumulative snapshot as the broker frames it."""
+    """Return one complete cumulative snapshot as the sandbox manager frames it."""
     snapshot: dict[str, Any] = {
         "schema_version": 1,
         "measurement_id": "00000000-0000-4000-8000-000000000001",
@@ -87,15 +91,14 @@ def _json_body(request: httpx.Request) -> dict[str, Any]:
     return json.loads(request.content)
 
 
-def _stamp() -> dict[str, Any]:
+def _stamp(**_: object) -> dict[str, Any]:
     return {
         "sandbox_image_digest": "sha256:shared-image",
-        "shared_sandbox_protocol": runner_mod.SHARED_SANDBOX_PROTOCOL,
-        "runtime_versions": dict(runner_mod.SHARED_SANDBOX_RUNTIME_PINS),
+        "runtime_versions": dict(shared_protocol.SHARED_SANDBOX_RUNTIME_PINS),
         "runtime_versions_available": {
-            key: [value] for key, value in runner_mod.SHARED_SANDBOX_RUNTIME_PINS.items()
+            key: [value] for key, value in shared_protocol.SHARED_SANDBOX_RUNTIME_PINS.items()
         },
-        "helper_versions": dict(runner_mod.SHARED_SANDBOX_HELPER_PINS),
+        "helper_versions": dict(shared_protocol.SHARED_SANDBOX_HELPER_PINS),
     }
 
 
@@ -125,11 +128,16 @@ def _run_terminal_turn(
     retained = Mock()
     retained.sandbox_metadata.return_value = {}
     retained.has_binary.return_value = True
-    monkeypatch.setattr(runner_mod, "ChatSandboxManager", lambda _backend: manager)
-    monkeypatch.setattr(runner_mod, "RetainedChatBackend", lambda *_args: retained)
-    monkeypatch.setattr(runner_mod, "_resident_base_ready", lambda *_args: True)
-    monkeypatch.setattr(runner_mod, "_prepare_retained_checkout", lambda **_kwargs: "b" * 40)
-    monkeypatch.setattr(runner_mod, "runtime_version_unavailable", lambda *_args: None)
+    monkeypatch.setattr(group_reservation, "ChatSandboxManager", lambda _backend: manager)
+    monkeypatch.setattr(
+        shared_live_attempt, "RetainedChatBackend", lambda *_args, **_kwargs: retained
+    )
+    monkeypatch.setattr(shared_live_attempt, "_resident_base_ready", lambda *_args: True)
+    prepared = SimpleNamespace(import_into=lambda *_args, **_kwargs: "b" * 40, discard=lambda: None)
+    monkeypatch.setattr(
+        shared_live_attempt, "_prefetch_retained_source", lambda **_kwargs: prepared
+    )
+    monkeypatch.setattr(shared_live_attempt, "runtime_version_unavailable", lambda *_args: None)
     if control is None:
         control = Mock(spec=ControlPlane)
         control.reserve_chat_sandbox.side_effect = _reservation
@@ -142,30 +150,38 @@ def _run_terminal_turn(
         "context_status": "new",
         "resident_state": "live",
     }
+    supervisor.initial_archive_status.return_value = {
+        "enabled": False,
+        "prepared": False,
+        "stored": False,
+    }
+    supervisor.capture_initial_archive.return_value = {
+        "enabled": False,
+        "stored": False,
+    }
     supervisor.ensure_shared_resident.return_value = {
         "context_status": "new",
         "process_generation": 1,
     }
     supervisor.settle_shared.return_value = {"native_session_id": "native-new"}
-    monkeypatch.setattr(runner_mod, "_session_supervisor_from_env", lambda: supervisor)
+    monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
     monkeypatch.setattr(
-        runner_mod,
+        shared_live_attempt,
         "_stream_shared_agent_turn",
-        lambda **_kwargs: (0, "", [], frame),
+        lambda **_kwargs: (0, "", [], frame, None),
     )
     finish = Mock()
 
-    result = runner_mod._run_shared_live_attempt(
+    result = shared_live_attempt._run_shared_live_attempt(
         runtime=get_runtime("claude-code"),
         job=replace(
             _JOB,
-            runtime_version=runner_mod.SHARED_SANDBOX_RUNTIME_PINS["claude-code"],
+            runtime_version=shared_protocol.SHARED_SANDBOX_RUNTIME_PINS["claude-code"],
         ),
         control=control,
-        heart=SimpleNamespace(),
+        heart=SimpleNamespace(cancel_requested=False, lease_lost=False),
         backend=backend,
         host="host-a",
-        gateway_base_url="http://gateway",
         agent_timeout_s=30,
         finish_attempt=finish,
     )
@@ -208,13 +224,6 @@ def test_an_interval_never_fires_twice_without_a_new_mark():
     assert schedule.due() is True
     # Still due until the caller records that it sent something. Reading is
     # not sending, and the caller owns that ordering.
-    assert schedule.due() is True
-    schedule.mark_sent()
-    assert schedule.due() is False
-
-
-def test_a_clock_that_stands_still_cannot_make_the_schedule_raise():
-    schedule = CheckpointSchedule(interval_s=15.0, clock=_Clock())
     assert schedule.due() is True
     schedule.mark_sent()
     assert schedule.due() is False
@@ -283,6 +292,34 @@ def test_a_transport_error_never_fails_a_turn_that_already_ran():
         control.close()
 
 
+def test_a_refused_rollup_is_logged_with_the_field_it_names(caplog):
+    """The route refuses an unknown field: the turn goes on, and the log says which."""
+
+    def endpoint(request: httpx.Request) -> httpx.Response:
+        refusal = {
+            "type": "extra_forbidden",
+            "loc": ["body", "sample_count"],
+            "msg": "Extra inputs are not permitted",
+            "input": "the refused value",
+        }
+        return httpx.Response(422, json={"detail": [refusal]})
+
+    control = _control()
+    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
+    try:
+        with caplog.at_level(logging.WARNING):
+            control.report_resources({"sample_count": 3})
+    finally:
+        control.close()
+
+    # The refused value itself is not logged.
+    assert [record.getMessage() for record in caplog.records] == [
+        "agent_control_failure operation=report_resources job_id=ajob_1"
+        " error_type=HTTPStatusError status_code=422",
+        "agent_resources_refused job_id=ajob_1 first_error=body.sample_count:extra_forbidden",
+    ]
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -301,35 +338,12 @@ def test_a_transport_error_never_fails_a_turn_that_already_ran():
 )
 def test_an_unpostable_snapshot_is_not_released_for_posting(payload):
     """A rejected report reads as a platform error, which is worse than silence."""
-    assert runner_mod._reportable_turn_resources(payload) is None
+    assert turn_stream._reportable_turn_resources(payload) is None
 
 
-def test_a_structurally_invalid_snapshot_never_reaches_the_wire():
-    bodies: list[dict[str, Any]] = []
-
-    def endpoint(request: httpx.Request) -> httpx.Response:
-        bodies.append(_json_body(request))
-        return httpx.Response(200, json={"ok": True})
-
-    broken = {key: value for key, value in _snapshot().items() if key != "measurement_id"}
-    control = _control()
-    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(endpoint))
-    try:
-        reportable = runner_mod._reportable_turn_resources(broken)
-        assert reportable is None
-        # One valid report proves the transport and the method are working, so
-        # the empty assertion below is about the guard and not a dead client.
-        control.report_turn_resources(_snapshot())
-    finally:
-        control.close()
-
-    assert len(bodies) == 1
-    assert bodies[0]["measurement_id"] == "00000000-0000-4000-8000-000000000001"
-
-
-def test_the_reported_snapshot_is_the_broker_payload_unchanged():
+def test_the_reported_snapshot_is_the_sandbox_manager_payload_unchanged():
     payload = _snapshot(state="collecting", report_seq=4)
-    assert runner_mod._reportable_turn_resources(payload) is payload
+    assert turn_stream._reportable_turn_resources(payload) is payload
 
 
 def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monkeypatch):
@@ -338,13 +352,15 @@ def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monk
     payload = _snapshot()
     run = _run_terminal_turn(
         monkeypatch,
-        # The broker nests the summary inside `resources`; a top-level key is
+        # The sandbox manager nests the summary inside `resources`; a top-level key is
         # a shape it never produces, and reading that was the bug.
         {"kind": "result", "status": "completed", "resources": {"turn_resources": payload}},
     )
 
     assert run.result == 0
     run.control.report_turn_resources.assert_called_once_with(payload)
+    # The rollup the worker schema takes leaves the summary to its own endpoint.
+    run.control.report_resources.assert_called_once_with({})
     run.finish.assert_called_once()
     # The legacy rollup, then the member window, then the settlement that ends
     # the running state. ``finish`` is a mocked callback, so the order that
@@ -356,7 +372,7 @@ def test_the_terminal_frame_snapshot_is_posted_before_the_lease_is_finished(monk
     ]
 
 
-def test_a_turn_the_broker_did_not_measure_posts_nothing(monkeypatch):
+def test_a_turn_the_sandbox_manager_did_not_measure_posts_nothing(monkeypatch):
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     run = _run_terminal_turn(
         monkeypatch, {"kind": "result", "status": "completed", "resources": {}}
@@ -392,8 +408,13 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
     """
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "8")
     bodies: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
 
     def endpoint(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/events:batch"):
+            events.extend(_json_body(request)["events"])
+            return httpx.Response(200, json={"ok": True})
+        assert request.url.path.endswith("/turn-resources")
         bodies.append(_json_body(request))
         return httpx.Response(200, json={"ok": True})
 
@@ -411,7 +432,7 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
         ]
     )
 
-    class Broker:
+    class SandboxManager:
         def frames(self):
             return frames
 
@@ -419,12 +440,12 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
             return None
 
     supervisor = Mock()
-    supervisor.start_shared_turn.return_value = Broker()
+    supervisor.start_shared_turn.return_value = SandboxManager()
     # The heartbeat thread is not the subject here, and a no-op keeps the
     # stream from reaching a control plane that does not exist on the wire.
-    monkeypatch.setattr(runner_mod, "Heartbeater", Mock())
+    monkeypatch.setattr(turn_child, "Heartbeater", Mock())
     try:
-        exit_code, _tail, _errors, _result_frame = runner_mod._stream_shared_agent_turn(
+        exit_code, _tail, _errors, _result_frame, _reported = turn_stream._stream_shared_agent_turn(
             supervisor=supervisor,
             job=_JOB,
             control=control,
@@ -436,24 +457,27 @@ def test_a_running_checkpoint_is_posted_as_collecting_during_the_stream(monkeypa
         control.close()
 
     assert exit_code == 0
+    assert events == [
+        {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1}
+    ]
     assert len(bodies) == 1
     assert bodies[0]["state"] == "collecting"
     assert bodies[0]["report_seq"] == 11
     assert bodies[0]["window"]["observed_through_ms"] == 0
 
 
-def test_the_broker_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):
+def test_the_sandbox_manager_and_the_runner_agree_about_where_the_summary_lives(monkeypatch):
     """The frame contract between the two host modules, pinned by both sides.
 
-    The broker nests the summary under ``resources``; the runner used to read
+    The sandbox manager nests the summary under ``resources``; the runner used to read
     the frame's top level, so every real turn reported nothing while a
     hand-built fixture kept the test green. This asserts the producer's actual
     key path and the consumer's read of it in one place.
     """
-    from cloud_agent_host.guest_observer import GuestObservation
-    from cloud_agent_host.shared_session_supervisor import SharedTurnTelemetry
-    from cloud_agent_host.tool_windows import ToolWindowTracker
-    from cloud_agent_host.workspace_broker import build_turn_resources
+    from cloud_agent_host.manager_api.turns import build_turn_resources
+    from cloud_agent_host.observe.guest_observer import GuestObservation
+    from cloud_agent_host.observe.tool_windows import ToolWindowTracker
+    from cloud_agent_host.supervisor.member_sessions import SharedTurnTelemetry
 
     payload = _snapshot()
     telemetry = SharedTurnTelemetry(

@@ -1,10 +1,9 @@
 """Joining the pool, staying in it, and being told to leave.
 
-The control plane has had `/v1/agent/host/register` and `/heartbeat` since
-phase G; nothing on the host side called either. Everything hanging off a host
-row was therefore inert — capacity unreported, `drain` unread, `offline`
-meaningless, and the `broker_url` from which files and terminals are served
-never supplied.
+A host joins with `/v1/agent/host/register` and stays with `/heartbeat`.
+Everything hanging off a host row comes from these two calls: its capacity,
+whether it drains, whether it is offline, and the `sandbox_manager_url` from
+which files and terminals are served.
 
 What is checked here is the part that decides whether work is taken, because
 that is where a wrong answer costs an attempt:
@@ -12,7 +11,7 @@ that is where a wrong answer costs an attempt:
 * draining stops claims and does not exit — the operator may undrain;
 * a rejected credential stops claims permanently, and is distinguished from
   an unreachable control plane, which must not;
-* a deployment with no pool keeps working exactly as before.
+* a machine with neither a credential nor a token does not start.
 """
 
 from __future__ import annotations
@@ -26,8 +25,17 @@ from typing import Any
 
 import pytest
 
-from cloud_agent import host_pool
-from cloud_agent_host import enrollment, runner
+from cloud_agent.domain import host_pool
+from cloud_agent.schemas import HostHeartbeatRequest
+from cloud_agent_host.service import enrollment
+from cloud_agent_shared.shared_protocol import HOST_LAUNCH_ERROR_MAX_CHARS
+
+#: What every heartbeat answer carries for the agent-version downloader.
+_ANSWERED: dict[str, Any] = {
+    "runtime_downloads": [],
+    "runtime_registry_url": "",
+    "sandbox_archive_settings": {"enabled": False},
+}
 
 
 class _Response:
@@ -58,14 +66,18 @@ def credential_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_a_deployment_with_no_pool_is_left_alone(credential_file) -> None:
-    """No credential and no token means the single-host shape, not an error.
+def test_a_machine_with_no_credential_and_no_token_is_refused(credential_file, monkeypatch) -> None:
+    """Every host runs in the pool, so a runner that cannot join it does not start."""
 
-    This predates the pool and is still the supported way to run one machine.
-    A runner that refused to start without enrolling would break every
-    existing deployment on upgrade.
-    """
-    assert enrollment.ensure_enrolled(base_url="http://cp", host="h1") is None
+    def refuse(request, timeout=None):  # pragma: no cover - must not be called
+        raise AssertionError("registered without an enrollment token")
+
+    monkeypatch.setattr(enrollment.urllib.request, "urlopen", refuse)
+
+    with pytest.raises(RuntimeError, match="requires an enrolled host identity"):
+        enrollment.ensure_enrolled(base_url="http://cp", host="h1")
+
+    assert not credential_file.exists()
 
 
 def test_a_token_is_spent_for_a_credential(credential_file, monkeypatch) -> None:
@@ -100,13 +112,66 @@ def test_the_credential_is_stored_unreadable_to_others(credential_file, monkeypa
     monkeypatch.setattr(
         enrollment.urllib.request,
         "urlopen",
-        lambda request, timeout=None: _Response({"host": "h1", "credential": "hc_secret"}),
+        lambda request, timeout=None: _Response(
+            {"host": "h1", "credential": "hc_secret", "status": "enrolling"}
+        ),
     )
 
     enrollment.ensure_enrolled(base_url="http://cp", host="h1")
 
     assert credential_file.read_text() == "hc_secret"
     assert credential_file.stat().st_mode & 0o077 == 0, "the credential is readable by others"
+
+
+def test_a_file_left_at_the_old_temporary_name_cannot_widen_the_credential(
+    credential_file,
+) -> None:
+    stale = credential_file.with_suffix(".tmp")
+    stale.write_text("stale")
+    stale.chmod(0o644)
+
+    enrollment.store_credential("hc_secret")
+
+    assert credential_file.read_text() == "hc_secret"
+    assert credential_file.stat().st_mode & 0o777 == 0o600
+    assert stale.read_text() == "stale"
+
+
+def test_a_planted_link_cannot_receive_the_credential(credential_file, tmp_path) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text("")
+    credential_file.with_suffix(".tmp").symlink_to(elsewhere)
+
+    enrollment.store_credential("hc_secret")
+
+    assert elsewhere.read_text() == ""
+    assert not credential_file.is_symlink()
+    assert credential_file.read_text() == "hc_secret"
+
+
+def test_storing_leaves_no_temporary_file_and_a_new_directory_private(
+    tmp_path, monkeypatch
+) -> None:
+    path = tmp_path / "state" / "credential"
+    monkeypatch.setenv(enrollment.ENV_CREDENTIAL_FILE, str(path))
+
+    enrollment.store_credential("hc_first")
+    enrollment.store_credential("hc_second")
+
+    assert path.read_text() == "hc_second"
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert sorted(entry.name for entry in path.parent.iterdir()) == ["credential"]
+
+
+def test_a_failed_store_removes_its_temporary_file(credential_file, monkeypatch) -> None:
+    def refuse(_src, _dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(enrollment.os, "replace", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        enrollment.store_credential("hc_secret")
+
+    assert list(credential_file.parent.iterdir()) == []
 
 
 def test_a_stored_credential_is_not_spent_again(credential_file, monkeypatch) -> None:
@@ -127,7 +192,7 @@ def test_a_stored_credential_is_not_spent_again(credential_file, monkeypatch) ->
 def test_registration_without_a_credential_in_the_answer_is_an_error(
     credential_file, monkeypatch
 ) -> None:
-    """Returning `None` here would look like the no-pool shape and run on."""
+    """The token is spent, but this machine holds nothing to heartbeat or claim with."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     monkeypatch.setattr(
         enrollment.urllib.request,
@@ -227,8 +292,74 @@ def test_every_status_this_module_writes_is_one_the_schema_allows() -> None:
     assert not unknown, f"statuses no schema row can carry: {sorted(unknown)}"
 
 
-def test_a_registration_without_a_status_claims_nothing_yet(credential_file, monkeypatch) -> None:
-    """An older control plane must not talk this runner into the pool."""
+def test_an_overlong_launch_error_is_trimmed_to_what_the_control_plane_accepts(monkeypatch) -> None:
+    """A long reason must not cost the host its heartbeat.
+
+    The control plane refuses a beat whose ``launch_error`` is longer than its
+    schema allows, and refuses the whole beat: the host then misses its
+    intervals, is marked offline and stops renewing its residencies, all over
+    the length of an explanation. A failing Kata probe's stderr is that long.
+    """
+    bodies: list[dict[str, Any]] = []
+
+    def record(url, body, bearer=""):
+        bodies.append(body)
+        return {**_ANSWERED, "status": "online"}
+
+    monkeypatch.setattr(enrollment, "_post", record)
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity, launch_error="x" * 2000)
+    enrollment.heartbeat(base_url="http://cp", identity=identity, launch_error="")
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+
+    trimmed = bodies[0]["launch_error"]
+    assert trimmed == "x" * HOST_LAUNCH_ERROR_MAX_CHARS
+    HostHeartbeatRequest(launch_error=trimmed)
+    with pytest.raises(ValueError, match="launch_error"):
+        HostHeartbeatRequest(launch_error=trimmed + "x")
+    assert bodies[1]["launch_error"] == "", "an empty report must still clear the stored reason"
+    assert bodies[2]["launch_error"] is None, "an unreported reason must stay unreported"
+
+
+def test_the_host_speaks_only_the_sandbox_manager_names(credential_file, monkeypatch, capsys):
+    """It reports sandbox_manager_url, and heeds sandbox_manager_error alone.
+
+    The control plane takes the address under that name only.
+    """
+    bodies: list[dict[str, Any]] = []
+    answers = iter(
+        [
+            {"host": "h1", "credential": "hc_secret", "status": "enrolling", "broker_error": "x"},
+            {**_ANSWERED, "status": "online", "broker_error": "x"},
+            {**_ANSWERED, "status": "online", "sandbox_manager_error": "unreachable from here"},
+        ]
+    )
+
+    def record(url, body, bearer=""):
+        bodies.append(body)
+        return next(answers)
+
+    monkeypatch.setattr(enrollment, "_post", record)
+    identity = enrollment.register(
+        base_url="http://cp", host="h1", enroll_token="t", sandbox_manager_url="http://sm:8092"
+    )
+    enrollment.heartbeat(
+        base_url="http://cp", identity=identity, sandbox_manager_url="http://sm:8092"
+    )
+    unheeded = capsys.readouterr().err
+    enrollment.heartbeat(
+        base_url="http://cp", identity=identity, sandbox_manager_url="http://sm:8092"
+    )
+
+    assert [body["sandbox_manager_url"] for body in bodies] == ["http://sm:8092"] * 3
+    assert not any("broker_url" in body for body in bodies)
+    assert "sandbox manager address" not in unheeded
+    assert "unreachable from here" in capsys.readouterr().err
+
+
+def test_a_registration_without_a_status_is_refused(credential_file, monkeypatch) -> None:
+    """The control plane always says what it made of the host."""
     monkeypatch.setenv(enrollment.ENV_ENROLL_TOKEN, "enroll-once")
     monkeypatch.setattr(
         enrollment.urllib.request,
@@ -236,12 +367,10 @@ def test_a_registration_without_a_status_claims_nothing_yet(credential_file, mon
         lambda request, timeout=None: _Response({"host": "h1", "credential": "hc_secret"}),
     )
 
-    identity = enrollment.ensure_enrolled(base_url="http://cp", host="h1")
+    with pytest.raises(enrollment.EnrollmentError, match="no status"):
+        enrollment.ensure_enrolled(base_url="http://cp", host="h1")
 
-    assert identity is not None
-    assert identity.status in host_pool.HOST_STATUSES
-    beat = enrollment.HostHeartbeat(base_url="http://cp", identity=identity)
-    assert not beat.claimable, "assumed itself into the pool without a heartbeat"
+    assert not credential_file.exists()
 
 
 def test_no_status_the_control_plane_can_send_is_unknown_here() -> None:
@@ -290,7 +419,7 @@ def test_a_heartbeat_does_not_silence_a_healthy_host(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online"},
+        lambda url, body, bearer="": {**_ANSWERED, "status": "online"},
     )
     enrollment.heartbeat(base_url="http://cp", identity=identity)
 
@@ -313,7 +442,7 @@ def test_each_heartbeat_recomputes_dynamic_host_capabilities(monkeypatch) -> Non
             advertised.append("shared-sandbox-deployment:target")
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -405,7 +534,7 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
             threading.Timer(0.2, lambda: marker.write_text("target\n")).start()
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 5}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 5}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -414,35 +543,6 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
     assert sent[1] < identity.interval_s / 2, (
         f"waited {sent[1]:.1f}s of a {identity.interval_s}s interval for a marker "
         "published 0.2s in; that is the schedule, not the change"
-    )
-
-
-def test_the_runner_watches_the_marker_the_deployment_publishes(monkeypatch) -> None:
-    """Both halves of the fence have to be wired to each other.
-
-    `sandbox_host.sh` publishing the marker is only one half; the runner has to
-    notice. A runner that mounts the marker and reads it on the beat alone
-    leaves the rollout fence waiting for the next scheduled heartbeat, which is
-    silent and is what the interval-sized wait above costs.
-
-    The other half is that the capabilities are recomputed. `HostHeartbeat`
-    accepts a static list as well as a callable, and the marker reaches the
-    control plane *through* that list: given a static one, waking early would
-    only send an answer computed once at startup, and the fence would wait out
-    the interval anyway — the optimization silently becoming nothing.
-    """
-    monkeypatch.setenv("AGENT_SHARED_LIVE_READY_FILE", "/run/cloud-agent/shared-live-ready")
-
-    assert runner._shared_live_ready_file() == "/run/cloud-agent/shared-live-ready"
-
-    source = pathlib.Path(runner.__file__).read_text()
-    pool = source[source.index("pool = HostHeartbeat(") : source.index("pool.start()")]
-    assert "readiness_marker=_shared_live_ready_file()" in pool, (
-        "the runner builds its host heartbeat without the marker it was given"
-    )
-    assert "capabilities=lambda:" in pool, (
-        "the host heartbeat was given a static capability list, so a marker-driven beat "
-        "would report the capabilities this runner started with"
     )
 
 
@@ -520,7 +620,11 @@ def test_the_interval_follows_the_control_plane(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online", "heartbeat_interval_seconds": 7.5},
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "heartbeat_interval_seconds": 7.5,
+        },
     )
 
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -535,10 +639,10 @@ def test_the_heartbeat_reads_the_requested_executor_count_and_forgets_a_cleared_
     identity = enrollment.HostIdentity(host="h1", credential="c")
     answers = iter(
         [
-            {"status": "online", "slots_desired": 6},
-            {"status": "online", "slots_desired": None},
-            {"status": "online"},
-            {"status": "online", "slots_desired": True},
+            {**_ANSWERED, "status": "online", "slots_desired": 6},
+            {**_ANSWERED, "status": "online", "slots_desired": None},
+            {**_ANSWERED, "status": "online"},
+            {**_ANSWERED, "status": "online", "slots_desired": True},
         ]
     )
     monkeypatch.setattr(enrollment, "_post", lambda url, body, bearer="": next(answers))
@@ -552,6 +656,82 @@ def test_the_heartbeat_reads_the_requested_executor_count_and_forgets_a_cleared_
     assert identity.slots_desired is None, "an absent field is no request, not the old one"
     enrollment.heartbeat(base_url="http://cp", identity=identity)
     assert identity.slots_desired is None, "a boolean is not a count"
+
+
+def test_the_heartbeat_carries_the_settings_report_and_reads_the_admin_values(
+    monkeypatch,
+) -> None:
+    """The answer replaces the settings whole; a value this host cannot apply is dropped."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    bodies: list[dict] = []
+    answers = iter(
+        [
+            {**_ANSWERED, "status": "online", "settings": {"agent_timeout_s": 900, "unknown": 1}},
+            {**_ANSWERED, "status": "online", "settings": {"terminal_max_sessions": 0}},
+            {**_ANSWERED, "status": "online"},
+        ]
+    )
+
+    def post(url, body, bearer=""):
+        bodies.append(body)
+        return next(answers)
+
+    monkeypatch.setattr(enrollment, "_post", post)
+
+    enrollment.heartbeat(
+        base_url="http://cp",
+        identity=identity,
+        settings_applied={"agent_timeout_s": 3600},
+        settings_local={"agent_timeout_s": 3600},
+    )
+    assert bodies[0]["settings_applied"] == {"agent_timeout_s": 3600}
+    assert bodies[0]["settings_local"] == {"agent_timeout_s": 3600}
+    assert identity.settings == {"agent_timeout_s": 900}
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.settings == {}, "a value outside this host's bounds is not applied"
+
+    identity.settings = {"agent_timeout_s": 900}
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.settings == {}, "a control plane with no settings leaves the host's own"
+
+
+def test_the_beat_hands_on_the_settings_and_survives_a_failing_handler(monkeypatch) -> None:
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    seen: list[dict] = []
+    beats = [0]
+    reports = iter([({"agent_timeout_s": 3600}, {"agent_timeout_s": 3600}), ({}, {})])
+
+    def on_settings(settings: dict) -> None:
+        seen.append(settings)
+        raise RuntimeError("sandbox manager exploded")
+
+    beat = enrollment.HostHeartbeat(
+        base_url="http://cp",
+        identity=identity,
+        settings_report=lambda: next(reports),
+        on_settings=on_settings,
+    )
+    bodies: list[dict] = []
+
+    def post(url, body, bearer=""):
+        bodies.append(body)
+        beats[0] += 1
+        if beats[0] == 2:
+            beat._stop.set()
+        return {
+            **_ANSWERED,
+            "status": "online",
+            "settings": {"agent_timeout_s": 900},
+            # Short, so the test does not wait out a real interval between beats.
+            "heartbeat_interval_seconds": 0.01,
+        }
+
+    monkeypatch.setattr(enrollment, "_post", post)
+    beat._run()
+
+    assert [body["settings_applied"] for body in bodies] == [{"agent_timeout_s": 3600}, {}]
+    assert seen == [{"agent_timeout_s": 900}, {"agent_timeout_s": 900}]
 
 
 def test_a_callable_slot_count_is_read_fresh_on_every_beat(monkeypatch) -> None:
@@ -569,7 +749,7 @@ def test_a_callable_slot_count_is_read_fresh_on_every_beat(monkeypatch) -> None:
             live[0] = 5
         else:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -589,7 +769,7 @@ def test_wake_sends_the_next_beat_without_waiting_for_the_interval(monkeypatch) 
         if count[0] == 2:
             beat._stop.set()
         beats.release()
-        return {"status": "online", "heartbeat_interval_seconds": 60}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 60}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat.start()
@@ -608,7 +788,7 @@ def test_heartbeat_carries_retained_sandbox_observations_without_inferring_absen
 
     def answer(url, body, bearer=""):
         sent.append(body)
-        return {"status": "online"}
+        return {**_ANSWERED, "status": "online"}
 
     monkeypatch.setattr(enrollment, "_post", answer)
     rows = [
@@ -641,6 +821,7 @@ def test_heartbeat_delivers_fenced_idle_stop_commands(monkeypatch) -> None:
         enrollment,
         "_post",
         lambda *_args, **_kwargs: {
+            **_ANSWERED,
             "status": "online",
             "retained_sandboxes_stop": commands,
         },
@@ -662,7 +843,11 @@ def test_a_nonsense_interval_is_ignored(monkeypatch) -> None:
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": {"status": "online", "heartbeat_interval_seconds": 0},
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "heartbeat_interval_seconds": 0,
+        },
     )
 
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -677,7 +862,7 @@ def test_a_reset_connection_is_an_enrollment_error(monkeypatch) -> None:
     could not be *made*. A control plane restarting mid-request resets one that
     already exists, and http.client raises `ConnectionResetError` from under
     urlopen — an OSError, not a URLError. It escaped this wrapper and therefore
-    escaped `_HostHeartbeat._run`'s `except EnrollmentError`, ending the thread.
+    escaped `HostHeartbeat._run`'s `except EnrollmentError`, ending the thread.
 
     The existing retry test could not have caught it: it patches `_post`, which
     is the layer the gap was in.
@@ -719,12 +904,6 @@ def test_the_heartbeat_thread_survives_an_unexpected_exception(monkeypatch) -> N
     assert not beat.removed.is_set(), "an unexpected exception must not look like removal"
 
 
-def test_legacy_host_residency_client_is_removed() -> None:
-    """The host cannot bypass attempt-fenced worker residency coordination."""
-    assert not hasattr(enrollment, "establish_residency")
-    assert not hasattr(enrollment, "release_residency")
-
-
 def test_physical_server_is_reported_separately_from_enrolled_identity(monkeypatch):
     """Two deployments can name one server without sharing credentials."""
     calls = []
@@ -732,7 +911,9 @@ def test_physical_server_is_reported_separately_from_enrolled_identity(monkeypat
     monkeypatch.setattr(
         enrollment,
         "_post",
-        lambda url, body, bearer="": calls.append((body, bearer)) or {"status": "online"},
+        lambda url, body, bearer="": (
+            calls.append((body, bearer)) or {**_ANSWERED, "status": "online"}
+        ),
     )
     identity = enrollment.HostIdentity(host="gpu-box-kata", credential="kata-only")
     enrollment.heartbeat(base_url="http://cp", identity=identity)
@@ -764,7 +945,7 @@ def test_capacity_is_read_fresh_on_every_beat(monkeypatch) -> None:
         bodies.append(body)
         if len(bodies) == 2:
             beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -785,7 +966,7 @@ def test_a_host_with_no_sample_sends_no_capacity_at_all(monkeypatch) -> None:
     def record(url, body, bearer=""):
         bodies.append(body)
         beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
@@ -803,9 +984,118 @@ def test_a_host_without_a_collector_sends_an_absent_block(monkeypatch) -> None:
     def record(url, body, bearer=""):
         bodies.append(body)
         beat._stop.set()
-        return {"status": "online", "heartbeat_interval_seconds": 0.001}
+        return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
 
     monkeypatch.setattr(enrollment, "_post", record)
     beat._run()
 
     assert bodies[0]["capacity"] is None
+
+
+def test_each_beat_reports_downloads_and_hands_on_the_targets(monkeypatch) -> None:
+    """Progress goes out with every beat; the answered targets reach the downloader."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    menus = [{"claude-code": ["2.1.220"]}, {"claude-code": ["2.1.220", "2.1.300"]}]
+    reports = [
+        {"claude-code": {"version": "2.1.300", "state": "downloading", "progress": 55}},
+        {"claude-code": {"version": "2.1.300", "state": "ready", "progress": 100}},
+    ]
+    target = {"runtime": "claude-code", "version": "2.1.300", "before": "x", "nonce": "n"}
+    handed: list[list[dict]] = []
+    bodies: list[dict] = []
+    beat = enrollment.HostHeartbeat(
+        base_url="http://cp",
+        identity=identity,
+        # Read per beat: a version that finished downloading is offered at once.
+        runtime_versions_available=lambda: menus[len(bodies)],
+        runtime_downloads_report=lambda: reports[len(bodies)],
+        on_runtime_downloads=handed.append,
+    )
+
+    def post(url, body, bearer=""):
+        bodies.append(body)
+        if len(bodies) == 2:
+            beat._stop.set()
+            # The admin withdrew the target meanwhile.
+            return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 0.001}
+        return {
+            **_ANSWERED,
+            "status": "online",
+            "heartbeat_interval_seconds": 0.001,
+            "runtime_downloads": [target, "not a target"],
+        }
+
+    monkeypatch.setattr(enrollment, "_post", post)
+    beat._run()
+
+    assert [body["runtime_versions_available"] for body in bodies] == menus
+    assert [body["runtime_downloads"] for body in bodies] == reports
+    # Every answer's targets are handed on, what is not a target left out.
+    assert handed == [[target], []]
+
+
+def test_an_answer_without_the_downloader_fields_is_refused() -> None:
+    """The control plane always sends both; an answer without them is not applied."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    for missing in ("runtime_downloads", "runtime_registry_url"):
+        answer = {key: value for key, value in _ANSWERED.items() if key != missing}
+
+        def post(url, body, bearer="", answer=answer):
+            return {**answer, "status": "online"}
+
+        with pytest.MonkeyPatch.context() as patched:
+            patched.setattr(enrollment, "_post", post)
+            with pytest.raises(enrollment.EnrollmentError, match="targets or registry"):
+                enrollment.heartbeat(base_url="http://cp", identity=identity)
+        assert identity.runtime_downloads is None
+        assert identity.runtime_registry_url is None
+
+
+def test_a_host_keeps_the_archive_policy_and_drops_an_access_key_sent_with_it(
+    monkeypatch,
+) -> None:
+    """A control plane that predates signing sends its key; the host keeps none of it."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    key_id, secret = "AKIAIOSFODNN7EXAMPLE", "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    sent = {
+        "enabled": True,
+        "s3_uri": "s3://archive-bucket/cloud-agent/sandbox",
+        "region": "us-east-1",
+        "aws_access_key_id": key_id,
+        "aws_secret_access_key": secret,
+        "revision": 6,
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    monkeypatch.setattr(
+        enrollment,
+        "_post",
+        lambda url, body, bearer="": {
+            **_ANSWERED,
+            "status": "online",
+            "sandbox_archive_settings": sent,
+        },
+    )
+
+    enrollment.heartbeat(base_url="http://cp", identity=identity)
+
+    kept = identity.sandbox_archive_settings
+    assert kept is not None
+    assert key_id not in json.dumps(kept)
+    assert secret not in json.dumps(kept)
+    assert kept["access_key_auth"] is True
+    assert kept["s3_uri"] == sent["s3_uri"]
+    assert kept["revision"] == 6
+    assert kept["updated_at"] == sent["updated_at"]
+
+
+def test_an_answer_without_the_archive_policy_is_refused(monkeypatch) -> None:
+    """The control plane always sends the archive policy; none is not "no policy"."""
+    identity = enrollment.HostIdentity(host="h1", credential="c")
+    answer = {key: value for key, value in _ANSWERED.items() if key != "sandbox_archive_settings"}
+    monkeypatch.setattr(
+        enrollment, "_post", lambda url, body, bearer="": {**answer, "status": "online"}
+    )
+
+    with pytest.raises(enrollment.EnrollmentError, match="sandbox archive settings"):
+        enrollment.heartbeat(base_url="http://cp", identity=identity)
+    assert identity.sandbox_archive_settings is None

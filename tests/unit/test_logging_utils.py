@@ -1,16 +1,17 @@
-"""Pins the logging shim's contract — including the gap D6 must close.
+"""Pins the logging shim's contract — including the gap the entrypoint closes.
 
 The source repo's ``get_logger`` initialised root logging as a side effect;
 the host shim deliberately does not. These tests make that difference a stated
 contract instead of an accident: if someone adds side-effect configuration to
-the shim, or D6 forgets to configure logging at the runner entrypoint, one of
-these assertions (or D6's own required test, see the module docstring) is the
-tripwire.
+the shim, or the runner entrypoint stops configuring logging, one of these
+assertions (or the entrypoint's own required test, below) is the tripwire.
 """
 
 from __future__ import annotations
 
 import logging
+
+import httpx
 
 from cloud_agent_host.logging_utils import configure_process_logging, get_logger
 
@@ -25,8 +26,8 @@ def test_returns_the_named_stdlib_logger() -> None:
 def test_configures_nothing_as_a_side_effect() -> None:
     """The shim must not touch global logging state.
 
-    Handler/level configuration belongs to the process entrypoint (task D6 for
-    the runner). If this test starts failing because the shim grew a root
+    Handler/level configuration belongs to the process entrypoint (the
+    runner's). If this test starts failing because the shim grew a root
     handler, that configuration moved to import time — which breaks any
     embedding process that configures logging itself.
     """
@@ -42,9 +43,9 @@ def test_configures_nothing_as_a_side_effect() -> None:
 def test_get_logger_alone_configures_no_output_path() -> None:
     """The shim adds nothing — output only exists once an entrypoint asks.
 
-    This held before D6 as the record of the gap; it holds after D6 because
-    configuration lives in ``configure_process_logging``, called from
-    ``main()``, never at import.
+    This held before the entrypoint configured logging, as the record of the
+    gap; it still holds because configuration lives in
+    ``configure_process_logging``, called from ``main()``, never at import.
     """
     logger = get_logger("cloud_agent_host.sandbox")
     # No handlers of its own, and root's default threshold hides INFO.
@@ -73,7 +74,7 @@ def _pristine_root():
 
 
 def test_configure_process_logging_makes_info_reach_a_handler(monkeypatch) -> None:
-    """The D6 register row's required positive test.
+    """The deferred register's required positive test (the runner-logging row).
 
     In a process shaped like the runner (no logging configured yet), one
     ``configure_process_logging()`` call must give a host module's INFO event
@@ -108,6 +109,29 @@ def test_configure_process_logging_defers_to_existing_configuration() -> None:
 
         assert root.handlers == [sentinel]
         assert root.level == logging.ERROR
+
+
+def test_configure_process_logging_has_httpx_log_urls_without_their_query(monkeypatch) -> None:
+    """A presigned URL's query is its signature, and HTTPX logs URLs at INFO.
+
+    That holds where logging was set up first too, and a second call adds
+    nothing more.
+    """
+    httpx_logger = logging.getLogger("httpx")
+    monkeypatch.setattr(httpx_logger, "filters", [])
+    with _pristine_root() as root:
+        root.addHandler(logging.NullHandler())
+
+        configure_process_logging()
+        configure_process_logging()
+
+    assert len(httpx_logger.filters) == 1
+    url = httpx.URL("https://bucket.s3.example/key.tar?X-Amz-Signature=abc123")
+    record = httpx_logger.makeRecord(
+        "httpx", logging.INFO, __file__, 0, "HTTP Request: %s %s", ("PUT", url), None
+    )
+    assert httpx_logger.filter(record)
+    assert record.getMessage() == "HTTP Request: PUT https://bucket.s3.example/key.tar"
 
 
 def test_configure_process_logging_honours_the_env_level(monkeypatch) -> None:

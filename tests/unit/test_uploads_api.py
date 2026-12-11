@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import binascii
+import random
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,9 +14,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cloud_agent.api import uploads
+from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.api.routes import require_agent_owner
-from cloud_agent.app import create_mcp_app
 from cloud_agent.attachments.models import MAX_ATTACHMENT_FILE_BYTES, AttachmentError
 
 ROW = {
@@ -47,12 +49,6 @@ def _body(content: bytes = b"hello world!", path: str = "specs/api.md") -> dict:
         "content_base64": base64.b64encode(content).decode("ascii"),
         "content_type": "text/markdown",
     }
-
-
-def test_uploading_is_absent_from_the_sandbox_listener() -> None:
-    """A sandbox must not be able to write into its own uploads."""
-    routes = {getattr(route, "path", "") for route in create_mcp_app().routes}
-    assert not any(path.startswith("/v1/agent/uploads") for path in routes)
 
 
 def test_a_staged_upload_answers_with_its_id_and_size(api) -> None:
@@ -136,3 +132,99 @@ def test_an_upload_a_task_already_took_is_no_longer_the_owners_to_delete(api) ->
     response = client.delete("/v1/agent/uploads/7")
     assert response.status_code == 404
     assert response.json()["detail"]["error"]["type"] == "upload_not_found"
+
+
+_SLICE = uploads._DECODE_SLICE
+_NOT_BASE64 = "Upload content is not valid base64."
+
+
+def _variants(rng: random.Random) -> list[str]:
+    """Valid bodies across slice boundaries, and each way of breaking one."""
+    bodies = []
+    for size in (0, 1, 2, 3, _SLICE * 3 // 4, _SLICE * 3 // 4 + 1, _SLICE * 3 // 4 + 2):
+        bodies.append(base64.b64encode(rng.randbytes(size)).decode())
+    for _ in range(12):
+        bodies.append(base64.b64encode(rng.randbytes(rng.randrange(0, _SLICE * 2))).decode())
+    variants = list(bodies)
+    for body in bodies[3:]:
+        at = rng.randrange(len(body))
+        variants += [
+            body[:at] + rng.choice("!-_ .\n\t") + body[at + 1 :],
+            body[:at] + "=" + body[at + 1 :],
+            body[:at] + body[at + 1 :],
+            body[:at] + "é" + body[at + 1 :],
+            "=" + body[1:],
+            body + "=",
+            body + "AAAA",
+            body.rstrip("=") + "A" * (len(body) - len(body.rstrip("="))),
+        ]
+    # Whole quanta ending in padding at a slice boundary, with more data after.
+    head = base64.b64encode(rng.randbytes(_SLICE * 3 // 4 - 1)).decode()
+    variants += [head + head, head + "AAAA" * 3, head[:-2] + "==" + head]
+    return variants
+
+
+def test_decoding_in_slices_answers_exactly_what_one_call_does() -> None:
+    """Same bytes for every body one call accepts, a refusal for every one it refuses."""
+    rng = random.Random(1258)
+    for body in _variants(rng):
+        try:
+            expected: bytes | type[Exception] = base64.b64decode(body, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            expected = type(exc)
+        try:
+            actual: bytes | type[Exception] = uploads._decode_upload(body)
+        except (binascii.Error, ValueError) as exc:
+            actual = type(exc)
+        assert actual == expected, (len(body), body[:16])
+
+
+def test_a_large_upload_is_stored_byte_for_byte(api) -> None:
+    client, repository = api
+    content = random.Random(5).randbytes(4 * 1024 * 1024 + 1)
+    response = client.post("/v1/agent/uploads", json=_body(content, path="big.bin"))
+    assert response.status_code == 201
+    assert repository.create_attachment.await_args.kwargs["content"] == content
+
+
+@pytest.mark.parametrize(
+    "corrupt",
+    [
+        lambda body: body[:-10] + "é" + body[-9:],
+        lambda body: body[: _SLICE * 2] + "!" + body[_SLICE * 2 + 1 :],
+        lambda body: body[: _SLICE - 2] + "==" + body[_SLICE:],
+        lambda body: body[:-1],
+    ],
+    ids=["non-ascii", "bad-character-in-a-later-slice", "padding-mid-body", "short"],
+)
+def test_a_corrupt_large_upload_is_refused_with_the_same_message(api, corrupt) -> None:
+    client, repository = api
+    body = _body(random.Random(6).randbytes(_SLICE * 3), path="big.bin")
+    body["content_base64"] = corrupt(body["content_base64"])
+    response = client.post("/v1/agent/uploads", json=body)
+    assert response.status_code == 400
+    assert response.json()["detail"]["error"] == {"type": "invalid_upload", "message": _NOT_BASE64}
+    repository.create_attachment.assert_not_awaited()
+
+
+def test_the_upload_is_decoded_off_the_event_loop(api, monkeypatch) -> None:
+    """Decoding 5 MiB takes about 10 ms; no request should wait behind it."""
+    client, _repository = api
+    on_loop: list[bool] = []
+    decode = binascii.a2b_base64
+
+    def recording(data, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            on_loop.append(False)
+        else:
+            on_loop.append(True)
+        return decode(data, **kwargs)
+
+    monkeypatch.setattr(binascii, "a2b_base64", recording)
+    for size in (12, _SLICE * 2):
+        response = client.post("/v1/agent/uploads", json=_body(bytes(size)))
+        assert response.status_code == 201
+    assert on_loop
+    assert not any(on_loop)

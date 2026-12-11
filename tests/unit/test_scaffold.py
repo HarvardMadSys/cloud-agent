@@ -1,9 +1,9 @@
 """Scaffold smoke tests.
 
-These assert the two packages are importable and independently versioned, and —
-more usefully — that the control plane and host packages never import gateway
-code. Rule 5 in AGENTS.md is easy to violate by pasting a moved file that still
-references ``serving.*``; this catches it in CI rather than at deploy time.
+These assert that the control plane, the host agent, the shared package both
+images ship, and the migrations never import gateway code. Rule 5 in AGENTS.md
+is easy to violate by pasting a moved file that still references ``serving.*``;
+this catches it in CI rather than at deploy time.
 """
 
 from __future__ import annotations
@@ -12,20 +12,19 @@ import ast
 import re
 from pathlib import Path
 
-import cloud_agent
-import cloud_agent_host
-
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_PACKAGE_ROOTS = (_REPO_ROOT / "cloud_agent", _REPO_ROOT / "cloud_agent_host")
+_PACKAGE_ROOTS = (
+    _REPO_ROOT / "apps" / "backend" / "cloud_agent",
+    _REPO_ROOT / "apps" / "backend" / "cloud_agent_host",
+    # Shipped in both images, so a gateway import here reaches the control
+    # plane and every host alike.
+    _REPO_ROOT / "apps" / "backend" / "cloud_agent_shared",
+    _REPO_ROOT / "apps" / "backend" / "migrations",
+)
 
 # Matches `import serving...` and `from serving... import ...`, which would mean
 # a moved file still reaches into the HybridInference gateway package.
 _GATEWAY_IMPORT = re.compile(r"^\s*(?:from|import)\s+serving\b", re.MULTILINE)
-
-
-def test_packages_are_importable() -> None:
-    assert cloud_agent.__version__
-    assert cloud_agent_host.__version__
 
 
 def test_no_gateway_imports() -> None:
@@ -33,6 +32,11 @@ def test_no_gateway_imports() -> None:
     # The roots have moved once already (the src-layout flatten). Empty means
     # they are wrong again — and a guard that scans nothing passes forever.
     assert sources, f"no sources under {_PACKAGE_ROOTS}; update _PACKAGE_ROOTS"
+    # Root by root as well: one stale root beside valid ones scans nothing too.
+    empty = [
+        str(root.relative_to(_REPO_ROOT)) for root in _PACKAGE_ROOTS if not any(root.rglob("*.py"))
+    ]
+    assert not empty, f"no sources under {empty}; update _PACKAGE_ROOTS"
     offenders = [
         path.relative_to(_REPO_ROOT)
         for path in sources
@@ -45,31 +49,34 @@ def test_no_gateway_imports() -> None:
 
 
 # The gateway's signing roots, by name. This service must never hold either:
-# control tokens re-keyed to AGENT_CONTROL_TOKEN_SECRET in E3, and inference is
+# control tokens are signed with AGENT_CONTROL_TOKEN_SECRET, and inference is
 # authorized by grants the gateway mints and verifies.
 _GATEWAY_SECRETS = ("API_KEY_SECRET", "JWT_SECRET_KEY")
 
 
-def _executable_strings(tree: ast.AST) -> list[str]:
-    """Every string literal that is not a docstring.
+def _names_and_executable_strings(tree: ast.AST) -> tuple[set[str], list[str]]:
+    """Every name and attribute, and every string literal that is not a docstring.
 
     Docstrings are excluded because they legitimately *explain* what this
     service no longer uses, and losing that explanation would cost more than
     the guard is worth. Comments never appear in the AST at all, which is the
     right outcome for the same reason: neither can be a use.
+
+    One walk of the tree: this reads every Python file in the repository.
     """
-    docstrings = {
-        ast.get_docstring(node, clean=False)
-        for node in ast.walk(tree)
-        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
-    }
-    return [
-        node.value
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Constant)
-        and isinstance(node.value, str)
-        and node.value not in docstrings
-    ]
+    names: set[str] = set()
+    docstrings: set[str | None] = set()
+    strings: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            strings.append(node.value)
+        elif isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            docstrings.add(ast.get_docstring(node, clean=False))
+    return names, [text for text in strings if text not in docstrings]
 
 
 def test_no_source_file_reads_a_gateway_signing_secret() -> None:
@@ -84,10 +91,7 @@ def test_no_source_file_reads_a_gateway_signing_secret() -> None:
             if path.name == Path(__file__).name:
                 continue
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
-                node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
-            }
-            literals = _executable_strings(tree)
+            names, literals = _names_and_executable_strings(tree)
             for secret in _GATEWAY_SECRETS:
                 if secret in names or any(secret in text for text in literals):
                     offenders.append(f"{path.relative_to(_REPO_ROOT)} -> {secret}")

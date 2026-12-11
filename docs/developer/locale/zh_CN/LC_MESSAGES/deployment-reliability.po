@@ -1,0 +1,443 @@
+# Simplified Chinese translation of the Cloud Agent developer documentation.
+# See docs/developer/translations.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: HybridInference Cloud Agent \n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-09 22:37+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: The HybridInference contributors\n"
+"Language: zh_CN\n"
+"Language-Team: zh_CN\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
+
+#: ../developer/deployment-reliability.md:1
+msgid "Deployment failure checks and queue monitoring"
+msgstr "部署失败检查与队列监控"
+
+#: ../developer/deployment-reliability.md:3
+msgid ""
+"Every activation must pass the exact-SHA readiness fence. The control-"
+"plane wait allows 900 seconds (`SHARED_READY_TIMEOUT`) for cold host "
+"builds; host-local checks keep a 120-second budget after the build. When "
+"an Actions deployment sets `DEPLOY_PEER_JOB`, "
+"[`deploy/watch_peer.py`](../../deploy/watch_peer.py) watches the peer "
+"host job in the current run attempt during the read-only readiness wait. "
+"A failed or cancelled peer ends the wait and removes its one-off "
+"container; if the Actions API is unavailable, the bounded wait continues."
+" The watcher never interrupts migrations or service replacement."
+msgstr ""
+"每次激活都必须通过确切 SHA 的就绪栅栏。控制平面的等待为主机冷构建留出 900 "
+"秒（`SHARED_READY_TIMEOUT`）；构建完成后，主机本地检查仍有 120 秒的时限。Actions 部署设置了 "
+"`DEPLOY_PEER_JOB` 时，[`deploy/watch_peer.py`](../../deploy/watch_peer.py) "
+"会在只读的就绪等待期间，盯着当前这次运行尝试中的对端主机任务。对端失败或被取消时，等待结束，并删除它的一次性容器；Actions API "
+"不可用时，有时限的等待照常继续。这个监视程序永远不会打断迁移或服务替换。"
+
+#: ../developer/deployment-reliability.md:12
+msgid "Drain through both activations"
+msgstr "两次激活期间一直保持排空"
+
+#: ../developer/deployment-reliability.md:14
+msgid ""
+"A single-host rollout that must not interrupt work drains one named host "
+"through a database-backed admission fence. The orchestrator runs on the "
+"control-plane machine, outside the pool:"
+msgstr "不能中断工作的单主机上线，会通过一个基于数据库的准入栅栏排空一台指定的主机。编排程序运行在控制平面机器上，不在主机池内："
+
+#: ../developer/deployment-reliability.md:18
+msgid ""
+"It reads the host's current owner token and `drain_fence_epoch` and asks "
+"the API to replace that pair with a fresh opaque owner token. The "
+"database accepts only if both are still current, and rotates the epoch on"
+" commit."
+msgstr ""
+"读取这台主机当前的所有者令牌和 `drain_fence_epoch`，请求 API "
+"用一个新的不透明所有者令牌替换这一对值。只有两者都仍是当前值时数据库才会接受，并在提交时轮换 epoch。"
+
+#: ../developer/deployment-reliability.md:21
+msgid ""
+"It waits until the host reports `draining` and `slots_used=0`. A claim "
+"committed just before the drain finishes; no later claim can commit while"
+" the host is draining."
+msgstr "等到这台主机报告 `draining` 且 `slots_used=0`。排空前刚提交的认领会正常完成；主机处于排空状态时，之后的认领都无法提交。"
+
+#: ../developer/deployment-reliability.md:24
+msgid ""
+"It activates the host with the fence in place, then the control plane "
+"with `AGENT_DEPLOY_DRAINING_HOST` set to the host's enrollment name. The "
+"readiness check then accepts only that draining host, with zero occupied "
+"slots, the target deployment capability, a fresh heartbeat and a "
+"successful reverse sandbox manager probe, and rereads them after the "
+"network wait. If new-chat placement is pinned to another host, that host "
+"must be online at the target commit. Ordinary readiness accepts only "
+"online hosts."
+msgstr ""
+"在栅栏保持的情况下激活主机，然后激活控制平面，并把 `AGENT_DEPLOY_DRAINING_HOST` "
+"设为这台主机的注册名。这时就绪检查只接受这一台正在排空的主机，要求它没有占用的槽位、具备目标部署能力、有新的心跳且反向 sandbox "
+"manager 探测成功，并在网络等待之后重新读取这些条件。如果新对话的放置固定在另一台主机上，那台主机必须在线且处于目标 "
+"commit。普通的就绪检查只接受在线的主机。"
+
+#: ../developer/deployment-reliability.md:31
+msgid ""
+"It releases the fence with the same owner token, which puts the host back"
+" online."
+msgstr "用同一个所有者令牌释放栅栏，让主机重新上线。"
+
+#: ../developer/deployment-reliability.md:34
+msgid ""
+"Acquire and release retries are idempotent, even after a lost response. A"
+" successor takes over only from the exact token and epoch it observed; an"
+" operator action, a lifecycle, credential or placement change, or a "
+"competing rollout rotates the epoch, and the stale request fails. The "
+"database refuses to delete a host while its fence is active, so drain "
+"safety does not depend on deployments being serialized or on operators "
+"leaving the row alone."
+msgstr ""
+"获取和释放的重试都是幂等的，即使响应丢失也一样。后继者只能从它观察到的确切令牌和 epoch "
+"接管；运维人员的操作、生命周期、凭据或放置的变化，以及相互竞争的上线，都会轮换 "
+"epoch，过期的请求随之失败。栅栏有效期间，数据库拒绝删除这台主机，所以排空的安全性既不依赖部署串行执行，也不依赖运维人员不去动这一行。"
+
+#: ../developer/deployment-reliability.md:41
+msgid ""
+"On cancellation or an uncertain result, fail closed: leave the host "
+"draining and retry with the same owner. Queued work waits; a running turn"
+" is never killed or replayed."
+msgstr "取消或结果不确定时，以安全方式失败：让主机保持排空，用同一个所有者重试。排队的工作等待；正在运行的轮次绝不会被终止或重放。"
+
+#: ../developer/deployment-reliability.md:45
+msgid "Reaching the fence without a credential"
+msgstr "不用凭据也能操作栅栏"
+
+#: ../developer/deployment-reliability.md:47
+msgid ""
+"The orchestrator can read the pool and hold the fence through the admin "
+"API (`GET /admin/agent/runner-hosts`, `POST …/<host>/drain` and "
+"`…/undrain`), which needs `ADMIN_TOKEN`. On the control-plane machine it "
+"can instead run the same operations in the control-plane container, which"
+" already holds the database credential, so the deployment needs no static"
+" administrator credential:"
+msgstr ""
+"编排程序可以通过管理 API（`GET /admin/agent/runner-hosts`、`POST …/<host>/drain` 和 "
+"`…/undrain`）读取主机池并持有栅栏，这需要 "
+"`ADMIN_TOKEN`。在控制平面机器上，它也可以改在控制平面容器里执行同样的操作；这个容器本来就持有数据库凭据，所以部署不需要静态的管理员凭据："
+
+#: ../developer/deployment-reliability.md:59
+#, python-brace-format
+msgid ""
+"`drain` and `undrain` read the API's request body on standard input, "
+"never as arguments, which any process on the machine can read. Each "
+"command prints the `GET /admin/agent/runner-hosts` document. A refusal "
+"prints `{\"status\", \"code\", \"detail\"}` on standard error, with the "
+"status the API would answer, and exits 2. The audit trail records "
+"`agent.runner_host.drain` and `agent.runner_host.undrain` with the actor "
+"`service:deployment-drain`."
+msgstr ""
+"`drain` 和 `undrain` 从标准输入读取 API "
+"的请求体，绝不通过命令行参数传入，因为机器上的任何进程都能读到参数。每条命令都会输出 `GET /admin/agent/runner-"
+"hosts` 返回的文档。被拒绝时，在标准错误输出 `{\"status\", \"code\", \"detail\"}`（状态码与 API "
+"的应答相同），并以 2 退出。审计记录以操作者 `service:deployment-drain` 记下 "
+"`agent.runner_host.drain` 和 `agent.runner_host.undrain`。"
+
+#: ../developer/deployment-reliability.md:66
+msgid "Before stopping a serving runner"
+msgstr "停掉正在服务的 runner 之前"
+
+#: ../developer/deployment-reliability.md:68
+msgid ""
+"Source and artifact deployments resolve the candidate runner image "
+"through Compose and run `cloud_agent_host.candidate_check` before "
+"stopping the old runners. The candidate has no network, enrollment state,"
+" sandbox manager token or live stack mounts besides the Docker socket. It"
+" creates and removes a temporary guest on network `none`, checks kernel "
+"isolation and the guest observer, and compares the **built image's** "
+"runtime and helper labels with its pins. If it fails, the old readiness "
+"marker and runners stay in place. The new runners, relays and sandbox "
+"manager must still pass their live checks before `mark-ready`; a later "
+"failure uses the recorded-generation recovery path."
+msgstr ""
+"源码部署和制品部署会通过 Compose 解析候选 runner 镜像，并在停止旧 runner 之前运行 "
+"`cloud_agent_host.candidate_check`。候选容器没有网络、注册状态和 sandbox manager 令牌，除了 "
+"Docker socket 之外也不挂载正在运行的服务。它在 `none` "
+"网络上创建并删除一个临时客户机，检查内核隔离和客户机观察程序，并把**构建出的镜像**上的运行时和辅助程序标签与自己的固定版本对比。检查失败时，旧的就绪标记和"
+" runner 保持不动。新的 runner、中继和 sandbox manager 仍须在 `mark-ready` "
+"之前通过实时检查；之后的失败走按记录的代恢复的路径。"
+
+#: ../developer/deployment-reliability.md:78
+msgid ""
+"The stop signal drains the host service: it stops claiming and waits for "
+"each turn child to finish its turn, without forwarding the signal to the "
+"children."
+msgstr "停止信号会排空主机服务：它停止认领，等待每个轮次子进程完成自己的轮次，并且不把信号转发给子进程。"
+
+#: ../developer/deployment-reliability.md:81
+msgid "Host runtime qualification"
+msgstr "主机运行时的资格验证"
+
+#: ../developer/deployment-reliability.md:83
+msgid ""
+"The host service runs the full Kata probe at startup, whenever the "
+"sandbox image or the runtime epoch changes, and at least every 30 "
+"minutes; a Docker restart also restarts the runner, which probes again. A"
+" failed qualification stops claims, logs once and retries after five "
+"seconds, backing off up to five minutes. Updating or malformed epoch "
+"evidence blocks acceptance (see [Kata runtime qualification "
+"generation](../../ENVIRONMENT.md#kata-runtime-qualification-generation))."
+" Probe containers carry `org.freeinference.chat-probe-created`, so the "
+"sandbox manager never adopts them as chats, and each probe removes "
+"abandoned probe containers in its namespace that are over an hour old."
+msgstr ""
+"主机服务会在启动时、沙箱镜像或运行时 epoch 变化时，以及至少每 30 分钟，执行一次完整的 Kata 探测；Docker 重启也会重启 "
+"runner，从而再次探测。资格判定失败会停止认领，记录一次日志，五秒后重试，退避时间最长五分钟。处于更新中或格式错误的 epoch "
+"会阻止接受轮次（见 [Kata 运行时资格代号](../../ENVIRONMENT.md#kata-runtime-qualification-"
+"generation)）。探测容器带有 `org.freeinference.chat-probe-created`，所以 sandbox "
+"manager 永远不会把它们当作对话接管；每次探测都会删除自己命名空间中超过一小时的遗弃探测容器。"
+
+#: ../developer/deployment-reliability.md:93
+msgid ""
+"The host passes its verdict to each turn child. The child rereads the "
+"epoch, declines during an update, probes for itself if the epoch changed,"
+" and checks the host network before accepting the turn. Without an epoch,"
+" every turn runs the full probe, as do deployment canaries."
+msgstr ""
+"主机把判定结果交给每个轮次子进程。子进程会重新读取 epoch，更新期间拒绝轮次，epoch 变化时自己探测，并在接受轮次之前检查主机网络。没有 "
+"epoch 时，每个轮次都执行完整探测，部署金丝雀也是如此。"
+
+#: ../developer/deployment-reliability.md:98
+msgid "Network verification and startup work"
+msgstr "网络核实与启动阶段的工作"
+
+#: ../developer/deployment-reliability.md:100
+msgid ""
+"The host service keeps the network guard verification from its startup "
+"check fresh, renewing it between claims once it is 35 seconds old (or at "
+"a handover once it is 45 seconds old), and passes it to each turn child. "
+"The child declines the turn unless that verification is present and "
+"successful. A child that starts after the guard's one-minute window logs "
+"`network_guard_verification_aged_out` and installs and reads back the "
+"rules itself. The sandbox manager verifies a group's bridge when it "
+"starts a turn activation and returns `network_verified`, which the runner"
+" trusts for one minute; terminals and workspace operations always check. "
+"The sandbox manager also installs and reads back the rules before any "
+"group joins its bridge."
+msgstr ""
+"主机服务让启动检查得到的网络防护验证保持新鲜：验证满 35 秒后在两次认领之间续期（或在交接时满 45 "
+"秒后续期），并把它交给每个轮次子进程。只有这份验证存在且成功，子进程才接受轮次。启动时已超出防护一分钟窗口的子进程，会记录 "
+"`network_guard_verification_aged_out`，自己安装并回读规则。sandbox manager "
+"在开始一次轮次激活时验证组的网桥，返回 `network_verified`，runner "
+"在一分钟内信任这个结果；终端和工作区操作每次都会检查。sandbox manager 还会在任何组加入网桥之前安装并回读规则。"
+
+#: ../developer/deployment-reliability.md:111
+msgid ""
+"A new chat's repository is cloned and archived on the host while its "
+"container starts; the `checkout` measurement includes the remaining clone"
+" wait (`source_wait`) and import (`source_import`). Startup measurements "
+"cover claim request through prompt dispatch, with qualification under "
+"`preflight`, and exclude queue wait and model time. A host at capacity "
+"claims again as soon as a turn's child exits or an environment test ends;"
+" failing that, it checks after a second, or five seconds while an "
+"environment test holds one of its slots."
+msgstr ""
+"新对话的仓库在容器启动的同时，在主机上克隆并打包成归档；`checkout` "
+"测量包含剩余的克隆等待（`source_wait`）和导入（`source_import`）。启动测量覆盖从认领请求到发送提示词的过程，资格判定计入"
+" "
+"`preflight`，不包括排队等待和模型耗时。满载的主机在某个轮次子进程退出或环境测试结束时会立即再次认领；否则一秒后再检查，有环境测试占着槽位时则是五秒后。"
+
+#: ../developer/deployment-reliability.md:119
+msgid "Empty-queue waits and CI evidence"
+msgstr "队列为空时的等待，以及 CI 的证据"
+
+#: ../developer/deployment-reliability.md:121
+msgid ""
+"After an empty claim, the host calls `/v1/agent/worker/wait`, which "
+"returns when Postgres reports queued, requeued or ended work for the "
+"host, or after two and a half to five seconds, a length drawn at random "
+"for each wait; the host then claims again. Work only one host can take, "
+"such as a retained chat's next turn, or a new chat while new chats are "
+"pinned to one host, wakes that host. Work any host may take, such as a "
+"new chat, wakes one waiting host, the one whose wait ends soonest. If "
+"that host's claim finds nothing, the next waiting host is woken, until a "
+"claim takes the work or every waiting host has claimed since; a woken "
+"host that has not claimed within a second is passed over. Changes the "
+"triggers cannot see, such as a moved placement pin or a finished Fork, "
+"are still found within five seconds. A wait that fails costs the host the"
+" same two and a half to five seconds before it claims again."
+msgstr ""
+"认领为空后，主机调用 `/v1/agent/worker/wait`；它在 Postgres "
+"报告有与该主机相关的排队、重新排队或结束的工作时返回，否则在两秒半到五秒后返回（每次等待的时长随机抽取），然后主机再次认领。只有一台主机能接的工作，比如保留聊天的下一个轮次，或者新聊天被固定到某台主机时的新聊天，只唤醒那台主机。任何主机都能接的工作，比如新聊天，只唤醒一台正在等待的主机：等待最先结束的那一台。如果它的认领什么也没找到，就唤醒下一台正在等待的主机，直到某次认领接走了这项工作，或者每台正在等待的主机在此之后都已认领过；被唤醒的主机若一秒内没有认领，就跳过它。触发器看不到的变化，比如放置固定位置的改变或"
+" Fork 完成，也会在五秒内被发现。等待失败时，主机同样先等两秒半到五秒，再重新认领。"
+
+#: ../developer/deployment-reliability.md:134
+msgid ""
+"CI runs the candidate check on the real Kata host for reviewed `dev` "
+"commits before `CI Gate` permits a release, using uniquely tagged images "
+"and never the deployed stack. The workflow sends no pull request to that "
+"machine, but a pull request can edit the workflow; until the runner "
+"groups are restricted, the machine's job-started hook is what refuses one"
+" from a fork ([Runners and forks](development.md#runners-and-forks)). A "
+"local Docker test is not evidence that the Kata-host check passed: use "
+"the named CI job's result."
+msgstr ""
+"对于经过审查的 `dev` commit，CI 会在 `CI Gate` 放行发布之前，在真实的 Kata "
+"主机上运行候选检查；它使用带唯一标签的镜像，从不触碰已部署的服务。工作流不会把拉取请求派到那台机器上，但拉取请求可以修改工作流；在 runner "
+"组受到限制之前，挡住来自 fork 的拉取请求的，就是那台机器的 job-started hook（见 [runner 与 "
+"fork](development.md#runners-and-forks)）。本地 Docker 测试不能证明 Kata "
+"主机上的检查已通过：请以那个 CI 任务的结果为准。"
+
+#: ../developer/deployment-reliability.md:142
+msgid "Detection after deployment"
+msgstr "部署之后的检测"
+
+#: ../developer/deployment-reliability.md:144
+msgid ""
+"The main API runs one queue monitor; the MCP listener runs none. After "
+"two consecutive observations a minute apart, it reports queue heads at "
+"least ten minutes old:"
+msgstr "主 API 运行一个队列监控，MCP 监听进程不运行。连续两次、间隔一分钟的观察之后，它会报告排队至少十分钟的队首工作："
+
+#: ../developer/deployment-reliability.md
+msgid "Event"
+msgstr "事件"
+
+#: ../developer/deployment-reliability.md
+msgid "Meaning"
+msgstr "含义"
+
+#: ../developer/deployment-reliability.md
+msgid "`queued_without_host`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Waiting work has no enrolled, fresh, compatible host, accounting for "
+"retained ownership and the new-chat placement pin. A turn of a `cold` "
+"sandbox counts any Host that restores, but not the Host it left while "
+"that one still holds its container."
+msgstr ""
+"等待中的工作找不到可用的主机：没有已注册、心跳新、并且兼容的主机。判断时已经考虑了保留归属和新对话的放置固定。`cold` "
+"沙箱的轮次，任何能做恢复的主机都算数，但它刚离开的那台主机只要还留着它的容器，就不算。"
+
+#: ../developer/deployment-reliability.md
+msgid "`queue_not_starting`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid ""
+"Old queue heads remain and no job is running, even if host heartbeats "
+"look healthy."
+msgstr "队首已经等了很久，而且没有任何任务在运行，哪怕主机心跳看起来都正常。"
+
+#: ../developer/deployment-reliability.md
+msgid "`queue_health_unavailable`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "Repeated database observations failed."
+msgstr "多次读取数据库都失败了。"
+
+#: ../developer/deployment-reliability.md
+msgid "`queue_recovered`"
+msgstr ""
+
+#: ../developer/deployment-reliability.md
+msgid "A reported problem cleared."
+msgstr "之前报告的问题已经消失。"
+
+#: ../developer/deployment-reliability.md:155
+msgid ""
+"Follow-ups waiting behind an earlier turn are excluded, and occupied "
+"slots with running work are normal backpressure. The monitor only "
+"reports: it never claims jobs, restarts hosts, changes scheduling or "
+"relaxes isolation. A dead API cannot monitor itself, so keep external "
+"process and HTTP monitoring."
+msgstr ""
+"排在前一个轮次后面等待的后续消息不计入，槽位被运行中的工作占满是正常的背压。监控只报告：它从不认领任务、重启主机、改变调度或放宽隔离。挂掉的 "
+"API 无法监控自己，所以仍要保留外部的进程和 HTTP 监控。"
+
+#: ../developer/deployment-reliability.md:160
+msgid ""
+"Events are always logged. For notifications, set **Alert webhook URL** in"
+" Admin → Settings → Operations (initially `AGENT_ALERT_WEBHOOK_URL`) to a"
+" receiver you own; the alert timings are under Advanced there. Queue "
+"alerts send JSON with `text`, `event`, `deployment_sha` and aggregate "
+"`queue` counts, never prompts, repository names, job IDs, credentials or "
+"logs; chat providers may need an adapter. The receiver must be on a "
+"public address: a URL whose host resolves to loopback, a private or link-"
+"local network, the cloud metadata service or a block in "
+"`AGENT_EGRESS_PROTECTED_CIDRS` is refused when it is saved and before "
+"every delivery, and each delivery connects only to the addresses just "
+"checked. Redirects are refused, and a failed delivery is logged without "
+"the URL and does not affect requests. Notifications follow state changes,"
+" repeat at most every 30 minutes while unchanged, and retry a failed "
+"delivery the next minute. Deployment-workflow alerts belong to the "
+"downstream distribution."
+msgstr ""
+"事件总会写入日志。要接收通知，请在 Admin → Settings → Operations 中把 **Alert webhook "
+"URL**（初始值来自 `AGENT_ALERT_WEBHOOK_URL`）设为你自己的接收端；告警的时间参数在那里的 Advanced "
+"下。队列告警发送的 JSON 包含 `text`、`event`、`deployment_sha` 和汇总的 `queue` "
+"计数，从不包含提示词、仓库名、任务 ID、凭据或日志；聊天服务可能需要一个适配器。接收端必须位于公网地址：如果 URL "
+"的主机解析到回环地址、私有或链路本地网络、云元数据服务，或 `AGENT_EGRESS_PROTECTED_CIDRS` "
+"中的地址块，保存时和每次投递之前都会被拒绝，而且每次投递只连接刚刚检查过的地址。重定向会被拒绝；投递失败时记录日志但不包含 "
+"URL，也不影响请求。通知跟随状态变化发送，状态不变时最多每 30 分钟重复一次，投递失败则在下一分钟重试。部署流程的告警由下游发行版负责。"
+
+#: ../developer/deployment-reliability.md:174
+msgid "Recovery boundaries"
+msgstr "恢复的边界"
+
+#: ../developer/deployment-reliability.md:176
+msgid ""
+"The [backup and recovery runbook](disaster-recovery.md) covers retention "
+"and recovery targets, coordinated database and host recovery sets, "
+"encryption keys, restore drills and recovering a previous artifact "
+"release."
+msgstr ""
+"[备份与恢复手册](disaster-"
+"recovery.md)涵盖保留期和恢复目标、协调一致的数据库与主机恢复集、加密密钥、恢复演练，以及恢复到上一个制品版本。"
+
+#: ../developer/deployment-reliability.md:180
+msgid ""
+"After a failed deployment, inspect both machines' deployment markers and "
+"the failure reason, then retry the same verified target. A failed host "
+"rollout is a failed rollout even if it restored the recorded generation. "
+"A control-plane failure leaves compatible migrations in place; there is "
+"no automatic database downgrade. A hard-cancelled host activation may "
+"leave the readiness marker pending while Docker finishes the graceful "
+"runner stop; running turns still finish, and the host stays unavailable "
+"until activation is rerun for the same target. Do not publish readiness "
+"by hand. If the host succeeded and the control plane failed, the exact-"
+"SHA gate can keep new work queued until the retry succeeds; the queue "
+"monitor reports it."
+msgstr ""
+"部署失败后，检查两台机器的部署标记和失败原因，然后重试同一个经过验证的目标。主机上线失败就是失败，即使它恢复了记录中的那一代。控制平面失败时，兼容的迁移保持不动；数据库不会自动降级。强制取消的主机激活可能让就绪标记停在待定状态，同时"
+" Docker 继续完成 runner "
+"的优雅停止；正在运行的轮次仍会完成，在针对同一目标重新执行激活之前，主机一直不可用。不要手动发布就绪状态。如果主机成功而控制平面失败，确切 SHA"
+" 的门槛可能让新工作一直排队，直到重试成功；队列监控会报告这种情况。"
+
+#: ../developer/deployment-reliability.md:191
+msgid "Push and pull-request failures"
+msgstr "推送和 pull request 失败"
+
+#: ../developer/deployment-reliability.md:193
+msgid ""
+"The platform does not publish workspaces, so there is no publication to "
+"retry. A push or pull request the agent could not make is part of its "
+"turn: the transcript shows what git or `gh` printed, and the owner asks "
+"again once the cause is fixed. The GitHub relay logs each request it "
+"refuses as `agent_github_relay_refused` "
+"(`agent_github_relay_push_refused` for a push) with the conversation and "
+"job, and each pull request it records as "
+"`agent_github_relay_pull_request_recorded`. A refusal from GitHub itself,"
+" such as branch protection, push protection or a missing App permission, "
+"appears only in the transcript. See [the GitHub relay](operations.md#the-"
+"github-relay)."
+msgstr ""
+"平台不发布工作区，所以没有可以重试的发布。agent 没能完成的推送或拉取请求是它那一轮的一部分：对话记录里会显示 git 或 `gh` "
+"的输出，所有者排除原因后再让它做一次即可。GitHub 中继会把它自己拒绝的每个请求记为 "
+"`agent_github_relay_refused`（推送则为 "
+"`agent_github_relay_push_refused`），并带上对话和任务；它记录的每个拉取请求记为 "
+"`agent_github_relay_pull_request_recorded`。GitHub 自己的拒绝，比如分支保护、推送保护或缺少 "
+"App 权限，只会出现在对话记录中。见 [GitHub 中继](operations.md#the-github-relay)。"
+

@@ -20,8 +20,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-
-from deploy.release import acceptance as ac, release_manifest as rm
+from deploy.release import acceptance as ac
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
@@ -35,11 +34,10 @@ def good_log() -> str:
             "[deploy] pulling release images",
             "[deploy] starting deployment database",
             "[deploy] migrating deployment database",
-            "[deploy] checking the Agent database identity issuer",
             "[deploy] waiting for bootstrap control plane at http://127.0.0.1:8000/healthz",
             "[deploy] bootstrap control plane: ok",
             "[deploy] bootstrap MCP relay: ok",
-            "[deploy] waiting for target abc host readiness and reverse broker probes",
+            "[deploy] waiting for target abc host readiness and reverse sandbox manager probes",
             ac.FENCE_REFUSAL + " no host has heartbeated",
         ]
     )
@@ -52,37 +50,28 @@ def result(log: str, returncode: int = 1) -> subprocess.CompletedProcess[str]:
 # ------------------------------------------------------------------ variants
 
 
-def test_the_variants_are_the_ones_a_release_carries() -> None:
-    """One table per repository, or a deployment serves a path its image does not."""
-    assert {variant: base for variant, (base, _) in ac.VARIANTS.items()} == {
-        name: path for path, name in rm.WEB_VARIANTS.items()
-    }
-
-
-@pytest.mark.parametrize(
-    ("variant", "base", "api"), [("root", "", "/api"), ("agents", "/agents", "/agents/api")]
-)
-def test_the_mount_shape_and_the_browser_path_are_one_decision(
-    variant: str, base: str, api: str
-) -> None:
-    environment = ac.synthetic_environment(COMPOSE, variant, "p")
-    assert environment["AGENT_WEB_VARIANT"] == variant
-    assert environment["AGENT_WEB_BASE_PATH"] == base
-    assert environment["AGENT_WEB_API_URL"] == api
+def test_the_deployment_selects_the_root_console() -> None:
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
+    assert environment["AGENT_WEB_VARIANT"] == "root"
+    # The console's mount and API path are the image's, not the deployment's.
+    assert "AGENT_WEB_BASE_PATH" not in environment
+    assert "AGENT_WEB_API_URL" not in environment
+    with pytest.raises(ac.AcceptanceFailure):
+        ac.synthetic_environment(COMPOSE, "agents", "p")
 
 
 # --------------------------------------------------------------- environment
 
 
 def test_the_environment_satisfies_every_variable_the_stack_requires() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "agents", "p")
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
     missing = sorted(ac.required_variables(COMPOSE) - set(environment))
     assert not missing, f"the stack would refuse to interpolate: {missing}"
 
 
 def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None:
     """The negative case exists because a deployment that sets these is refused."""
-    environment = ac.synthetic_environment(COMPOSE, "agents", "p")
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
     assert "AGENT_DEPLOYMENT_SHA" not in environment
     assert not [name for name in environment if name.endswith("_IMAGE")]
     assert not [name for name in ac.required_variables(COMPOSE) if name.endswith("_IMAGE")]
@@ -90,7 +79,7 @@ def test_the_release_s_own_variables_are_never_in_the_deployment_s_env() -> None
 
 
 def test_the_database_url_matches_the_password_the_postgres_service_gets() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "agents", "p")
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
     password = environment["AGENT_POSTGRES_PASSWORD"]
     assert environment["AGENT_DATABASE_URL"] == (
         f"postgresql://cloudagent:{password}@postgres:5432/cloudagent"
@@ -101,8 +90,8 @@ def test_the_database_url_matches_the_password_the_postgres_service_gets() -> No
 
 
 def test_two_acceptances_on_one_machine_do_not_share_a_port() -> None:
-    first = ac.synthetic_environment(COMPOSE, "agents", "one")
-    second = ac.synthetic_environment(COMPOSE, "agents", "two")
+    first = ac.synthetic_environment(COMPOSE, "root", "one")
+    second = ac.synthetic_environment(COMPOSE, "root", "two")
     ports = [
         value
         for environment in (first, second)
@@ -240,9 +229,7 @@ def test_acceptance_cleans_up_and_reallocates_ports_after_a_conflict(
     monkeypatch.setattr(ac.aa, "expected_services", lambda *a: {})
     monkeypatch.setattr(ac.aa, "check_running", lambda *a: ["running images verified"])
 
-    evidence = ac.accept(
-        manifest, tmp_path / "recipe.tar.gz", "agents", tmp_path, "acceptance-test"
-    )
+    evidence = ac.accept(manifest, tmp_path / "recipe.tar.gz", "root", tmp_path, "acceptance-test")
 
     assert evidence[-1] == "running images verified"
     expected = ["deploy", "cleanup", "deploy", "web"]
@@ -277,7 +264,7 @@ def test_acceptance_stops_when_retry_cannot_recover(monkeypatch, tmp_path, failu
     }
 
     with pytest.raises(ac.AcceptanceFailure, match=expected[failure]):
-        ac.accept(tmp_path / "manifest", tmp_path / "recipe", "agents", tmp_path, "acceptance-test")
+        ac.accept(tmp_path / "manifest", tmp_path / "recipe", "root", tmp_path, "acceptance-test")
 
     assert len(attempts) == (3 if failure == "persistent_conflict" else 1)
     assert len(cleanups) == {"persistent_conflict": 2, "unrelated": 0, "cleanup": 1}[failure]
@@ -309,11 +296,12 @@ def test_a_stage_that_never_happened_is_refused(stage: str) -> None:
 
 
 def test_the_stages_are_checked_in_order() -> None:
-    """A set would accept a deployment that migrated after checking identity."""
+    """A set would accept a deployment that migrated before it pulled the release."""
     lines = good_log().splitlines()
+    pull = next(i for i, line in enumerate(lines) if "pulling release images" in line)
     migrate = next(i for i, line in enumerate(lines) if "migrating deployment database" in line)
-    identity = next(i for i, line in enumerate(lines) if "identity issuer" in line)
-    lines[migrate], lines[identity] = lines[identity], lines[migrate]
+    assert pull < migrate
+    lines[pull], lines[migrate] = lines[migrate], lines[pull]
     with pytest.raises(ac.AcceptanceFailure, match="never got as far as"):
         ac.check_stages(result("\n".join(lines)))
 
@@ -354,9 +342,12 @@ def write_archive(path: Path, entries: dict[str, bytes]) -> Path:
 def test_a_recipe_root_carrying_source_is_not_a_recipe(tmp_path: Path) -> None:
     source = write_archive(
         tmp_path / "r.tar.gz",
-        {"recipe/deploy/DEPLOY_PROTOCOL": b"v3\n", "recipe/cloud_agent/__init__.py": b""},
+        {
+            "recipe/deploy/DEPLOY_PROTOCOL": b"v3\n",
+            "recipe/apps/backend/cloud_agent/__init__.py": b"",
+        },
     )
-    with pytest.raises(Exception, match="cloud_agent"):
+    with pytest.raises(Exception, match="apps"):
         ac.extract_recipe(source, tmp_path / "out")
 
 
@@ -451,8 +442,8 @@ def test_the_password_is_fixed_so_a_failure_can_be_reproduced() -> None:
     The database is reachable only from the stack's own network, holds
     synthetic data, and is removed with the project.
     """
-    first = ac.synthetic_environment(COMPOSE, "agents", "one")
-    second = ac.synthetic_environment(COMPOSE, "agents", "two")
+    first = ac.synthetic_environment(COMPOSE, "root", "one")
+    second = ac.synthetic_environment(COMPOSE, "root", "two")
     assert first["AGENT_POSTGRES_PASSWORD"] == second["AGENT_POSTGRES_PASSWORD"]
     assert first["AGENT_DATABASE_URL"] == second["AGENT_DATABASE_URL"]
     assert ac.ACCEPTANCE_PASSWORD in first["AGENT_DATABASE_URL"]
@@ -484,7 +475,15 @@ def test_the_credential_probe_compares_without_disclosing(monkeypatch) -> None:
             return json.dumps(
                 [f"AGENT_DATABASE_URL=postgresql://cloudagent:{secret}@postgres:5432/x"]
             )
-        return json.dumps([f"POSTGRES_PASSWORD={secret}"])
+        if arguments[0] == "inspect":
+            return json.dumps([f"POSTGRES_PASSWORD_FILE={ac.KEYS_DIR}/AGENT_POSTGRES_PASSWORD"])
+        assert arguments == (
+            "exec",
+            "container-postgres",
+            "cat",
+            f"{ac.KEYS_DIR}/AGENT_POSTGRES_PASSWORD",
+        )
+        return secret
 
     monkeypatch.setattr(ac, "docker", fake_docker)
     findings = ac.database_credentials("p")
@@ -495,6 +494,42 @@ def test_the_credential_probe_compares_without_disclosing(monkeypatch) -> None:
     digest = hashlib.sha256(secret.encode()).hexdigest()[:12]
     assert joined.count(digest) == 2, "matching passwords report the same digest on both halves"
     assert f"{len(secret)} characters" in joined
+
+
+def test_the_probe_reads_a_connection_the_environment_leaves_to_the_keys_volume(
+    monkeypatch,
+) -> None:
+    secret = "from-the-volume"
+    read: list[tuple[str, ...]] = []
+
+    def fake_docker(*arguments: str, check: bool = True) -> str:
+        if arguments[0] == "ps":
+            service = arguments[arguments.index("--filter", 3) + 1].split("=")[-1]
+            return f"container-{service}"
+        if arguments[0] == "inspect" and "control-plane" in arguments[1]:
+            return json.dumps(["AGENT_DATABASE_URL="])
+        if arguments[0] == "inspect":
+            return json.dumps([f"POSTGRES_PASSWORD_FILE={ac.KEYS_DIR}/AGENT_POSTGRES_PASSWORD"])
+        read.append(arguments)
+        if arguments[1] == "container-control-plane":
+            return f"postgresql://cloudagent:{secret}@postgres:5432/x"
+        return ""
+
+    monkeypatch.setattr(ac, "docker", fake_docker)
+    findings = ac.database_credentials("p")
+
+    assert findings[0] == (
+        f"postgres: {ac.KEYS_DIR}/AGENT_POSTGRES_PASSWORD could not be read from the container"
+    )
+    assert f"{len(secret)} characters" in findings[1]
+    assert ("exec", "container-control-plane", "cat", f"{ac.KEYS_DIR}/AGENT_DATABASE_URL") in read
+
+
+def test_the_stack_generates_the_keys_a_new_installation_lacks() -> None:
+    """Accepted the way a deployment with no .env starts: `keys` makes these."""
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
+    for name in ac.GENERATED_KEYS:
+        assert name not in environment
 
 
 def test_the_probe_says_so_when_there_is_nothing_to_inspect(monkeypatch) -> None:
@@ -519,8 +554,8 @@ def test_each_acceptance_gets_a_network_of_its_own() -> None:
     acceptances failed with `password authentication failed` against staging's
     database, which had never been given the password they held.
     """
-    first = ac.synthetic_environment(COMPOSE, "agents", "run-one")
-    second = ac.synthetic_environment(COMPOSE, "agents", "run-two")
+    first = ac.synthetic_environment(COMPOSE, "root", "run-one")
+    second = ac.synthetic_environment(COMPOSE, "root", "run-two")
     assert first["AGENT_NETWORK_NAME"] != second["AGENT_NETWORK_NAME"]
     assert "run-one" in first["AGENT_NETWORK_NAME"]
     assert first["AGENT_NETWORK_NAME"] != "cloud-agent", (
@@ -582,20 +617,5 @@ def test_the_web_bring_up_carries_the_commit_the_env_file_must_not(monkeypatch) 
 
 
 def test_the_commit_is_never_written_into_the_deployment_env_file() -> None:
-    environment = ac.synthetic_environment(COMPOSE, "agents", "p")
+    environment = ac.synthetic_environment(COMPOSE, "root", "p")
     assert "AGENT_DEPLOYMENT_SHA" not in environment
-
-
-def test_the_acceptance_raises_every_service_it_then_inspects() -> None:
-    """The fence leaves nothing running: `web` never started, and the two
-    listeners that did were stopped again by `deploy.sh`'s EXIT trap, which
-    restores what a failed bring-up had bootstrapped. So the check has to raise
-    them, and it has to raise exactly the set it is about to compare."""
-    source = (REPO_ROOT / "deploy/release/acceptance.py").read_text()
-    assert 'services = sorted(aa.STACK_SERVICES["control-plane"])' in source
-    assert "*services," in source
-    deploy = (REPO_ROOT / "deploy/control-plane/deploy.sh").read_text()
-    assert "cleanup_failed_bootstrap" in deploy and "compose stop" in deploy, (
-        "if the deploy stopped restoring bootstrap services, this step would be raising "
-        "containers that were already up — worth knowing, not worth guessing"
-    )

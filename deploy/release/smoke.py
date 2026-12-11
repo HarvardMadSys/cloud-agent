@@ -2,10 +2,10 @@
 """Start an artifact the way its deployment does, and assert what only starting shows.
 
 Building an image proves the Dockerfile parses. It does not prove the thing runs,
-and this repository has already paid for that difference once: the egress proxy
-built fine, passed `squid -k parse`, and then exited on every start — 2814 times
-on staging — because squid opens its logs after dropping to an unprivileged user.
-No agent job ran for two days.
+and this repository has already paid for that difference once: the since-removed
+egress proxy built fine, passed `squid -k parse`, and then exited on every start —
+2814 times on staging — because squid opened its logs after dropping to an
+unprivileged user. No agent job ran for two days.
 
 So every artifact a release carries has an entry here, and a release is not
 consumable until each one has been started *by the workflow that will push it*.
@@ -19,44 +19,52 @@ not prove — a check that quietly proves less than its name is worse than no
 check:
 
 * **control** — migrates a real database and answers `/healthz`. Does not prove
-  the gateway contract works; that needs a gateway.
-* **web** (both variants) — serves its sign-in page and renders the identity it
+  an account can sign in; that needs the web app and a browser.
+* **web** — serves its sign-in page and renders the identity it
   was configured with at *runtime*. Does not prove sign-in; that needs the
-  control plane and the gateway.
-* **runner** — imports its modules and finds the Docker CLI it shells out to.
-  Does not prove it can claim work: that needs a host, a socket and an enrolled
-  credential.
+  control plane.
+* **runner** — imports its modules and finds the Docker CLI it shells out to,
+  and the `nft` its host-rule helper runs. Does not prove it can claim work, or
+  that the rules hold: those need a host, a socket, an enrolled credential and
+  a real kernel.
 * **sandbox** — every Agent CLI reports the version its own label claims. Does
   not prove isolation: that needs Kata and a real job.
 * **tunnel** — the entrypoint runs and fails loudly on an unreachable peer. Does
   not prove a hop: that needs the far end.
-* **egress** — comes up and accepts connections under a rendered config. Does
-  not prove the allowlist is right for a given deployment; that is its config.
 
 Run it on a machine with a Docker daemon and this repository checked out:
 
     uv run --with-editable . python deploy/release/smoke.py \\
-        --role web --variant agents --image cloud-agent-web:ci-123-1 --suffix 123-1
+        --role web --variant root --image cloud-agent-web:ci-123-1 --suffix 123-1
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+if __package__:
+    from . import artifact_catalog
+else:  # direct execution from the release directory
+    import artifact_catalog
+
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+#: The control plane's stack, whose `postgres` service is the database the
+#: control check migrates: the pinned image a deployment runs, not a second name.
+CONTROL_PLANE_COMPOSE = REPO_ROOT / "deploy/control-plane/docker-compose.yml"
 
 #: The runtime label namespace the sandbox image writes and the host reads.
 SMOKE_RUN_LABEL = "io.hybridinference.smoke.run"
@@ -75,6 +83,7 @@ RUNTIME_COMMANDS: dict[str, str] = {
     "pi": "pi",
     "opencode": "opencode",
     "kilo": "kilo",
+    "grok": "grok",
 }
 
 STARTUP_TIMEOUT_S = 90
@@ -96,44 +105,62 @@ class Role:
     variants: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class SmokeCase:
+    """An artifact identity bound to the behavior that must really start it."""
+
+    role: str
+    variant: str | None
+    start: Callable[..., list[str]]
+
+
+def _role_platform(role: str) -> str:
+    platforms = {entry.platform for entry in artifact_catalog.artifacts() if entry.role == role}
+    if len(platforms) != 1:
+        raise artifact_catalog.CatalogError(
+            f"smoke role {role!r} needs exactly one native platform; found {sorted(platforms)}"
+        )
+    return next(iter(platforms))
+
+
+def _role_variants(role: str) -> tuple[str, ...]:
+    return tuple(
+        entry.variant or "" for entry in artifact_catalog.artifacts() if entry.role == role
+    )
+
+
 ROLES: dict[str, Role] = {
     "control": Role(
         name="control",
-        arch="linux/arm64",
+        arch=_role_platform("control"),
         proves="it migrates a real database and answers /healthz",
-        does_not_prove="that the gateway contract works; that needs a gateway",
+        does_not_prove="that an account can sign in; that needs the web app and a browser",
     ),
     "web": Role(
         name="web",
-        arch="linux/arm64",
+        arch=_role_platform("web"),
         proves="it serves its sign-in page under its own mount prefix, with the identity "
         "read at runtime",
-        does_not_prove="sign-in end to end; that needs the control plane and the gateway",
-        variants=("root", "agents"),
+        does_not_prove="sign-in end to end; that needs the control plane",
+        variants=_role_variants("web"),
     ),
     "runner": Role(
         name="runner",
-        arch="linux/amd64",
+        arch=_role_platform("runner"),
         proves="its modules import and the Docker CLI it shells out to is present",
         does_not_prove="that it can claim work; that needs a host, a socket and a credential",
     ),
     "sandbox": Role(
         name="sandbox",
-        arch="linux/amd64",
+        arch=_role_platform("sandbox"),
         proves="every Agent CLI reports the version its own image label claims",
         does_not_prove="isolation; that needs Kata and a real job",
     ),
     "tunnel": Role(
         name="tunnel",
-        arch="linux/amd64",
+        arch=_role_platform("tunnel"),
         proves="the entrypoint runs and refuses an unreachable peer loudly",
         does_not_prove="a working hop; that needs the far end",
-    ),
-    "egress": Role(
-        name="egress",
-        arch="linux/amd64",
-        proves="it comes up under a rendered config and accepts connections",
-        does_not_prove="that the allowlist suits a deployment; that is its config",
     ),
 }
 
@@ -245,9 +272,9 @@ class Container:
 
         `docker logs` sends the container's stderr to *this* process's stderr, so
         a plain capture loses half of what a container says — and the half it
-        loses is where postgres announces that it is ready and where squid
-        announces that it is accepting connections. Both were read as silence
-        on this check's first real run.
+        loses is where postgres announces that it is ready (and where the
+        since-removed squid announced it was accepting connections). Both were
+        read as silence on this check's first real run.
         """
         result = subprocess.run(
             ["docker", "logs", self.name],
@@ -271,7 +298,9 @@ class Container:
         )
 
     def stop(self) -> None:
-        run("docker", "rm", "-f", self.name, check=False)
+        # `-v`: postgres declares its data directory a volume, which plain
+        # `rm -f` leaves behind on a persistent runner.
+        run("docker", "rm", "-fv", self.name, check=False)
 
 
 @dataclass
@@ -363,7 +392,7 @@ def verify_web(image: str, *, variant: str, suffix: str, keep: bool) -> list[str
     moved that read to the server, and this is the container-level proof that it
     stayed moved.
     """
-    base_path = {"root": "", "agents": "/agents"}[variant]
+    base_path = artifact_catalog.artifact_for("web", variant).base_path or ""
     container = Container.for_run(f"web-{variant}", suffix)
     try:
         container.start(
@@ -373,8 +402,6 @@ def verify_web(image: str, *, variant: str, suffix: str, keep: bool) -> list[str
                 "AGENT_WEB_ORG_NAME": "",
                 "AGENT_WEB_ORG_URL": "",
                 "AGENT_WEB_STATUS_URL": "",
-                "AGENT_WEB_GATEWAY_URL": "https://gateway.smoke.invalid",
-                "AGENT_WEB_FEATURE_RAG": "false",
             },
             publish=(3000,),
         )
@@ -432,7 +459,7 @@ def verify_control(image: str, *, suffix: str, keep: bool) -> list[str]:
         # handles is a network left behind on a shared runner.
         try:
             postgres.start(
-                "postgres:16-alpine",
+                deployed_postgres_image(),
                 env={
                     "POSTGRES_USER": "cloudagent",
                     "POSTGRES_PASSWORD": "smoke",
@@ -491,6 +518,20 @@ def verify_control(image: str, *, suffix: str, keep: bool) -> list[str]:
             _drop_image(image)
 
 
+def deployed_postgres_image() -> str:
+    """The Postgres image the control-plane stack runs, as that file pins it.
+
+    Read rather than named again here: this check used to start
+    `postgres:16-alpine`, which migrated whatever minor version that tag
+    pointed to that day, not necessarily the one a deployment of this
+    release runs.
+    """
+    import yaml
+
+    stack = yaml.safe_load(CONTROL_PLANE_COMPOSE.read_text())
+    return str(stack["services"]["postgres"]["image"])
+
+
 def _control_environment(dsn: str) -> dict[str, str]:
     """The smallest environment a control plane boots in, from deploy/local.
 
@@ -504,21 +545,16 @@ def _control_environment(dsn: str) -> dict[str, str]:
 
     return {
         "AGENT_DATABASE_URL": dsn,
-        "AGENT_SESSION_SECRET": base64.b64encode(os.urandom(32)).decode(),
+        # The account system's key. It must differ from any settings root, which
+        # two independent draws do. A Compose deployment keeps both in its
+        # agent-keys volume (`cloud_agent.deployment.deployment_keys`); this
+        # single container has no volume, so they are supplied here.
+        "AGENT_LOCAL_SESSION_SECRET": base64.b64encode(os.urandom(32)).decode(),
+        "AGENT_SETTINGS_ENCRYPTION_KEY": base64.b64encode(os.urandom(32)).decode(),
         "AGENT_CONTROL_TOKEN_SECRET": base64.b64encode(os.urandom(32)).decode(),
         "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY": _fernet_key(),
-        "AGENT_WORKSPACE_BROKER_TOKEN": "smoke-broker-token",
-        # Required once a gateway is configured at all: the app refuses to start
-        # without it, because verifying identity is the whole point of the
-        # service it fronts. `deploy/control-plane/.env.example` is the
-        # authority for this list, and a deployment supplies it in the host's
-        # `.env`.
-        "GATEWAY_ISSUER": "https://gateway.smoke.invalid",
-        "GATEWAY_BASE_URL": "https://gateway.smoke.invalid",
-        "GATEWAY_JWKS_URL": "https://gateway.smoke.invalid/v1/identity/jwks",
-        "GATEWAY_AUTHORIZE_URL": "https://gateway.smoke.invalid/authorize",
-        "GATEWAY_GRANT_DISPATCH_TOKEN": "smoke-dispatch-token",
-        "AGENT_SESSION_REDIRECT_URI": "https://agents.smoke.invalid/api/v1/session/callback",
+        "AGENT_SANDBOX_MANAGER_TOKEN": "smoke-sandbox-manager-token",
+        "AGENT_PUBLIC_API_URL": "https://agents.smoke.invalid/api",
         "AGENT_WEB_BASE_URL": "https://agents.smoke.invalid",
         "AGENT_SESSION_COOKIE_SECURE": "false",
         "AGENT_DEPLOYMENT_SHA": "0" * 40,
@@ -533,12 +569,13 @@ def _fernet_key() -> str:
 
 
 def verify_runner(image: str, *, suffix: str, keep: bool) -> list[str]:
-    """Its modules import, and the Docker CLI it drives is there.
+    """Its modules import, and the Docker CLI and `nft` it drives are there.
 
     A runner that claims work needs a host, a socket and an enrolled credential,
     so this stops short of that on purpose: what it catches is the class of
-    failure a build cannot see — a wheel that installs but does not import, and
-    the `COPY --from=docker` line going missing from the image.
+    failure a build cannot see — a wheel that installs but does not import, the
+    `COPY --from=docker` line going missing from the image, and the `nftables`
+    package the host-rule helper runs from this same image.
     """
     container = Container.for_run("runner", suffix)
     try:
@@ -547,8 +584,8 @@ def verify_runner(image: str, *, suffix: str, keep: bool) -> list[str]:
             entrypoint="python",
             command=(
                 "-c",
-                "import cloud_agent_host.runner, cloud_agent_host.workspace_broker, "
-                "cloud_agent_host.sandbox, cloud_agent_host.egress_proxy; print('imports ok')",
+                "import cloud_agent_host.runner, cloud_agent_host.sandbox_manager, "
+                "cloud_agent_host.container.sandbox, cloud_agent_host.network.network_guard; print('imports ok')",
             ),
         )
         container.wait()
@@ -567,7 +604,24 @@ def verify_runner(image: str, *, suffix: str, keep: bool) -> list[str]:
             version = cli.logs().strip().splitlines()[-1] if cli.logs().strip() else ""
         finally:
             cli.stop()
-        return ["the runner's modules import in the image", f"docker CLI present: {version}"]
+
+        nft = Container.for_run("runner-nft", suffix)
+        try:
+            nft.start(image, entrypoint="nft", command=("--version",))
+            nft.wait()
+            if nft.exit_code() != 0:
+                raise SmokeFailure(
+                    "nft is missing from the runner image, so no host could install its "
+                    f"sandbox rules and every runner would refuse to start\n{nft.logs()}"
+                )
+            nft_version = nft.logs().strip().splitlines()[-1] if nft.logs().strip() else ""
+        finally:
+            nft.stop()
+        return [
+            "the runner's modules import in the image",
+            f"docker CLI present: {version}",
+            f"nft present: {nft_version}",
+        ]
     finally:
         container.stop()
         if not keep:
@@ -644,7 +698,7 @@ def verify_tunnel(image: str, *, suffix: str, keep: bool) -> list[str]:
     a hop open to a specific peer — so the check is that the script in the image
     actually executes and refuses to sit there having forwarded nothing. That is
     the failure mode that matters: a tunnel that appears to run while carrying
-    nothing is how a whole host's jobs fail as "the broker is unreachable".
+    nothing is how a whole host's jobs fail as "the sandbox manager is unreachable".
     """
     probe = Container.for_run("tunnel-ssh", suffix)
     try:
@@ -683,46 +737,6 @@ def verify_tunnel(image: str, *, suffix: str, keep: bool) -> list[str]:
             _drop_image(image)
 
 
-def verify_egress(image: str, *, suffix: str, keep: bool, workdir: Path) -> list[str]:
-    """Render a config the way the runner does, then stay up under it.
-
-    This is the check the repository learned the hard way: squid opens its log
-    destinations *after* switching to `cache_effective_user`, and in a container
-    `/dev/stdout` belongs to root. The image built, the config parsed, and it
-    exited on every start.
-    """
-    from cloud_agent_host.egress_proxy import build_config_from_env
-
-    config = workdir / f"squid-{suffix}.conf"
-    config.write_text(build_config_from_env({"AGENT_EGRESS_ALLOWLIST": "registry.npmjs.org"}))
-
-    container = Container.for_run("egress", suffix)
-    try:
-        container.start(image, volumes={config: "/etc/squid/generated/squid.conf"})
-        time.sleep(10)
-        state = container.state()
-        logs = container.logs()
-        if state != "running":
-            raise SmokeFailure(
-                f"the egress proxy exited (state={state}) — the sandbox has no door, and every "
-                f"agent job fails its isolation preflight\n{logs}"
-            )
-        if "Accepting HTTP Socket connections" not in logs:
-            raise SmokeFailure(
-                f"the proxy is up but never accepted connections, so it is not serving\n{logs}"
-            )
-        return [
-            "rendered a config with the same code the runner uses",
-            "it is still running after 10s",
-            "it logged that it is accepting connections",
-        ]
-    finally:
-        container.stop()
-        config.unlink(missing_ok=True)
-        if not keep:
-            _drop_image(image)
-
-
 def verify_identity(image: str, role: str, variant: str | None, revision: str | None) -> list[str]:
     """The labels a release manifest will be checked against, inside the image.
 
@@ -744,7 +758,7 @@ def verify_identity(image: str, role: str, variant: str | None, revision: str | 
     evidence.append(f"artifact role label says {role}")
 
     if variant is not None:
-        expected_path = {"root": "", "agents": "/agents"}[variant]
+        expected_path = artifact_catalog.artifact_for(role, variant).base_path
         declared_path = labels.get("io.hybridinference.artifact.base_path")
         if declared_path != expected_path:
             raise SmokeFailure(
@@ -767,6 +781,18 @@ def verify_identity(image: str, role: str, variant: str | None, revision: str | 
     return evidence
 
 
+# Deliberately independent of the catalog: adding a cell does not acquire a
+# passing smoke merely because the producer and validator read the same data.
+# A new key must bind to real behavior here.
+SMOKE_CASES: dict[str, SmokeCase] = {
+    "control": SmokeCase("control", None, verify_control),
+    "web-root": SmokeCase("web", "root", partial(verify_web, variant="root")),
+    "runner": SmokeCase("runner", None, verify_runner),
+    "sandbox": SmokeCase("sandbox", None, verify_sandbox),
+    "tunnel": SmokeCase("tunnel", None, verify_tunnel),
+}
+
+
 def verify(
     role: str,
     variant: str | None,
@@ -778,29 +804,25 @@ def verify(
     """Run one artifact's start check and return what it proved."""
     if role not in ROLES:
         raise SmokeFailure(f"unknown role {role!r}; this check knows {sorted(ROLES)}")
-
-    workdir = Path(subprocess.run(["mktemp", "-d"], capture_output=True, text=True).stdout.strip())
+    if role == "web":
+        if variant not in ROLES["web"].variants:
+            raise SmokeFailure(f"web needs --variant, one of {list(ROLES['web'].variants)}")
+    elif variant is not None:
+        raise SmokeFailure(f"role {role!r} does not have variant {variant!r}")
     try:
-        identity = verify_identity(image, role, variant, revision)
-        if role == "web":
-            if variant not in ROLES["web"].variants:
-                raise SmokeFailure(f"web needs --variant, one of {list(ROLES['web'].variants)}")
-            started = verify_web(image, variant=variant or "", suffix=suffix, keep=keep)
-        elif role == "control":
-            started = verify_control(image, suffix=suffix, keep=keep)
-        elif role == "runner":
-            started = verify_runner(image, suffix=suffix, keep=keep)
-        elif role == "sandbox":
-            started = verify_sandbox(image, suffix=suffix, keep=keep)
-        elif role == "tunnel":
-            started = verify_tunnel(image, suffix=suffix, keep=keep)
-        elif role == "egress":
-            started = verify_egress(image, suffix=suffix, keep=keep, workdir=workdir)
-        else:
-            raise SmokeFailure(f"role {role!r} is declared but has no check")
-        return [*identity, *started]
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        target = artifact_catalog.artifact_for(role, variant)
+    except artifact_catalog.CatalogError as error:
+        raise SmokeFailure(str(error)) from error
+    case = SMOKE_CASES.get(target.smoke_key)
+    if case is None or (case.role, case.variant) != (role, variant):
+        raise SmokeFailure(
+            f"artifact {target.name!r} uses smoke key {target.smoke_key!r}, but no reviewed "
+            "behavior check owns it"
+        )
+
+    identity = verify_identity(image, role, variant, revision)
+    started = case.start(image, suffix=suffix, keep=keep)
+    return [*identity, *started]
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -808,7 +830,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Not `required=True`: `--list` answers what the roles are, and demanding a
     # role to ask that is a puzzle rather than a check.
     parser.add_argument("--role", choices=sorted(ROLES))
-    parser.add_argument("--variant", default=None, help="web only: root or agents")
+    parser.add_argument("--variant", default=None, help="web only: root")
     parser.add_argument("--image", help="The image reference to start.")
     parser.add_argument(
         "--suffix",

@@ -1,0 +1,492 @@
+# The owner web app
+
+The rules each owner-facing feature follows, the endpoints behind it, and what
+only a browser can check. User documentation belongs to each distribution; the
+app's Help link opens it (**Admin → Settings → General**, `site.docs_url`, seeded from
+`AGENT_WEB_DOCS_URL`).
+
+## Sidebar and conversation list
+
+The sidebar keeps its layout per signed-in user in the current browser:
+grouping (by project or one list), ordering (last updated or manual), expanded
+projects, manual positions and added workspaces. Pinned conversations share
+one manual order across both groupings and appear once, outside the project
+folders. Conversations without a repository go in a **Start from scratch**
+folder.
+
+Search (Command+K on a Mac, Ctrl+K elsewhere) matches titles and full
+repository names across the whole history; a result opens the conversation's
+latest turn. A completed turn shows an unread dot until it is opened. Read
+receipts are saved to the account, and open tabs sync them on focus, on
+reconnection and every 30 seconds while visible.
+
+When a run's sandbox starts, the sidebar folds away so the run has the page's
+width. It folds once for each attempt, between the attempt's `started`
+lifecycle phase and the agent's first output, so opening a run that is already
+under way leaves it alone, and so does a start while focus is inside the
+sidebar. Reopening it lasts until the next start. The fold does not change the
+remembered collapse preference, which only the toggle and its shortcut set
+(`sidebarFold.ts`).
+
+### Creating a repository
+
+**Create repository**, in the repository pickers, creates a repository with a
+README (so it has a default branch) in the user's personal GitHub account,
+never an organization's. It needs the GitHub App's **Repository creation:
+write** or **Administration: Read and write** permission
+([Credentials](operations.md#2-credentials)). The App does not gain access to
+the new repository, and repository-access checks still apply.
+
+### Getting started
+
+An account with no conversations, archived ones included, sees a **Getting
+started** row: **Connect a model**, **Connect GitHub**, **Grant a repository**
+and **Run your first task**, with state from `/config`. The model step appears
+while `model_connections_enabled` is true and is done once
+`model_connection_required` is false. Until then, while a disabled connection of
+the owner's could run (`disabled_model_connections` is above zero), it reads
+**Enable your model connection** instead. The GitHub steps are left out while the
+deployment has no usable GitHub App, and the row is hidden when nothing is
+left to offer. The sidebar, the new-task page and the conversation
+explanations share one first-run check,
+`GET /v1/agent/conversations?include_archived=true&limit=2`. **Skip** hides the
+row for that account in that browser; the settings page brings it back.
+
+### Conversations API
+
+`GET /v1/agent/conversations` returns `conversations` and `next_cursor`. Each
+row carries the latest `job`, the canonical `title`, `archived` and
+`last_activity_at`.
+
+| Parameter | Meaning |
+| --- | --- |
+| `q` | Case-insensitive literal substring of the title or full repository name, at most 200 characters; `%` and `_` match themselves |
+| `repo` | Exact repository |
+| `temporary` | `true` lists only conversations without a repository; not with `repo` |
+| `include_archived` | Include archived conversations; defaults to false |
+| `pinned` | `true` or `false` for only pinned or only unpinned rows; omitted, both |
+| `limit` | Page size, 1–200; defaults to 50 |
+| `cursor` | Opaque cursor from the previous response, scoped to the owner and the filters |
+
+Rows are ordered by pin time, then activity, then thread id. Conversation and
+message updates and job transitions count as activity; lease heartbeats do
+not. Because a conversation can move ahead of an older cursor, clients reload
+from the first page when activity changes. `/jobs` keeps its own semantics.
+
+Sources: [`AgentsSidebar.tsx`](../../apps/frontend/src/components/features/agents/sidebar/AgentsSidebar.tsx),
+[`sidebarPreferences.ts`](../../apps/frontend/src/components/features/agents/sidebar/sidebarPreferences.ts),
+[`catalog.py`](../../apps/backend/cloud_agent/api/catalog.py) and
+[`conversation_queries.py`](../../apps/backend/cloud_agent/storage/repositories/conversation_queries.py).
+
+### Conversation history API
+
+`GET /v1/agent/jobs/{job_id}/thread` answers with a bounded page of the
+conversation. The message and job arrays keep their chronological order:
+at most 50 turn and message entries by default, `limit` up to 100, and at most
+512 KiB serialized. Small histories stay complete. `current_job_id` names the
+newest turn whatever the page, and `anchor=true` starts the page at the
+selected job.
+
+Pass `next_cursor` as `cursor` to load older history. To refresh, keep older
+pages, pass `sync_cursor` as `after`, then pass each returned `next_cursor` as
+`after` until it is null. This rereads the two mutable tail turns, so an
+in-flight write cannot hide behind a newly allocated ID. Merge messages by ID
+and jobs by ID and revision, keeping turn order with each opening prompt
+before its replies and mid-turn messages. Every request checks the cursor
+against the owner's undeleted conversation.
+
+A message longer than 4,096 Unicode characters carries `content_truncated` and
+`next_offset`. Read the rest through
+`GET /v1/agent/jobs/{job_id}/thread/messages/{message_id}?offset=...`, at most
+16,384 characters per request, with offsets in Unicode characters rather than
+UTF-8 bytes or JavaScript UTF-16 units. `thread_preview` marks a job whose wide
+fields need the single-job detail read. The page carries no waiting messages:
+read the queue from `GET /v1/agent/threads/{thread_id}/messages`.
+
+## Conversation view
+
+### The turn rail
+
+The rail sits in the Chat column's right gutter when the conversation has at
+least two visible turns, the column is at least 720px wide, the reading area
+at least 200px high, and the pointer is fine. Trajectory and Context have
+none, and the rail hides while a subagent's conversation or the **Tasks and
+subagents** window is open. The current mark shows the turn being read, not
+the running one; it is the longest and has the most contrast. Mark length
+shows interaction state only, never message length, duration or tokens. Marks
+stay 24px apart; when they do not fit, the rail scrolls on its own and fades
+at each end that has more marks.
+
+Each mark is one turn, however many attempts, messages and tool calls it
+holds. The rail lists the turns the page has loaded, up to the selected one: a
+link to an older turn ends there, and **Load older conversation history** adds
+earlier turns.
+
+A mark's preview shows the question as sent and, once the turn has ended, the
+attempt's last visible reply, capped at 50 and 120 characters, without
+reasoning or tool output. Clicking a mark puts the turn's first question about
+24px below the top of the reading area, without changing the URL, the
+selected attempt or the workspace. Hovering and jumping send no request. The
+rail is a named navigation region of buttons with one mark in the tab order;
+arrow keys, Home and End reach the others, and the current mark has
+`aria-current`.
+
+Tab enters the rail on the current mark, and a focused mark shows its preview
+as a hovered one does. Arrow keys only move focus; Enter or Space jumps and
+leaves focus on the rail. Escape closes a preview without also stopping a
+running task. The preview gives screen readers the turn's state and, while the
+transcript shows an older attempt, that attempt's number; marks look alike
+whatever the state. After a jump, a polite live region names the turn; when
+the turn is not on the page, the position stays and a visible notice says it
+could not be located.
+
+### Reading position
+
+The transcript either follows new output or holds the reader's text in place.
+It opens following, and follows again after **Back to bottom**, a scroll to
+the live end, or a follow-up the reader sent. Scrolling up, jumping through
+the rail or selecting an older attempt holds the position; new content then
+marks **Back to bottom** without pulling the reader back. Switching to
+Trajectory and back keeps the position, and reloading opens at the end.
+
+The reading area is the visible transcript above the sticky composer. Its
+reading line lies 20% of the way down, at most 96px from the top. The turn
+being read is the last one that starts above that line, or the newest one when
+the transcript is at its end.
+
+Only wheel, touch, scrollbar drag and scroll keys outside a text field count
+as the reader scrolling. They cancel a pending jump at once, and reaching the
+end with them is the only scroll that resumes following, so a jump to the
+newest turn holds even when it lands at the end. When anything else, such as
+focus, scrolls the transcript away from the end while it follows, it holds
+where it landed. While holding, a reflow keeps the row at the reading line
+where it was; if that row is gone, the transcript goes to the start of the
+row's turn, or of the nearest remaining turn. The transcript's own scrolling
+is instant, never animated: an animation would race the reader and the output
+that keeps moving its target.
+
+The transcript and the rail render from the same turn descriptions
+(`conversationTurnNavigation.ts`), so every mark has a body to land on.
+`useConversationScroll` makes every write to the transcript's scroll position,
+and pauses while another view takes the transcript's place; the rail and
+**Back to bottom** only ask it to move, and a **Side Chat** tab uses it too.
+It finds turns by `data-turn-key` and rows by `data-block-key`, keyed by job
+id and the row's durable message or stored event, so a new kind of row needs a
+`data-block-key` to serve as an anchor. `useJobConversation` derives the
+rail's entries again on every streamed event, and `sameNavigationEntries`
+hands the memoized rail its previous array when no mark changed, so a field
+added to an entry must be compared there too.
+
+### Tasks and subagents
+
+The **Tasks and subagents** window shows the selected turn and attempt's
+latest task list and delegated agents, when either has recorded data. A
+subagent's reply, under **Returned to the main agent**, comes from:
+
+- Claude Code's Agent or Task, and OpenCode's and Kilo's task: the call's own
+  result (Claude also records the agent's status);
+- Codex: the message of the agent state its `wait` call reports;
+- pi: nothing, since it has no subagents.
+
+A tool from an MCP server is never shown as a task list or subagent, whatever
+its name. Trajectory links a child step to its delegating step through runtime
+ownership records: Claude Code records the delegating call, and Codex the
+subagent's thread.
+
+In the Chat column, a run of tool calls is a list of chips that wraps onto as
+many rows as it needs, so no chip sits past the column's edge; in a narrow
+column, **Show tool calls** moves below the chips. A run of three or more
+calls shows its latest two chips, which say what it did last or is waiting on,
+and every call, however far back, that starts a subagent or did not finish
+cleanly: an error, a cancellation, a call still waiting, or one with no
+recorded result. The chips between fold into chips that count them, so a kept
+call splits a fold and every chip stays where its call is in the run. A
+counting chip opens them in place, and **Show fewer** folds them again; the
+**Detailed** view starts with them open. A folded call keeps its reading
+anchor, laid over the chip that counts it (`ToolChipList.tsx`). A subagent's
+own calls fold the same way, in its conversation and in its box.
+
+A chip starts with an icon for the kind of call: a read, a search, a command,
+an edit, the web, a subagent, a task list, an MCP tool or anything else. It
+names the tool in bold and then, muted, what the call was about: the command,
+the file, the query or address, or the task in progress; an MCP tool shows as
+`server · tool`. A call that took a second or more shows how long. A received
+result draws no mark, since receiving one does not mean the call worked. A
+failed or interrupted call, or one whose result could not be paired with it,
+says so in words on a tinted chip; a call still waiting shows a spinner, and
+one with no recorded result a dashed circle. A call that starts a subagent is
+violet (`ToolCallChip.tsx`).
+
+When Chat shows a subagent's own calls, it draws them under the call that
+started the subagent rather than among the main agent's calls: a violet header
+names the subagent's task, its type, how many calls it made, how long its
+starting call took and the subagent's recorded status, or the starting call's
+mark when no status is recorded. Its calls follow behind a violet rule and fold
+like any run; in the **Detailed** view the header is the starting call's card
+(`SubagentCall.tsx`). A subagent with no calls in Chat, such as one that failed
+before making any, keeps its starting call as a chip in the run.
+
+### The subagent pane
+
+From 1024px wide, a turn with subagents opens the **Subagents** pane beside
+Chat, with one box for each subagent of the shown turn and attempt; the
+header's toggle counts them. A box shows the subagent's title, status,
+duration, number of calls, type and model, the instructions it was given, and
+its own transcript: reasoning, messages and calls. Each box scrolls on its own
+and follows its newest record while the reader is at its end. While the pane
+shows, Chat leaves the subagents' own calls to it, keeping the calls that
+started them, and the **Tasks and subagents** window shows only the task list.
+A box's arrow opens the subagent's conversation in Chat, and the box shows
+**Current** while it is open.
+
+The workspace and the inspector take the right-hand region while they are
+open, and opening the pane closes them. Closing the pane lasts while the
+conversation stays open; the next conversation, or a reload, opens it again.
+Its width is resizable and kept in the browser (`agents.subagents.width`). On a
+narrower screen the **Tasks and subagents** window lists the subagents instead
+(`SubagentPane.tsx`, `JobSubagentPane.tsx`).
+
+### Turn screenshots and sandbox incidents
+
+After a turn settles, the transcript shows up to six of the latest raster
+images written under the workspace artifacts directory between `startedAt`
+minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
+conversation for 20 seconds, and a cold or deleted sandbox shows nothing. A
+`lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
+`container_exited`, `mcp_server_failed`) shows as a one-line notice without
+limits or exit codes.
+
+Sources: [`TurnScreenshots.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnScreenshots.tsx)
+and [`sandboxIncidentNotice.ts`](../../apps/frontend/src/components/features/agents/adapt/sandboxIncidentNotice.ts).
+
+### Workspace pane keyboard
+
+In the workspace, Git, file and terminal tab strips, Left/Right, Home and End
+select a view. A narrow Git pane picks the changed file from a selector so the
+diff keeps the full width. Opening a file in a narrow pane focuses its
+preview, and **Back** or Escape returns to that file in the list.
+
+### Checking it in a browser
+
+Unit and DOM tests (`useConversationScroll.dom.test.tsx`) cover the
+navigation data, focus and an injected box model. Reflow, the sticky composer,
+resize timing and real pixel positions need a browser and a conversation with
+several turns:
+
+1. Click a middle mark: its question lands about 24px below the top and the
+   mark becomes current.
+2. Scroll well into a long turn: its mark stays current.
+3. Scroll up while output streams: the text holds its position within a few
+   pixels and **Back to bottom** appears.
+4. Use **Back to bottom** or scroll to the end: following resumes.
+5. Try columns on both sides of 720px, reading areas on both sides of 200px,
+   and touch input.
+6. Expand a tool row, resize the composer, and toggle the workspace while
+   reading history: the text stays in place.
+7. With about 100 turns loaded, check mark spacing, rail scrolling and
+   keyboard access.
+8. Fork a conversation: the copied turns have marks and previews.
+9. Switch to Trajectory and back: no rail there, and Chat keeps its position.
+10. Repeat the keyboard checks in both languages and themes, and with reduced
+    motion.
+
+Sources: [`JobDetail.tsx`](../../apps/frontend/src/components/features/agents/JobDetail.tsx),
+[`useJobConversation.ts`](../../apps/frontend/src/components/features/agents/job-detail/useJobConversation.ts),
+[`TurnNavigator.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnNavigator.tsx),
+[`conversationTurnNavigation.ts`](../../apps/frontend/src/components/features/agents/conversation/conversationTurnNavigation.ts)
+and [`useConversationScroll.ts`](../../apps/frontend/src/components/features/agents/conversation/useConversationScroll.ts).
+
+## Models and the composer picker
+
+**Settings → Models** (`/settings/models`) manages the models an owner's tasks
+run on. Deployment-provided models come first, by name; the owner's personal
+connections fold beneath them and open for a link with
+`#settings-connections`. In the composer, provided models and then the
+owner's enabled connections form one flat list. An owner's own connection
+overrides a provided model of the same name. A follow-up keeps its parent's
+model and connection together, and marks the selection unavailable rather
+than switch to another source with the same model name.
+
+When the sign-in provider keeps models for this deployment
+([operations](operations.md#models-the-provider-keeps-for-this-deployment)),
+the owner's connection cards and the composer offer each one none of the
+owner's connections lists, with an **Add** button. The Models page asks
+`GET /v1/agent/model-connections/kept-models` only while one of the owner's
+enabled connections is `relayed`, which every answer about a connection
+carries, so a save that makes one eligible counts at once. The composer asks
+only while `/v1/agent/config` says `kept_models`. **Add** sends `{model}` to
+`POST /v1/agent/model-connections/{id}/models`, which verifies that model with
+the saved key and adds it as an edit would.
+
+Sources: [`ModelsSettingsView.tsx`](../../apps/frontend/src/components/features/settings/ModelsSettingsView.tsx),
+[`ProvidedModelsCard.tsx`](../../apps/frontend/src/components/features/settings/ProvidedModelsCard.tsx),
+[`providedModels.ts`](../../apps/frontend/src/components/features/agents/composer/providedModels.ts),
+[`modelSource.ts`](../../apps/frontend/src/components/features/agents/composer/modelSource.ts),
+[`OfferedModels.tsx`](../../apps/frontend/src/components/features/settings/OfferedModels.tsx)
+and [`KeptModelsNotice.tsx`](../../apps/frontend/src/components/features/agents/composer/KeptModelsNotice.tsx).
+
+### Prompt rewrite
+
+**Rewrite prompt** in the composer sends the draft to the model the composer
+has selected and replaces the draft with a fuller prompt for the owner to
+review. With **Ask clarification questions first**, the model returns two to
+four questions, and the rewrite uses the answers. Nothing is sent to an agent:
+no job or message is created, and the draft is not stored or logged. In a
+conversation, the control is behind the composer's options button.
+
+The control plane makes the call, on the selected model's connection and no
+other, with the rules a connection verification follows: the model must be
+listed and verified, the Base URL is guarded, no redirect is followed, and
+only the category of a failure is answered. The owner's key, or a provided
+connection's, is decrypted in the control plane for that one call.
+A rewrite on the owner's own connection is billed by the owner's provider. One
+on a provided model is added to the owner's use of that model. Each owner may
+start 30 rewrites an hour and run one at a time, counted per control-plane
+process.
+
+`POST /v1/agent/prompts/rewrite` takes
+`{prompt, model, model_connection_id, clarify, answers}` and answers
+`{kind: "questions", questions}` or `{kind: "prompt", prompt}`. The draft is
+at most 32,000 characters, with at most four answers.
+
+Refusals: `model_not_available` (409: the model is not listed, verified or
+enabled on that connection), `rewrite_in_progress` (409), `rewrite_limit`
+(429), `rewrite_rate_limited` (429, the provider's own limit),
+`rewrite_provider_failed` (502, the owner's provider), `invalid_rewrite` (502,
+the model's answer was not a rewrite), `model_starting` and
+`rewrite_unavailable` (503), and `invalid_rewrite_request` (422, naming the
+fields). No response echoes the draft.
+
+Sources: [`PromptRewrite.tsx`](../../apps/frontend/src/components/features/agents/composer/PromptRewrite.tsx),
+[`usePromptRewrite.ts`](../../apps/frontend/src/components/features/agents/composer/usePromptRewrite.ts)
+and [`prompt_rewrite.py`](../../apps/backend/cloud_agent/application/prompt_rewrite.py).
+
+## Tool approvals
+
+The **Approvals** inbox lists pending MCP calls across the owner's
+conversations. **Approve** releases that one held request under its current
+authorization and attempt fence, and **Deny** refuses it; neither changes a
+conversation's permission rules. An expired call leaves the queue, and a
+decision that loses a race with expiry or another tab cannot revive it.
+
+**Always allow**, in a conversation's tools panel, records the approval and
+the permission in one server-side transaction. The rule is saved once no call
+on that connection waits for approval or dispatch, and covers only that
+capability in that conversation. Before saving, the server checks the owner,
+connection and policy revisions and the capability fingerprint again, and
+discards the request if any changed, so a revoked permission is never
+restored.
+
+A held call waits up to ten minutes. Claude Code's per-server request and idle
+timeouts match its 26-minute tool timeout, so its network timers cannot
+abandon a call Approvals still shows as pending. A client that accepts SSE
+gets keepalives during the wait, then the single JSON-RPC result. Disconnecting
+cancels the wait and expires the approval, which is then never dispatched. An
+error after dispatch can leave the outcome unknown.
+
+`GET /v1/agent/mcp/invocations?pending_only=true` reads the owner's pending
+inbox; `job_id` or `thread_id` narrows it, and a history read requires one of
+them. `limit` is 1 to 100 (default 50). Page with `next_before_id` as
+`before_id` while `has_more` is true. Reading never changes an invocation or
+grants a permission. The relay side is in
+[MCP servers](operations.md#authorization-and-routing).
+
+## Memory, avatars and home suggestions
+
+Memory holds the lasting rules agents follow for an owner. Avatars and
+home suggestions are worked out from recent requests on each read; they are
+not stored, not given to agents, and not affected by memory settings.
+
+### Memory
+
+A memory is one English sentence in one of two scopes: user memory applies to
+every project, and project memory to one repository, where it takes
+precedence. Agents call `memory_save`, `memory_update` and `memory_delete` on
+the platform's MCP endpoint, saving to the task's repository unless told the
+rule applies everywhere. Updating or deleting archives the old memory. Each
+write checks that the task's attempt is still the running one.
+
+When a task starts, the control plane adds the repository's and the user's
+active memories ahead of the request, up to 12,000 characters, repository
+memories and the most recently edited first. Each scope has its own switch.
+A scope holds up to 30 active memories of at most 240 characters. When it is
+full, the least recently used agent-saved memory is archived; owner-written
+or edited ones never are, so a scope full of them refuses a new one. Archived
+memories can be restored for 90 days.
+
+| Request | What it does |
+| --- | --- |
+| `GET /v1/agent/memories` | The user memories, as `{repo, enabled, memories, archived}`; `?repo=owner/repository` for one repository's |
+| `POST /v1/agent/memories` with `{content, repo}` | Adds an owner-written memory; `repo` is `null` for every project |
+| `PATCH /v1/agent/memories/{id}` with `{content, repo, expected_version}` | Rewrites or moves a memory |
+| `DELETE /v1/agent/memories/{id}` with `{expected_version}` | Deletes a memory |
+| `POST /v1/agent/memories/{id}/restore` with `{expected_version}` | Restores an archived memory |
+| `DELETE /v1/agent/memories` | Clears one scope, archive included |
+| `PUT /v1/agent/memories/settings` with `{repo, enabled}` | Turns a scope on or off |
+| `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
+
+Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),
+`memory_invalid` (422: credentials, over 240 characters, or limited to the
+current task) and `memory_not_found` (404). No response echoes memory text.
+
+### Avatars and home suggestions
+
+Without a profile photo, an account is shown as one of seven generated Pokémon
+companions, fixed for the account (`companion_data_url` from
+`GET /v1/agent/profile`). On the homepage, its habitat and badges follow the
+work areas that English keywords reveal in the owner's latest 50 requests,
+and up to three suggestions point out change requests without success checks,
+failure reports without reproduction steps, and reviews without a stated
+scope. Only the owner's own text counts. `GET /v1/agent/insights` returns
+`{focus_areas, suggestions, avatar}`. Everything is drawn locally as SVG; no
+identifier or request text is embedded, and no image service or model is
+used.
+
+An owner uploads or removes the photo, with their names, under **My Settings →
+Profile** (`PATCH /v1/agent/profile`). Refusals: `invalid_profile_image` (422:
+a picture the server will not keep, such as one that is not a PNG, JPEG or
+WebP image of up to 2 MB). Any other field it refuses, such as a name with a
+control character, gets a 422 without a type. Nothing is saved either way.
+
+## Workspace files
+
+The **Files** pane shows the retained sandbox's repository, read-only. Paths
+stay inside the repository: absolute paths, parent traversal and `.git` are
+refused, and symlinks are not followed. A long folder listing says what it
+left out. Copy and download offer only complete files within the preview
+limit; raster images get a preview, scaled down to fit the pane, and HTML and
+SVG show as escaped text. In a conversation without a repository, **Download
+workspace** saves the workspace as one `.tar.gz` without `.git` and metadata
+files, and refuses a workspace over the server's limit
+([Temporary workspaces](operations.md#temporary-workspaces)).
+
+A Markdown file reads as a document, rendered the way GitHub renders it, and
+**Source** shows its text. A link to a heading moves within the document, a
+relative link opens that file in the pane, and any other link opens in a new
+tab. A picture the repository holds is read like any other file; a picture
+from anywhere else is never fetched and stays a link. HTML in the file stays
+text, except that comments are dropped and `<br>` breaks the line. **Full
+screen** in the workspace's tab bar gives the workspace the whole window, and
+Esc, pressed outside a text box or the terminal, gives the page back.
+
+## Smaller features
+
+- **Notifications** (**My Settings → Notifications**): browser notifications
+  for agent questions and finished turns, per account, while the app is open.
+- **Plugins** (**+ → Plugins**, before a chat's first task, up to eight):
+  Claude Code and Codex take `name@marketplace` from a GitHub repository or
+  public HTTPS marketplace; pi, OpenCode and Kilo take npm package names,
+  optionally pinned (`@example/plugin@1.2.3`). A failed installation stops
+  startup, and Fork inherits the selection.
+- **Review**: an independent code-review subagent in a workspace tab, covering
+  every change since the conversation's original base, told not to edit
+  files. It needs a native Fork, so it cannot start from an archived chat or
+  one whose context was lost.
+- **Watch PR and merge**: a follow-up in which the agent watches checks and
+  reviews, pushes fixes to the pull request's branch, and merges once the head
+  meets the required checks and reviews. It ends with the turn's timeout.
+
+Watch PR and merge works as the owner through the GitHub relay, with git and
+`gh api` REST calls, so the owner needs a GitHub account that may push to the
+repository. The relay refuses GraphQL, so the agent asks the owner to mark a
+draft ready, and never merges a draft.

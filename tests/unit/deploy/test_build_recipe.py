@@ -20,8 +20,7 @@ from typing import Any
 
 import pytest
 import yaml
-
-from deploy.release import build_recipe as br
+from deploy.release import artifact_compose as ac, build_recipe as br
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -35,11 +34,8 @@ def manifest() -> dict[str, Any]:
         )
 
     artifacts = [{"role": "control", "image": ref("control")}]
-    for variant, base in (("root", ""), ("agents", "/agents")):
-        artifacts.append(
-            {"role": "web", "variant": variant, "base_path": base, "image": ref(f"web{variant}")}
-        )
-    for role in ("runner", "sandbox", "tunnel", "egress"):
+    artifacts.append({"role": "web", "variant": "root", "base_path": "", "image": ref("webroot")})
+    for role in ("runner", "sandbox", "tunnel"):
         artifacts.append({"role": role, "image": ref(role)})
     return {"source_commit": "a" * 40, "artifacts": artifacts}
 
@@ -128,7 +124,7 @@ def test_the_extracted_recipe_renders_a_release_compose_without_a_checkout(
                 "--stack",
                 "control-plane",
                 "--variant",
-                "agents",
+                "root",
                 "--output",
                 str(output),
             ],
@@ -140,5 +136,72 @@ def test_the_extracted_recipe_renders_a_release_compose_without_a_checkout(
         rendered = yaml.safe_load(output.read_text())
         assert "build" not in yaml.safe_dump(rendered)
         assert rendered["services"]["web"]["image"] == next(
-            a["image"] for a in manifest()["artifacts"] if a.get("variant") == "agents"
+            a["image"] for a in manifest()["artifacts"] if a.get("variant") == "root"
         )
+
+
+@pytest.mark.parametrize(
+    ("stack", "compose", "variant"),
+    [
+        ("control-plane", "deploy/control-plane/docker-compose.yml", "root"),
+        ("host", "deploy/host/docker-compose.sandbox.yml", None),
+    ],
+)
+def test_a_packaged_stack_deploys_every_image_by_digest(
+    stack: str, compose: str, variant: str | None
+) -> None:
+    """The file a release deploys leaves no image to whatever a tag means that day.
+
+    The release's own images come from the manifest; every other image is the
+    recipe's, so the recipe must carry it pinned by version tag and digest.
+    """
+    with tarfile.open(fileobj=io.BytesIO(br.build(REPO_ROOT)), mode="r:gz") as archive:
+        member = archive.extractfile(f"recipe/{compose}")
+        assert member is not None
+        template = yaml.safe_load(member)
+    images = ac.images_from_manifest(manifest(), variant)
+
+    deployed = ac.render(template, stack, images, variant)["services"]
+    for name, service in deployed.items():
+        image = service["image"]
+        assert image in images.values() or ac.is_pinned(image), f"{name} deploys {image!r}"
+
+
+def test_the_extracted_recipe_can_prepare_a_storage_verdict_without_a_checkout(
+    tmp_path: Path,
+) -> None:
+    """The host-side orchestrator must execute from the artifact deployment itself."""
+    extracted = tmp_path / "extracted"
+    extracted.mkdir()
+    with tarfile.open(fileobj=io.BytesIO(br.build(REPO_ROOT)), mode="r:gz") as archive:
+        archive.extractall(extracted, filter="data")
+
+    root = extracted / "recipe"
+    script = root / "deploy/host/storage_attestation.py"
+    verdict = tmp_path / "state/.storage-probe/verdict.json"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "prepare",
+            "--verdict-file",
+            str(verdict),
+            "--deployment-sha",
+            "packaged-sha",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert not (root / ".git").exists()
+    assert script.stat().st_mode & 0o111
+    assert json.loads(verdict.read_text()) == {
+        "schema_version": 1,
+        "written_at": json.loads(verdict.read_text())["written_at"],
+        "deployment_sha": "packaged-sha",
+        "entries": {},
+    }
+    assert verdict.stat().st_mode & 0o777 == 0o644

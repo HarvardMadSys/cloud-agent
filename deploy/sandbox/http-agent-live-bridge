@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Private stdio bridge for OpenCode/Kilo's authenticated loopback server.
 
 The host supervisor deliberately owns only one Docker-exec stdin/stdout pipe.
@@ -8,15 +8,21 @@ inside the member's process group and translates it to fenced JSON lines.
 
 The password is generated in memory, never persisted or placed in argv.  The
 server binds loopback only, and this bridge is run under the member-specific
-UID/tmpfs slot.  stdout is protocol-only; child diagnostics go to stderr.
+UID/tmpfs slot.  Other members share that loopback, so no connection carries
+the password until the kernel's socket table shows that this UID owns both the
+listener it will reach and, once connected, its far end.  stdout is
+protocol-only; child diagnostics go to stderr.
 """
 
 from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
+import ipaddress
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -27,7 +33,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any
+from typing import Any, NamedTuple
 
 _RUNTIMES = {
     "opencode": {
@@ -49,6 +55,10 @@ _RUNTIMES = {
 
 class BridgeError(RuntimeError):
     """A local protocol or server error that must fail closed."""
+
+
+class ForeignSocket(BridgeError):
+    """A socket of another UID could receive what the bridge sends its server."""
 
 
 def _is_platform_user(message: Any) -> bool:
@@ -81,9 +91,7 @@ def fork_payload(messages: Any, source_native_turn_no: int) -> dict[str, str]:
         raise BridgeError("fork source_native_turn_no must be positive")
     if not isinstance(messages, list):
         raise BridgeError("native message history has an invalid shape")
-    user_messages = [
-        message["info"] for message in messages if _is_platform_user(message)
-    ]
+    user_messages = [message["info"] for message in messages if _is_platform_user(message)]
     if source_native_turn_no > len(user_messages):
         raise BridgeError(
             "native history does not contain the requested fork turn "
@@ -100,7 +108,396 @@ def fork_payload(messages: Any, source_native_turn_no: int) -> dict[str, str]:
     return {"messageID": next_message_id}
 
 
+#: Entries one context summary carries; the largest are kept.
+CONTEXT_MAX_ENTRIES = 300
+CONTEXT_PREVIEW_CHARS = 160
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]")
+_ASCII = re.compile(r"[\x00-\x7f]")
+#: What the servers put in place of a tool output they pruned from context.
+PRUNED_OUTPUT = "[Old tool result content cleared]"
+#: Bounds of the turn-start context read. It runs beside the turn, never in
+#: its way: a read that is slow, large or late is dropped, not waited for.
+CONTEXT_READ_MAX_BYTES = 8 * 1024 * 1024
+CONTEXT_READ_TIMEOUT_S = 5.0
+#: The server may list the turn's prompt a moment after accepting it.
+CONTEXT_PROMPT_POLLS = 10
+CONTEXT_PROMPT_POLL_S = 0.2
+
+
+def carried_messages(messages: Any) -> list[dict[str, Any]]:
+    """The messages a request carries, as the pinned servers filter compacted history.
+
+    A port of ``filterCompacted`` (OpenCode 1.18.9 ``session/message-v2.ts``,
+    the same in Kilo 7.4.17), applied to the oldest-first list
+    ``GET /session/{id}/message`` returns.
+    """
+    if not isinstance(messages, list):
+        return []
+    newest_first = [m for m in reversed(messages) if isinstance(m, dict) and isinstance(m.get("info"), dict)]
+    result: list[dict[str, Any]] = []
+    completed: set[str] = set()
+    retain = None
+    for msg in newest_first:
+        info = msg["info"]
+        parts = [p for p in msg.get("parts") or [] if isinstance(p, dict)]
+        result.append(msg)
+        if retain:
+            if info.get("id") == retain:
+                break
+            continue
+        if info.get("role") == "user" and info.get("id") in completed:
+            part = next((p for p in parts if p.get("type") == "compaction"), None)
+            if part is None:
+                continue
+            if not part.get("tail_start_id"):
+                break
+            retain = part["tail_start_id"]
+            if info.get("id") == retain:
+                break
+            continue
+        if info.get("role") == "assistant" and info.get("summary") and info.get("finish") and not info.get("error"):
+            completed.add(str(info.get("parentID")))
+    result.reverse()
+
+    def has_tail_compaction(msg: dict[str, Any]) -> dict[str, Any] | None:
+        if msg["info"].get("role") != "user":
+            return None
+        return next(
+            (p for p in msg.get("parts") or [] if isinstance(p, dict) and p.get("type") == "compaction" and p.get("tail_start_id")),
+            None,
+        )
+
+    compaction_index = max((i for i, m in enumerate(result) if has_tail_compaction(m)), default=-1)
+    if compaction_index < 0:
+        return result
+    compaction = result[compaction_index]
+    part = has_tail_compaction(compaction) or {}
+    summary_index = next(
+        (
+            i
+            for i, m in enumerate(result)
+            if i > compaction_index
+            and m["info"].get("role") == "assistant"
+            and m["info"].get("summary")
+            and m["info"].get("parentID") == compaction["info"].get("id")
+        ),
+        -1,
+    )
+    tail_index = next((i for i, m in enumerate(result) if m["info"].get("id") == part.get("tail_start_id")), -1)
+    if 0 <= tail_index < compaction_index and summary_index > compaction_index:
+        return [
+            *result[compaction_index : summary_index + 1],
+            *result[tail_index:compaction_index],
+            *result[summary_index + 1 :],
+        ]
+    return result
+
+
+def _context_entry(category: str, label: Any, text: str, **extra: Any) -> dict[str, Any]:
+    cjk = len(_CJK.findall(text))
+    ascii_chars = len(_ASCII.findall(text))
+    preview = " ".join(text.split())[:CONTEXT_PREVIEW_CHARS]
+    entry = {
+        "category": category,
+        "label": str(label or "")[:200],
+        "chars": len(text),
+        "ascii": ascii_chars,
+        "cjk": cjk,
+        "other": max(0, len(text) - ascii_chars - cjk),
+        "preview": preview,
+    }
+    entry.update({key: value for key, value in extra.items() if value})
+    return entry
+
+
+def _part_entries(info: dict[str, Any], part: dict[str, Any]) -> list[dict[str, Any]]:
+    kind = part.get("type")
+    message_ref = {"message_id": str(info.get("id") or ""), "part_id": str(part.get("id") or "")}
+    if kind == "text":
+        text = str(part.get("text") or "")
+        if info.get("role") == "user":
+            category = "injected" if part.get("synthetic") else "user_messages"
+        else:
+            category = "compaction_summary" if info.get("summary") else "assistant"
+        return [_context_entry(category, info.get("role"), text, ref=message_ref, synthetic=part.get("synthetic") is True)]
+    if kind == "reasoning":
+        return [_context_entry("reasoning", "reasoning", str(part.get("text") or ""), ref=message_ref)]
+    if kind == "file":
+        return [_context_entry("user_messages", part.get("filename") or "file", f"[file {part.get('mime') or ''}]", ref=message_ref)]
+    if kind != "tool":
+        return []
+    state = part.get("state") if isinstance(part.get("state"), dict) else {}
+    call_ref = {**message_ref, "tool_use_id": str(part.get("callID") or "")}
+    tool = part.get("tool") or "tool"
+    entries = [
+        _context_entry("tool_calls", tool, json.dumps(state.get("input"), ensure_ascii=False, default=str), ref=call_ref)
+    ]
+    timing = state.get("time") if isinstance(state.get("time"), dict) else {}
+    if state.get("status") in {"completed", "error"}:
+        if timing.get("compacted"):
+            entries.append(_context_entry("tool_results", tool, PRUNED_OUTPUT, ref=call_ref, pruned=True))
+        else:
+            output = str(state.get("output") or state.get("error") or "")
+            entries.append(_context_entry("tool_results", tool, output, ref=call_ref, is_error=state.get("status") == "error"))
+    return entries
+
+
+def _tool_entries(tools: Any) -> list[dict[str, Any]]:
+    entries = []
+    for tool in tools if isinstance(tools, list) else []:
+        if not isinstance(tool, dict):
+            continue
+        name = str(tool.get("id") or "")
+        if name == "invalid":
+            # Registered to absorb malformed calls, never offered to the model:
+            # ``activeTools`` filters it out (OpenCode 1.18.9 session/llm.ts).
+            continue
+        text = f"{tool.get('description') or ''}\n{json.dumps(tool.get('parameters'), ensure_ascii=False, default=str)}"
+        # The platform's relay names its tools session_<alias>__<tool>.
+        category = "mcp_tools" if name.startswith("session_") and "__" in name else "tool_definitions"
+        entries.append(_context_entry(category, name, text))
+    return entries
+
+
+def request_messages(messages: Any, prompt: str, *, since_ms: float) -> list[dict[str, Any]] | None:
+    """The listed messages up to and including this turn's prompt; ``None`` until it is listed.
+
+    The prompt is the newest user message with a text part equal to it,
+    created no earlier than its admission. Whatever follows it is the turn's
+    own output, which its first request does not carry.
+    """
+    listed = [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    for index in range(len(listed) - 1, -1, -1):
+        info = listed[index].get("info")
+        if not isinstance(info, dict) or info.get("role") != "user":
+            continue
+        created = (info.get("time") or {}).get("created") if isinstance(info.get("time"), dict) else None
+        texts = [
+            p.get("text") for p in listed[index].get("parts") or [] if isinstance(p, dict) and p.get("type") == "text"
+        ]
+        if prompt in texts and isinstance(created, (int, float)) and created >= since_ms:
+            return listed[: index + 1]
+        return None
+    return None
+
+
+def context_summary(messages: Any, tools: Any, *, provider: str = "") -> dict[str, Any]:
+    """What a request carries, from the messages it is sent with, as bounded entries.
+
+    Messages are filtered as the server filters compacted history; a tool
+    output the server pruned is listed as pruned, with the placeholder the
+    server sends instead. ``tools`` is ``None`` when the list could not be read.
+    """
+    all_messages = [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    carried = carried_messages(all_messages)
+    entries: list[dict[str, Any]] = []
+    for msg in carried:
+        info = msg.get("info") if isinstance(msg.get("info"), dict) else {}
+        for part in msg.get("parts") or []:
+            if isinstance(part, dict):
+                entries.extend(_part_entries(info, part))
+    entries.extend(_tool_entries(tools))
+    kept = sorted(entries, key=lambda e: -e["chars"])[:CONTEXT_MAX_ENTRIES]
+    return {
+        "messages": len(carried),
+        "provider": provider,
+        "tools_listed": tools is not None,
+        "entries": kept,
+        "entries_omitted": max(0, len(entries) - len(kept)),
+        "excluded": {
+            "compacted_messages": max(0, len(all_messages) - len(carried)),
+            "pruned_tool_outputs": sum(1 for e in entries if e.get("pruned")),
+        },
+    }
+
+
+class ContextTooLarge(Exception):
+    """The server's answer is over the context read's size bound."""
+
+
+class ContextUnavailable(Exception):
+    """The context read found nothing it may report."""
+
+
+# -- Who receives the server password -------------------------------------------
+#
+# Members of one sandbox group are distinct UIDs in one network namespace, and
+# the server's port is in its argv, which any of them can read. Nothing holds
+# the port before the server binds it, so another member can listen there
+# first. Or it can bind the port without listening (when both sockets set
+# SO_REUSEADDR, as listeners commonly do, both binds succeed) and complete a
+# TCP simultaneous open with one of the bridge's later connections, whose
+# source port the kernel picks predictably enough to aim at. Either way it
+# would read the Authorization header. The kernel's socket table names the
+# owner of each socket, so every connection is checked twice before it carries
+# a byte: before connecting, no UID but this one may listen where it will
+# arrive; once connected, its far end must be this UID's. The second check
+# alone decides who reads the request; the first refuses a foreign listener
+# outright, before any connection, and tells startup "not listening yet" from
+# "taken". Both run for every connection, not only until the server first
+# answers: a socket bound before the server listened can attempt a
+# simultaneous open at any time, and reading the table costs little next to
+# the request.
+
+#: This network namespace's socket tables. A kernel without IPv6 has no
+#: ``tcp6``, and then no IPv6 socket either.
+PROC_NET_TCP = ("/proc/net/tcp", "/proc/net/tcp6")
+#: TCP states as the tables print them (the kernel's ``tcp_states.h``).
+TCP_TIME_WAIT = 0x06
+TCP_LISTEN = 0x0A
+#: Where a listener can receive a connection to 127.0.0.1, as
+#: ``parse_tcp_sockets`` reads a local address (a v4-mapped IPv6 address as
+#: IPv4): that address, the IPv4 wildcard, and the IPv6 wildcard unless the
+#: socket is v6-only, which the table does not say. ``::1`` cannot receive
+#: IPv4; a listener there is held to the same rule anyway.
+LOOPBACK_LISTEN_ADDRESSES = frozenset({"127.0.0.1", "0.0.0.0", "::", "::1"})
+
+
+class TcpSocket(NamedTuple):
+    """One row of a socket table: both ends, the state and the owner."""
+
+    local: tuple[str, int]
+    remote: tuple[str, int]
+    state: int
+    uid: int
+    inode: int
+
+
+def _table_address(field: str) -> tuple[str, int]:
+    """Decode one ``ADDRESS:PORT`` field of /proc/net/tcp or /proc/net/tcp6.
+
+    The kernel prints an address as 32-bit words, each the integer that its
+    four network-order bytes make in this machine's byte order (``%08X`` of a
+    ``__be32``), so 127.0.0.1 reads ``0100007F`` on a little-endian machine.
+    The port is plain hexadecimal. A v4-mapped IPv6 address is returned as
+    the IPv4 address it stands for.
+    """
+    address, port = field.split(":")
+    if len(address) not in (8, 32):
+        raise ValueError(f"unexpected socket address {field!r}")
+    packed = b"".join(
+        int(address[i : i + 8], 16).to_bytes(4, sys.byteorder) for i in range(0, len(address), 8)
+    )
+    ip = ipaddress.ip_address(packed)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip), int(port, 16)
+
+
+def parse_tcp_sockets(text: str, port: int) -> list[TcpSocket]:
+    """The rows of one socket table whose local port is ``port``."""
+    sockets = []
+    for line in text.splitlines()[1:]:
+        fields = line.split()
+        if not fields:
+            continue
+        if len(fields) < 10:
+            raise ValueError(f"unexpected socket table row {line!r}")
+        if int(fields[1].rpartition(":")[2], 16) != port:
+            continue
+        sockets.append(
+            TcpSocket(
+                local=_table_address(fields[1]),
+                remote=_table_address(fields[2]),
+                state=int(fields[3], 16),
+                uid=int(fields[7]),
+                inode=int(fields[9]),
+            )
+        )
+    return sockets
+
+
+def tcp_sockets(port: int) -> list[TcpSocket]:
+    """Every TCP socket in this network namespace whose local port is ``port``."""
+    sockets = []
+    for path in PROC_NET_TCP:
+        try:
+            with open(path, encoding="ascii") as table:
+                sockets.extend(parse_tcp_sockets(table.read(), port))
+        except FileNotFoundError:
+            if path.endswith("6"):
+                continue
+            raise BridgeError(f"cannot read {path}") from None
+        except (OSError, ValueError) as exc:
+            raise BridgeError(f"cannot read {path}: {exc}") from exc
+    return sockets
+
+
+def owns_listener(sockets: list[TcpSocket], port: int, uid: int) -> bool:
+    """Whether ``uid`` listens where a connection to 127.0.0.1:``port`` arrives.
+
+    False while nothing listens there yet. A listener of another UID there
+    raises ``ForeignSocket``: the connection could reach it.
+    """
+    listeners = [
+        sock
+        for sock in sockets
+        if sock.state == TCP_LISTEN
+        and sock.local[1] == port
+        and sock.local[0] in LOOPBACK_LISTEN_ADDRESSES
+    ]
+    for sock in listeners:
+        if sock.uid != uid:
+            raise ForeignSocket(f"uid {sock.uid} listens on {sock.local[0]} port {port}")
+    return bool(listeners)
+
+
+def owns_peer(
+    sockets: list[TcpSocket], server: tuple[str, int], client: tuple[str, int], uid: int
+) -> bool:
+    """Whether ``uid`` owns the server's end of the connection ``client`` -> ``server``.
+
+    False while that end is not listed, or is listed as uid 0 with no inode:
+    kernels that report the owner of a socket's file show a connection the
+    server has not accepted yet that way, and accepting it makes it the
+    server's. Any other owner raises ``ForeignSocket``: it would read the
+    request, as a socket that completed a simultaneous open with this one does.
+    """
+    ends = [
+        sock
+        for sock in sockets
+        if sock.local == server and sock.remote == client and sock.state != TCP_TIME_WAIT
+    ]
+    for sock in ends:
+        if sock.uid != uid and (sock.uid != 0 or sock.inode != 0):
+            raise ForeignSocket(
+                f"uid {sock.uid} holds the far end of a connection to port {server[1]}"
+            )
+    return bool(ends) and all(sock.uid == uid for sock in ends)
+
+
+class _ServerConnection(http.client.HTTPConnection):
+    """A connection that sends nothing until the bridge has proven who receives it."""
+
+    def __init__(self, host: str, *, bridge: Bridge, **kwargs: Any) -> None:
+        super().__init__(host, **kwargs)
+        self._bridge = bridge
+
+    def connect(self) -> None:
+        self._bridge._verify_listener(self.host, self.port)
+        super().connect()
+        try:
+            self._bridge._verify_peer(self.sock, self.timeout)
+        except BaseException:
+            self.close()
+            raise
+
+
+class _ServerHandler(urllib.request.HTTPHandler):
+    """Open each of one bridge's ``http:`` requests on a ``_ServerConnection``."""
+
+    def __init__(self, bridge: Bridge) -> None:
+        super().__init__()
+        self._bridge = bridge
+
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_ServerConnection, req, bridge=self._bridge)
+
+
 class Bridge:
+    #: The turn-start context read in flight, if any (see ``_start_context_read``).
+    _context_reader: threading.Thread | None = None
+
     def __init__(self, runtime: str) -> None:
         if runtime not in _RUNTIMES:
             raise BridgeError(f"unsupported live HTTP runtime: {runtime!r}")
@@ -120,7 +517,14 @@ class Bridge:
         self.auth = (
             "Basic " + base64.b64encode(f"{self.username}:{self.password}".encode()).decode()
         )
-        self.port = self._available_port()
+        self.uid = os.getuid()
+        self._tcp_sockets = tcp_sockets
+        # No proxy: the password goes to the verified loopback server or nowhere.
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _ServerHandler(self)
+        )
+        self._port_reservation = self._reserve_port()
+        self.port = int(self._port_reservation.getsockname()[1])
         self.base_url = f"http://127.0.0.1:{self.port}"
         self.child: subprocess.Popen[str] | None = None
         self._stdout_lock = threading.Lock()
@@ -129,15 +533,27 @@ class Bridge:
         self._turn_id: str | None = None
         self._turn_saw_busy = False
         self._turn_failed = False
+        self._questions: set[str] = set()
+        self._permission_sessions: set[str] = set()
+        self._events_connected = threading.Event()
 
     @staticmethod
-    def _available_port() -> int:
-        # The server has no inherited-listener option. Holding an ephemeral
-        # loopback socket until immediately before spawn minimizes the only
-        # race without exposing a fixed port shared by member processes.
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    def _reserve_port() -> socket.socket:
+        # The server has no inherited-listener option, so it must bind the
+        # port itself. Until ``start`` closes this socket just before spawning
+        # it, the socket keeps every other bind off the port: it is bound
+        # without SO_REUSEADDR and never listens, so no socket table lists it.
+        # That does not cover the hundreds of milliseconds between spawn and
+        # the server's own bind, when another member that read the port from
+        # the server's argv can take it. ``_ServerConnection`` checks every
+        # connection's owner before it sends the password.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
             sock.bind(("127.0.0.1", 0))
-            return int(sock.getsockname()[1])
+        except BaseException:
+            sock.close()
+            raise
+        return sock
 
     def emit(self, value: dict[str, Any]) -> None:
         with self._stdout_lock:
@@ -153,6 +569,38 @@ class Bridge:
         if json_body:
             headers["Content-Type"] = "application/json"
         return headers
+
+    def _open(self, request: urllib.request.Request, *, timeout: float) -> Any:
+        """Send ``request`` on a connection proven to reach this UID's server."""
+        return self._opener.open(request, timeout=timeout)
+
+    def _verify_listener(self, host: str, port: int) -> None:
+        """Before connecting: no UID but this one listens where the connection arrives.
+
+        Raises ``ForeignSocket`` if another UID does, and ``BridgeError``
+        while nothing listens there yet.
+        """
+        if host != "127.0.0.1":
+            raise ForeignSocket(f"refusing to send the server password to {host}")
+        if not owns_listener(self._tcp_sockets(port), port, self.uid):
+            raise BridgeError(f"{self.runtime} serve is not listening on port {port}")
+
+    def _verify_peer(self, sock: socket.socket, timeout: Any) -> None:
+        """Once connected, before sending: the connection's far end is this UID's.
+
+        Waits, within the request's ``timeout``, for the server to accept a
+        connection the kernel does not attribute to anyone yet.
+        """
+        server = sock.getpeername()[:2]
+        client = sock.getsockname()[:2]
+        limit = timeout if isinstance(timeout, (int, float)) else 30
+        deadline = time.monotonic() + limit
+        delay = 0.001
+        while not owns_peer(self._tcp_sockets(server[1]), server, client, self.uid):
+            if time.monotonic() >= deadline:
+                raise BridgeError(f"{self.runtime} serve did not accept the connection")
+            time.sleep(delay)
+            delay = min(delay * 2, 0.05)
 
     def request(
         self,
@@ -170,7 +618,7 @@ class Bridge:
             method=method,
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with self._open(request, timeout=timeout) as response:
                 content = response.read()
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1000]
@@ -196,6 +644,8 @@ class Bridge:
             "--port",
             str(self.port),
         ]
+        # Released only now, for the server to bind next.
+        self._port_reservation.close()
         self.child = subprocess.Popen(
             argv,
             cwd=self.workdir,
@@ -217,6 +667,10 @@ class Bridge:
                 health = self.request("GET", "/global/health", timeout=1)
                 if isinstance(health, dict) and health.get("healthy") is True:
                     break
+            except ForeignSocket:
+                # Another member took the port: whatever waiting brought, the
+                # turn must fail rather than send it the password.
+                raise
             except BridgeError:
                 pass
             if time.monotonic() >= deadline:
@@ -243,6 +697,7 @@ class Bridge:
                 raise BridgeError("server did not return a native session id")
             self.session_id = str(created["id"])
 
+        self._permission_sessions = {str(self.session_id)}
         endpoints = json.loads(os.environ.get("AGENT_MCP_SERVERS") or "{}")
         if endpoints:
             statuses = self.request("GET", "/mcp", timeout=35)
@@ -254,7 +709,7 @@ class Bridge:
                 raise BridgeError(f"{self.runtime} could not initialize the session MCP relay")
 
         threading.Thread(target=self._watch_child, daemon=True).start()
-        threading.Thread(target=self._events, daemon=True).start()
+        self._start_event_stream()
         self.emit(
             {
                 "bridge": "ready",
@@ -280,6 +735,12 @@ class Bridge:
         self.emit({"bridge": "fatal", "detail": f"serve exited with status {code}"})
         os._exit(code or 1)
 
+    def _start_event_stream(self) -> None:
+        """Subscribe before advertising readiness; native events are not replayed."""
+        threading.Thread(target=self._events, daemon=True).start()
+        if not self._events_connected.wait(timeout=30):
+            raise BridgeError(f"{self.runtime} event stream did not become ready")
+
     def _events(self) -> None:
         failures = 0
         while not self._stopping.is_set():
@@ -288,43 +749,178 @@ class Bridge:
                 headers={**self._headers(), "Accept": "text/event-stream"},
                 method="GET",
             )
+            reason = "closed by server"
+            healthy = False
             try:
-                with urllib.request.urlopen(request, timeout=60) as response:
-                    failures = 0
+                with self._open(request, timeout=60) as response:
                     data: list[str] = []
                     for raw in response:
                         if self._stopping.is_set():
                             return
                         line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                        if line.startswith("data:"):
+                        if line.startswith(":"):
+                            # Both pinned servers emit SSE heartbeat comments.
+                            # Unlike the eager connected frame, a heartbeat
+                            # proves this subscription stayed alive.
+                            healthy = True
+                        elif line.startswith("data:"):
                             data.append(line[5:].lstrip())
                         elif not line and data:
-                            self._event_payload("\n".join(data))
+                            event_type = self._event_payload("\n".join(data))
+                            healthy = healthy or event_type not in {
+                                None,
+                                "server.connected",
+                            }
                             data.clear()
             except Exception as exc:
-                if self._stopping.is_set():
-                    return
-                failures += 1
-                if failures in (1, 5, 20):
-                    self.emit(
-                        {
-                            "bridge": "diagnostic",
-                            "detail": f"event stream reconnect {failures}: {exc}",
-                        }
-                    )
-                time.sleep(min(1.0, failures * 0.05))
+                reason = str(exc)
+            if self._stopping.is_set():
+                return
 
-    def _event_payload(self, payload: str) -> None:
+            if healthy:
+                failures = 0
+            self._event_stream_lost(reason)
+            failures += 1
+            if failures in (1, 5, 20):
+                # A failed active turn has already emitted its fenced
+                # diagnostic and settlement. Keep this ownerless reconnect
+                # notice off stdout so a later turn cannot consume it.
+                sys.stderr.write(
+                    f"[{self.runtime} bridge] event stream reconnect {failures}: {reason}\n"
+                )
+                sys.stderr.flush()
+            time.sleep(min(1.0, failures * 0.05))
+
+    def _event_stream_lost(self, detail: str) -> None:
+        """Close the admission gate and terminate any turn whose events were lost."""
+        # Clear before taking the turn lock: a prompt request may hold that lock,
+        # but no waiter may continue believing this live-only stream is usable.
+        self._events_connected.clear()
+        with self._turn_lock:
+            turn_id = self._turn_id
+        if turn_id is not None:
+            self._fail_active_turn(
+                turn_id,
+                f"event stream lost: {detail}",
+                settle_without_idle=True,
+            )
+
+    def _fail_active_turn(
+        self,
+        turn_id: str,
+        detail: str,
+        *,
+        settle_without_idle: bool,
+    ) -> None:
+        """Own one captured turn through its session-wide abort."""
+        with self._turn_lock:
+            if self._turn_id != turn_id:
+                return
+            self.emit({"bridge": "diagnostic", "detail": detail})
+
+            abort_path = f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
+            try:
+                # Both pinned servers finish cancellation before this request
+                # returns. Keep ownership throughout so the session-wide abort
+                # cannot race with admission of a replacement turn.
+                self.request("POST", abort_path, timeout=5)
+            except BridgeError as abort_error:
+                self._events_connected.clear()
+                self._turn_id = None
+                self._turn_saw_busy = False
+                self._turn_failed = False
+                self._questions.clear()
+                self._permission_sessions = {str(self.session_id)}
+                self.emit(
+                    {
+                        "bridge": "fatal",
+                        "detail": f"{detail}; native abort failed: {abort_error}",
+                    }
+                )
+                return
+
+            self._turn_failed = True
+            self._turn_saw_busy = True
+            if settle_without_idle:
+                # The stream is gone, so its abort-generated cleanup frames
+                # cannot be observed. The synchronous abort is the boundary.
+                self._settle_locked(turn_id)
+                return
+
+            # On a healthy stream, cancellation has already queued tool-error
+            # and idle frames. Preserve ownership until the reader drains them.
+            timer = threading.Timer(
+                10,
+                self._abort_settlement_timeout,
+                args=(turn_id, detail),
+            )
+            timer.daemon = True
+            timer.start()
+
+    def _abort_settlement_timeout(self, turn_id: str, detail: str) -> None:
+        """Fail the bridge if a successful abort never produces native idle."""
+        with self._turn_lock:
+            if self._turn_id != turn_id:
+                return
+            self._events_connected.clear()
+            self._turn_id = None
+            self._turn_saw_busy = False
+            self._turn_failed = False
+            self._questions.clear()
+            self._permission_sessions = {str(self.session_id)}
+            self.emit(
+                {
+                    "bridge": "fatal",
+                    "detail": f"{detail}; native idle did not follow abort",
+                }
+            )
+
+    def _reply_permission(self, session_id: str, request_id: str, turn_id: str) -> bool:
+        """Answer a one-shot request or terminate its turn instead of hanging."""
+        path = (
+            "/session/"
+            + urllib.parse.quote(session_id, safe="")
+            + "/permissions/"
+            + urllib.parse.quote(request_id, safe="")
+        )
+        last_error: BridgeError | None = None
+        for attempt in range(3):
+            try:
+                self.request(
+                    "POST",
+                    path,
+                    {"response": "once"},
+                    timeout=5,
+                )
+                return True
+            except BridgeError as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(0.05 * (attempt + 1))
+
+        assert last_error is not None
+        self._fail_active_turn(
+            turn_id,
+            f"permission reply failed after 3 attempts: {last_error}",
+            settle_without_idle=False,
+        )
+        return False
+
+    def _event_payload(self, payload: str) -> str | None:
         try:
             event = json.loads(payload)
         except json.JSONDecodeError:
             self.emit({"bridge": "diagnostic", "detail": "invalid SSE JSON"})
-            return
+            return None
         if not isinstance(event, dict):
-            return
+            return None
         properties = event.get("properties")
         if not isinstance(properties, dict):
-            return
+            return None
+        event_type = event.get("type")
+        if not isinstance(event_type, str):
+            return None
+
         session_id = properties.get("sessionID")
         part = properties.get("part")
         if not session_id and isinstance(part, dict):
@@ -332,44 +928,140 @@ class Bridge:
         info = properties.get("info")
         if not session_id and isinstance(info, dict):
             session_id = info.get("sessionID")
-        if session_id != self.session_id:
-            return
 
-        event_type = event.get("type")
-        if event_type == "permission.asked":
-            # New sessions carry a wildcard allow rule. Keep this fail-safe for
-            # a resumed historical session whose older rule set still asks.
-            request_id = properties.get("id")
-            if request_id:
-                try:
-                    self.request(
-                        "POST",
-                        "/session/"
-                        + urllib.parse.quote(str(self.session_id), safe="")
-                        + "/permissions/"
-                        + urllib.parse.quote(str(request_id), safe=""),
-                        {"response": "once"},
-                    )
-                except BridgeError as exc:
-                    self.emit({"bridge": "diagnostic", "detail": str(exc)})
-
+        if event_type == "server.connected":
+            # Both pinned servers register their bus listener before emitting
+            # this frame, so it proves that a new turn cannot outrun SSE.
+            with self._turn_lock:
+                self._events_connected.set()
+            return event_type
         with self._turn_lock:
             active = self._turn_id
             if active is None:
-                return
+                return event_type
+            if (
+                event_type == "message.part.updated"
+                and session_id == self.session_id
+                and isinstance(part, dict)
+                and part.get("type") == "tool"
+                and part.get("tool") == "task"
+            ):
+                state = part.get("state")
+                state = state if isinstance(state, dict) else {}
+                metadata = state.get("metadata")
+                metadata = metadata if isinstance(metadata, dict) else {}
+                child_session_id = metadata.get("sessionId")
+                if isinstance(child_session_id, str) and child_session_id:
+                    # OpenCode and Kilo create Task children outside the root
+                    # session's permission rules. Follow only the relationship
+                    # the root reports, without granting an unrelated session.
+                    self._permission_sessions.add(child_session_id)
+            approve_permission = (
+                event_type == "permission.asked" and session_id in self._permission_sessions
+            )
+
+        if approve_permission:
+            # The outer sandbox is the permission boundary. New root sessions
+            # already carry a wildcard rule; this also covers resumed roots and
+            # the explicitly tracked child session a Task tool creates.
+            request_id = properties.get("id")
+            if request_id and not self._reply_permission(str(session_id), str(request_id), active):
+                return event_type
+
+        if session_id != self.session_id:
+            return event_type
+
+        with self._turn_lock:
+            if self._turn_id != active:
+                return event_type
+            if event_type == "question.asked" and isinstance(properties.get("id"), str):
+                self._questions.add(properties["id"])
+            elif event_type in {"question.replied", "question.rejected"}:
+                self._questions.discard(str(properties.get("requestID") or ""))
             if event_type == "session.status":
                 status = properties.get("status")
                 if isinstance(status, dict) and status.get("type") != "idle":
                     self._turn_saw_busy = True
                 if isinstance(status, dict) and status.get("type") == "idle":
                     self._settle_locked(active)
-                    return
+                    return event_type
             elif event_type == "session.idle":
                 self._settle_locked(active)
-                return
+                return event_type
             elif event_type == "session.error":
                 self._turn_failed = True
         self.emit({"bridge": "event", "turn_id": active, "event": event})
+        return event_type
+
+    def _start_context_read(self, turn_id: str, prompt: str, admitted_ms: float) -> None:
+        """Read what this turn's first request carries, beside the turn (caller holds the turn lock).
+
+        Nothing waits for the read and nothing it does can fail the turn. One
+        runs at a time; a turn that starts while an earlier read is still
+        running is simply not read.
+        """
+        try:
+            reader = self._context_reader
+            if reader is not None and reader.is_alive():
+                return
+            reader = threading.Thread(
+                target=self._read_context, args=(turn_id, prompt, admitted_ms), daemon=True
+            )
+            self._context_reader = reader
+            reader.start()
+        except Exception:  # an observation never fails a turn
+            return
+
+    def _get_bounded(self, path: str) -> Any:
+        """A GET for the context read: bounded in time and size, never retried."""
+        request = urllib.request.Request(self.base_url + path, headers=self._headers(), method="GET")
+        with self._open(request, timeout=CONTEXT_READ_TIMEOUT_S) as response:
+            content = response.read(CONTEXT_READ_MAX_BYTES + 1)
+        if len(content) > CONTEXT_READ_MAX_BYTES:
+            raise ContextTooLarge(f"over {CONTEXT_READ_MAX_BYTES} bytes")
+        return json.loads(content) if content else None
+
+    def _read_context(self, turn_id: str, prompt: str, admitted_ms: float) -> None:
+        """Report the read only while its turn is active; otherwise drop it.
+
+        A read that fails, is too large, or finds the turn over is dropped with
+        a stderr diagnostic: stdout carries only what a turn can use.
+        """
+        try:
+            session = urllib.parse.quote(str(self.session_id), safe="")
+            carried = None
+            for _ in range(CONTEXT_PROMPT_POLLS):
+                if self._stopping.is_set() or self._turn_id != turn_id:
+                    return
+                carried = request_messages(
+                    self._get_bounded(f"/session/{session}/message"), prompt, since_ms=admitted_ms
+                )
+                if carried is not None:
+                    break
+                time.sleep(CONTEXT_PROMPT_POLL_S)
+            if carried is None:
+                raise ContextUnavailable("the prompt was not listed in time")
+            tools = None
+            with contextlib.suppress(Exception):
+                tools = self._get_bounded(
+                    "/experimental/tool?"
+                    + urllib.parse.urlencode({"provider": "freeinference", "model": self.model})
+                )
+            report = {
+                "bridge": "context",
+                "turn_id": turn_id,
+                "context": context_summary(carried, tools, provider="freeinference"),
+            }
+            with self._turn_lock:
+                # Settlement and failure are emitted under this same lock, so a
+                # read can never follow its turn's end.
+                if self._turn_id == turn_id and not self._stopping.is_set():
+                    self.emit(report)
+                    return
+            raise ContextUnavailable("the turn ended first")
+        except Exception as exc:
+            with contextlib.suppress(Exception):
+                print(f"context read skipped: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
 
     def _settle_locked(self, turn_id: str) -> None:
         # The server emits busy/status before its matching idle. Ignore a
@@ -381,6 +1073,7 @@ class Bridge:
         self._turn_id = None
         self._turn_saw_busy = False
         self._turn_failed = False
+        self._questions.clear()
 
     def command(self, command: dict[str, Any]) -> None:
         command_id = str(command.get("id") or "")
@@ -391,26 +1084,41 @@ class Bridge:
             prompt = command.get("prompt")
             if not isinstance(prompt, str):
                 raise BridgeError("turn prompt must be text")
+            if not self._events_connected.wait(timeout=30):
+                raise BridgeError(f"{self.runtime} event stream is not ready")
             with self._turn_lock:
+                if not self._events_connected.is_set():
+                    raise BridgeError(f"{self.runtime} event stream is reconnecting")
                 if self._turn_id is not None:
                     raise BridgeError("a turn is already active")
                 self._turn_id = command_id
+                self._permission_sessions = {str(self.session_id)}
                 self._turn_saw_busy = False
                 self._turn_failed = False
-            try:
-                self.request(
-                    "POST",
-                    f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/prompt_async",
-                    {
-                        "model": {"providerID": "freeinference", "modelID": self.model},
-                        "parts": [{"type": "text", "text": prompt}],
-                    },
-                )
-            except Exception:
-                with self._turn_lock:
+                admitted_ms = time.time() * 1000 - 1
+                try:
+                    # Hold the ownership lock through admission. A concurrent
+                    # stream loss clears readiness first, then waits here and
+                    # aborts this captured turn after prompt_async returns.
+                    self.request(
+                        "POST",
+                        f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/prompt_async",
+                        {
+                            "model": {
+                                "providerID": "freeinference",
+                                "modelID": self.model,
+                            },
+                            "parts": [{"type": "text", "text": prompt}],
+                        },
+                    )
+                except Exception:
                     self._turn_id = None
-                raise
-            self.emit({"bridge": "turn_accepted", "turn_id": command_id})
+                    self._turn_saw_busy = False
+                    self._turn_failed = False
+                    self._questions.clear()
+                    raise
+                self.emit({"bridge": "turn_accepted", "turn_id": command_id})
+                self._start_context_read(command_id, prompt, admitted_ms)
             return
         if kind == "interrupt":
             with self._turn_lock:
@@ -420,6 +1128,31 @@ class Bridge:
                 "POST", f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/abort"
             )
             self.emit({"bridge": "interrupt_accepted", "id": command_id})
+            return
+        if kind == "question":
+            request_id = command.get("request_id")
+            with self._turn_lock:
+                if (
+                    self._turn_id != command.get("turn_id")
+                    or not isinstance(request_id, str)
+                    or request_id not in self._questions
+                ):
+                    raise BridgeError("question targets a stale request")
+            path = "/question/" + urllib.parse.quote(request_id, safe="")
+            if command.get("reject") is True:
+                self.request("POST", path + "/reject")
+            else:
+                answers = command.get("answers")
+                if not isinstance(answers, list) or any(
+                    not isinstance(answer, list)
+                    or any(not isinstance(value, str) for value in answer)
+                    for answer in answers
+                ):
+                    raise BridgeError("question answers must be lists of text")
+                self.request("POST", path + "/reply", {"answers": answers})
+            with self._turn_lock:
+                self._questions.discard(request_id)
+            self.emit({"bridge": "question_answered", "id": command_id})
             return
         if kind == "fork":
             with self._turn_lock:
@@ -476,6 +1209,7 @@ class Bridge:
 
     def stop(self) -> None:
         self._stopping.set()
+        self._port_reservation.close()
         child = self.child
         if child is not None and child.poll() is None:
             child.terminate()

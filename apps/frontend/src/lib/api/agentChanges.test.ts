@@ -1,0 +1,231 @@
+// The change stream client: frames become callbacks, a drop reconnects, and a
+// deployment that pushes nothing ends the stream so the tab keeps its clocks.
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  CHANGES_RECONNECT_MIN_MS,
+  streamAgentChanges,
+  type StreamAgentChangesOptions,
+} from './agentChanges';
+import { fetchWithAuth } from './client';
+import { drawReconnectsAt } from './reconnectTestSupport';
+
+vi.mock('./client', () => ({ fetchWithAuth: vi.fn() }));
+
+function sse(...frames: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      // Split a frame across chunks: the reader must buffer to the boundary.
+      const text = frames.join('');
+      const middle = Math.floor(text.length / 2);
+      controller.enqueue(encoder.encode(text.slice(0, middle)));
+      controller.enqueue(encoder.encode(text.slice(middle)));
+      controller.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+function options(controller: AbortController): StreamAgentChangesOptions {
+  return {
+    signal: controller.signal,
+    onSync: vi.fn(),
+    onJob: vi.fn(),
+    onThread: vi.fn(),
+    onHint: vi.fn(),
+    onDisconnect: vi.fn(() => controller.abort()),
+  };
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe('streamAgentChanges', () => {
+  it('turns frames into callbacks and reports the drop', async () => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(
+      sse(
+        'event: hello\ndata: {"live":true}\n\n',
+        ': keepalive\n\n',
+        'event: thread\ndata: {"id":"athr_1","revision":2,"title":"Pushed"}\n\n',
+        'event: job\ndata: {"id":"ajob_1","revision":3,"state":"succeeded"}\n\n',
+        'event: usage\ndata: {"id":"ajob_1"}\n\n',
+        'event: queue\ndata: {"id":"athr_1"}\n\n',
+        // A kind this client does not know is not a hint.
+        'event: publication\ndata: {"id":"athr_1"}\n\n',
+        'event: usage\ndata: {"id":"ajob_2","usage":{"ledger":{"status":"available"}}}\n\n',
+        'event: resync\ndata: {"live":false}\n\n',
+        'event: job\ndata: not json\n\n',
+      ),
+    );
+    const controller = new AbortController();
+    const opts = options(controller);
+
+    await expect(streamAgentChanges(opts)).resolves.toBe('aborted');
+
+    // The connection's own signal, which follows the caller's
+    // (`streamWatchdog.test.ts`).
+    expect(fetchWithAuth).toHaveBeenCalledWith(
+      expect.any(String),
+      '/v1/agent/changes',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(opts.onSync).toHaveBeenNthCalledWith(1, true);
+    expect(opts.onSync).toHaveBeenNthCalledWith(2, false);
+    expect(opts.onThread).toHaveBeenCalledWith({ id: 'athr_1', revision: 2, title: 'Pushed' });
+    expect(opts.onJob).toHaveBeenCalledTimes(1);
+    expect(opts.onJob).toHaveBeenCalledWith({ id: 'ajob_1', revision: 3, state: 'succeeded' });
+    expect(opts.onHint).toHaveBeenNthCalledWith(1, 'usage', 'ajob_1');
+    expect(opts.onHint).toHaveBeenNthCalledWith(2, 'queue', 'athr_1');
+    expect(opts.onHint).toHaveBeenNthCalledWith(3, 'usage', 'ajob_2', {
+      ledger: { status: 'available' },
+    });
+    expect(opts.onHint).toHaveBeenCalledTimes(3);
+    expect(opts.onDisconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([404, 401, 403])('stops when the deployment answers %i', async (status) => {
+    vi.mocked(fetchWithAuth).mockResolvedValueOnce(new Response('{}', { status }));
+    const controller = new AbortController();
+    const opts = options(controller);
+
+    await expect(streamAgentChanges(opts)).resolves.toBe('unavailable');
+    expect(opts.onSync).not.toHaveBeenCalled();
+    expect(opts.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it('reconnects after a refused connection', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(fetchWithAuth)
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockResolvedValueOnce(sse('event: hello\ndata: {"live":true}\n\n'));
+      const controller = new AbortController();
+      const opts = options(controller);
+      opts.onDisconnect = vi
+        .fn()
+        .mockImplementationOnce(() => undefined)
+        .mockImplementationOnce(() => controller.abort());
+
+      const done = streamAgentChanges(opts);
+      await vi.runAllTimersAsync();
+
+      await expect(done).resolves.toBe('aborted');
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      expect(opts.onSync).toHaveBeenCalledWith(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases each reconnect abort listener on timeout and abort', async () => {
+    vi.useFakeTimers();
+    try {
+      // Every wait at its ceiling: 1 s, 2 s, then 4 s.
+      drawReconnectsAt(1);
+      vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
+      const controller = new AbortController();
+      const add = vi.spyOn(controller.signal, 'addEventListener');
+      const remove = vi.spyOn(controller.signal, 'removeEventListener');
+      const opts = options(controller);
+      opts.onDisconnect = vi.fn();
+      const done = streamAgentChanges(opts);
+
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(4);
+      // Each connection follows the signal until it is closed, and each wait
+      // listens for it: four of each, the last wait still listening.
+      expect(add).toHaveBeenCalledTimes(8);
+      expect(remove).toHaveBeenCalledTimes(7);
+      controller.abort();
+      await expect(done).resolves.toBe('aborted');
+      expect(remove.mock.calls.map((call) => call[1])).toEqual(
+        add.mock.calls.map((call) => call[1]),
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits a random part of a ceiling that doubles after each failure', async () => {
+    vi.useFakeTimers();
+    try {
+      // Half of each ceiling: 500 ms, 1 s, then 2 s.
+      drawReconnectsAt(0);
+      vi.mocked(fetchWithAuth).mockRejectedValue(new TypeError('network'));
+      const controller = new AbortController();
+      const opts = options(controller);
+      opts.onDisconnect = vi.fn();
+      const done = streamAgentChanges(opts);
+
+      for (const [index, delay] of [500, 1_000, 2_000].entries()) {
+        await vi.advanceTimersByTimeAsync(delay - 1);
+        expect(fetchWithAuth).toHaveBeenCalledTimes(index + 1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchWithAuth).toHaveBeenCalledTimes(index + 2);
+      }
+      controller.abort();
+      await expect(done).resolves.toBe('aborted');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws the first wait after an established stream drops at random too', async () => {
+    vi.useFakeTimers();
+    try {
+      drawReconnectsAt(0);
+      vi.mocked(fetchWithAuth).mockImplementation(async () =>
+        sse('event: hello\ndata: {"live":true}\n\n'),
+      );
+      const controller = new AbortController();
+      const opts = options(controller);
+      opts.onDisconnect = vi
+        .fn()
+        .mockImplementationOnce(() => undefined)
+        .mockImplementationOnce(() => controller.abort());
+      const done = streamAgentChanges(opts);
+
+      // Half of the first ceiling, where every tab used to wait all of it.
+      await vi.advanceTimersByTimeAsync(CHANGES_RECONNECT_MIN_MS / 2 - 1);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      await expect(done).resolves.toBe('aborted');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([429, 503])(
+    'waits at least the Retry-After of a %i before trying again',
+    async (status) => {
+      vi.useFakeTimers();
+      try {
+        // The least a draw gives: the Retry-After, then half the first ceiling.
+        drawReconnectsAt(0);
+        vi.mocked(fetchWithAuth)
+          .mockResolvedValueOnce(new Response('{}', { status, headers: { 'Retry-After': '5' } }))
+          .mockResolvedValueOnce(sse('event: hello\ndata: {"live":true}\n\n'));
+        const controller = new AbortController();
+        const opts = options(controller);
+        opts.onDisconnect = vi
+          .fn()
+          .mockImplementationOnce(() => undefined)
+          .mockImplementationOnce(() => controller.abort());
+        const done = streamAgentChanges(opts);
+
+        await vi.advanceTimersByTimeAsync(5_000 + CHANGES_RECONNECT_MIN_MS / 2 - 1);
+        expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+        await expect(done).resolves.toBe('aborted');
+        expect(opts.onSync).toHaveBeenCalledWith(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});

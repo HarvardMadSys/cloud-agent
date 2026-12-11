@@ -1,0 +1,1283 @@
+"""Validated, database-backed application settings shared by both listeners.
+
+The environment is imported once when the settings row is first created, and
+the service keys it does not supply are generated then
+(:data:`GENERATED_ON_FIRST_START`). After that, the database is authoritative,
+including resets to registry defaults.
+Secrets are encrypted under a separate domain and never returned to the browser.
+Only database access, the settings root key, recovery access and process
+infrastructure remain bootstrap. Runtime identity and service keys are persisted.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import threading
+from typing import TYPE_CHECKING, Any
+
+from cloud_agent.accounts.settings_registry import ACCOUNT_SETTINGS
+from cloud_agent.crypto.credential_cipher import CredentialCipher, CredentialCipherError
+from cloud_agent.crypto.domain_cipher import settings_root_key
+from cloud_agent.domain.model_sign_in import MODEL_SIGN_IN_SETTINGS
+from cloud_agent.domain.sign_in_provider import SIGN_IN_PROVIDER_SETTINGS
+from cloud_agent.domain.subscriptions import SUBSCRIPTION_SETTINGS
+from cloud_agent.setting_definition import (
+    MINIMUM_CREDENTIAL_BYTES as MINIMUM_CREDENTIAL_BYTES,
+    InvalidSetting as InvalidSetting,
+    RefusedSettingKept,
+    Setting,
+    SettingsRevisionConflict as SettingsRevisionConflict,
+    SettingTooShort,
+    SettingValue,
+    _github_api_url,
+    _github_install_url,
+    _gitlab_redirect_uri,
+    _numeric,
+    _package_registry_url,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
+    from cloud_agent.ports.settings import SettingsRepository
+
+
+class SettingsEncryptionError(Exception):
+    """Persisted settings cannot be encrypted or decrypted safely."""
+
+
+#: The operator's alert webhook, which the settings API checks before saving it.
+ALERT_WEBHOOK_SETTING = "alert_webhook_url"
+
+SETTINGS: tuple[Setting, ...] = (
+    Setting(
+        "log_level",
+        "Control-plane log level",
+        "Operations",
+        "INFO",
+        env="AGENT_LOG_LEVEL",
+        choices=("NOTSET", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
+        description="Applies to logging owned by the control plane after settings synchronize. Host process logs remain deployment configuration.",
+    ),
+    Setting(
+        "log_format",
+        "Control-plane log format",
+        "Operations",
+        "text",
+        env="AGENT_LOG_FORMAT",
+        choices=("text", "json"),
+        description="Text or structured JSON output. Applies to the control plane's own log handler without a restart.",
+    ),
+    # Seconds between attempts to load an App that failed. Also the Retry-After
+    # a caller refused in the meantime is given.
+    _numeric(
+        "github_reload_interval_s",
+        "GitHub configuration retry interval (seconds)",
+        "Source control",
+        30.0,
+        1,
+        3600,
+    ),
+    # How long one user's repository answer is reused. Entitlement is asked on
+    # every workspace file read and terminal open; a minute keeps those off
+    # GitHub while bounding how long a revoked permission still reads as
+    # granted.
+    _numeric(
+        "github_repository_cache_s",
+        "GitHub repository cache duration (seconds)",
+        "Source control",
+        60.0,
+        1,
+        3600,
+    ),
+    _numeric(
+        "github_request_timeout_s",
+        "GitHub request timeout (seconds)",
+        "Source control",
+        30.0,
+        0.1,
+        300,
+    ),
+    _numeric(
+        "gitlab_request_timeout_s",
+        "GitLab request timeout (seconds)",
+        "Source control",
+        20.0,
+        0.1,
+        300,
+    ),
+    Setting(
+        "mcp_registry_url",
+        "MCP registry URL",
+        "MCP",
+        "https://registry.modelcontextprotocol.io",
+        url=True,
+        https_only=True,
+    ),
+    _numeric(
+        "mcp_catalog_sync_seconds",
+        "MCP catalog refresh interval (seconds)",
+        "MCP",
+        3600.0,
+        1,
+        86400,
+    ),
+    _numeric(
+        "mcp_catalog_retry_seconds", "MCP catalog retry interval (seconds)", "MCP", 300.0, 1, 3600
+    ),
+    _numeric(
+        "mcp_catalog_sync_timeout_s",
+        "MCP catalog refresh timeout (seconds)",
+        "MCP",
+        240.0,
+        0.1,
+        600,
+    ),
+    _numeric(
+        "mcp_catalog_request_timeout_s",
+        "MCP catalog request timeout (seconds)",
+        "MCP",
+        15.0,
+        0.1,
+        300,
+    ),
+    _numeric(
+        "mcp_catalog_storage_timeout_s",
+        "MCP catalog storage timeout (seconds)",
+        "MCP",
+        10.0,
+        0.1,
+        300,
+    ),
+    # An MCP call is a tool call: it can be a repository search or an issue
+    # fetch, and it is not a token stream. Generous, but bounded: a sandbox
+    # waiting on a hung upstream is a job burning its wall-clock timeout for
+    # nothing.
+    _numeric("mcp_request_timeout_s", "MCP request timeout (seconds)", "MCP", 120.0, 0.1, 300),
+    _numeric("mcp_connect_timeout_s", "MCP connection timeout (seconds)", "MCP", 10.0, 0.1, 300),
+    _numeric("mcp_metadata_timeout_s", "MCP metadata timeout (seconds)", "MCP", 20.0, 0.1, 300),
+    Setting(
+        "web_search_provider",
+        "Web search provider",
+        "Web search",
+        "auto",
+        env="WEB_SEARCH_PROVIDER",
+        choices=("auto", "serper", "brave", "parallel"),
+        description=(
+            "Selects the provider behind the built-in web_search tool. Auto prefers Serper "
+            "then Brave, then Parallel when multiple provider keys are configured."
+        ),
+    ),
+    Setting(
+        "serper_api_key",
+        "Serper API key",
+        "Web search",
+        "",
+        env="SERPER_API_KEY",
+        secret=True,
+        description=(
+            "Enables Serper.dev for the built-in web_search tool. The key stays in the "
+            "control plane and never enters an agent sandbox."
+        ),
+    ),
+    Setting(
+        "brave_search_api_key",
+        "Brave Search API key",
+        "Web search",
+        "",
+        env="BRAVE_SEARCH_API_KEY",
+        secret=True,
+        description=(
+            "Enables Brave Search for the built-in web_search tool. Review Brave's result "
+            "retention and end-user terms before enabling it. Queries go only to Brave, and "
+            "the key never enters an agent sandbox."
+        ),
+    ),
+    Setting(
+        "parallel_api_key",
+        "Parallel API key",
+        "Web search",
+        "",
+        env="PARALLEL_API_KEY",
+        secret=True,
+        description=(
+            "Enables Parallel Search for the built-in web_search tool. Review Parallel's "
+            "data-use, retention, and end-user terms before enabling it. Queries go only "
+            "to Parallel, and the key never enters an agent sandbox."
+        ),
+    ),
+    Setting(
+        "site.app_name", "Application name", "Appearance", "Cloud Agent", env="AGENT_WEB_APP_NAME"
+    ),
+    Setting("site.org_name", "Organization name", "Appearance", "", env="AGENT_WEB_ORG_NAME"),
+    Setting(
+        "site.org_url", "Organization URL", "Appearance", "", env="AGENT_WEB_ORG_URL", url=True
+    ),
+    Setting(
+        "site.status_url", "Status page URL", "Appearance", "", env="AGENT_WEB_STATUS_URL", url=True
+    ),
+    Setting(
+        "site.docs_url",
+        "Documentation URL",
+        "Appearance",
+        "",
+        env="AGENT_WEB_DOCS_URL",
+        url=True,
+        description=(
+            "User documentation for this deployment, linked from the account menu's Help and "
+            "My Settings. Empty hides the link."
+        ),
+    ),
+    Setting(
+        "site.contact_url",
+        "Contact URL",
+        "Appearance",
+        "",
+        env="AGENT_WEB_CONTACT_URL",
+        url=True,
+        mailto=True,
+        description=(
+            "Where users reach the operators: a support page, or mailto: and one address. "
+            "Linked as Contact us from the account menu's Help. Empty hides the link."
+        ),
+    ),
+    Setting(
+        "compute.cloudlab_api_url",
+        "CloudLab API URL",
+        "Compute",
+        "",
+        env="AGENT_CLOUDLAB_API_URL",
+        url=True,
+        https_only=True,
+        description=(
+            "CloudLab's Portal API: https://boss.emulab.net:43794. The portal's web address, "
+            "www.cloudlab.us, does not serve it. Empty disables CloudLab. Applies to "
+            "subsequent operations after settings synchronize."
+        ),
+    ),
+    Setting(
+        "compute.registration_url",
+        "Compute node registration URL",
+        "Compute",
+        "",
+        env="AGENT_COMPUTE_REGISTRATION_URL",
+        url=True,
+        https_only=True,
+    ),
+    _numeric(
+        "compute.poll_seconds", "Compute scheduling interval (seconds)", "Compute", 30, 5, 300
+    ),
+    _numeric(
+        "compute.observation_seconds",
+        "Compute observation interval (seconds)",
+        "Compute",
+        120,
+        30,
+        300,
+    ),
+    Setting("web_base_url", "Web app URL", "Sign-in", "", env="AGENT_WEB_BASE_URL", url=True),
+    Setting(
+        "repo_allowlist",
+        "Repository allowlist",
+        "Source control",
+        "",
+        env="AGENT_REPO_ALLOWLIST",
+        description="Comma-separated owner/repository entries or owner/* rules. Every admitted user may have the platform clone these with this deployment's GitHub App, without connecting GitHub. Applies to new repository access decisions.",
+    ),
+    Setting("github_app_id", "GitHub App ID", "Source control", "", env="AGENT_GITHUB_APP_ID"),
+    Setting(
+        "github_app_client_id",
+        "GitHub OAuth client ID",
+        "Source control",
+        "",
+        env="AGENT_GITHUB_APP_CLIENT_ID",
+    ),
+    Setting(
+        "github_app_client_secret",
+        "GitHub OAuth client secret",
+        "Source control",
+        "",
+        env="AGENT_GITHUB_APP_CLIENT_SECRET",
+        secret=True,
+    ),
+    Setting(
+        "github_app_private_key",
+        "GitHub App private key",
+        "Source control",
+        "",
+        env="AGENT_GITHUB_APP_PRIVATE_KEY",
+        secret=True,
+        description="PEM private key. When empty, the deployment's mounted key file is used.",
+    ),
+    Setting(
+        "github_app_install_url",
+        "GitHub installation URL",
+        "Source control",
+        "",
+        env="AGENT_GITHUB_APP_INSTALL_URL",
+        url=True,
+        check=_github_install_url,
+        hint="Use an https://github.com address.",
+        description="An https://github.com URL, normally https://github.com/apps/<app-slug>/installations/new.",
+    ),
+    Setting(
+        "github_api_url",
+        "GitHub API URL",
+        "Source control",
+        "https://api.github.com",
+        env="AGENT_GITHUB_API",
+        url=True,
+        https_only=True,
+        check=_github_api_url,
+        hint="Use an https:// address without a user name, password, query or fragment.",
+        keep_refused_saved_value=True,
+        description=(
+            "Where the control plane sends GitHub App, token and repository requests, and "
+            "with them the App's credentials and owners' tokens. Only https:// is accepted."
+        ),
+    ),
+    Setting(
+        "gitlab_client_id",
+        "GitLab OAuth client ID",
+        "Source control",
+        "",
+        env="AGENT_GITLAB_OAUTH_CLIENT_ID",
+    ),
+    Setting(
+        "gitlab_client_secret",
+        "GitLab OAuth client secret",
+        "Source control",
+        "",
+        env="AGENT_GITLAB_OAUTH_CLIENT_SECRET",
+        secret=True,
+    ),
+    Setting(
+        "gitlab_redirect_uri",
+        "GitLab callback URL",
+        "Source control",
+        "",
+        env="AGENT_GITLAB_OAUTH_REDIRECT_URI",
+        url=True,
+        check=_gitlab_redirect_uri,
+        hint="Use an https:// address, or http://localhost for development.",
+        description="The exact callback registered with GitLab. HTTPS, except http://localhost for development.",
+    ),
+    Setting(
+        "github_coauthor",
+        "Agent commit co-author",
+        "Source control",
+        "",
+        env="AGENT_GITHUB_COAUTHOR",
+        description=(
+            "The co-author agents name in their commits, as `Name <email>`. Use the "
+            "GitHub App bot's noreply address (`<bot-user-id>+<app-slug>[bot]@users."
+            "noreply.github.com`) so GitHub shows its avatar. Empty: commits name the "
+            "owner only."
+        ),
+    ),
+    Setting(
+        "mcp_public_base_url",
+        "MCP OAuth callback base URL",
+        "MCP",
+        "",
+        env="AGENT_MCP_PUBLIC_BASE_URL",
+        url=True,
+    ),
+    Setting(
+        "mcp_github_client_id",
+        "GitHub MCP sign-in client ID",
+        "MCP",
+        "",
+        env="AGENT_MCP_GITHUB_CLIENT_ID",
+        description="Service-managed GitHub OAuth App or GitHub App used for MCP browser sign-in.",
+    ),
+    Setting(
+        "mcp_github_client_secret",
+        "GitHub MCP sign-in client secret",
+        "MCP",
+        "",
+        env="AGENT_MCP_GITHUB_CLIENT_SECRET",
+        secret=True,
+        description="Register <public API base>/v1/agent/mcp/oauth/callback/github on this app.",
+    ),
+    Setting(
+        ALERT_WEBHOOK_SETTING,
+        "Alert webhook URL",
+        "Operations",
+        "",
+        env="AGENT_ALERT_WEBHOOK_URL",
+        secret=True,
+        url=True,
+        description=(
+            "Where queue and server alerts are posted as JSON. Every address its host resolves "
+            "to must be public: loopback, private, link-local and cloud metadata addresses, and "
+            "blocks in AGENT_EGRESS_PROTECTED_CIDRS, are refused when it is saved and when an "
+            "alert is sent. Redirects are not followed."
+        ),
+    ),
+    # How long a residency's lease lives between beats (design §7): the cap on
+    # how long an idle resident process keeps running after its host goes
+    # quiet.
+    _numeric(
+        "residency_ttl_s",
+        "Residency lease duration (seconds)",
+        "Operations",
+        1800.0,
+        120,
+        86400,
+        env="AGENT_RESIDENCY_TTL_S",
+    ),
+    _numeric("queue_alert_after_s", "Queue alert age (seconds)", "Operations", 600.0, 60, 86400),
+    _numeric(
+        "queue_monitor_interval_s", "Queue check interval (seconds)", "Operations", 60.0, 5, 3600
+    ),
+    _numeric(
+        "queue_alert_cooldown_s",
+        "Alert reminder interval (seconds)",
+        "Operations",
+        1800.0,
+        60,
+        86400,
+    ),
+    _numeric("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
+    _numeric(
+        "capacity_history_retention_s",
+        "Capacity history retention (seconds)",
+        "Operations",
+        86400.0,
+        3600,
+        31536000,
+    ),
+    _numeric(
+        "attachments.max_file_bytes",
+        "Maximum upload file size (bytes)",
+        "Attachments",
+        5242880,
+        1,
+        5242880,
+    ),
+    _numeric(
+        "attachments.max_total_bytes",
+        "Maximum upload total size (bytes)",
+        "Attachments",
+        20971520,
+        1,
+        20971520,
+    ),
+    _numeric("attachments.max_files", "Maximum upload file count", "Attachments", 50, 1, 50),
+    # Abandoned staged uploads count against staging quota until collected.
+    # Pending-message and job-claimed rows are kept by the repository
+    # predicate.
+    _numeric(
+        "attachments.staged_retention_hours",
+        "Abandoned upload retention (hours)",
+        "Attachments",
+        24,
+        1,
+        8760,
+        description="Remove uploads this old only when no job or pending message holds them. Changes apply on the next maintenance pass.",
+    ),
+    # Everything one owner's uploads keep in the database, staged or attached
+    # to a conversation that still exists. Attached bytes stay until the
+    # conversation is deleted, so the per-turn bounds alone would let one
+    # account grow the shared database without end.
+    _numeric(
+        "attachments.max_user_bytes",
+        "Maximum stored upload bytes per user",
+        "Attachments",
+        1073741824,
+        1,
+        68719476736,
+        description=(
+            "Everything one user's uploads keep, staged or in conversations not yet "
+            "deleted. Applies to subsequent uploads after settings synchronize."
+        ),
+    ),
+    _numeric("skills.max_skill_bytes", "Maximum skill size (bytes)", "Skills", 65536, 1, 65536),
+    _numeric(
+        "skills.max_selection_bytes",
+        "Maximum selected skill size (bytes)",
+        "Skills",
+        131072,
+        1,
+        131072,
+    ),
+    _numeric("skills.max_selected", "Maximum selected skills", "Skills", 16, 1, 16),
+    _numeric("skills.max_library", "Maximum library skills", "Skills", 100, 1, 100),
+    # How recently an active goal with no pending obligation must have moved
+    # for the recovery sweep to assume a consumer is still about to act on it.
+    # Long enough to cover a decision in flight, short enough that a goal
+    # nothing is working on is noticed rather than re-armed for ever.
+    _numeric("goals.arm_after_seconds", "Goal activation delay (seconds)", "Goals", 60.0, 1, 3600),
+    # How long an active goal may sit with no queued or running turn and no
+    # pending wakeup before the recovery sweep pauses it. This is a backstop
+    # for a path that forgot to schedule, not a mechanism: every ordinary way a
+    # goal stops being able to continue pauses it where and when it happens.
+    _numeric(
+        "goals.stalled_after_seconds", "Goal stall timeout (seconds)", "Goals", 900.0, 60, 86400
+    ),
+    # How many times a wakeup may fail on temporary scheduling infrastructure
+    # before the goal is paused with scheduling_failed rather than retried
+    # forever behind a green "active" badge.
+    _numeric("goals.max_wakeup_attempts", "Maximum goal wakeup attempts", "Goals", 5, 1, 100),
+    # The first backoff step; each retry doubles it up to
+    # goals.wakeup_backoff_max_seconds.
+    _numeric(
+        "goals.wakeup_backoff_seconds", "Goal wakeup retry delay (seconds)", "Goals", 5.0, 0.1, 300
+    ),
+    _numeric(
+        "goals.wakeup_backoff_max_seconds",
+        "Maximum goal retry delay (seconds)",
+        "Goals",
+        300.0,
+        1,
+        3600,
+    ),
+    _numeric("task_titles.max_chars", "Maximum task title length", "Task titles", 36, 8, 36),
+    Setting(
+        "public_api_url",
+        "Public API URL",
+        "Sign-in",
+        "",
+        env="AGENT_PUBLIC_API_URL",
+        url=True,
+        description=(
+            "This API's public address, including any proxy prefix, such as "
+            "https://agent.example.com/api. MCP sign-in callbacks and compute node "
+            "registration are built from it unless they have their own address."
+        ),
+    ),
+    Setting(
+        "pgadmin_url",
+        "Private pgAdmin URL",
+        "Database tools",
+        "",
+        env="AGENT_PGADMIN_URL",
+        url=True,
+        description="Optional private pgAdmin origin. Use http://pgadmin:5050 for the bundled service after enabling its deployment profile. Any other service must also be named by AGENT_PGADMIN_URL or AGENT_PGADMIN_BOOTSTRAP_URL in the deployment environment. Empty disables access.",
+    ),
+    Setting(
+        "pgadmin_public_url",
+        "Public pgAdmin proxy URL",
+        "Database tools",
+        "",
+        env="AGENT_PGADMIN_PUBLIC_URL",
+        url=True,
+        description="Optional public URL ending in /admin/agent/pgadmin. Empty derives it from the saved web base URL and /api/admin/agent/pgadmin.",
+    ),
+    Setting(
+        "database_backup_download",
+        "Allow database backup download",
+        "Database tools",
+        False,
+        kind="boolean",
+        description=(
+            "Lets administrators download a full backup of this deployment's database "
+            "(pg_dump custom format) from Admin → Database. The file holds every account, "
+            "conversation and setting; saved secrets stay encrypted under the settings root "
+            "key, which must be kept separately to restore them. Each download is audited."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked on each backup request; no restart.",
+    ),
+    Setting(
+        "control_signing_secret",
+        "Host and worker signing key",
+        "Security",
+        "",
+        env="AGENT_CONTROL_TOKEN_SECRET",
+        secret=True,
+        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
+        description="A random key of at least 32 bytes. Replacing it invalidates existing host and worker credentials; re-enroll hosts before resuming work.",
+    ),
+    Setting(
+        "source_control_encryption_key",
+        "User credential encryption key",
+        "Security",
+        "",
+        env="AGENT_SOURCE_CONTROL_ENCRYPTION_KEY",
+        secret=True,
+        minimum_bytes=MINIMUM_CREDENTIAL_BYTES,
+        description="A random key of at least 32 bytes. Protects user source-control, MCP, environment, and SSH credentials, and the subscription sign-ins kept for owners. Once configured, rotation requires a separate re-encryption procedure.",
+    ),
+    Setting(
+        "compute_encryption_key",
+        "Compute credential encryption key",
+        "Security",
+        "",
+        env="AGENT_COMPUTE_SECRET_KEY",
+        secret=True,
+        minimum_bytes=32,
+        description="A random key of at least 32 bytes. Once configured, rotation requires a separate re-encryption procedure.",
+    ),
+    Setting(
+        "sandbox_manager_token",
+        "Sandbox manager credential",
+        "Execution",
+        "",
+        env="AGENT_SANDBOX_MANAGER_TOKEN",
+        secret=True,
+        description="Must match the credential provisioned on each host's sandbox manager. Coordinate changes with those hosts.",
+    ),
+    Setting(
+        "sandbox_manager_url_allowed_hosts",
+        "Sandbox manager host allowlist",
+        "Execution",
+        "",
+        env="AGENT_SANDBOX_MANAGER_URL_ALLOWED_HOSTS",
+        description="Comma-separated hostnames, or scheme://host:port origins that also pin the scheme and port, allowed to receive the sandbox manager credential. Empty retains unrestricted host selection.",
+    ),
+    Setting(
+        "default_execution_profile",
+        "New session isolation policy",
+        "Execution",
+        "trusted-v1",
+        env="AGENT_DEFAULT_EXECUTION_PROFILE",
+        choices=("trusted-v1", "untrusted-kata-v1"),
+        description="Applies to new root sessions. Public untrusted work requires untrusted-kata-v1 and a qualified Kata host. Existing sessions retain their policy.",
+    ),
+    Setting(
+        "session_cookie_secure",
+        "Require HTTPS session cookies",
+        "Security",
+        True,
+        kind="boolean",
+        env="AGENT_SESSION_COOKIE_SECURE",
+        description="Keep enabled for HTTPS deployments. Disable only for local HTTP development.",
+    ),
+    Setting(
+        "trust_proxy_headers",
+        "Trust forwarded client addresses",
+        "Security",
+        False,
+        kind="boolean",
+        env="AGENT_TRUST_PROXY_HEADERS",
+        description="The shipped edge is believed without this. Enable only when a reverse proxy of your own is the only way to the control plane and sets or appends X-Forwarded-For: the header is then believed from every peer. Only its rightmost entry is recorded.",
+    ),
+    Setting(
+        "mcp_allow_private_targets",
+        "Allow private MCP targets",
+        "MCP",
+        False,
+        kind="boolean",
+        env="AGENT_MCP_ALLOW_PRIVATE_TARGETS",
+        description="Allow MCP servers on private addresses. Takes effect for new MCP transports after restarting the MCP listener.",
+    ),
+    Setting(
+        "mcp_allow_plain_http",
+        "Allow HTTP MCP targets",
+        "MCP",
+        False,
+        kind="boolean",
+        env="AGENT_MCP_ALLOW_PLAIN_HTTP",
+        description="Allow unencrypted HTTP MCP connections. Takes effect for new MCP transports after restarting the MCP listener.",
+    ),
+    _numeric(
+        "streams.max_per_user",
+        "Live streams per account",
+        "Operations",
+        24,
+        1,
+        1_000_000,
+        env="AGENT_MAX_STREAMS_PER_USER",
+        description=(
+            "How many live-update streams (the change stream and job event streams) one "
+            "account may hold open on one control-plane process; one more answers 429 with "
+            "Retry-After, which the web app backs off on. A browser tab holds one change "
+            "stream and one stream per conversation it is watching."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked each time a stream opens; open streams are not closed.",
+    ),
+    Setting(
+        "runtime_registry_url",
+        "Agent package registry",
+        "Agent versions",
+        "",
+        env="AGENT_RUNTIME_REGISTRY_URL",
+        check=_package_registry_url,
+        hint="Use an https:// address, or http:// to this machine or a private service name.",
+        description=(
+            "The npm registry agent versions are listed from here and downloaded from on "
+            "every server. Empty is the public registry (https://registry.npmjs.org). "
+            "Servers receive it on their next heartbeat; updates are refused until every "
+            "online server reports using it."
+        ),
+        apply_mode="next_operation",
+        apply_description=(
+            "Version lists use it at once; each server uses it for downloads it starts "
+            "after its next heartbeat."
+        ),
+    ),
+    Setting(
+        "api_docs",
+        "Serve API documentation",
+        "Operations",
+        False,
+        kind="boolean",
+        env="AGENT_API_DOCS",
+        description=(
+            "Serves /docs, /redoc and /openapi.json on the main API. Keep off in production: "
+            "the schema is unauthenticated, and the two pages load scripts from a CDN at a "
+            "floating version. The MCP-only listener never serves them."
+        ),
+        apply_mode="next_operation",
+        apply_description="Checked on each documentation request; no restart.",
+    ),
+)
+SETTINGS += ACCOUNT_SETTINGS
+#: Administrator-only: none has an environment name, so none is imported.
+SETTINGS += MODEL_SIGN_IN_SETTINGS
+SETTINGS += SIGN_IN_PROVIDER_SETTINGS
+SETTINGS += SUBSCRIPTION_SETTINGS
+SETTINGS_BY_KEY = {setting.key: setting for setting in SETTINGS}
+_SETTINGS_BY_ENV = {setting.env: setting for setting in SETTINGS if setting.env}
+
+_lock = threading.RLock()
+_values: dict[str, SettingValue] | None = None
+_revision = -1
+
+
+def _cipher(key: str) -> CredentialCipher:
+    secret = settings_root_key()
+    if len(secret.encode()) < 32:
+        raise SettingsEncryptionError(
+            "A settings encryption key of at least 32 bytes is required to store secret settings"
+        )
+    return CredentialCipher(secret, domain=b"cloud-agent/admin-settings/v1/" + key.encode())
+
+
+def _encode(setting: Setting, value: SettingValue) -> Any:
+    if setting.secret and value:
+        return {"ciphertext": _cipher(setting.key).encrypt(str(value))}
+    return value
+
+
+def _decode(
+    encoded: Mapping[str, Any],
+    problems: list[str],
+    *,
+    changed: Collection[str] = (),
+) -> dict[str, SettingValue]:
+    """Decrypt and check a stored snapshot, collecting what it cannot apply in ``problems``.
+
+    The snapshot is read the way the release after the one that saved it
+    must be able to: a value this registry no
+    longer accepts (a narrower bound, a stricter URL rule) falls back to its
+    default, and an ordering a stored pair breaks falls back to both defaults,
+    each described in ``problems`` rather than refusing every setting at once.
+    A stored value short of a newer minimum length is kept: it is the key
+    everything was signed or encrypted with, and the default is no key at all.
+    So is a refused value of a setting marked ``keep_refused_saved_value``:
+    its default is another destination, and its reader refuses the value.
+    ``changed`` keys stay strict, so an update cannot save what this refuses.
+    Decryption failures and unencrypted secrets always raise.
+    """
+    values: dict[str, SettingValue] = {}
+    for setting in SETTINGS:
+        value = encoded.get(setting.key, setting.default)
+        if setting.secret and isinstance(value, dict) and set(value) == {"ciphertext"}:
+            cipher = _cipher(setting.key)
+            try:
+                value = cipher.decrypt(value["ciphertext"])
+            except CredentialCipherError:
+                # Name the setting, never the value: the cipher's own message
+                # cannot say which of the stored secrets failed.
+                raise SettingsEncryptionError(
+                    f"Stored secret for {setting.label} could not be decrypted"
+                ) from None
+        elif setting.secret and value:
+            raise ValueError(f"Unencrypted stored secret for {setting.label}")
+        try:
+            values[setting.key] = setting.validate(value, saved=True)
+        except ValueError as exc:
+            if setting.key in changed:
+                raise
+            if isinstance(exc, SettingTooShort):
+                problems.append(f"{exc}; the saved value stays in use until it is replaced")
+                values[setting.key] = value
+            elif isinstance(exc, RefusedSettingKept):
+                problems.append(
+                    f"{exc}; the saved value is kept, and is not used until it is replaced"
+                )
+                values[setting.key] = value
+            else:
+                problems.append(f"{exc}; using the default instead")
+                values[setting.key] = setting.default
+    _validate_relations(values, problems, changed=changed)
+    return values
+
+
+def _validate_relations(
+    values: dict[str, Any],
+    problems: list[str] | None = None,
+    *,
+    changed: Collection[str] = (),
+) -> None:
+    for smaller, larger in (
+        ("goals.arm_after_seconds", "goals.stalled_after_seconds"),
+        ("attachments.max_file_bytes", "attachments.max_total_bytes"),
+        ("attachments.max_total_bytes", "attachments.max_user_bytes"),
+        ("skills.max_skill_bytes", "skills.max_selection_bytes"),
+        ("goals.wakeup_backoff_seconds", "goals.wakeup_backoff_max_seconds"),
+    ):
+        if values[smaller] > values[larger]:
+            message = (
+                f"{SETTINGS_BY_KEY[smaller].label} cannot exceed {SETTINGS_BY_KEY[larger].label}"
+            )
+            if problems is None or smaller in changed or larger in changed:
+                raise ValueError(message)
+            # The pairs share no key, and every default pair is ordered.
+            problems.append(f"{message}; using the defaults for both instead")
+            values[smaller] = SETTINGS_BY_KEY[smaller].default
+            values[larger] = SETTINGS_BY_KEY[larger].default
+
+
+def encode_changes(changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate a patch and encrypt its secrets; ``None`` resets registry defaults."""
+    if not changes or len(changes) > len(SETTINGS):
+        raise ValueError("Supply one or more known settings")
+    checked: dict[str, SettingValue] = {}
+    for key, value in changes.items():
+        setting = SETTINGS_BY_KEY.get(key)
+        if setting is None:
+            raise ValueError("Unknown setting")
+        if setting.key in checked:
+            raise ValueError("Supply each setting only once")
+        checked[setting.key] = setting.validate(setting.default if value is None else value)
+    return {key: _encode(SETTINGS_BY_KEY[key], value) for key, value in checked.items()}
+
+
+def validate_settings_update(previous: Mapping[str, Any], encoded: Mapping[str, Any]) -> None:
+    """Validate an atomic update against the snapshot it replaces.
+
+    Only the changed keys are held to this registry. A value an earlier release
+    saved and this one refuses must never block the update that repairs it,
+    and the editor saves one key at a time. Stored credential encryption keys
+    stay stable.
+    """
+    changed = {
+        key
+        for key, value in encoded.items()
+        if key in SETTINGS_BY_KEY and previous.get(key) != value
+    }
+    before, after = _decode(previous, []), _decode(encoded, [], changed=changed)
+    for key in ("source_control_encryption_key", "compute_encryption_key"):
+        if before[key] and before[key] != after[key]:
+            raise ValueError(
+                f"{SETTINGS_BY_KEY[key].label} cannot be replaced or reset without re-encrypting stored credentials"
+            )
+    for setting in SETTINGS:
+        _refuse_moving_secret(setting, before, after, changed)
+
+
+def _refuse_moving_secret(
+    setting: Setting,
+    before: Mapping[str, SettingValue],
+    after: Mapping[str, SettingValue],
+    changed: Collection[str],
+) -> None:
+    """Refuse to send a saved secret where it was not entered for.
+
+    A secret is write-only, so an administrator who can change where it goes
+    must not be able to have it sent somewhere new without knowing it. A
+    change to a setting in its ``sent_to`` needs the secret entered again, or
+    cleared, in the same update; a secret that was never saved needs nothing.
+    Each submission of a secret is a new ciphertext, so entering the same
+    value again counts as entering it.
+    """
+    if not setting.sent_to or not before[setting.key] or setting.key in changed:
+        return
+    moved = [SETTINGS_BY_KEY[key].label for key in setting.sent_to if before[key] != after[key]]
+    if moved:
+        names = " and ".join([", ".join(moved[:-1]), moved[-1]] if len(moved) > 1 else moved)
+        raise InvalidSetting(
+            setting.key,
+            f"Enter {setting.label} again, or clear it, to change {names}: a saved secret "
+            "is sent only where it was entered for.",
+        )
+
+
+def _parse_env_value(setting: Setting, raw: str) -> Any:
+    """Convert one non-empty environment value, raising on an invalid one."""
+    value: Any
+    if setting.kind == "integer":
+        value = int(raw)
+    elif setting.kind == "number":
+        value = float(raw)
+    elif setting.kind == "boolean":
+        if raw.lower() not in {"true", "false", "yes", "no", "1", "0"}:
+            raise ValueError("invalid boolean")
+        value = raw.lower() in {"true", "yes", "1"}
+    else:
+        value = raw.strip() if not setting.secret else raw
+    if setting.key == "log_level":
+        value = raw.strip().upper()
+        value = {"WARN": "WARNING", "FATAL": "CRITICAL"}.get(value, value)
+    elif setting.key == "log_format":
+        normalized = raw.strip().lower()
+        value = normalized if normalized in {"text", "json"} else "text"
+    return setting.validate(value, saved=True)
+
+
+def initial_settings() -> dict[str, Any]:
+    """Import only registered environment variables into the initial settings row.
+
+    The first row refuses an invalid value, so a new deployment learns about
+    it before anything is stored.
+    """
+    result: dict[str, Any] = {}
+    values: dict[str, SettingValue] = {setting.key: setting.default for setting in SETTINGS}
+    for setting in SETTINGS:
+        value: Any = setting.default
+        raw = os.environ.get(setting.env, "") if setting.env else ""
+        if raw == "" and setting.env and setting.empty_env_imports and setting.env in os.environ:
+            value = ""
+        elif raw:
+            try:
+                value = _parse_env_value(setting, raw)
+            except SettingTooShort:
+                raise ValueError(
+                    f"Invalid initial configuration for {setting.label} "
+                    f"({setting.env}): use at least {setting.minimum_bytes} bytes"
+                ) from None
+            except (ValueError, OverflowError):
+                raise ValueError(f"Invalid initial configuration for {setting.label}") from None
+        values[setting.key] = value
+        result[setting.key] = _encode(setting, value)
+    _validate_relations(values)
+    return result
+
+
+def apply_settings(revision: int, encoded: Mapping[str, Any]) -> None:
+    """Atomically adopt a committed snapshot, ignoring stale reads.
+
+    A stored value this registry refuses is reported once per adopted revision,
+    by key and never by value; :func:`_decode` says what applies instead.
+    """
+    global _values, _revision
+    problems: list[str] = []
+    adopted = False
+    with _lock:
+        if _values is not None and revision <= _revision:
+            return
+        values = _decode(encoded, problems)
+        if revision >= _revision:
+            adopted = revision != _revision
+            logging_changed = _values is None or any(
+                values[key] != _values[key] for key in ("log_level", "log_format")
+            )
+            _values, _revision = values, revision
+            if logging_changed:
+                from cloud_agent.logging_utils import apply_logging_settings
+
+                apply_logging_settings(str(values["log_level"]), str(values["log_format"]))
+    if adopted and problems:
+        from cloud_agent.logging_utils import get_logger
+
+        logger = get_logger(__name__)
+        for problem in problems:
+            logger.warning("saved setting not applied as stored: %s", problem)
+
+
+def settings_response(revision: int, encoded: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the editor response with write-only secret status."""
+    values = _decode(encoded, [])
+    locked = {
+        key for key in ("source_control_encryption_key", "compute_encryption_key") if values[key]
+    }
+    return {
+        "revision": revision,
+        "definitions": [
+            {**setting.definition(), "read_only": setting.key in locked} for setting in SETTINGS
+        ],
+        "values": {
+            setting.key: None if setting.secret else values[setting.key] for setting in SETTINGS
+        },
+        "secret_configured": {
+            setting.key: bool(values[setting.key]) for setting in SETTINGS if setting.secret
+        },
+        "setup": setup_status(values),
+    }
+
+
+def setup_status(values: Mapping[str, SettingValue]) -> dict[str, Any]:
+    """Report incomplete features using field names and status, never saved values."""
+    groups: list[dict[str, Any]] = []
+    configured = dict(values)
+    mounted_key = os.environ.get("AGENT_GITHUB_APP_PRIVATE_KEY_PATH", "")
+    if mounted_key and os.path.isfile(mounted_key) and os.access(mounted_key, os.R_OK):
+        configured["github_app_private_key"] = True
+    for key, label, required, fields in (
+        ("sign_in", "Account mail links", True, ("web_base_url",)),
+        (
+            "execution",
+            "Agent execution",
+            True,
+            ("control_signing_secret", "sandbox_manager_token"),
+        ),
+        ("credentials", "User connections", True, ("source_control_encryption_key",)),
+        (
+            "github",
+            "GitHub account connections",
+            False,
+            (
+                "github_app_id",
+                "github_app_client_id",
+                "github_app_client_secret",
+                "github_app_install_url",
+                "github_app_private_key",
+                "source_control_encryption_key",
+            ),
+        ),
+        (
+            "gitlab",
+            "GitLab account connections",
+            False,
+            (
+                "gitlab_client_id",
+                "gitlab_client_secret",
+                "gitlab_redirect_uri",
+                "source_control_encryption_key",
+            ),
+        ),
+        (
+            "mcp_github",
+            "GitHub MCP browser sign-in",
+            False,
+            ("mcp_github_client_id", "mcp_github_client_secret", "source_control_encryption_key"),
+        ),
+        ("compute", "Compute credential storage", False, ("compute_encryption_key",)),
+    ):
+        missing = [
+            {"key": field, "label": SETTINGS_BY_KEY[field].label}
+            for field in fields
+            if not configured[field]
+        ]
+        # A shared encryption key alone does not mean an optional provider is enabled.
+        started = any(values[field] for field in fields if field != "source_control_encryption_key")
+        groups.append(
+            {
+                "key": key,
+                "label": label,
+                "required": required,
+                "configured": not missing,
+                "needs_setup": bool(missing) and (required or started),
+                "missing": missing,
+            }
+        )
+    root_key = settings_root_key()
+    bootstrap_missing = []
+    if len(root_key.encode()) < 32:
+        bootstrap_missing.append(
+            {"key": "AGENT_SETTINGS_ENCRYPTION_KEY", "label": "Settings encryption root key"}
+        )
+    return {
+        "required": bool(bootstrap_missing) or any(group["needs_setup"] for group in groups),
+        "groups": groups,
+        "bootstrap_missing": bootstrap_missing,
+    }
+
+
+def get_setting(key: str, fallback: SettingValue | None = None) -> SettingValue:
+    """Read the current snapshot, or a pre-startup/test default."""
+    setting = SETTINGS_BY_KEY[key]
+    with _lock:
+        if _values is not None:
+            return _values[key]
+    if setting.env:
+        raw = os.environ.get(setting.env)
+        if raw == "" and setting.empty_env_imports:
+            return ""
+        if raw:
+            if setting.kind == "integer":
+                return int(raw)
+            if setting.kind == "number":
+                return float(raw)
+            if setting.kind == "boolean":
+                return raw.lower() in {"true", "1", "yes"}
+            return raw
+    return setting.default if fallback is None else fallback
+
+
+def integer_setting(key: str, fallback: int | None = None) -> int:
+    """Read an integer setting."""
+    return int(get_setting(key, fallback))
+
+
+def number_setting(key: str, fallback: float | None = None) -> float:
+    """Read a numeric setting."""
+    return float(get_setting(key, fallback))
+
+
+def text_setting(key: str, fallback: str | None = None) -> str:
+    """Read a text setting."""
+    return str(get_setting(key, fallback))
+
+
+def boolean_setting(key: str, fallback: bool | None = None) -> bool:
+    """Read a boolean setting."""
+    return bool(get_setting(key, fallback))
+
+
+def setting_env(name: str, default: str | None = None) -> str | None:
+    """Adapt legacy string readers without writing secrets into the process environment."""
+    setting = _SETTINGS_BY_ENV.get(name)
+    with _lock:
+        if _values is not None and setting is not None:
+            value = _values[setting.key]
+            return str(value).lower() if isinstance(value, bool) else str(value)
+    return os.environ.get(name, default)
+
+
+def public_api_url() -> str:
+    """This API's configured public base URL, without a trailing slash, or ``""``.
+
+    Read from the operator's ``AGENT_PUBLIC_API_URL`` only, never from request
+    headers. Anything other than an absolute HTTP(S) URL with no credentials,
+    query or fragment answers ``""``, so a caller treats it as unconfigured.
+    """
+    from urllib.parse import urlsplit
+
+    raw = (setting_env("AGENT_PUBLIC_API_URL") or "").strip().rstrip("/")
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return ""
+    if (
+        parsed.scheme not in {"https", "http"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        return ""
+    return raw
+
+
+def settings_environment() -> dict[str, str]:
+    """Build a provider configuration mapping from bootstrap and saved settings."""
+    result = dict(os.environ)
+    with _lock:
+        if _values is not None:
+            for env, setting in _SETTINGS_BY_ENV.items():
+                value = _values[setting.key]
+                result[env] = str(value).lower() if isinstance(value, bool) else str(value)
+    return result
+
+
+def weak_credentials() -> list[str]:
+    """Name each configured credential shorter than :data:`MINIMUM_CREDENTIAL_BYTES`.
+
+    Names only; no value leaves this function. A saved setting shorter than
+    its minimum is reported when its snapshot is adopted (:func:`apply_settings`),
+    so this reads only ``ADMIN_TOKEN``, from the process environment, the only
+    place it lives: it is not refused, because the recovery door closing would
+    be a silent lock-out, but it is reported.
+    """
+    admin = (os.environ.get("ADMIN_TOKEN") or "").strip()
+    return ["ADMIN_TOKEN"] if admin and len(admin.encode()) < MINIMUM_CREDENTIAL_BYTES else []
+
+
+#: Keys a new deployment needs and nobody has to choose. When the settings row
+#: is first created and the environment supplies none, each is generated into
+#: it; a seed racing that one keeps whichever row was stored first. Never into
+#: an existing row: what it holds, empty included, is the deployment's.
+#:
+#: The sandbox manager credential is among them because no person copies it
+#: any more: server setup writes the stored value into each host it deploys.
+GENERATED_ON_FIRST_START = (
+    "control_signing_secret",
+    "source_control_encryption_key",
+    "compute_encryption_key",
+    "sandbox_manager_token",
+)
+
+
+def first_settings() -> tuple[dict[str, Any], list[str]]:
+    """The first settings row: the environment's import plus the keys it lacks.
+
+    Returns the encoded row and the names of the keys generated, never their
+    values. Without a settings root key nothing secret can be stored, so
+    nothing is generated; the setup status names the root key instead.
+    """
+    encoded = initial_settings()
+    if len(settings_root_key().encode()) < MINIMUM_CREDENTIAL_BYTES:
+        return encoded, []
+    generated = []
+    for key in GENERATED_ON_FIRST_START:
+        setting = SETTINGS_BY_KEY[key]
+        if not encoded.get(key):
+            encoded[key] = _encode(setting, secrets.token_hex(32))
+            generated.append(setting.env or key)
+    return encoded, generated
+
+
+async def initialize_settings(repository: SettingsRepository, *, seed: bool = True) -> None:
+    """Seed once, then adopt the database rather than reimporting the environment."""
+    revision, encoded = await repository.read_settings()
+    if revision < 0:
+        if seed:
+            values, generated = first_settings()
+            revision, encoded = await repository.seed_settings(values)
+            if generated:
+                from cloud_agent.logging_utils import get_logger
+
+                get_logger(__name__).info(
+                    "first settings row: generated %s, which the environment did not set",
+                    ", ".join(generated),
+                )
+        else:
+            # Only the main listener seeds the row from its environment.
+            # A relay racing it must never seed blank integration credentials.
+            for _ in range(300):
+                await asyncio.sleep(0.1)
+                revision, encoded = await repository.read_settings()
+                if revision >= 0:
+                    break
+            else:
+                raise RuntimeError(
+                    "The main control plane must initialize admin settings before the relay starts"
+                )
+    apply_settings(revision, encoded)
+    from cloud_agent.logging_utils import get_logger
+
+    for name in weak_credentials():
+        get_logger(__name__).warning(
+            "agent_weak_credential %s is shorter than %d bytes; "
+            "replace it with a value from `openssl rand -base64 32`",
+            name,
+            MINIMUM_CREDENTIAL_BYTES,
+            extra={"event": "agent_weak_credential", "credential": name},
+        )
+
+
+async def synchronize_settings(repository: SettingsRepository) -> None:
+    """Refresh every listener's snapshot; failed reads retain the last committed values."""
+    from cloud_agent.logging_utils import get_logger
+
+    logger = get_logger(__name__)
+    while True:
+        await asyncio.sleep(5)
+        try:
+            with _lock:
+                current_revision = _revision
+            revision, encoded = await repository.read_settings(after_revision=current_revision)
+            if revision >= 0:
+                apply_settings(revision, encoded)
+        except (ValueError, SettingsEncryptionError) as exc:
+            # Raised by decoding the snapshot, and worded to name a setting
+            # without its value; the type alone left nothing to act on.
+            logger.warning("settings synchronization failed (%s: %s)", type(exc).__name__, exc)
+        except Exception as exc:
+            logger.warning("settings synchronization failed (%s)", type(exc).__name__)
+
+
+def reset_settings() -> None:
+    """Release the process snapshot when a listener stops (also useful for test isolation)."""
+    global _values, _revision
+    with _lock:
+        _values, _revision = None, -1

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -59,16 +59,15 @@ class TestJsonRpc:
 
     def test_correlates_a_string_answer_to_a_numeric_id(self) -> None:
         """``1`` and ``"1"`` are the same request as far as a table is concerned."""
-        correlator = jsonrpc.Correlator()
-        slot = correlator.open(jsonrpc.id_key(1))
-        correlator.route(jsonrpc.decode('{"jsonrpc":"2.0","id":"1","result":{"ok":true}}')[0])
-        assert slot.answered
-        assert slot.messages[0].result() == {"ok": True}
+        reply = jsonrpc.decode('{"jsonrpc":"2.0","id":"1","result":{"ok":true}}')[0]
+        assert reply.key == jsonrpc.id_key(1)
+        assert reply.result() == {"ok": True}
 
     def test_a_notification_is_never_answered(self) -> None:
         """A notification has no id and gets no reply."""
         message = jsonrpc.decode('{"jsonrpc":"2.0","method":"notifications/progress"}')[0]
-        assert message.is_notification and not message.is_response
+        assert message.method == "notifications/progress"
+        assert not message.is_request and not message.is_response
 
     def test_a_server_request_is_not_mistaken_for_a_response(self) -> None:
         """``elicitation/create`` arrives with an id and expects one back."""
@@ -76,25 +75,6 @@ class TestJsonRpc:
             '{"jsonrpc":"2.0","id":9,"method":"elicitation/create","params":{}}'
         )[0]
         assert message.is_request and not message.is_response
-
-    def test_an_unmatched_reply_is_kept_rather_than_dropped(self) -> None:
-        """A reply that arrives after its waiter gave up is still evidence."""
-        correlator = jsonrpc.Correlator()
-        correlator.route(jsonrpc.decode('{"jsonrpc":"2.0","id":4,"result":1}')[0])
-        assert len(correlator.unmatched()) == 1
-
-    def test_a_batch_is_routed_element_by_element(self) -> None:
-        """Batching was removed in 2025-06-18 but older servers still use it."""
-        correlator = jsonrpc.Correlator()
-        first = correlator.open("1")
-        second = correlator.open("2")
-        correlator.route_all(
-            jsonrpc.decode(
-                '[{"jsonrpc":"2.0","id":1,"result":"a"},{"jsonrpc":"2.0","id":2,"result":"b"}]'
-            )
-        )
-        assert first.messages[0].result() == "a"
-        assert second.messages[0].result() == "b"
 
     def test_an_empty_payload_is_a_violation_not_an_empty_result(self) -> None:
         """Accepting it would turn a truncated stream into "nothing to say"."""
@@ -110,6 +90,33 @@ class TestJsonRpc:
         error = reply.error()
         assert isinstance(error, jsonrpc.UnsupportedProtocolVersion)
         assert error.supported == ["2025-11-25"]
+
+    @pytest.mark.parametrize(
+        "error",
+        ["boom", [1], 7, {"code": "nope", "message": "bad"}, {"code": None}],
+        ids=["string", "list", "number", "text-code", "null-code"],
+    )
+    def test_a_malformed_error_member_is_still_a_failed_call(self, error: object) -> None:
+        """A built-in exception in place of the reply's error skips every
+        caller's handling of a failed call, which is how an approved call was
+        left dispatched with no outcome."""
+        reply = jsonrpc.decode(json.dumps({"jsonrpc": "2.0", "id": 1, "error": error}))[0]
+        with pytest.raises(jsonrpc.JsonRpcError) as raised:
+            reply.result()
+        assert raised.value.code == jsonrpc.INTERNAL_ERROR
+
+    def test_a_payload_that_is_not_utf8_is_a_parse_error(self) -> None:
+        """Not the codec's own exception, which nothing reading a reply handles."""
+        with pytest.raises(jsonrpc.JsonRpcError) as raised:
+            jsonrpc.decode(b'{"jsonrpc":"2.0","id":1,"result":"\xff"}')
+        assert raised.value.code == jsonrpc.PARSE_ERROR
+
+    def test_nesting_deeper_than_the_parser_recurses_is_a_parse_error(self) -> None:
+        """A server chooses how deep its reply nests; the recursion limit is ours."""
+        deep = b'{"jsonrpc":"2.0","id":1,"result":' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+        with pytest.raises(jsonrpc.JsonRpcError) as raised:
+            jsonrpc.decode(deep)
+        assert raised.value.code == jsonrpc.PARSE_ERROR
 
 
 class TestSse:
@@ -153,6 +160,49 @@ class TestSse:
         with pytest.raises(sse.SseError):
             decoder.feed(b"x" * (sse.MAX_EVENT_BYTES + 1))
 
+    def test_a_long_line_dripped_in_small_chunks_is_scanned_once(self) -> None:
+        """The server chooses both the line and the size of the pieces.
+
+        Rescanning the line still being assembled on every chunk made a
+        megabyte delivered a kilobyte at a time cost tens of seconds of CPU on
+        the event loop every relay request shares.
+        """
+        import time
+
+        decoder = sse.SseDecoder()
+        started = time.perf_counter()
+        assert decoder.feed(b"data: ") == []
+        for _ in range(1000):
+            assert decoder.feed(b"x" * 1024) == []
+        events = decoder.feed(b"\n\n")
+        elapsed = time.perf_counter() - started
+        assert len(events) == 1
+        assert len(events[0].data) == 1000 * 1024
+        assert elapsed < 1.0, f"feeding one 1000 KiB line took {elapsed:.2f}s"
+
+    def test_one_line_may_carry_a_whole_event(self) -> None:
+        """Servers write a JSON-RPC message as one ``data`` line, so a line bound
+        below the event bound refuses results the event bound allows."""
+        decoder = sse.SseDecoder()
+        payload = b'"' + b"x" * (2 * 1024 * 1024) + b'"'
+        events = decoder.feed(b"data: " + payload[:1024])
+        for offset in range(1024, len(payload), 64 * 1024):
+            events += decoder.feed(payload[offset : offset + 64 * 1024])
+        events += decoder.feed(b"\n\n")
+        assert len(events) == 1
+        assert events[0].json() == payload.decode()[1:-1]
+
+    def test_a_stream_that_ends_on_a_cr_ends_its_line_there(self) -> None:
+        """The CR held back for a possible LF is a terminator once nothing follows."""
+        decoder = sse.SseDecoder()
+        assert decoder.feed(b"data: x\r") == []
+        assert [event.data for event in decoder.close()] == ["x"]
+
+    def test_data_nested_deeper_than_the_parser_recurses_is_not_json(self) -> None:
+        """Skipped like any other event that is not JSON, not raised as a crash."""
+        with pytest.raises(sse.SseError):
+            sse.SseEvent(data="[" * 100_000 + "]" * 100_000).json()
+
 
 class _FakeTransport:
     """A protocol transport backed by a table, for discovery tests."""
@@ -182,7 +232,7 @@ class TestProtocol:
 
     def test_prefers_this_platforms_newest_shared_revision(self) -> None:
         """A server's own ordering states its preference, not ours."""
-        assert protocol.negotiate_version(["2024-11-05", "2025-11-25"]) == "2025-11-25"
+        assert protocol.negotiate_version(["2025-06-18", "2025-11-25"]) == "2025-11-25"
 
     def test_refuses_a_server_that_shares_no_revision(self) -> None:
         """Continuing would fail later in a way that looks like our bug."""
@@ -201,6 +251,54 @@ class TestProtocol:
         meta = protocol.request_meta("2026-07-28")
         assert meta[protocol.META_PROTOCOL_VERSION] == "2026-07-28"
         assert protocol.META_CLIENT_CAPABILITIES in meta
+
+    def test_annotated_tool_arguments_are_mirrored_into_param_headers(self) -> None:
+        """GitHub rejects a 2026-07-28 call that omits ``Mcp-Param-*`` headers."""
+        schema = {
+            "type": "object",
+            "properties": {
+                "owner": {"type": "string", "x-mcp-header": "owner"},
+                "repo": {"type": "string", "x-mcp-header": "repo"},
+                "path": {"type": "string", "default": "/"},
+                "note": {"type": "string", "x-mcp-header": "note"},
+                "count": {"type": "integer", "x-mcp-header": "count"},
+                "draft": {"type": "boolean", "x-mcp-header": "draft"},
+                "title": {"type": "string", "x-mcp-header": "title"},
+                "skipped": {"type": "array", "x-mcp-header": "skipped"},
+                "nested": {
+                    "type": "object",
+                    "properties": {"name": {"type": "string", "x-mcp-header": "nested"}},
+                },
+            },
+        }
+        headers = protocol.request_headers(
+            protocol.TOOLS_CALL,
+            {
+                "name": "get_file_contents",
+                "arguments": {
+                    "owner": "acme",
+                    "repo": None,
+                    "note": "",
+                    "count": 3,
+                    "draft": False,
+                    "title": "café ",
+                    "skipped": ["nope"],
+                    "nested": {"name": "inner"},
+                },
+            },
+            input_schema=schema,
+        )
+        assert headers["mcp-method"] == "tools/call"
+        assert headers["mcp-name"] == "get_file_contents"
+        assert headers["Mcp-Param-owner"] == "acme"
+        assert "Mcp-Param-repo" not in headers
+        assert "Mcp-Param-path" not in headers
+        assert headers["Mcp-Param-note"] == ""
+        assert headers["Mcp-Param-count"] == "3"
+        assert headers["Mcp-Param-draft"] == "false"
+        assert headers["Mcp-Param-title"].startswith("=?base64?")
+        assert "Mcp-Param-skipped" not in headers
+        assert headers["Mcp-Param-nested"] == "inner"
 
     def test_a_paginated_catalogue_is_walked_to_its_end(self) -> None:
         """Two pages of tools become one snapshot."""
@@ -346,6 +444,7 @@ class TestOAuth:
                 "token_endpoint": "https://auth.example.com/t",
                 "registration_endpoint": "https://auth.example.com/register",
                 "client_id_metadata_document_supported": True,
+                "token_endpoint_auth_methods_supported": ["none"],
             },
             expected_issuer="https://auth.example.com",
         )
@@ -488,7 +587,7 @@ class TestAuthorization:
             user_id="u1",
         )
         assert decision.code == "capability_changed"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_reconfigured_connection_invalidates_its_bindings(self) -> None:
         """The owner approved a different target, not this one."""
@@ -502,7 +601,7 @@ class TestAuthorization:
             user_id="u1",
         )
         assert decision.code == "binding_stale"
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_disabled_connection_is_refused_whatever_the_binding_says(self) -> None:
         """Turning a connection off takes effect immediately."""
@@ -541,7 +640,7 @@ class TestAuthorization:
             name="search",
             user_id="u1",
         )
-        assert decision.needs_confirmation
+        assert decision.outcome == "confirm"
 
     def test_a_disallowed_tool_is_not_advertised(self) -> None:
         """A model cannot be talked into calling a tool it was never offered."""
@@ -554,27 +653,11 @@ class TestAuthorization:
 
 
 class TestInvocations:
-    """The state machine behind a held call, and its timeout contract."""
-
-    def test_a_late_approval_cannot_revive_an_expired_call(self) -> None:
-        """What the owner was shown is gone, so approving it means nothing."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.PENDING, "timeout")
-            is invocations.InvocationStatus.EXPIRED
-        )
-        with pytest.raises(invocations.TransitionRefused):
-            invocations.transition(invocations.InvocationStatus.EXPIRED, "approve")
-
-    def test_a_lost_response_becomes_outcome_unknown_not_a_retry(self) -> None:
-        """An external side effect may already have landed."""
-        assert (
-            invocations.transition(invocations.InvocationStatus.DISPATCHING, "dispatch_lost")
-            is invocations.InvocationStatus.OUTCOME_UNKNOWN
-        )
+    """The timeout contract behind a held call."""
 
     def test_the_earliest_deadline_wins(self) -> None:
         """Four layers wait; the platform waits for the shortest of them."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         deadline = invocations.deadline_for(
             created_at=created,
             cli_timeout=timedelta(seconds=30),
@@ -584,45 +667,11 @@ class TestInvocations:
 
     def test_a_lease_can_be_the_binding_constraint(self) -> None:
         """A job whose lease ends sooner is not held open for its owner."""
-        created = datetime.now(timezone.utc)
+        created = datetime.now(UTC)
         deadline = invocations.deadline_for(
             created_at=created, lease_expires_at=created + timedelta(seconds=5)
         )
         assert deadline.source == "lease"
-
-    def test_a_moved_version_refuses_a_dispatch(self) -> None:
-        """A narrowing while the call waited must win."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=3,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            config_revision=1,
-            authorization_epoch=1,
-            capability_revision=1,
-            policy_revision=2,
-        )
-        fence = invocations.DispatchFence(1, 1, 1, 3, 3, 0)
-        assert not invocations.fence_matches(invocation, fence)
-        assert invocations.fence_matches(invocation, invocations.DispatchFence(1, 1, 1, 2, 3, 0))
-
-    def test_no_call_is_ever_retried_automatically(self) -> None:
-        """A tool annotation claiming idempotency is the server's own claim."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="create_issue",
-            arguments_digest="d",
-        )
-        assert not invocations.is_retry_safe(invocation)
 
 
 class TestHostRendering:
@@ -710,7 +759,7 @@ class TestHostRendering:
             async def request(self, method: str, params: dict | None = None) -> object:
                 return {
                     "resultType": "input_required",
-                    "inputRequests": {"q": {"method": protocol.SAMPLING_CREATE_MESSAGE}},
+                    "inputRequests": {"q": {"method": "sampling/createMessage"}},
                 }
 
             async def notify(self, method: str, params: dict | None = None) -> None:
@@ -725,7 +774,7 @@ class TestHostRendering:
             await self._host().call_tool(session, name="search")
 
     @pytest.mark.asyncio
-    async def test_stdio_without_a_worker_says_which_component_is_missing(self) -> None:
+    async def test_stdio_on_the_relay_says_where_it_runs(self) -> None:
         """Pretending would be worse than refusing."""
         connection = McpConnection(
             connection_id="7",
@@ -733,13 +782,13 @@ class TestHostRendering:
             label="Local files",
             config=ConnectionConfig(
                 transport=Transport.STDIO,
-                location=ExecutionLocation.MANAGED_WORKER,
+                location=ExecutionLocation.SANDBOX,
                 launch=__import__("cloud_agent.mcp.models", fromlist=["LaunchSpec"]).LaunchSpec(
                     command="npx", args=("s@1.0.0",)
                 ),
             ),
         )
-        with pytest.raises(host.ConnectorRequired):
+        with pytest.raises(host.SandboxProgram, match="runs in the chat's sandbox"):
             await self._host().open(
                 connection, secret=None, key=host.SessionKey(connection_id="7", member="j:1")
             )
@@ -784,7 +833,7 @@ class TestAuthProfile:
     def test_a_stdio_connection_needs_a_launch_spec(self) -> None:
         """And a remote one must not pretend to have one."""
         with pytest.raises(ValueError):
-            ConnectionConfig(transport=Transport.STDIO, location=ExecutionLocation.USER_CONNECTOR)
+            ConnectionConfig(transport=Transport.STDIO, location=ExecutionLocation.SANDBOX)
 
     def test_a_remote_connection_may_not_use_the_stdio_transport(self) -> None:
         """The two contradict each other."""
@@ -847,7 +896,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -871,7 +920,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         first = host.SessionKey(connection_id="7", member="ajob:5", owner_lease_generation=2)
@@ -896,7 +945,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -918,7 +967,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append((connection, secret))
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -954,7 +1003,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             opened.append(connection)
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")
@@ -991,7 +1040,7 @@ class TestSessionRecords:
 
         async def connect(connection: object, *, secret: object) -> tuple:
             # A handshake, because the record names the revision it agreed.
-            return object(), protocol.Handshake(protocol_version="2025-11-25"), None
+            return object(), protocol.Handshake(protocol_version="2025-11-25")
 
         built._connect = connect  # type: ignore[method-assign]
         key = host.SessionKey(connection_id="7", member="ajob:5")

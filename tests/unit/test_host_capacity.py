@@ -14,32 +14,48 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
 
 import pytest
 
 from cloud_agent_host import host_capacity
-from cloud_agent_host.chat_sandbox import (
-    CHAT_NAMESPACE_LABEL,
-    CHAT_SANDBOX_ID_LABEL,
-    CHAT_SANDBOX_LABEL,
-)
+from cloud_agent_host.container.chat_sandbox import CHAT_SANDBOX_LABEL
 from cloud_agent_host.host_capacity import (
-    CHAT_NAMESPACE_LABEL as MIRRORED_NAMESPACE_LABEL,
-    CHAT_SANDBOX_ID_LABEL as MIRRORED_SANDBOX_ID_LABEL,
-    CHAT_SANDBOX_LABEL as MIRRORED_SANDBOX_LABEL,
     CPU_MISSING_COUNTER_RESET,
     CPU_MISSING_INVALID_SAMPLE,
     CPU_MISSING_SOURCE_UNAVAILABLE,
     CPU_MISSING_WARMING_UP,
-    INVENTORY_AVAILABLE,
-    INVENTORY_PARTIAL,
-    INVENTORY_UNAVAILABLE,
     MAX_SAMPLE_AGE_MS,
     MEMORY_MISSING_INVALID_SAMPLE,
     MEMORY_MISSING_SOURCE_UNAVAILABLE,
     PROC_MAX_BYTES,
+    STORAGE_MISSING_SOURCE_UNAVAILABLE,
+    STORAGE_MISSING_UNSUPPORTED,
+    STORAGE_MISSING_UNVERIFIED,
+    VERDICT_MAX_BYTES,
+    HostCapacityCollector,
+    OverlayRootStorageProbe,
+    StorageMissing,
+    StorageSample,
+    build_storage_probe,
+    capacity_enabled,
+    describe_storage_probe,
+    find_root_mount,
+    main,
+    parse_boot_id,
+    parse_cpu_stat,
+    parse_meminfo,
+    parse_storage_verdict,
+    root_overlay_upperdir,
+    storage_bytes_in_range,
+    storage_usage,
+)
+from cloud_agent_host.observe.sandbox_inventory import (
+    INVENTORY_AVAILABLE,
+    INVENTORY_PARTIAL,
+    INVENTORY_UNAVAILABLE,
     REASON_DOCKER_LINE_LIMIT,
     REASON_DOCKER_MALFORMED_OUTPUT,
     REASON_DOCKER_OUTPUT_LIMIT,
@@ -47,33 +63,12 @@ from cloud_agent_host.host_capacity import (
     REASON_DOCKER_UNAVAILABLE,
     REASON_NAMESPACE_UNSET,
     REASON_UNKNOWN_STATE,
-    REASON_UNSCOPED_LEGACY_CONTAINERS,
-    STORAGE_MISSING_SOURCE_UNAVAILABLE,
-    STORAGE_MISSING_UNSUPPORTED,
-    STORAGE_MISSING_UNVERIFIED,
-    VERDICT_MAX_BYTES,
     CommandResult,
     CommandStatus,
-    HostCapacityCollector,
-    OverlayRootStorageProbe,
-    StorageMissing,
-    StorageSample,
     build_inventory,
-    build_storage_probe,
-    capacity_enabled,
-    describe_storage_probe,
     docker_list_argv,
-    find_root_mount,
-    main,
-    parse_boot_id,
-    parse_cpu_stat,
     parse_docker_rows,
-    parse_meminfo,
-    parse_storage_verdict,
-    root_overlay_upperdir,
     run_bounded_command,
-    storage_bytes_in_range,
-    storage_usage,
 )
 
 NAMESPACE = "staging-agent"
@@ -170,23 +165,6 @@ def healthy_files(**counters: int) -> dict[str, str]:
         "stat": stat_text(**counters),
         "meminfo": meminfo_text(),
     }
-
-
-# ── The four labels the collector mirrors ─────────────────────────────
-
-
-def test_the_mirrored_labels_match_the_sandbox_module() -> None:
-    """The collector cannot import the sandbox stack, so the copy is checked.
-
-    ``cloud_agent/capacity_protocol.py`` imports this module from the control
-    plane, which must not drag in egress, container backends and guest
-    observers just to read a CPU percentage. The constants are therefore
-    duplicated — and a rename on one side would silently make every container
-    foreign, which reads as an idle host rather than as a bug.
-    """
-    assert MIRRORED_SANDBOX_LABEL == CHAT_SANDBOX_LABEL
-    assert MIRRORED_NAMESPACE_LABEL == CHAT_NAMESPACE_LABEL
-    assert MIRRORED_SANDBOX_ID_LABEL == CHAT_SANDBOX_ID_LABEL
 
 
 # ── Parsing ───────────────────────────────────────────────────────────
@@ -412,21 +390,22 @@ def test_a_foreign_namespace_is_not_this_deployments_business() -> None:
     assert inventory.status == INVENTORY_AVAILABLE
 
 
-def test_an_unscoped_container_makes_the_count_a_lower_bound() -> None:
+@pytest.mark.parametrize("label", [None, ""])
+def test_a_container_without_a_namespace_is_not_this_deployments(label: str | None) -> None:
+    """Every chat container this deployment creates carries its namespace label."""
     rows = parse_docker_rows(
         "\n".join(
             [
-                listing_row("a" * 64, namespace=None),
+                listing_row("a" * 64, namespace=label),
                 listing_row("b" * 64, namespace=NAMESPACE, state="exited"),
             ]
         )
     )
     inventory = build_inventory(rows, namespace=NAMESPACE)
-    assert inventory.status == INVENTORY_PARTIAL
-    assert inventory.reason == REASON_UNSCOPED_LEGACY_CONTAINERS
+    assert inventory.status == INVENTORY_AVAILABLE
+    assert inventory.reason is None
     assert inventory.running == 0
     assert inventory.stopped == 1
-    assert inventory.unscoped_legacy_containers == 1
 
 
 def test_paused_is_not_folded_into_stopped() -> None:
@@ -649,9 +628,12 @@ def test_a_failing_sample_does_not_stop_the_sampler() -> None:
     class Exploding:
         def __init__(self) -> None:
             self.calls = 0
+            self.retried = threading.Event()
 
         def read(self, name: str) -> str | None:
             self.calls += 1
+            if self.calls > 1:
+                self.retried.set()
             raise RuntimeError("boom")
 
     exploding = Exploding()
@@ -662,8 +644,10 @@ def test_a_failing_sample_does_not_stop_the_sampler() -> None:
         interval_s=0.01,
     )
     collector.start()
-    time.sleep(0.2)
-    collector.stop()
+    try:
+        assert exploding.retried.wait(timeout=5), "the sampler did not retry after its failure"
+    finally:
+        collector.stop()
     assert exploding.calls > 1
 
 

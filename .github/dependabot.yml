@@ -1,0 +1,56 @@
+# Every Dockerfile names its base images by tag and digest
+# (tests/unit/deploy/test_dockerfile_base_images.py), and every workflow its
+# actions by commit (tests/unit/test_ci_workflow_policy.py), so nothing
+# upstream moves under a build. Dependabot proposes each update as a pull
+# request that changes the digest or commit with its version together; it
+# runs CI like any pull request and merges only when a person merges it.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /deploy/control-plane
+      - /deploy/host
+      - /deploy/local
+      - /deploy/sandbox
+    schedule:
+      interval: weekly
+    # Patch releases and digest refreshes, and Node's minor releases. A new
+    # major of any image, or a new minor of any other, is a decision of its own
+    # (CI pins Node's major beside Dockerfile.web). Node publishes security
+    # releases on its newest minor only, so ignoring its minors would leave the
+    # web server and the sandbox without them from its next minor on. Every
+    # base image but Node is named here (test_dockerfile_base_images.py).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "alpine"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "debian"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "docker"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "nginx"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
+    # A Node minor is a pull request of its own, so it never holds the
+    # refreshes behind it. A dependency joins the first group it matches.
+    groups:
+      node-minor:
+        patterns: ["node"]
+        update-types: ["minor"]
+      base-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+    open-pull-requests-limit: 2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 2

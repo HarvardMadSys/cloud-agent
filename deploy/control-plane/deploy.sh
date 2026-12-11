@@ -13,23 +13,21 @@
 #
 # Usage:  deploy.sh [--phase prepare|prepare-database|activate] <sha>
 #
-# With no `--phase` this runs all three in order, which is what every caller
-# before the split invoked and what the repository's own workflows still do.
+# With no `--phase` this runs all three in order.
 #
 # The phases exist because the release design sequences them across two
-# machines (#270): both sides prepare, *then* this side prepares the database
-# and checks the namespace, *then* the runner host publishes its generation,
-# and only then does this side activate. A deployer that can only invoke the
-# whole script cannot express that order — and cannot get it by running the
-# whole script first, which would switch public services ahead of the host.
+# machines (#270): both sides prepare, *then* this side prepares the database,
+# *then* the runner host publishes its generation, and only then does this side
+# activate. A deployer that can only invoke the whole script cannot express that
+# order — and cannot get it by running the whole script first, which would
+# switch public services ahead of the host.
 #
 #   prepare           build or pull the images. Replaces nothing.
-#   prepare-database  start Postgres, migrate, check the identity namespace,
-#                     and on a cold machine start the API and MCP relay the
-#                     host's readiness probe needs. Migrations stay
-#                     backwards-compatible with the API that is still running,
-#                     and starting a service nothing is running replaces
-#                     nothing, so this phase too replaces nothing.
+#   prepare-database  start Postgres, migrate, and on a cold machine start
+#                     the API and MCP relay the host's readiness probe needs.
+#                     Migrations stay backwards-compatible with the API that is
+#                     still running, and starting a service nothing is running
+#                     replaces nothing, so this phase too replaces nothing.
 #   activate          the compatibility fence, the stack, the health checks and
 #                     the record of what is deployed.
 #   abandon           stop what this deployment started and never activated, and
@@ -42,6 +40,10 @@
 #   DEPLOY_ROOT   where the deployed checkout lives (default /srv/freeinference-cloud-agent)
 #   COMPOSE_PROJECT  compose project name (default cloudagent)
 #   ALLOW_DIRTY=1 deploy over local modifications instead of refusing
+#   AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE  optional absolute path to an
+#                         operator-owned private Compose override, appended last
+#   AGENT_DEPLOY_DRAINING_HOST  optional exact host that must stay idle and
+#                              draining through the compatibility fence
 #   AGENT_DEPLOY_MODE=artifacts uses AGENT_RELEASE_MANIFEST and the packaged
 #   recipe; DEPLOY_ROOT remains the persistent deployment/configuration root.
 set -euo pipefail
@@ -74,7 +76,9 @@ COMPOSE_PROJECT="${COMPOSE_PROJECT:-cloudagent}"
 COMPOSE_FILE="deploy/control-plane/docker-compose.yml"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 SHARED_READY_TIMEOUT="${SHARED_READY_TIMEOUT:-900}"
-DEPLOY_PROTOCOL="shared-live-exact-sha-v3"
+DEPLOY_PROTOCOL="shared-live-exact-sha-v4"
+# Candidate recipe capability consumed by downstream deployment orchestration.
+# AGENT_DEPLOY_DRAIN_FENCE_V2
 
 log() { printf '[deploy] %s\n' "$*"; }
 die() { printf '[deploy] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -90,9 +94,10 @@ esac
   || die "SHARED_READY_TIMEOUT must be a positive integer (got '${SHARED_READY_TIMEOUT}')"
 
 cd "${DEPLOY_ROOT}" 2>/dev/null || die "${DEPLOY_ROOT} does not exist"
+# A .env is optional. It holds only the overrides this deployment chose; the
+# keys live in their own volume (see the `keys` service).
 
 if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
-  [ -f .env ] || die ".env is missing from ${DEPLOY_ROOT}"
   source "$SCRIPT_DIR/../release/artifact_env.sh"
   prepare_artifact_deployment control-plane
   COMPOSE_PROJECT="$(artifact_env_value COMPOSE_PROJECT)"
@@ -101,9 +106,9 @@ if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
   log "previous: ${PREVIOUS}"
   log "target:   ${SHA}"
 else
-  # This directory was an rsync drop until CD existed, and `git reset --hard`
-  # against a non-checkout silently does nothing useful. Fail rather than deploy
-  # something that is not what the caller asked for.
+  # `git reset --hard` against a directory that is not a checkout silently does
+  # nothing useful. Fail rather than deploy something that is not what the
+  # caller asked for.
   git rev-parse --git-dir >/dev/null 2>&1 \
     || die "${DEPLOY_ROOT} is not the git checkout required by AGENT_DEPLOY_MODE=source"
 
@@ -120,8 +125,6 @@ else
     fi
     log "ALLOW_DIRTY=1 — discarding the above"
   fi
-
-  [ -f .env ] || die ".env is missing from ${DEPLOY_ROOT} — it holds this deployment's secrets and is deliberately not in git"
 
   PREVIOUS="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
   log "previous: ${PREVIOUS}"
@@ -154,7 +157,7 @@ else
   log "checkout now at ${NOW}"
 fi
 
-# Read one value from the deployment's persistent, untracked .env.
+# Read one value from the deployment's persistent, untracked .env, if it has one.
 from_env() {
   local value
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
@@ -177,6 +180,27 @@ from_env() {
 AGENT_DEPLOYMENT_SHA="${SHA}"
 export AGENT_DEPLOYMENT_SHA
 
+# Server setup needs the physical node's address, not the API container's
+# hostname or the public reverse proxy. Respect a deployment-specific SSH alias.
+AGENT_CONTROL_PLANE_SSH_HOST="${AGENT_CONTROL_PLANE_SSH_HOST:-$(from_env AGENT_CONTROL_PLANE_SSH_HOST)}"
+AGENT_CONTROL_PLANE_SSH_HOST="${AGENT_CONTROL_PLANE_SSH_HOST:-$(hostname -f 2>/dev/null || hostname)}"
+export AGENT_CONTROL_PLANE_SSH_HOST
+
+# A private override is deployment state, not release content. Require an
+# absolute, readable regular file so changing directory or checking out a new
+# source revision cannot silently retarget it. Keeping this one explicit hook
+# on the control-plane deployer also prevents host deployments from inheriting
+# credentials intended only for the trusted API process.
+AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE="$(from_env AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE)"
+if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
+  [[ "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" = /* ]] \
+    || die "AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE must be an absolute path"
+  [[ -f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]] \
+    || die "AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE must name a regular file"
+  [[ -r "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]] \
+    || die "AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE is not readable"
+fi
+
 compose() {
   if [[ "$AGENT_DEPLOY_MODE" == "artifacts" ]]; then
     case "$1" in
@@ -185,7 +209,12 @@ compose() {
       run) shift; set -- run --pull never "$@" ;;
     esac
   fi
-  local command=(docker compose -p "${COMPOSE_PROJECT}" --env-file .env -f "${COMPOSE_FILE}")
+  local command=(docker compose -p "${COMPOSE_PROJECT}")
+  [ ! -f .env ] || command+=(--env-file .env)
+  command+=(-f "${COMPOSE_FILE}")
+  if [[ -n "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}" ]]; then
+    command+=(-f "${AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE}")
+  fi
   if [[ "${WATCH_READINESS:-0}" == "1" && -n "${DEPLOY_PEER_JOB:-}" ]]; then
     python3 "$SCRIPT_DIR/../watch_peer.py" --peer "$DEPLOY_PEER_JOB" \
       --container "$READINESS_CONTAINER" -- "${command[@]}" "$@"
@@ -213,6 +242,12 @@ compose() {
 # daemon, where the next deploy can reuse it.
 export BUILDX_CONFIG="${DEPLOY_ROOT}/.buildx"
 
+# The deployment keys are not this script's business: the Compose `keys`
+# service stores, keeps or generates them in the agent-keys volume before
+# anything that needs one starts, and refuses to invent one where data may
+# depend on it (apps/backend/cloud_agent/deployment/deployment_keys.py). A
+# value this deployment's .env sets is stored there on the next start.
+
 # Ports come from .env when set; these defaults match the compose file.  The
 # control-plane port is needed before the compatibility fence only on a true
 # cold start, where there is no old API through which the newly deployed host
@@ -226,11 +261,12 @@ ACTIVE_SERVICES="$(compose config --services)"
 wait_for() {
   local name="$1" url="$2" deadline=$((SECONDS + HEALTH_TIMEOUT))
   log "waiting for ${name} at ${url}"
-  while [ "${SECONDS}" -lt "${deadline}" ]; do
+  while :; do
     if curl -fsS --max-time 5 "${url}" >/dev/null 2>&1; then
       log "${name}: ok"
       return 0
     fi
+    [ "${SECONDS}" -lt "${deadline}" ] || break
     sleep 3
   done
   printf '[deploy] %s never became healthy; last 40 lines per service:\n' "${name}" >&2
@@ -324,13 +360,6 @@ if runs_phase prepare-database; then
   log "migrating deployment database"
   compose run --rm --no-deps migrate
 
-  # Check the identity boundary before bootstrapping or replacing either listener.
-  # Historical data is never adopted by CD: an operator must first acknowledge
-  # its original issuer. A refusal here leaves the running API and relay intact.
-  log "checking the Agent database identity issuer"
-  compose run --rm --no-deps control-plane \
-    python -m cloud_agent.identity_namespace --check
-
 fi
 
 # Heartbeats are HTTP calls to the control plane, not direct database writes.
@@ -364,10 +393,10 @@ ensure_bootstrap_listeners() {
       || log "this deployment already started: ${BOOTSTRAP_SERVICES[*]}"
   fi
 
-  # Spelled out rather than looped: `tests/unit/deploy/test_artifact_mode_invariants.py`
-  # and `test_control_plane_deploy.py` pin these two probes by their exact text,
-  # and a fence in this script is worth more as a line somebody can grep for than
-  # as two iterations of a loop.
+  # Spelled out rather than looped: `tests/unit/test_control_plane_deploy.py`
+  # matches these two probes by their exact text in its fake `docker`, and a
+  # fence in this script is worth more as a line somebody can grep for than as
+  # two iterations of a loop.
   local missing=()
   RUNNING_CONTROL_ID="$(compose ps --status running -q control-plane 2>/dev/null || true)"
   RUNNING_MCP_ID="$(compose ps --status running -q mcp-relay 2>/dev/null || true)"
@@ -381,7 +410,7 @@ ensure_bootstrap_listeners() {
   fi
   if [ "${#missing[@]}" -gt 0 ]; then
     log "starting missing target services for parallel host readiness: ${missing[*]}"
-    # Host readiness probes both fixed sandbox relays. Starting only the API on
+    # Host readiness probes the MCP relay and the API. Starting only the API on
     # a clean machine, or assuming MCP is running merely because the API is,
     # deadlocks deployment: the host cannot publish its exact-SHA marker while
     # the full compose up that would start the missing service is fenced on that
@@ -399,7 +428,7 @@ ensure_bootstrap_listeners() {
 }
 
 # The database phase ends with the listeners a cold machine needs, and the
-# probes above therefore run after the identity check exactly as they did when
+# probes above therefore run after the migration exactly as they did when
 # this script was one pass. A second guard rather than a call inside the block:
 # a function defined above `compose build` would put its text before every fence
 # this repository pins by position.
@@ -415,25 +444,30 @@ fi
 # The retained/shared-live topology is the only executable path, so there is
 # no old control-plane/runner protocol to fall back to during a rolling
 # deployment. The host and control jobs start in parallel. The host publishes
-# the exact target SHA only after its runners, broker, tunnel and Docker data
+# the exact target SHA only after its runners, sandbox manager, tunnel and Docker data
 # root pass their local checks; this reverse probe then waits for that fact and
-# proves the control plane can dial every eligible broker before replacing live
+# proves the control plane can dial every eligible sandbox manager before replacing live
 # API containers. It is a compatibility fence, not a feature switch.
 # Adopt what an earlier phase of this deployment started, and restore anything a
 # previous attempt's cleanup stopped. Both before the fence, because the fence
 # wants a heartbeat that only a running API can accept.
 ensure_bootstrap_listeners
 
-log "waiting for target ${SHA} host readiness and reverse broker probes"
+log "waiting for target ${SHA} host readiness and reverse sandbox_manager probes"
 READINESS_CONTAINER="${COMPOSE_PROJECT}-readiness-${GITHUB_RUN_ID:-manual}-${GITHUB_RUN_ATTEMPT:-1}"
 READINESS_ARGS=()
 if [[ -n "${DEPLOY_PEER_JOB:-}" ]]; then
   READINESS_ARGS=(--name "$READINESS_CONTAINER")
 fi
+READINESS_MODE_ARGS=()
+if [[ -n "${AGENT_DEPLOY_DRAINING_HOST:-}" ]]; then
+  READINESS_MODE_ARGS=(--draining-host "${AGENT_DEPLOY_DRAINING_HOST}")
+fi
 WATCH_READINESS=1 compose run --rm --no-deps ${READINESS_ARGS[@]+"${READINESS_ARGS[@]}"} control-plane \
-  python -m cloud_agent.deploy_readiness \
+  python -m cloud_agent.deployment.deploy_readiness \
     --timeout-seconds "${SHARED_READY_TIMEOUT}" \
-    --expected-deployment-sha "${SHA}"
+    --expected-deployment-sha "${SHA}" \
+    ${READINESS_MODE_ARGS[@]+"${READINESS_MODE_ARGS[@]}"}
 
 # The compatibility gate passed, so any bootstrap peers are now part of the
 # desired target stack rather than temporary readiness aids. A later full-stack
@@ -446,25 +480,26 @@ rm -f "${BOOTSTRAP_RECORD}"
 # state, which is what makes this idempotent. Compose may run the idempotent
 # migration service again; the API still waits on its successful completion.
 log "starting"
+# Keep the original activation time when retrying an already healthy release.
+if [[ "$(cat .deployed-sha 2>/dev/null || true)" == "${SHA}" && -s .deployed-at ]]; then
+  AGENT_WEB_DEPLOYED_AT="$(cat .deployed-at)"
+else
+  AGENT_WEB_DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+export AGENT_WEB_DEPLOYED_AT
 compose up -d --remove-orphans
-
-# The web app is mounted under a base path, so `/` is a 404 by design and a
-# health check pointed at it fails every deploy of a working app. Checked
-# against the running staging host: `/` → 404, `/agents` → 200, `/agents/` →
-# 308. The un-slashed form is the one to probe.
-WEB_BASE_PATH="$(from_env AGENT_WEB_BASE_PATH)"
-WEB_BASE_PATH="${WEB_BASE_PATH%/}"
 
 wait_for "control plane" "http://127.0.0.1:${CP_PORT}/healthz"
 wait_for "MCP relay"     "http://127.0.0.1:${MCP_PORT}/healthz"
-wait_for "web"           "http://127.0.0.1:${WEB_PORT}${WEB_BASE_PATH:-/}"
+wait_for "web"           "http://127.0.0.1:${WEB_PORT}/"
 if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
   wait_for "edge web route" "http://127.0.0.1:${EDGE_PORT}/"
   wait_for "edge API route" "http://127.0.0.1:${EDGE_PORT}/api/healthz"
 fi
 
-# Written last and only on success: this file is what an operator reads to
+# Written last and only on success: these files are what an operator reads to
 # answer "what is actually running here", and a value written before the health
 # check would answer it wrongly for every failed deploy.
 printf '%s\n' "${SHA}" > .deployed-sha
+printf '%s\n' "${AGENT_WEB_DEPLOYED_AT}" > .deployed-at
 log "deployed ${SHA} (was ${PREVIOUS})"

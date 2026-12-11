@@ -1,9 +1,7 @@
 """Security properties of the standalone deployment.
 
-The source repo's whole `test_agent_deploy_config.py` is ported as
-`test_deploy_config.py`, re-pointed at the standalone compose. This file holds
-only what that port could not carry: assertions the standalone topology needs
-that the overlay never had, and the record of what did not port.
+These checks complement test_deploy_config.py with CI trust boundaries,
+listener destinations, and the complete set of Docker socket holders.
 
 The Kata preflight lives in `test_setup_kata_runtime.py`, which drives the
 real script.
@@ -17,11 +15,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from scripts.ci_image_matrix import image_matrix
 
 REPO = Path(__file__).resolve().parents[2]
 COMPOSE_PATH = REPO / "deploy/host/docker-compose.sandbox.yml"
-SANDBOX_DOCKERFILE = REPO / "deploy/sandbox/Dockerfile.agent-sandbox"
-CODEX_REQUIREMENTS = REPO / "deploy/sandbox/codex-requirements.toml"
 WORKFLOW_DIR = REPO / ".github/workflows"
 
 
@@ -42,24 +39,71 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_trusted_ci_events_keep_the_existing_self_hosted_pools() -> None:
-    """The public-PR split must not discard trusted-event build caches."""
+def test_ci_runner_routing_isolates_every_pull_request() -> None:
+    """Every PR, fork or branch, selects a hosted runner; trusted events may use the local pools."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
+    hosted = ["ubuntu-24.04"]
+    # Where a trusted event goes: a fixed pool, or the one `changes` picked.
     special_runners = {
-        "artifacts": "fromJSON(matrix.artifact.runner)",
-        "compose": "image-verify-arm64",
-        "kata": ["self-hosted", "Linux", "X64", "image-verify-x64"],
+        "artifacts": "matrix.artifact.runner",
+        "mcp": "matrix.artifact.runner",
+        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
+        "changes": hosted,
+        "gitleaks": hosted,
+        "ci-gate": hosted,
+        "compose": "needs.changes.outputs.arm64",
     }
     assert special_runners.keys() <= jobs.keys()
     for name, job in jobs.items():
-        expected = special_runners.get(name, "ci-general")
+        expected = special_runners.get(name, "needs.changes.outputs.general")
         if isinstance(expected, list):
-            assert job["runs-on"] == expected
-        else:
-            assert expected in job["runs-on"], f"{name} left its trusted-event pool"
-            assert "fromJSON(" in job["runs-on"]
+            assert job["runs-on"] == expected, f"{name} left its pool"
+            continue
+        routing = job["runs-on"]
+        assert "github.event_name == 'pull_request'" in routing, name
+        assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
+        assert "ubuntu-24.04" in routing, name
+        assert expected in routing, f"{name} left its pool"
+
+
+def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
+    """A PR's `changes` job runs PR code and has no secrets: it must not pick pools."""
+    workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
+    (step,) = [
+        step
+        for step in workflow["jobs"]["changes"]["steps"]
+        if step.get("uses") == "./.github/actions/runner-pools"
+    ]
+    assert step["if"] == "github.event_name != 'pull_request'"
+    assert step["with"] == {"token": "${{ secrets.RUNNER_POOLS_TOKEN }}"}
+
+
+def test_publication_never_asks_for_or_names_a_self_hosted_pool() -> None:
+    """Its jobs hold publishing credentials; the pools' machines are shared and persist.
+
+    Without the pool choice, how many self-hosted runners are online cannot
+    move a publish job, and no label of theirs appears anywhere in the file.
+    `test_ci_workflow_policy.py` evaluates where each job and cell then runs.
+    """
+    workflow = yaml.safe_load((WORKFLOW_DIR / "publish.yml").read_text())
+    # Comments, the workflow's and its scripts', may say why; the jobs may not
+    # use any of these.
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            if "run" in step:
+                lines = str(step["run"]).splitlines()
+                step["run"] = [line for line in lines if not line.lstrip().startswith("#")]
+    document = json.dumps(workflow)
+    for marker in (
+        "runner-pools",
+        "RUNNER_POOLS_TOKEN",
+        "self-hosted",
+        "chameleon",
+        "image-verify",
+    ):
+        assert marker not in document, marker
 
 
 def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -> None:
@@ -78,24 +122,23 @@ def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -
 def test_ci_images_build_on_their_deployment_architecture() -> None:
     """Matrix indirection must preserve both self-hosting and native builds.
 
-    One cell per artifact, and the console appears twice because a mount prefix
-    is resolved while its bundle is compiled — both variants are images, and
-    until this matrix covered them neither was built in CI at all.
+    One cell per artifact, the console included: until this matrix covered it,
+    the console image was not built in CI at all.
     """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     matrix = workflow["jobs"]["artifacts"]["strategy"]["matrix"]
     assert set(matrix) == {"artifact"}
-    cells = matrix["artifact"]
-    x64 = ["self-hosted", "Linux", "X64", "image-verify-x64"]
-    arm64 = ["self-hosted", "Linux", "ARM64", "image-verify-arm64"]
+    assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
+    cells = image_matrix("all")
+    x64 = ["self-hosted", "Linux", "X64", "chameleon"]
+    # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
+    arm64 = ["ubuntu-24.04-arm"]
     expected = {
         "control": ("deploy/control-plane/Dockerfile", arm64),
         "web-root": ("deploy/control-plane/Dockerfile.web", arm64),
-        "web-agents": ("deploy/control-plane/Dockerfile.web", arm64),
         "runner": ("deploy/host/Dockerfile.agent-runner", x64),
         "sandbox": ("deploy/sandbox/Dockerfile.agent-sandbox", x64),
-        "tunnel": ("deploy/host/Dockerfile.agent-gateway-tunnel", x64),
-        "egress": ("deploy/host/Dockerfile.agent-egress-proxy", x64),
+        "tunnel": ("deploy/host/Dockerfile.agent-ssh-tunnel", x64),
     }
     assert {cell["name"] for cell in cells} == set(expected)
     for cell in cells:
@@ -157,7 +200,6 @@ def _tunnels(compose: dict) -> dict[str, dict]:
     [
         ("AGENT_CONTROL_PLANE_URL", "8000", "claim, register and heartbeat"),
         ("AGENT_SANDBOX_MCP_URL", "8001", "the MCP relay, and nothing else"),
-        ("AGENT_GATEWAY_URL", "8080", "model calls"),
     ],
 )
 def test_each_address_reaches_the_listener_it_names(
@@ -184,23 +226,32 @@ def test_each_address_reaches_the_listener_it_names(
     )
 
 
-def test_nothing_on_the_closed_network_reaches_the_control_plane(compose: dict) -> None:
+def test_nothing_on_the_relay_network_reaches_the_control_plane(compose: dict) -> None:
     """What splitting the MCP listener onto 8001 actually bought.
 
-    The sandbox network exists so untrusted code reaches the gateway and the
-    MCP relay and nothing else. A second tunnel aliased onto it whose far end
-    is the control plane's 8000 would hand back everything the split removed —
-    jobs are created and cancelled there — without changing a line of the code
-    that reasons about it.
+    Group lifecycle attaches whatever it finds on the relay network to every
+    sandbox group's bridge, and the host rules then admit exactly those relays'
+    ports. A tunnel there whose far end is the control plane's 8000 would hand
+    back everything the split removed — jobs are created and cancelled there —
+    without changing a line of the code that reasons about it.
+
+    Asserted as the whole mapping, far ends included: a relay-network service
+    that is not a tunnel has no far end to read, and fails here by name.
     """
-    exposed = {
-        t["service"]: t["remote_port"]
-        for t in _tunnels(compose).values()
-        if t["network"] == "agent-egress"
+    on_relays = {
+        name: _defaults(str(svc["environment"]["TUNNEL_REMOTE_PORT"]))
+        for name, svc in compose["services"].items()
+        if "agent-relays" in (svc.get("networks") or {})
     }
-    assert "8000" not in exposed.values(), (
-        f"the control plane's main listener is on the sandbox network: {exposed}"
-    )
+    # 8443 is the GitHub relay's own listener, which holds nothing but its
+    # catch-all route (``create_github_relay_app``), and 8002 the model
+    # relay's, which holds nothing but its own (``create_model_relay_app``):
+    # never 8000.
+    assert on_relays == {
+        "mcp-tunnel": "8001",
+        "github-tunnel": "8443",
+        "model-tunnel": "8002",
+    }, on_relays
 
 
 # ---------------------------------------------------------------------------
@@ -212,77 +263,47 @@ def test_every_docker_socket_holder_is_known_and_read_only(compose: dict) -> Non
     """The socket is the host's keys — the holder list is pinned, not open.
 
     Two services legitimately hold it: the runner starts each sandbox, and the
-    broker execs into a running one to serve terminals. Both read-only. This
-    asserts the *set*, so a third service acquiring the socket fails here
-    rather than being noticed later, and it asserts read-only per holder rather
-    than only for the runner.
+    sandbox manager execs into a running one to serve terminals. Both mount it
+    `:ro`, which is their convention and nothing more: a read-only bind mount
+    does not narrow the Docker API, and either holder can start a privileged
+    container. The *set* is the control, so a third service acquiring the
+    socket fails here rather than being noticed later; the convention is
+    asserted per holder rather than only for the runner.
     """
     holders = {
         name: [m for m in _mounts(svc) if "docker.sock" in m]
         for name, svc in compose["services"].items()
         if any("docker.sock" in m for m in _mounts(svc))
     }
-    assert set(holders) == {"runner", "workspace-broker"}, sorted(holders)
+    assert set(holders) == {"runner", "sandbox-manager"}, sorted(holders)
     for name, mounts in holders.items():
         assert all(m.endswith(":ro") for m in mounts), f"{name}: {mounts}"
+
+
+def test_the_host_credential_is_held_by_the_runner_and_read_by_the_archive_relay(
+    compose: dict,
+) -> None:
+    """The credential under the state root is the host's identity to the control plane.
+
+    The runner enrolled for it and keeps it. The archive relay reads it, and
+    cannot change it, to have the sandbox manager's archive requests signed:
+    it answers only the sandbox manager, on the stack's own network. No other
+    service mounts the directory; the sandbox manager gets the archive and
+    receipt children, never the parent the credential sits in.
+    """
+    root = "${AGENT_HOST_STATE_ROOT:-/var/lib/hybridinference/agent-host}"
+    holders = {
+        name: mounts
+        for name, svc in compose["services"].items()
+        if (mounts := [m for m in _mounts(svc) if m.startswith(f"{root}:")])
+    }
+    assert holders == {"runner": [f"{root}:{root}"], "archive-relay": [f"{root}:{root}:ro"]}
+    relay = compose["services"]["archive-relay"]
+    assert relay["environment"]["AGENT_HOST_CREDENTIAL_FILE"] == f"{root}/credential"
+    assert relay["networks"] == ["internal"]
+    assert "ports" not in relay
 
 
 def test_the_sandbox_image_is_required_not_defaulted(compose: dict) -> None:
     """A defaulted image name is how a host silently runs something else."""
     assert ":?" in compose["services"]["runner"]["environment"]["AGENT_SANDBOX_IMAGE"]
-
-
-# ---------------------------------------------------------------------------
-# The sandbox image
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# What did not port
-# ---------------------------------------------------------------------------
-
-
-def test_the_dropped_assertions_stay_dropped_deliberately(compose: dict) -> None:
-    """Two source assertions do not port, and this records why.
-
-    `test_the_gateway_is_reachable_from_the_sandbox_network` and the
-    backend-service egress-network assertion both keyed on the gateway's own
-    `backend:` service. In this topology the gateway is not a service at all —
-    it is reached through the tunnel — so there is nothing to assert against.
-    If a `backend` service ever appears here, that reasoning has expired and
-    those assertions need rewriting rather than staying dropped.
-    """
-    assert "backend" not in compose["services"]
-
-
-# ---------------------------------------------------------------------------
-# The egress proxy's logs
-# ---------------------------------------------------------------------------
-
-
-def test_the_egress_proxy_hands_its_log_pipes_to_the_user_it_becomes() -> None:
-    """A cheap guard in front of an expensive lesson.
-
-    Squid opens its logs after dropping to `cache_effective_user`, and a
-    container's `/dev/stdout` is a `prw-------` pipe owned by root — so the
-    open fails and squid treats it as fatal. It exited on every start, 2814
-    times on staging, and took every agent job with it: the runner's isolation
-    preflight refuses to start without a reachable proxy.
-
-    **The real check is `egress-proxy-starts` in docker-build.yml**, which
-    starts the image, because nothing textual catches this — the broken config
-    parsed, and so did the first attempted fix. This only stops the `chown`
-    disappearing from the CMD in an edit that never runs CI.
-    """
-    dockerfile = (REPO / "deploy/host/Dockerfile.agent-egress-proxy").read_text()
-    config = (REPO / "cloud_agent_host/egress_proxy.py").read_text()
-
-    logs_to_pipes = "stdio:/dev/stdout" in config or "stdio:/dev/stderr" in config
-    if not logs_to_pipes:
-        pytest.skip("the proxy no longer logs to the container's pipes")
-
-    assert "chown proxy /dev/stdout /dev/stderr" in dockerfile, (
-        "squid drops to `proxy` before opening these pipes, and they are "
-        "root-owned — without the chown it exits on every start and the "
-        "runner's preflight takes the whole host down with it"
-    )

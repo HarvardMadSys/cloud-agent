@@ -1,0 +1,537 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --ui-surface: 255 255 255;
+    --ui-surface-raised: 255 255 255;
+    --ui-surface-muted: 248 248 250;
+    --ui-surface-hover: 240 240 243;
+    --ui-foreground: 24 24 27;
+    --ui-muted: 107 107 116;
+    --ui-border: 228 228 231;
+    --ui-border-strong: 161 161 170;
+    --ui-border-control: 212 212 216;
+    --ui-accent: 165 28 48;
+    --ui-accent-hover: 139 23 41;
+    --ui-accent-subtle: 252 236 239;
+    --ui-accent-foreground: 255 255 255;
+    --ui-focus: 165 28 48;
+    --ui-status-success: 4 120 87;
+    --ui-status-error: 185 28 28;
+    --ui-status-warning: 146 64 14;
+    --ui-status-info: 29 78 216;
+    --ui-duration-fast: 160ms;
+    --ui-duration-enter: 240ms;
+    --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Elevation, lowest first. `card` is the floating level: menus, popovers
+       and dialogs. Each theme defines its own, because a shadow must darken
+       the ground it falls on. */
+    --ui-shadow-xs: 0 1px 2px 0 rgb(24 24 27 / 0.05);
+    --ui-shadow-sm: 0 1px 3px 0 rgb(24 24 27 / 0.07), 0 1px 2px -1px rgb(24 24 27 / 0.05);
+    --ui-shadow-md: 0 4px 10px -2px rgb(24 24 27 / 0.08), 0 2px 4px -2px rgb(24 24 27 / 0.05);
+    --ui-shadow-lg: 0 14px 28px -8px rgb(24 24 27 / 0.14), 0 4px 10px -4px rgb(24 24 27 / 0.06);
+    --ui-shadow-xl: 0 28px 56px -14px rgb(24 24 27 / 0.24), 0 10px 20px -10px rgb(24 24 27 / 0.1);
+    --ui-shadow-card:
+      0 12px 32px -10px rgb(24 24 27 / 0.18), 0 3px 8px -3px rgb(24 24 27 / 0.07),
+      0 0 0 1px rgb(24 24 27 / 0.02);
+    /* The top light on a filled button. */
+    --ui-highlight: inset 0 1px 0 rgb(255 255 255 / 0.16);
+  }
+
+  .dark {
+    --ui-surface: 24 24 27;
+    --ui-surface-raised: 30 30 34;
+    --ui-surface-muted: 19 19 22;
+    --ui-surface-hover: 39 39 44;
+    --ui-foreground: 244 244 245;
+    --ui-muted: 161 161 170;
+    --ui-border: 48 48 54;
+    --ui-border-strong: 113 113 122;
+    --ui-border-control: 63 63 70;
+    --ui-accent: 241 139 155;
+    --ui-accent-hover: 245 172 183;
+    --ui-accent-subtle: 57 36 45;
+    --ui-accent-foreground: 17 24 39;
+    --ui-focus: 241 139 155;
+    --ui-status-success: 110 231 183;
+    --ui-status-error: 248 113 113;
+    --ui-status-warning: 252 211 77;
+    --ui-status-info: 147 197 253;
+    --ui-shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.4);
+    --ui-shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.45), 0 1px 2px -1px rgb(0 0 0 / 0.35);
+    --ui-shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.5), 0 2px 4px -2px rgb(0 0 0 / 0.35);
+    --ui-shadow-lg: 0 16px 32px -8px rgb(0 0 0 / 0.55), 0 4px 10px -4px rgb(0 0 0 / 0.4);
+    --ui-shadow-xl: 0 32px 64px -14px rgb(0 0 0 / 0.65), 0 10px 20px -10px rgb(0 0 0 / 0.45);
+    --ui-shadow-card:
+      0 18px 44px -12px rgb(0 0 0 / 0.7), 0 4px 12px -4px rgb(0 0 0 / 0.45),
+      inset 0 1px 0 rgb(255 255 255 / 0.04);
+    --ui-highlight: inset 0 1px 0 rgb(255 255 255 / 0.22);
+  }
+
+  html {
+    @apply min-h-full;
+  }
+
+  body {
+    text-rendering: optimizeLegibility;
+  }
+
+  :where(*):not(.xterm-viewport) {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ui-border-strong) / 0.45) transparent;
+  }
+
+  ::selection {
+    background: rgb(var(--ui-accent) / 0.18);
+  }
+
+  /* Native controls take the theme's accent rather than the browser's blue. */
+  :where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
+    accent-color: rgb(var(--ui-accent));
+  }
+
+  /* A placeholder with no class of its own takes the muted ink, which reads at
+     AA on a field's ground in both themes; Tailwind's preflight gives it
+     gray-400, 2.6:1 on white. The selectors are preflight's, so this rule
+     follows it in the cascade, and a `placeholder:` class still overrides it. */
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--ui-muted));
+  }
+
+  /* A disclosure's default triangle, quieted to the muted ink. */
+  summary {
+    cursor: pointer;
+  }
+
+  summary::marker {
+    color: rgb(var(--ui-muted));
+    font-size: 0.8em;
+  }
+
+  summary::-webkit-details-marker {
+    color: rgb(var(--ui-muted));
+  }
+
+  /* A fallback for controls that have not yet adopted the shared UI classes. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--ui-focus));
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* These classes provide shared interaction states; consumers choose layout. */
+  .ui-focus-ring:focus-visible,
+  .ui-button:focus-visible,
+  .ui-icon-button:focus-visible,
+  .ui-tab:focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-focus;
+  }
+
+  .ui-button,
+  .ui-icon-button {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors duration-150;
+    transition-property: color, background-color, border-color, box-shadow, transform, opacity;
+    transition-duration: var(--ui-duration-fast);
+    transition-timing-function: var(--ui-ease);
+  }
+
+  .ui-button:active:not(:disabled),
+  .ui-icon-button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .ui-button {
+    @apply min-h-8 px-3 py-1;
+  }
+
+  .ui-icon-button {
+    @apply min-h-8 min-w-8 p-1.5;
+  }
+
+  .ui-button:disabled,
+  .ui-icon-button:disabled {
+    @apply cursor-not-allowed opacity-50;
+  }
+
+  /* Filled buttons carry a top light and a soft drop, so they read as
+     pressable rather than as a coloured rectangle. */
+  .ui-button-primary {
+    @apply bg-accent text-accent-foreground;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0));
+    box-shadow:
+      var(--ui-highlight),
+      0 1px 2px 0 rgb(var(--ui-accent) / 0.3),
+      0 0 0 1px rgb(var(--ui-accent-hover) / 0.6);
+  }
+
+  .ui-button-primary:hover:not(:disabled) {
+    @apply bg-accent-hover;
+    box-shadow:
+      var(--ui-highlight),
+      0 3px 8px -2px rgb(var(--ui-accent) / 0.4),
+      0 0 0 1px rgb(var(--ui-accent-hover) / 0.7);
+  }
+
+  .ui-button-secondary {
+    @apply border border-border-control bg-surface-raised text-foreground shadow-xs;
+  }
+
+  .ui-button-ghost {
+    @apply text-muted;
+  }
+
+  .ui-button-danger {
+    @apply bg-red-600 text-white;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0));
+    box-shadow:
+      var(--ui-highlight),
+      0 1px 2px 0 rgb(185 28 28 / 0.3),
+      0 0 0 1px rgb(185 28 28 / 0.6);
+  }
+
+  .ui-button-danger:hover:not(:disabled) {
+    @apply bg-red-700;
+  }
+
+  /* A filled button that cannot act yet goes neutral instead of fading: a
+     half-transparent accent reads as a washed-out pink, not as "not yet". */
+  .ui-button-primary:disabled,
+  .ui-button-danger:disabled {
+    @apply bg-surface-hover text-muted opacity-100;
+    background-image: none;
+    box-shadow: inset 0 0 0 1px rgb(var(--ui-border));
+  }
+
+  /* Working, not unavailable: a busy filled button keeps its colour, so the
+     spinner it holds stays visible. */
+  .ui-button-primary[aria-busy='true']:disabled {
+    @apply bg-accent text-accent-foreground opacity-80;
+    box-shadow: var(--ui-highlight);
+  }
+
+  .ui-button-secondary:hover:not(:disabled),
+  .ui-button-ghost:hover:not(:disabled) {
+    @apply bg-surface-hover text-foreground;
+  }
+
+  .ui-button-secondary:hover:not(:disabled) {
+    border-color: rgb(var(--ui-border-strong) / 0.75);
+  }
+
+  /* The brand's lit tile: the accent under a top light, as on the app mark. */
+  .ui-brand-tile {
+    @apply bg-accent text-accent-foreground;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.15), rgb(255 255 255 / 0));
+    box-shadow:
+      var(--ui-highlight),
+      0 1px 2px rgb(var(--ui-accent) / 0.35);
+  }
+
+  /* A small heading over a group of rows: a sidebar section, a menu group. */
+  .ui-section-label {
+    @apply text-[11px] font-semibold uppercase tracking-[0.06em] text-muted;
+  }
+
+  .ui-card {
+    @apply rounded-xl border border-border bg-surface-raised text-foreground shadow-xs;
+  }
+
+  .ui-tab {
+    @apply min-h-8 border-b-2 border-transparent text-muted transition-colors duration-150;
+  }
+
+  .ui-tab:hover {
+    @apply text-foreground;
+    border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
+  }
+
+  .ui-tab[aria-selected='true'] {
+    @apply border-accent text-foreground;
+  }
+
+  /* Tabs sit in a scrolling strip; keep their focus indicator inside it. */
+  .ui-tab:focus-visible {
+    @apply -outline-offset-2;
+  }
+
+  /* Fields: a light frame that firms up under the pointer and takes an accent
+     border and halo while focused. The transparent outline is what forced
+     colours mode draws, since it removes box shadows. */
+  .ui-input {
+    @apply min-h-8 rounded-md border border-border-control bg-surface px-2.5 py-1 text-sm text-foreground shadow-xs placeholder:text-muted disabled:cursor-not-allowed disabled:opacity-50;
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease),
+      background-color var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .ui-input:hover:not(:disabled):not(:focus-visible) {
+    border-color: rgb(var(--ui-border-strong) / 0.75);
+  }
+
+  .ui-input:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 0;
+    border-color: rgb(var(--ui-accent) / 0.8);
+    box-shadow:
+      0 0 0 3px rgb(var(--ui-accent) / 0.16),
+      var(--ui-shadow-xs);
+  }
+
+  /* The signed-out account pages: the home page's larger, softer controls. */
+  .account-form .ui-input {
+    min-height: 44px;
+    border-radius: 10px;
+    border-color: rgb(var(--ui-border-strong) / 0.6);
+    padding-left: 13px;
+    font-size: 15px;
+    transition:
+      border-color var(--ui-duration-fast) var(--ui-ease),
+      box-shadow var(--ui-duration-fast) var(--ui-ease);
+  }
+
+  .account-form .ui-input:hover:not(:disabled) {
+    border-color: rgb(var(--ui-border-strong));
+  }
+
+  .account-form .ui-input:focus-visible {
+    outline: none;
+    border-color: rgb(var(--ui-foreground));
+    box-shadow: 0 0 0 4px rgb(var(--ui-foreground) / 0.08);
+  }
+
+  .account-form .ui-button.w-full {
+    min-height: 44px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .auth-method-tabs {
+    @apply grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-muted p-1;
+  }
+
+  .auth-method-tab {
+    @apply min-h-9 border border-transparent text-muted hover:text-foreground;
+  }
+
+  .auth-method-tab[aria-selected='true'] {
+    @apply border-border bg-surface-raised text-foreground shadow-sm;
+  }
+
+  /* The shared select trigger; its caller's classes set the field's frame. */
+  .ui-select {
+    @apply cursor-pointer text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .ui-select:hover:not(:disabled) {
+    @apply bg-surface-hover;
+  }
+
+  .ui-select[aria-expanded='true'] {
+    @apply border-accent/60;
+    box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.12);
+  }
+
+  .ui-select:focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-focus;
+  }
+
+  /* The prompt box: a raised card that lifts and takes the accent while the
+     caret is inside it. */
+  .ui-composer {
+    @apply relative rounded-xl border border-border bg-surface text-foreground;
+    box-shadow: var(--ui-shadow-sm);
+    transition:
+      border-color var(--ui-duration-fast) ease,
+      box-shadow var(--ui-duration-fast) ease,
+      background-color var(--ui-duration-fast) ease;
+  }
+
+  .ui-composer:hover {
+    border-color: rgb(var(--ui-border-control));
+  }
+
+  .ui-composer:focus-within {
+    border-color: rgb(var(--ui-accent) / 0.45);
+    box-shadow:
+      0 0 0 4px rgb(var(--ui-accent) / 0.08),
+      var(--ui-shadow-md);
+  }
+
+  /* The new-task page's prompt box is the page's subject: it sits higher. */
+  .ui-composer-hero {
+    box-shadow: var(--ui-shadow-md);
+  }
+
+  .ui-composer-hero:focus-within {
+    box-shadow:
+      0 0 0 4px rgb(var(--ui-accent) / 0.08),
+      var(--ui-shadow-lg);
+  }
+
+  /* A soft accent light behind the home page's avatar. */
+  .ui-avatar-glow::before {
+    content: '';
+    position: absolute;
+    inset: -56px;
+    z-index: -1;
+    border-radius: 9999px;
+    background: radial-gradient(closest-side, rgb(var(--ui-accent) / 0.13), transparent);
+    pointer-events: none;
+  }
+
+  /* Opacity-only entrances keep measured menus and resizable panes stable. */
+  .ui-enter {
+    animation: ui-fade-in var(--ui-duration-enter) ease-out;
+  }
+
+  .ui-welcome-enter {
+    animation: ui-welcome-in 360ms var(--ui-ease);
+  }
+
+  @keyframes ui-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* The update progress bar's dinosaur: two strides, one shown at a time. */
+  .ui-dino-stride-a {
+    animation: ui-dino-stride 240ms steps(1, end) infinite;
+  }
+
+  .ui-dino-stride-b {
+    animation: ui-dino-stride 240ms steps(1, end) infinite reverse;
+  }
+
+  @keyframes ui-dino-stride {
+    0% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes ui-welcome-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .ui-button,
+    .ui-icon-button,
+    .ui-tab,
+    .ui-input {
+      min-height: 44px;
+    }
+
+    .ui-icon-button {
+      min-width: 44px;
+    }
+  }
+
+  /* Keep mobile Safari from zooming the viewport when a field is focused. */
+  @media (pointer: coarse) and (max-width: 767px) {
+    .ui-input {
+      font-size: 16px;
+    }
+  }
+}
+
+/* Cover legacy utility animations as well as the shared interaction classes. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+
+  .ui-button:active:not(:disabled),
+  .ui-icon-button:active:not(:disabled) {
+    transform: none;
+  }
+
+  /* A standing dinosaur, rather than one with both strides drawn at once. */
+  .ui-dino-stride-b {
+    opacity: 0;
+  }
+}
+
+/* The sidebar and resizable workspace change available width independently of
+   the viewport, so these controls follow their own container. */
+/* Admin pages sit on a flat muted ground. Cards supply the only surface. */
+.admin-canvas {
+  background-color: rgb(var(--ui-surface-muted));
+}
+
+.agent-conversation-header {
+  container: conversation-header / inline-size;
+}
+
+@container conversation-header (min-width: 900px) {
+  .agent-conversation-toolbar {
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .agent-conversation-context {
+    flex: 0 1 20rem;
+  }
+
+  .agent-conversation-controls {
+    flex: 1 1 0%;
+  }
+}
+
+.agent-git-workspace {
+  container: git-workspace / inline-size;
+}
+.agent-git-file-list,
+.agent-git-selected-path {
+  display: none;
+}
+.agent-git-file-picker {
+  display: block;
+}
+@container git-workspace (min-width: 640px) {
+  .agent-git-diff {
+    display: grid;
+    grid-template-columns: minmax(12rem, 0.35fr) minmax(0, 1fr);
+  }
+  .agent-git-file-list {
+    display: block;
+    border-bottom: 0;
+    border-right: 1px solid rgb(var(--ui-border));
+  }
+  .agent-git-selected-path {
+    display: block;
+  }
+  .agent-git-file-picker {
+    display: none;
+  }
+}
+
+/* The home page's small swaps: a card replaced by another fades in. */
+@keyframes landing-fade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

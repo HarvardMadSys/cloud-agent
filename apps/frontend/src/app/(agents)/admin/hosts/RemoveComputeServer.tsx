@@ -1,0 +1,215 @@
+'use client';
+
+import { useState } from 'react';
+
+import { forgetAgentRunnerHost } from '@/lib/api/admin';
+import { removeComputeServer, type ComputeAllocation } from '@/lib/api/compute';
+import { APIError, getErrorMessage } from '@/lib/utils/errors';
+
+import { buttonClass, dangerClass, ErrorNotice } from './compute-ui';
+
+// Refusals whose way out is elsewhere on this server: an operation to settle
+// in its activity, or a resource to release first.
+const SETTLE_OPERATION = new Set(['external_operation_unresolved']);
+const RELEASE_FIRST = new Set(['resource_release_required', 'autoscaling_member_active']);
+// Refusals a server whose machine is gone meets when its provider cannot
+// confirm it, so that its release never completes. Force removal takes the
+// administrator's word for it instead.
+const FORCEABLE = new Set([
+  'resource_release_required',
+  'autoscaling_member_active',
+  'retained_groups_present',
+  'external_operation_unresolved',
+]);
+// A forced removal ended the server, but something still holds its records.
+const ENDED_RECORDS_KEPT = 'server_ended_records_kept';
+
+function ended(allocation: ComputeAllocation): boolean {
+  return allocation.state === 'terminated' || allocation.state === 'absent';
+}
+
+export default function RemoveComputeServer({
+  name,
+  allocation,
+  hosts = [],
+  onRemoved,
+  onPartialRemoval,
+  onCancel,
+  onShowActivity,
+  release,
+}: {
+  name: string;
+  allocation?: ComputeAllocation;
+  hosts?: string[];
+  onRemoved: () => void;
+  onPartialRemoval: () => void;
+  onCancel: () => void;
+  onShowActivity?: () => void;
+  release?: { label: string; onSelect: () => void };
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [remainingHosts, setRemainingHosts] = useState([...new Set(hosts)]);
+  const [forceOffered, setForceOffered] = useState(false);
+
+  async function remove() {
+    if (busy || !confirmed) return;
+    setBusy(true);
+    setError(null);
+    setRefusal(null);
+    let removedHosts = 0;
+    try {
+      if (allocation) {
+        await removeComputeServer(allocation.id, allocation.revision);
+      } else {
+        // Keep successful deletions out of a retry when a grouped enrollment
+        // still has dependencies. Each Host endpoint enforces its own guards.
+        for (const host of remainingHosts) {
+          await forgetAgentRunnerHost(host);
+          removedHosts += 1;
+          setRemainingHosts((current) => current.filter((item) => item !== host));
+        }
+      }
+      onRemoved();
+    } catch (error) {
+      if (removedHosts > 0) onPartialRemoval();
+      setError(
+        `${removedHosts > 0 ? `${removedHosts} Host record(s) removed. Remaining records: ` : ''}${getErrorMessage(error)}`,
+      );
+      const code = error instanceof APIError ? error.code : null;
+      setRefusal(code);
+      if (allocation && !ended(allocation) && code !== null && FORCEABLE.has(code)) {
+        setForceOffered(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function forceRemove(server: ComputeAllocation) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setRefusal(null);
+    try {
+      await removeComputeServer(server.id, server.revision, { force: true });
+      onRemoved();
+    } catch (error) {
+      const code = error instanceof APIError ? error.code : null;
+      if (code === ENDED_RECORDS_KEPT) {
+        // The server is recorded as gone now; only an ordinary removal is left.
+        setForceOffered(false);
+        onPartialRemoval();
+      }
+      setError(getErrorMessage(error));
+      setRefusal(code);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void remove();
+      }}
+    >
+      <h3 className="text-base font-semibold">Remove server</h3>
+      <p className="text-sm leading-6">
+        Permanently remove <strong>{name}</strong> from the inventory and delete its{' '}
+        {allocation ? 'resource, node and Host records' : 'Host records'}, server settings,
+        observations and activity history. This cannot be undone.
+      </p>
+      <p className="text-sm leading-6">
+        {allocation
+          ? allocation.provider_id === 'existing_ssh'
+            ? 'Disable or disconnect this server first. Its machine and files remain intact.'
+            : 'Release this cloud resource first, unless acquisition failed before a resource was created.'
+          : 'Stop the host agent first. Its machine and files remain intact.'}{' '}
+        Delete retained sandboxes and clear running work and placement references before removing
+        the records.
+      </p>
+      <p className="text-sm text-muted">
+        Shared credentials, server setup, user conversations and run history remain available.
+      </p>
+      <label className="flex items-start gap-3 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm leading-6">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={confirmed}
+          disabled={busy}
+          onChange={(event) => setConfirmed(event.target.checked)}
+        />
+        I confirm permanent removal of this server and its management records.
+      </label>
+      <ErrorNotice error={error} />
+      {refusal !== null && SETTLE_OPERATION.has(refusal) && onShowActivity && (
+        <button type="button" className={buttonClass} onClick={onShowActivity}>
+          Open activity
+        </button>
+      )}
+      {refusal !== null && RELEASE_FIRST.has(refusal) && release && (
+        <button type="button" className={buttonClass} onClick={release.onSelect}>
+          {release.label}
+        </button>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={!confirmed || busy} className={dangerClass}>
+          {busy ? 'Removing server…' : 'Permanently remove server'}
+        </button>
+        <button type="button" className={buttonClass} disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+      {forceOffered && allocation && (
+        <ForceRemoval busy={busy} onForce={() => void forceRemove(allocation)} />
+      )}
+    </form>
+  );
+}
+
+function ForceRemoval({ busy, onForce }: { busy: boolean; onForce: () => void }) {
+  const [goneConfirmed, setGoneConfirmed] = useState(false);
+  return (
+    <section
+      aria-label="Force removal"
+      className="space-y-3 rounded-xl border border-status-error/20 p-4"
+    >
+      <h4 className="text-sm font-semibold">Force removal</h4>
+      <p className="text-sm leading-6">
+        Only for a server whose machine is gone while its provider cannot confirm it, for example
+        because the provider now refuses the account&apos;s credential. Cloud Agent takes your word
+        for it without asking the provider: it cancels the server&apos;s waiting operations and
+        removes its records. Nothing is released at the provider, so delete anything left there
+        yourself.
+      </p>
+      <p className="text-sm leading-6">
+        Sandboxes kept only on this machine are lost, and their chats&apos; queued messages fail. A
+        sandbox with a saved checkpoint continues on another server. Refused while one of this
+        server&apos;s Hosts reported in the last 10 minutes.
+      </p>
+      <label className="flex items-start gap-3 text-sm leading-6">
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={goneConfirmed}
+          disabled={busy}
+          onChange={(event) => setGoneConfirmed(event.target.checked)}
+        />
+        I confirm this server&apos;s machine is gone.
+      </label>
+      <button
+        type="button"
+        className={dangerClass}
+        disabled={!goneConfirmed || busy}
+        onClick={onForce}
+      >
+        {busy ? 'Removing server…' : 'Force remove server'}
+      </button>
+    </section>
+  );
+}

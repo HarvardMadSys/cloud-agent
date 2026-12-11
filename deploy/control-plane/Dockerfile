@@ -1,29 +1,41 @@
+# syntax=docker/dockerfile:1.7
 # The control plane: the API, the reaper, the publisher.
 #
-# **It ships the host package too, and that is not an oversight.**
-# `cloud_agent/api/routes.py` still imports the runtime registry —
-# `registered_runtimes`, `runtime_reasoning_efforts` and
-# `runtimes_supporting_mcp` — from `cloud_agent_host.runtimes`, and
-# `create_app()` imports that router, so dropping `cloud_agent_host/` here
-# produces an image whose control plane cannot start. The publisher's patch
-# gate and archive builders are no longer part of that reach: they live in
-# `cloud_agent_git/`, which this image and the runner image both ship. See
-# MIGRATION.md, "Manifest corrections".
+# Runtime dependencies are cloud_agent and cloud_agent_shared. Discovery facts
+# live in cloud_agent_shared/runtime_catalog.py; Git/archive algorithms live
+# in cloud_agent_shared/git/. Import-boundary tests prohibit control-plane
+# imports of the host implementation. This image's existing package layout
+# still includes host source; the automatic Server setup archive below also
+# contains it as a separate release artifact.
 #
 # **No agent runtimes, no docker socket, no git credentials at build time.**
-# This image never executes an agent and never checks a repository out. The one
-# credential it holds at *runtime* is the git token used to publish, and that
-# arrives as configuration, not as a layer.
+# This image never executes an agent and never checks a repository out.
+# Publishing and optional compute lifecycle credentials arrive at runtime,
+# through configuration or the encrypted credential store, never as a layer.
 
-FROM python:3.12-slim AS base
+# Keep build inputs out of the runtime filesystem except for the explicit,
+# credential-free archive consumed by automatic Server setup. Its revision is
+# the same argument used by this image's OCI label below.
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS host-release
+ARG SOURCE_COMMIT=unknown
+COPY deploy/release/build_host_bundle.py /builder/build_host_bundle.py
+RUN --mount=type=bind,source=.,target=/source,ro \
+    python /builder/build_host_bundle.py --root /source --source-commit "${SOURCE_COMMIT}" \
+    --output /compute-host-release --allow-unknown
+
+FROM python:3.12.16-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # Build-time only for asyncpg/cryptography wheels that may need compiling on
-# architectures without one, plus git for the publish path's plumbing.
+# architectures without one, plus git for the publish path's plumbing and
+# pg_dump for Admin -> Database's backup download (Debian's client dumps any
+# server up to its own major version, the bundled 16 included).
 ARG DEBIAN_MIRROR=http://deb.debian.org
 RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.d/debian.sources \
     && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
     && apt-get install -y --no-install-recommends \
         git \
+        openssh-client \
+        postgresql-client \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
@@ -33,28 +45,32 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Dependencies first, so a source edit does not re-resolve them.
-COPY pyproject.toml README.md LICENSE ./
-COPY cloud_agent/__init__.py cloud_agent/__init__.py
-COPY cloud_agent_host/__init__.py cloud_agent_host/__init__.py
+# Install the same locked production dependencies CI and the runner use.
+# Source edits retain this dependency layer; neither sync may update uv.lock.
 ARG PIP_DEFAULT_TIMEOUT=120
-RUN pip install --no-cache-dir .
+ARG UV_HTTP_TIMEOUT=120
+ARG UV_VERSION=0.9.7
+RUN pip install --no-cache-dir "uv==${UV_VERSION}"
+COPY pyproject.toml uv.lock README.md LICENSE ./
+RUN uv sync --frozen --no-dev --no-install-project
+ENV PATH="/app/.venv/bin:$PATH"
 
-# All four packages. See the header for why this image needs the host one.
-COPY cloud_agent/ cloud_agent/
-COPY cloud_agent_contracts/ cloud_agent_contracts/
-COPY cloud_agent_git/ cloud_agent_git/
-COPY cloud_agent_host/ cloud_agent_host/
+# Preserve the image's package layout; runtime dependencies are described above.
+COPY apps/backend/cloud_agent/ apps/backend/cloud_agent/
+COPY apps/backend/cloud_agent_shared/ apps/backend/cloud_agent_shared/
+COPY apps/backend/cloud_agent_host/ apps/backend/cloud_agent_host/
 
 # Alembic owns the schema. Nothing in this service creates a table at startup,
-# so these are not optional extras — an image without them can only run against
-# a database somebody else migrated.
-COPY alembic.ini ./
-COPY migrations/ migrations/
+# so this is not an optional extra — an image without it can only run against
+# a database somebody else migrated. Its configuration is `[tool.alembic]` in
+# the pyproject.toml copied above.
+COPY apps/backend/migrations/ apps/backend/migrations/
+COPY --from=host-release /compute-host-release/ /app/compute-host-release/
 
-RUN pip install --no-cache-dir . \
+RUN uv sync --frozen --no-dev --no-editable \
     && useradd --create-home --uid 10001 cloudagent \
-    && chown -R cloudagent:cloudagent /app
+    && chown -R cloudagent:cloudagent /app \
+    && install -d -m 0750 -o cloudagent -g cloudagent /var/lib/cloud-agent/pgadmin-bootstrap
 
 # Never root. This process holds a git credential and a database; a container
 # escape that starts as root is a materially worse day than one that does not.
@@ -67,7 +83,7 @@ RUN pip install --no-cache-dir . \
 # deployed. `SOURCE_COMMIT` is supplied by the publication build; an image
 # built by hand says `unknown`, and a resolver refuses it.
 ARG SOURCE_COMMIT=unknown
-LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/hybridInference-cloud-agent" \
+LABEL org.opencontainers.image.source="https://github.com/HarvardMadSys/cloud-agent" \
       org.opencontainers.image.revision="${SOURCE_COMMIT}" \
       io.hybridinference.artifact.role="control"
 
@@ -79,5 +95,12 @@ EXPOSE 8000
 # address is `AGENT_TRUST_PROXY_HEADERS`, decided by the deployment that knows
 # whether a proxy it controls actually overwrites the header — baking it in
 # here would let any caller write the admin audit trail's client IP.
+#
+# The access log stays on. The edge logs only what a browser sends through it,
+# and only where the edge runs; the hosts reach this listener over their
+# tunnels and the web app's server over the Compose network, so this log is
+# the only record of their requests. Compose rotates it (`x-logging`). The
+# keep-alive timeout stays uvicorn's default, 5 s, above the edge's upstream
+# keepalive_timeout, so the edge always closes an idle connection first.
 CMD ["uvicorn", "cloud_agent.app:create_app", "--factory", \
      "--host", "0.0.0.0", "--port", "8000"]

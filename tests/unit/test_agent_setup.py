@@ -6,10 +6,11 @@ import threading
 
 import pytest
 
+from cloud_agent_host.container.sandbox import SandboxProcess
 from cloud_agent_host.setup import run_setup
 
 
-class _Process:
+class _Process(SandboxProcess):
     def __init__(self, *, lines: list[str], exit_code: int = 0, silent: bool = False) -> None:
         self._lines = lines
         self._exit_code = exit_code
@@ -23,6 +24,9 @@ class _Process:
             self._killed.wait()
             return
         yield from self._lines
+
+    def stderr_text(self) -> str:
+        return ""
 
     def kill(self) -> None:
         self.killed = True
@@ -43,14 +47,13 @@ class _Backend:
         return self.process
 
 
-def test_setup_runs_in_the_retained_workspace_under_setup_egress():
+def test_setup_runs_in_the_retained_workspace():
     backend = _Backend(_Process(lines=["installing\n"]))
 
     result = run_setup(script="pip install -e .", workdir="/workspace", backend=backend)
 
     assert result.ran is True
     assert result.exit_code == 0
-    assert backend.specs[0].phase == "setup"
     assert backend.specs[0].workdir == "/workspace"
     assert backend.specs[0].argv == ["/bin/sh", "-c", "pip install -e ."]
 
@@ -78,6 +81,51 @@ def test_silent_setup_is_killed_and_reaped_at_its_resource_deadline():
     assert result.exit_code == 124
     assert process.waited is True
     assert process.killed is True
+
+
+def test_a_stop_kills_a_running_setup_instead_of_waiting_out_its_deadline():
+    """A turn the owner stopped, or whose lease is gone, will never use the setup."""
+    process = _Process(lines=[], silent=True)
+    backend = _Backend(process)
+    asked: list[bool] = []
+
+    def stop() -> bool:
+        asked.append(True)
+        return len(asked) >= 3
+
+    result = run_setup(
+        script="npm ci",
+        workdir="/workspace",
+        backend=backend,
+        timeout_s=60,
+        stop=stop,
+    )
+
+    assert result.ran is True
+    assert result.exit_code == 130
+    assert process.killed is True
+    assert process.waited is True
+    assert len(asked) == 3
+
+
+def test_a_cancelled_setup_says_it_was_stopped_rather_than_out_of_time():
+    """Environment preparation is revoked through ``cancel``; it is a Stop, not a timeout."""
+    process = _Process(lines=[], silent=True)
+    backend = _Backend(process)
+    cancel = threading.Event()
+    cancel.set()
+
+    result = run_setup(
+        script="npm ci",
+        workdir="/workspace",
+        backend=backend,
+        timeout_s=900,
+        cancel=cancel,
+    )
+
+    assert (result.ran, result.exit_code, result.detail) == (True, 130, "setup was stopped")
+    assert process.killed is True
+    assert process.waited is True
 
 
 @pytest.mark.parametrize("script", ["", "   ", "\n"])

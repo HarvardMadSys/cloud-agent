@@ -7,14 +7,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
+from tests.unit.test_mcp_connections_api import FakeStore
+from tests.unit.test_mcp_host_sessions_and_results import Transport
 
 from cloud_agent.api import mcp_connections
 from cloud_agent.mcp import host, protocol
 from cloud_agent.mcp.models import CapabilitySnapshot
 from cloud_agent.mcp.refresh import RefreshRefused
 from cloud_agent.mcp.registry import mcp_cipher
-from tests.unit.test_mcp_connections_api import FakeStore
-from tests.unit.test_mcp_host_sessions_and_results import Transport
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,7 +43,7 @@ async def setup_diagnostic(monkeypatch, *, fail=False, authenticated=False):
     monkeypatch.setattr(
         built,
         "_connect",
-        AsyncMock(return_value=(transport, protocol.Handshake("2025-11-25"), None)),
+        AsyncMock(return_value=(transport, protocol.Handshake("2025-11-25"))),
     )
     entered, release = asyncio.Event(), asyncio.Event()
 
@@ -234,3 +234,52 @@ async def test_rotation_after_discovery_commit_cannot_publish_stale_success(monk
         assert transport.closed
     finally:
         await built.aclose()
+
+
+async def test_a_discovery_past_its_deadline_is_recorded_as_a_failure(monkeypatch):
+    monkeypatch.setattr(host, "DISCOVERY_TIMEOUT_S", 0.05)
+    store, row, built, transport, release, task = await setup_diagnostic(monkeypatch)
+    try:
+        result = await asyncio.wait_for(task, timeout=5)
+        assert not result.ok
+        assert result.error_kind == "unreachable"
+        assert "did not finish listing" in result.message
+        assert store.connections[row["id"]]["status"] == "error"
+        assert row["id"] not in store.capabilities
+        assert transport.closed
+    finally:
+        release.set()
+        await built.aclose()
+
+
+async def test_a_catalogue_past_its_bound_is_refused_and_not_stored(monkeypatch):
+    store = FakeStore()
+    row = await store.create_mcp_connection(
+        user_id="owner",
+        label="Docs",
+        transport="streamable-http",
+        location="remote",
+        url="https://docs.example.com/mcp",
+        auth_kind="none",
+    )
+    listed = [{"name": f"tool-{index}"} for index in range(protocol.MAX_SURFACE_ITEMS + 1)]
+    built = host.McpHost()
+    monkeypatch.setattr(
+        built,
+        "_connect",
+        AsyncMock(
+            return_value=(
+                Transport({"tools": listed}),
+                protocol.Handshake(protocol_version="2025-11-25", capabilities={"tools": {}}),
+            )
+        ),
+    )
+    monkeypatch.setattr(mcp_connections, "McpHost", lambda **kwargs: built)
+    result = await mcp_connections._diagnose(
+        connection_id=row["id"], user={"user_id": "owner"}, store=store, record=True
+    )
+    assert not result.ok
+    assert result.error_kind == "protocol_incompatible"
+    assert f"more than {protocol.MAX_SURFACE_ITEMS:,} entries on tools/list" in result.message
+    assert store.connections[row["id"]]["status"] == "error"
+    assert row["id"] not in store.capabilities

@@ -14,7 +14,7 @@ artifact_env_value() {
 }
 
 prepare_artifact_deployment() {
-  local stack="$1" requested_sha="${SHA:-}" variant="" base_path line key temporary source_compose
+  local stack="$1" requested_sha="${SHA:-}" variant="" line key temporary source_compose
   local python="${AGENT_DEPLOY_PYTHON:-python3}"
   local compose_command=(docker compose --project-directory "$PWD")
   local arguments=() render_arguments=()
@@ -23,8 +23,8 @@ prepare_artifact_deployment() {
     || die "artifact mode requires AGENT_RELEASE_MANIFEST"
   [[ -f "$AGENT_RELEASE_MANIFEST" ]] \
     || die "release manifest does not exist: $AGENT_RELEASE_MANIFEST"
-  [[ "$(cat "$ARTIFACT_RECIPE_ROOT/deploy/DEPLOY_PROTOCOL")" == "shared-live-exact-sha-v3" ]] \
-    || die "this recipe does not implement shared-live-exact-sha-v3"
+  [[ "$(cat "$ARTIFACT_RECIPE_ROOT/deploy/DEPLOY_PROTOCOL")" == "shared-live-exact-sha-v4" ]] \
+    || die "this recipe does not implement shared-live-exact-sha-v4"
   AGENT_RELEASE_MANIFEST="$(cd "$(dirname "$AGENT_RELEASE_MANIFEST")" && pwd)/$(basename "$AGENT_RELEASE_MANIFEST")"
   export AGENT_RELEASE_MANIFEST
 
@@ -38,15 +38,11 @@ prepare_artifact_deployment() {
   fi
 
   if [[ "$stack" == "control-plane" ]]; then
+    # Only the root web image is built; sub-path mounting was removed.
     variant="$(artifact_env_value AGENT_WEB_VARIANT)"
-    if [[ -z "$variant" ]]; then
-      base_path="$(artifact_env_value AGENT_WEB_BASE_PATH)"
-      case "$base_path" in
-        "") variant=root ;;
-        /agents) variant=agents ;;
-        *) die "AGENT_WEB_BASE_PATH must select the root or agents web variant" ;;
-      esac
-    fi
+    variant="${variant:-root}"
+    [[ "$variant" == root ]] \
+      || die "AGENT_WEB_VARIANT=${variant}: only the root web image is built (sub-path mounting was removed)"
     arguments+=(--variant "$variant")
     render_arguments+=(--variant "$variant")
   fi
@@ -56,7 +52,7 @@ prepare_artifact_deployment() {
   while IFS= read -r line; do
     key="${line%%=*}"
     case "$key" in
-      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_WEB_VARIANT|AGENT_WEB_BASE_PATH|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_EGRESS_IMAGE|AGENT_SANDBOX_IMAGE)
+      AGENT_DEPLOYMENT_SHA|AGENT_CONTROL_IMAGE|AGENT_WEB_IMAGE|AGENT_WEB_VARIANT|AGENT_RUNNER_IMAGE|AGENT_TUNNEL_IMAGE|AGENT_SANDBOX_IMAGE)
         arguments+=(--ambient "$line") ;;
     esac
   done <<< "$_ARTIFACT_COMPOSE_ENVIRONMENT"
@@ -87,6 +83,14 @@ prepare_artifact_deployment() {
       source_compose="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/docker-compose.yml"
       AGENT_EDGE_CONFIG_FILE="$ARTIFACT_RECIPE_ROOT/deploy/control-plane/edge.nginx.conf"
       export AGENT_EDGE_CONFIG_FILE
+      # Generated Compose lives in DEPLOY_ROOT; the bundled definitions live
+      # in the selected recipe. Preserve an operator-owned override.
+      AGENT_PGADMIN_SERVERS_FILE="$(artifact_env_value AGENT_PGADMIN_SERVERS_FILE)"
+      AGENT_PGADMIN_SERVERS_FILE="${AGENT_PGADMIN_SERVERS_FILE:-$ARTIFACT_RECIPE_ROOT/deploy/control-plane/pgadmin-servers.json}"
+      export AGENT_PGADMIN_SERVERS_FILE
+      AGENT_PGADMIN_ENTRYPOINT_FILE="$(artifact_env_value AGENT_PGADMIN_ENTRYPOINT_FILE)"
+      AGENT_PGADMIN_ENTRYPOINT_FILE="${AGENT_PGADMIN_ENTRYPOINT_FILE:-$ARTIFACT_RECIPE_ROOT/deploy/control-plane/pgadmin-entrypoint.py}"
+      export AGENT_PGADMIN_ENTRYPOINT_FILE
       ;;
     host)
       COMPOSE_FILE="$PWD/deploy/host/.release-${SHA}.yml"

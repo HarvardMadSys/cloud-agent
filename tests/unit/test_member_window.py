@@ -21,7 +21,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from guest_serializer import run_serializer
 from guest_window_counters import run_chooser
 
-from cloud_agent_host.member_resources import (
+from cloud_agent_host.observe.member_resources import (
     EXIT_COUNTER_CPU,
     EXIT_COUNTER_IO,
     MEMBER_WINDOW_SOURCE,
@@ -39,7 +39,6 @@ from cloud_agent_host.member_resources import (
     ThreadReading,
     WindowAccumulator,
     WindowSample,
-    exit_events_from_processes,
     instance_key,
     parse_window_sample,
     parse_window_samples,
@@ -679,38 +678,6 @@ class TestJournalParsing:
         assert [item.sample_seq for item in samples] == [0, 1, 2]
 
 
-class TestExitEventProjection:
-    """Turning observed process rows into exit events without guessing."""
-
-    class Row:
-        def __init__(self, **kwargs: object) -> None:
-            self.uid = 11001
-            self.pid = 42
-            self.started_guest_mono_ns = 1_000_000_000
-            self.exited_guest_mono_ns = 2_000_000_000
-            self.observed_exit = True
-            self.cpu_usec = 1_500
-            self.io_read_bytes = 10
-            self.io_write_bytes = 2
-            for key, value in kwargs.items():
-                setattr(self, key, value)
-
-    def test_a_settled_row_becomes_one_event(self) -> None:
-        events = exit_events_from_processes([self.Row()], boot_id=BOOT)
-
-        assert len(events) == 1
-        assert events[0].cpu_ns == 1_500_000
-        assert events[0].read_bytes == 10
-
-    def test_a_row_that_never_exited_is_not_an_exit(self) -> None:
-        """A process still running at close has no settled figure to report."""
-        assert exit_events_from_processes([self.Row(observed_exit=False)], boot_id=BOOT) == []
-
-    def test_a_row_without_a_start_time_is_not_keyed_by_pid(self) -> None:
-        """Without the kernel's start time there is no stable identity."""
-        assert exit_events_from_processes([self.Row(started_guest_mono_ns=0)], boot_id=BOOT) == []
-
-
 class TestTheGuestCycleBits:
     """What one census claims about itself, from the guest's own code.
 
@@ -894,7 +861,7 @@ class TestProductionChainRegressions:
         )
 
     def reduce(self, payload: bytes, *, opened_ns: int | None = None):
-        from cloud_agent_host.member_resources import reduce_window
+        from cloud_agent_host.observe.member_resources import reduce_window
 
         origin = self.OPENED_NS if opened_ns is None else opened_ns
         samples = parse_window_samples(
@@ -955,7 +922,7 @@ class TestProductionChainRegressions:
             boot_id=BOOT,
             opened_guest_mono_ns=self.OPENED_NS,
         )
-        from cloud_agent_host.member_resources import reduce_window
+        from cloud_agent_host.observe.member_resources import reduce_window
 
         snapshot = reduce_window(
             uid=11001,
@@ -967,6 +934,8 @@ class TestProductionChainRegressions:
             duration_ms=60_000,
         )
         snapshot["report_seq"] = 1
+        # As the census completes it: this sandbox has no CPU quota.
+        snapshot["cpu"]["capacity_cores"] = None
 
         assert snapshot["state"] == "collecting"
         assert snapshot["window"]["duration_ms"] == 60_000
@@ -993,7 +962,7 @@ class TestTaskNumberReuse:
     def test_a_reused_tid_produces_two_exits_with_their_own_totals(self) -> None:
         import json as _json
 
-        from cloud_agent_host.member_resources import exit_events_from_journal
+        from cloud_agent_host.observe.member_resources import exit_events_from_journal
 
         lines = [
             {"kind": "fork", "pid": 50, "tgid": 50, "mono_ns": 10_000_000, "uid": 11001},
@@ -1171,10 +1140,9 @@ class TestTheRunningAccumulator:
         first = self.record(0, cpu_ns=1_000_000_000, offset_seconds=1) + "\n"
 
         assert window.offset == 0
-        window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first))
+        assert window.consume(first.encode(), boot_id=BOOT, upto_offset=len(first)) == 1
 
         assert window.offset == len(first)
-        assert window.cycles == 1
 
     def test_the_checkpoint_is_what_the_final_report_will_carry(self) -> None:
         """Both read the same state, so a crash loses only the unreached tail."""

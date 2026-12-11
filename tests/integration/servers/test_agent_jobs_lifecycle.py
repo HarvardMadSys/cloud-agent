@@ -14,38 +14,45 @@ override the source wrote.
 
 from __future__ import annotations
 
-import os
+import asyncio
+import contextlib
 from typing import Any
 
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.db import assert_pool_idle, db_config, reset_agent_tables
+from tests.support.migrations import apply_migrations
+from tests.support.model_connections import (
+    OWNER_ID,
+    use_test_cipher,
+    verified_connection,
+)
+from tests.support.owners import CONNECTION_ID, CONNECTION_MODELS, on_connection
 
 from cloud_agent.api import routes as agent_jobs_router
+from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
-    get_gateway_client,
-    get_grant_client,
-    get_log_store,
+    get_owner_directory,
     get_storage,
 )
+from cloud_agent.api.errors import install_domain_errors
+from cloud_agent.api.worker import verify_claiming_host
 from cloud_agent.storage.assembly import Storage
-from cloud_agent_host.shared_protocol import (
-    NATIVE_FORK_AT_ANCHOR_CAPABILITY,
+from cloud_agent.workers.attempts import reap_expired_attempts
+from cloud_agent.workers.environment_maintenance import run_environment_maintenance
+from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
     SHARED_SANDBOX_HELPER_PINS,
-    SHARED_SANDBOX_PROTOCOL,
     SHARED_SANDBOX_RUNTIME_PINS,
     shared_deployment_capability,
 )
-from tests.support.db import reset_agent_tables
-from tests.support.migrations import apply_migrations
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_ALLOWED_TEST_DB_PATTERN = "_test_"
-_OWNER = "user-owner"
+_OWNER = OWNER_ID
 _TEST_MODEL = "glm-5.1"
 
 
@@ -54,10 +61,8 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
         "worker_id": worker_id,
         "attestation": {
             "sandbox_image_digest": "sha256:lifecycle-test-image",
-            "shared_sandbox_protocol": SHARED_SANDBOX_PROTOCOL,
             "runner_capabilities": [
                 SHARED_SANDBOX_CAPABILITY,
-                NATIVE_FORK_AT_ANCHOR_CAPABILITY,
                 shared_deployment_capability("test-deployment"),
             ],
             "runtime_versions": dict(SHARED_SANDBOX_RUNTIME_PINS),
@@ -66,16 +71,8 @@ def _claim_body(worker_id: str) -> dict[str, Any]:
     }
 
 
-class _FakeGateway:
-    """Explicit Agent access and the catalog used by job creation."""
-
-    async def model_catalog(self, user_id: str) -> list[str]:
-        return [_TEST_MODEL]
-
-    async def model_catalog_with_aliases(self, user_id: str) -> tuple[list[str], dict[str, str]]:
-        # The interface the create path actually calls now; no aliases, which
-        # is exactly what an older gateway answers.
-        return [_TEST_MODEL], {}
+class _FakeOwners:
+    """Explicit Agent access, the only question job creation asks the directory."""
 
     async def agent_access(self, user_id: str) -> dict[str, Any]:
         return {"user_id": user_id, "allowed": True, "permissions": ["agent.use"]}
@@ -85,49 +82,22 @@ class _FakeGateway:
     # and it would have kept this suite green through the whole amendment.
 
 
-class _FakeGrants:
-    """The gateway's grant contract. The claim asks for one now (E9)."""
-
-    async def mint(self, **kwargs: Any) -> dict[str, Any]:
-        return {
-            "grant_id": f"agr_{kwargs['attempt_id']}",
-            "token": "agr.token",
-            "allowed_models": list(kwargs.get("models") or []),
-        }
-
-    async def renew(self, grant_id: str) -> dict[str, Any]:
-        return {"grant_id": grant_id}
-
-    async def revoke(self, grant_id: str) -> bool:
-        return True
-
-
 @pytest_asyncio.fixture()
 async def api(monkeypatch):
     """Mount the router over a real Storage with auth stubbed."""
     import asyncpg
 
     monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "lifecycle-test-secret")
-    monkeypatch.setenv("AGENT_WORKSPACE_BROKER_TOKEN", "lifecycle-broker-secret")
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "lifecycle-sandbox-manager-secret")
     # The allowlist is empty unless a deployment sets it, and an unentitled
     # repo is refused at creation, so declare the one repo these tests use.
     monkeypatch.setenv("AGENT_REPO_ALLOWLIST", "owner/name")
+    monkeypatch.setenv("AGENT_MODEL_CONNECTIONS_ENABLED", "true")
+    use_test_cipher(monkeypatch)
 
-    base_db_name = os.getenv("TEST_DB_NAME", "hybridinference_test_db")
-    worker_id = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    test_db_name = base_db_name if worker_id == "master" else f"{base_db_name}_{worker_id}"
-    if _ALLOWED_TEST_DB_PATTERN not in (test_db_name or ""):
-        pytest.fail(f"SAFETY: TEST_DB_NAME='{test_db_name}' is not a test database.")
-
-    db_config = {
-        "host": os.getenv("TEST_DB_HOST", "localhost"),
-        "port": int(os.getenv("TEST_DB_PORT", "5432")),
-        "database": test_db_name,
-        "user": os.getenv("TEST_DB_USER", "postgres"),
-        "password": os.getenv("TEST_DB_PASSWORD", "postgres"),
-    }
+    config = db_config()
     try:
-        pool = await asyncpg.create_pool(**db_config, min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(**config, min_size=1, max_size=5)
     except Exception as exc:
         pytest.skip(f"PostgreSQL not available: {exc}")
         return  # unreachable
@@ -135,10 +105,17 @@ async def api(monkeypatch):
     store = Storage(pool)
     # ``initialize()`` is a no-op now — the schema and its backfills are the
     # baseline migration's, and a deploy applies them the same way.
-    apply_migrations(db_config)
+    apply_migrations(config)
     async with pool.acquire() as conn:
         await reset_agent_tables(conn)
         await conn.execute("UPDATE agent_runner_policy SET active_host = NULL")
+    # The owner's verified connection, the one `on_connection` names.
+    await verified_connection(
+        store,
+        _OWNER,
+        connection_id=CONNECTION_ID,
+        models=tuple(dict.fromkeys((_TEST_MODEL, *CONNECTION_MODELS))),
+    )
     await store.host_pool.register_host(
         host="runner-test",
         credential_hash="test-credential-hash",
@@ -152,13 +129,10 @@ async def api(monkeypatch):
 
     app = FastAPI()
     app.include_router(agent_jobs_router.router)
+    install_domain_errors(app)
     app.dependency_overrides[get_storage] = lambda: store
-    app.dependency_overrides[get_gateway_client] = _FakeGateway
-    app.dependency_overrides[get_grant_client] = _FakeGrants
+    app.dependency_overrides[get_owner_directory] = _FakeOwners
     app.dependency_overrides[get_agent_app_credentials] = lambda: None
-    # No log store here either: the source's app had no services container,
-    # so spend and usage were absent rather than a fabricated zero.
-    app.dependency_overrides[get_log_store] = lambda: None
     # The source overrode ``verify_api_key`` with ``role: "pro"``, which never
     # took effect: ``authenticate_agent_owner`` calls that dependency directly,
     # so FastAPI could not intercept it, and the real one answered with an
@@ -169,13 +143,13 @@ async def api(monkeypatch):
     # (``verify_api_key`` no longer exists here — the API-key branch was deleted
     # on 2026-08-04 — so this paragraph is about the source, not about a
     # dependency a reader will find.)
-    app.dependency_overrides[agent_jobs_router.authenticate_agent_owner] = lambda: {
+    app.dependency_overrides[authenticate_agent_owner] = lambda: {
         "user_id": _OWNER,
         "role": "free",
         "authenticated": True,
     }
     # /worker/claim is machine-to-machine; stand in for an enrolled host credential.
-    app.dependency_overrides[agent_jobs_router.verify_claiming_host] = lambda: {
+    app.dependency_overrides[verify_claiming_host] = lambda: {
         "host": "runner-test",
         "credential_hash": "test-credential-hash",
     }
@@ -196,7 +170,7 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
 
     created = await client.post(
         "/v1/agent/jobs",
-        json={"repo": "owner/name", "task_prompt": "slow task", "model": "glm-5.1"},
+        json=on_connection({"repo": "owner/name", "task_prompt": "slow task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
     claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
@@ -216,7 +190,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     # Every remaining worker write path of the zombie is now rejected.
     for path, payload in (
         (f"/v1/agent/worker/jobs/{job_id}/heartbeat", {}),
-        (f"/v1/agent/worker/jobs/{job_id}/events", {"event_type": "message"}),
+        (
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            {"events": [{"event_type": "message", "event_seq": 1}]},
+        ),
         (f"/v1/agent/worker/jobs/{job_id}/finish", {"state": "succeeded"}),
     ):
         response = await client.post(path, json=payload, headers=zombie_auth)
@@ -228,8 +205,10 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     live_auth = {"Authorization": f"Bearer {retry.json()['worker_token']}"}
     assert (
         await client.post(
-            f"/v1/agent/worker/jobs/{job_id}/events",
-            json={"event_type": "message", "payload": {"text": "retry"}},
+            f"/v1/agent/worker/jobs/{job_id}/events:batch",
+            json={
+                "events": [{"event_type": "message", "payload": {"text": "retry"}, "event_seq": 1}]
+            },
             headers=live_auth,
         )
     ).status_code == 201
@@ -239,13 +218,158 @@ async def test_reaped_worker_token_is_rejected_end_to_end(api):
     assert [event["event_type"] for event in events] == ["attempt_superseded", "message"]
 
 
+async def test_a_runners_batch_is_stored_in_order_through_the_real_endpoint(api):
+    """One request, the real fence and store: in order, and sent again whole without duplicates."""
+    client, _store, pool = api
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection(
+            {"repo": "owner/name", "task_prompt": "batched task", "model": "glm-5.1"}
+        ),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    path = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+    batch = {
+        "events": [
+            {"event_type": "lifecycle", "payload": {"phase": "turn_started"}, "event_seq": 1},
+            {"event_type": "message", "payload": {"text": "done"}, "event_seq": 2},
+            {"event_type": "tool_use", "payload": {"name": "ls"}, "event_seq": 3},
+        ]
+    }
+
+    first = await client.post(path, json=batch, headers=auth)
+    replay = await client.post(path, json=batch, headers=auth)
+
+    assert first.status_code == replay.status_code == 201
+    assert first.json() == replay.json()
+    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    assert [event["id"] for event in events] == first.json()["event_ids"]
+    assert [(event["seq"], event["event_type"]) for event in events] == [
+        (1, "lifecycle"),
+        (2, "message"),
+        (3, "tool_use"),
+    ]
+
+    # Once the lease has run out, a batch is refused whole.
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' "
+            "WHERE id = $1",
+            claim.json()["attempt_id"],
+        )
+    late = {"events": [{"event_type": "message", "payload": {"text": "late"}, "event_seq": 4}]}
+    assert (await client.post(path, json=late, headers=auth)).status_code == 409
+    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    assert len(events) == 3
+
+
+async def test_environment_maintenance_lock_does_not_delay_attempt_reaper(api, monkeypatch):
+    """A real maintenance query blocked on PostgreSQL cannot hold up lease recovery."""
+    client, store, pool = api
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection(
+            {"repo": "owner/name", "task_prompt": "lock test", "model": _TEST_MODEL}
+        ),
+    )
+    assert created.status_code == 201
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("lock-test"))
+    attempt_id = claim.json()["attempt_id"]
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_attempts SET lease_expires_at=NOW()-INTERVAL '1 second' WHERE id=$1",
+            attempt_id,
+        )
+
+    maintenance_completed = asyncio.Event()
+    original_maintenance = store.environments.maintain_environments
+
+    async def observed_maintenance() -> None:
+        await original_maintenance()
+        maintenance_completed.set()
+
+    monkeypatch.setattr(store.environments, "maintain_environments", observed_maintenance)
+
+    lock_connection = await pool.acquire()
+    lock_transaction = lock_connection.transaction()
+    await lock_transaction.start()
+    await lock_connection.execute("LOCK TABLE agent_environment_runs IN ACCESS EXCLUSIVE MODE")
+    lock_held = True
+    maintenance_task = asyncio.create_task(
+        run_environment_maintenance(
+            store.environments,
+            store.environment_snapshots,
+            interval_seconds=0.001,
+            deadline_seconds=10,
+        ),
+        name="dbtest-environment-maintenance",
+    )
+    reaper_task: asyncio.Task[None] | None = None
+    try:
+        async with asyncio.timeout(3):
+            while not await pool.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity
+                    WHERE datname = current_database()
+                      AND state = 'active'
+                      AND wait_event_type = 'Lock'
+                      AND query LIKE 'UPDATE agent_environment_runs SET state=%'
+                )
+                """
+            ):
+                await asyncio.sleep(0.005)
+
+        reaper_task = asyncio.create_task(
+            reap_expired_attempts(
+                store,
+                interval_seconds=0.01,
+                max_attempts=3,
+            ),
+            name="dbtest-attempt-reaper",
+        )
+        async with asyncio.timeout(3):
+            while (
+                await pool.fetchval("SELECT status FROM agent_attempts WHERE id=$1", attempt_id)
+                != "superseded"
+            ):
+                await asyncio.sleep(0.01)
+
+        await lock_transaction.commit()
+        lock_held = False
+        await pool.release(lock_connection)
+        lock_connection = None
+        async with asyncio.timeout(3):
+            await maintenance_completed.wait()
+    finally:
+        if lock_connection is not None:
+            if lock_held:
+                with contextlib.suppress(Exception):
+                    await lock_transaction.rollback()
+            await pool.release(lock_connection)
+        tasks = [maintenance_task]
+        if reaper_task is not None:
+            tasks.append(reaper_task)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert await pool.fetchval("SELECT status FROM agent_attempts WHERE id=$1", attempt_id) == (
+        "superseded"
+    )
+    assert maintenance_completed.is_set(), "releasing the lock must let maintenance finish"
+    await assert_pool_idle(pool, "worker shutdown must return every pool connection")
+
+
 async def test_cancel_running_job_is_delivered_via_heartbeat(api):
     """Owner cancel surfaces to the worker, which performs the transition."""
     client, _store, _pool = api
 
     created = await client.post(
         "/v1/agent/jobs",
-        json={"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"},
+        json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
     )
     job_id = created.json()["id"]
     claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
@@ -264,3 +388,30 @@ async def test_cancel_running_job_is_delivered_via_heartbeat(api):
     )
     assert finish.status_code == 200
     assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+
+
+async def test_cancel_running_job_is_delivered_with_the_next_event_upload(api):
+    """The upload route answers the owner's Stop over the real store, as the heartbeat does."""
+    client, _store, _pool = api
+
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "long task", "model": "glm-5.1"}),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    batch = f"/v1/agent/worker/jobs/{job_id}/events:batch"
+
+    def message(seq: int) -> dict[str, Any]:
+        return {"event_type": "message", "payload": {"text": f"part {seq}"}, "event_seq": seq}
+
+    answers = [await client.post(batch, json={"events": [message(1)]}, headers=auth)]
+    cancel = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+    assert cancel.json()["state"] == "running"
+    answers.append(await client.post(batch, json={"events": [message(2)]}, headers=auth))
+
+    assert [answer.status_code for answer in answers] == [201] * 2
+    assert [answer.json()["cancel_requested"] for answer in answers] == [False, True]
+    events = (await client.get(f"/v1/agent/jobs/{job_id}/events")).json()["events"]
+    assert [event["seq"] for event in events] == [1, 2]

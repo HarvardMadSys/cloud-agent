@@ -1,10 +1,10 @@
-"""The auth dependencies E7 replaced (``cloud_agent.api.deps``).
+"""The auth dependencies (``cloud_agent.api.deps``).
 
-Until E7 these eight raised ``NotImplementedError`` and the ported API tests
-supplied stand-ins. They are real now, and this file is what stops them
-regressing into something permissive: nearly every case here asserts a
-*refusal*, because the failure mode that matters is a dependency that says yes
-when it cannot know.
+These eight raised ``NotImplementedError`` until they were implemented, with
+the ported API tests supplying stand-ins for them. They are real now, and this
+file is what stops them regressing into something permissive: nearly every
+case here asserts a *refusal*, because the failure mode that matters is a
+dependency that says yes when it cannot know.
 
 The credential boundaries that would be quietest if they broke:
 
@@ -17,63 +17,64 @@ The credential boundaries that would be quietest if they broke:
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import jwt
 import pytest
 import pytest_asyncio
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
+from starlette.datastructures import Headers
+from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent import identity
+from cloud_agent.accounts.config import ENV_LOCAL_SESSION_SECRET, LOCAL_SESSION_COOKIE
 from cloud_agent.api import deps
+from cloud_agent.api._local_auth import client_bucket
 from cloud_agent.api.deps import (
     AGENT_TOKEN_PREFIX,
     get_client_ip,
     get_current_user,
+    get_storage,
     log_admin_action,
     looks_like_agent_token,
+    require_agent_access,
     verify_admin_access,
 )
 
 pytestmark = pytest.mark.asyncio
 
-_SESSION_SECRET = "session-signing-secret-long-enough-for-hs256"
 _USER = "user_1"
 
 
 @pytest.fixture(autouse=True)
 def _session_env(monkeypatch):
-    monkeypatch.setenv(identity.ENV_SESSION_SECRET, _SESSION_SECRET)
+    use_session_secret(monkeypatch)
     monkeypatch.delenv(deps.ENV_ADMIN_TOKEN, raising=False)
     monkeypatch.delenv(deps.ENV_TRUST_PROXY_HEADERS, raising=False)
     yield
 
 
-def _session(*, role: str = "internal", expired: bool = False, email: str | None = None) -> str:
-    """Mint what ``/v1/session/login`` would have set."""
-    token = identity.mint_session(user_id=_USER)
-    if not expired:
-        return token
-    claims = jwt.decode(token, options={"verify_signature": False})
-    claims["exp"] = int(time.time()) - 1
-    return jwt.encode(claims, _SESSION_SECRET, algorithm="HS256")
+def _session() -> str:
+    """A live account session for ``_USER``, as sign-in issues one."""
+    return SESSIONS.sign_in(_USER)
 
 
 @pytest_asyncio.fixture()
 async def client():
     """An app exposing the two request-scoped dependencies directly."""
     app = FastAPI()
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(local_accounts=SESSIONS)
 
-    class Gateway:
+    class Owners:
+        def __init__(self) -> None:
+            self.permissions: dict[str, list[str]] = {}
+
         async def agent_access(self, user_id):
-            return {
-                "user_id": user_id,
-                "allowed": True,
-                "permissions": ["agent.use", "agent.admin"],
-            }
+            held = self.permissions.get(user_id, ["agent.use", "agent.admin"])
+            return {"user_id": user_id, "allowed": bool(held), "permissions": held}
 
-    app.state.gateway = Gateway()
+    app.state.owners = Owners()
 
     @app.get("/who")
     async def who(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
@@ -123,7 +124,7 @@ async def test_the_agent_token_prefix_still_matches_what_tokens_mints(monkeypatc
 
 
 async def test_the_session_cookie_authenticates(client: AsyncClient) -> None:
-    client.cookies.set(identity.SESSION_COOKIE, _session(email="owner@example.com"))
+    client.cookies.set(LOCAL_SESSION_COOKIE, _session())
 
     response = await client.get("/who")
 
@@ -149,24 +150,33 @@ async def test_no_credential_is_a_401(client: AsyncClient) -> None:
     assert response.json()["detail"].startswith("Missing authentication token")
 
 
-async def test_an_expired_session_says_so(client: AsyncClient) -> None:
-    """The message is load-bearing: it is how a client knows to sign in again
-    rather than to retry the same credential."""
-    client.cookies.set(identity.SESSION_COOKIE, _session(expired=True))
+async def test_an_ended_session_is_refused(client: AsyncClient) -> None:
+    """A session ended on the server (sign-out, password change) is no credential."""
+    client.cookies.set(LOCAL_SESSION_COOKIE, _session())
+    SESSIONS.revoke_all()
 
     response = await client.get("/who")
 
     assert response.status_code == 401
-    assert response.json()["detail"].startswith("Token has expired")
+    assert response.json()["detail"] == "Invalid authentication token."
 
 
-async def test_a_session_signed_with_another_secret_is_refused(client: AsyncClient) -> None:
+async def test_a_suspended_accounts_session_is_refused(client: AsyncClient) -> None:
+    client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("suspended", status="suspended"))
+
+    response = await client.get("/who")
+
+    assert response.status_code == 401
+
+
+async def test_a_retired_gateway_session_jwt_is_refused(client: AsyncClient) -> None:
+    """A JWT a Gateway-era deployment set is not a session here, whatever it claims."""
     forged = jwt.encode(
         {"sub": _USER, "role": "admin", "exp": int(time.time()) + 600},
         "a-completely-different-secret-of-sufficient-length",
         algorithm="HS256",
     )
-    client.cookies.set(identity.SESSION_COOKIE, forged)
+    client.cookies.set(LOCAL_SESSION_COOKIE, forged)
 
     response = await client.get("/who")
 
@@ -178,8 +188,8 @@ async def test_a_deployment_with_no_session_secret_says_503(
     client: AsyncClient, monkeypatch
 ) -> None:
     """Not 401. The caller did nothing wrong and cannot fix it by retrying."""
-    client.cookies.set(identity.SESSION_COOKIE, _session())
-    monkeypatch.delenv(identity.ENV_SESSION_SECRET, raising=False)
+    client.cookies.set(LOCAL_SESSION_COOKIE, _session())
+    monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
 
     response = await client.get("/who")
 
@@ -191,8 +201,8 @@ async def test_the_identity_context_contains_no_profile(
 ) -> None:
     """Downstream owner handlers receive only the verified user identifier."""
     client.cookies.set(
-        identity.SESSION_COOKIE,
-        identity.mint_session(user_id=_USER),
+        LOCAL_SESSION_COOKIE,
+        SESSIONS.sign_in(_USER),
     )
 
     response = await client.get("/who")
@@ -237,9 +247,24 @@ async def test_a_wrong_admin_token_is_refused(client: AsyncClient, monkeypatch) 
     assert response.status_code == 401
 
 
+async def test_a_non_ascii_admin_token_is_refused_not_a_server_error(
+    client: AsyncClient, monkeypatch
+) -> None:
+    """A header value the comparison cannot take as text still fails closed.
+
+    Header values reach the app as latin-1 text, and ``hmac.compare_digest``
+    raises on a non-ASCII ``str`` — which was a 500 instead of a refusal.
+    """
+    monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
+
+    response = await client.get("/admin", headers={"Authorization": b"Bearer th\xe9-admin-token"})
+
+    assert response.status_code == 401
+
+
 async def test_an_admin_session_opens_the_admin_door(client: AsyncClient) -> None:
-    """The dashboard uses a session and the Gateway's current agent.admin grant."""
-    client.cookies.set(identity.SESSION_COOKIE, _session(role="admin"))
+    """The dashboard uses a session and the account's current agent.admin."""
+    client.cookies.set(LOCAL_SESSION_COOKIE, _session())
 
     response = await client.get("/admin")
 
@@ -247,15 +272,16 @@ async def test_an_admin_session_opens_the_admin_door(client: AsyncClient) -> Non
     assert response.json()["admin_id"] == f"admin:{_USER}"
 
 
-@pytest.mark.parametrize("role", ["free", "pro", "internal"])
-async def test_an_agent_admin_permission_works_for_every_profile_role(
-    client: AsyncClient, role: str
+async def test_a_session_without_agent_admin_is_refused_at_the_admin_door(
+    client: AsyncClient,
 ) -> None:
-    client.cookies.set(identity.SESSION_COOKIE, _session(role=role))
+    owners = client._transport.app.state.owners  # type: ignore[attr-defined]
+    owners.permissions = {"member": ["agent.use"]}
+    client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in("member"))
 
     response = await client.get("/admin")
 
-    assert response.status_code == 200
+    assert response.status_code == 403
 
 
 async def test_the_admin_door_diagnoses_a_missing_secret_the_same_way(
@@ -264,12 +290,11 @@ async def test_the_admin_door_diagnoses_a_missing_secret_the_same_way(
     """One misconfiguration, one diagnosis.
 
     This used to answer 401 while ``get_current_user`` answered 503 for the
-    identical cause — an unset ``AGENT_SESSION_SECRET`` — because the broader
-    ``IdentityError`` was caught here. The 401 sent an operator hunting for a
-    credential problem that did not exist.
+    identical cause — an unset session secret. The 401 sent an operator
+    hunting for a credential problem that did not exist.
     """
-    client.cookies.set(identity.SESSION_COOKIE, _session(role="admin"))
-    monkeypatch.delenv(identity.ENV_SESSION_SECRET, raising=False)
+    client.cookies.set(LOCAL_SESSION_COOKIE, _session())
+    monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
 
     response = await client.get("/admin")
 
@@ -286,7 +311,7 @@ async def test_the_admin_token_still_opens_without_a_session_secret(
     not.
     """
     monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, "the-admin-token")
-    monkeypatch.delenv(identity.ENV_SESSION_SECRET, raising=False)
+    monkeypatch.delenv(ENV_LOCAL_SESSION_SECRET, raising=False)
 
     response = await client.get("/admin", headers={"Authorization": "Bearer the-admin-token"})
 
@@ -306,9 +331,43 @@ async def test_the_forwarded_header_is_ignored_by_default(client: AsyncClient) -
 async def test_the_forwarded_header_is_read_when_trusted(client: AsyncClient, monkeypatch) -> None:
     monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
 
-    response = await client.get("/ip", headers={"X-Forwarded-For": "198.51.100.7, 203.0.113.9"})
+    response = await client.get("/ip", headers={"X-Forwarded-For": "198.51.100.7"})
 
     assert response.json()["ip"] == "198.51.100.7"
+
+
+async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
+    client: AsyncClient, monkeypatch
+) -> None:
+    """An appending proxy passes the caller's own entries through untouched.
+
+    nginx's ``$proxy_add_x_forwarded_for`` adds the peer it saw to the right of
+    whatever the caller sent, so everything to the left of the last entry is
+    the caller's to choose — and an audit row must not record that.
+    """
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": "10.9.9.9, 192.0.2.44"})
+
+    assert response.json()["ip"] == "192.0.2.44"
+
+
+async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
+    client: AsyncClient, monkeypatch
+) -> None:
+    """HAProxy adds a second line instead of editing the caller's.
+
+    Reading only the first line would take its last entry from a header the
+    caller wrote in full.
+    """
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get(
+        "/ip",
+        headers=[("X-Forwarded-For", "10.9.9.9, 10.8.8.8"), ("X-Forwarded-For", "192.0.2.44")],
+    )
+
+    assert response.json()["ip"] == "192.0.2.44"
 
 
 async def test_a_trusted_deployment_falls_back_to_the_socket(
@@ -322,10 +381,139 @@ async def test_a_trusted_deployment_falls_back_to_the_socket(
     assert response.json()["ip"] == "203.0.113.9"
 
 
+async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
+    """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
+
+    assert response.json()["ip"] == "203.0.113.9"
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "recorded"),
+    [
+        ("198.51.100.7:40001", "198.51.100.7"),
+        ("[2001:db8::7]:40001", "2001:db8::7"),
+        ("[2001:db8::7]", "2001:db8::7"),
+        ("2001:db8::7", "2001:db8::7"),
+        ("10.9.9.9, 198.51.100.7:40002", "198.51.100.7"),
+    ],
+)
+async def test_a_trusted_entry_is_recorded_without_its_port(
+    client: AsyncClient, monkeypatch, forwarded, recorded
+) -> None:
+    """Some proxies write the caller's port as well, as Azure Application Gateway does."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == recorded
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "recorded"),
+    [
+        ("::ffff:198.51.100.7", "198.51.100.7"),
+        ("[::ffff:198.51.100.7]:40001", "198.51.100.7"),
+        ("2001:DB8::7", "2001:db8::7"),
+        ("2001:db8:0:0::7", "2001:db8::7"),
+        ("[2001:DB8:0::7]:443", "2001:db8::7"),
+    ],
+)
+async def test_a_trusted_entry_is_recorded_in_one_spelling(
+    client: AsyncClient, monkeypatch, forwarded, recorded
+) -> None:
+    """One caller, one address in the audit trail, however the proxy wrote it."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == recorded
+
+
+@pytest.mark.parametrize(
+    "forwarded",
+    [
+        "unknown",
+        "_hidden",
+        "198.51.100.7:",
+        "198.51.100.7:port",
+        "[2001:db8::7",
+        "[2001:db8::7]x",
+        "a.b.c.d:40001",
+    ],
+)
+async def test_a_trusted_entry_that_names_no_address_records_the_socket(
+    client: AsyncClient, monkeypatch, forwarded
+) -> None:
+    """Recorded as written, any text would be a caller of its own."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
+
+    assert response.json()["ip"] == "203.0.113.9"
+
+
+@pytest.mark.parametrize(
+    ("caller", "bucket"),
+    [("198.51.100.7:{port}", "198.51.100.7"), ("[2001:db8::7]:{port}", "2001:db8::/64")],
+)
+async def test_each_connection_of_one_caller_counts_in_the_same_windows(
+    monkeypatch, caller, bucket
+) -> None:
+    """Sign-in, sign-up and code limits are kept per ``client_bucket``.
+
+    Keyed with the port, a caller trying passwords over a new connection each
+    time would find a fresh window every time.
+    """
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    buckets = {
+        client_bucket(
+            SimpleNamespace(
+                headers=Headers({"x-forwarded-for": caller.format(port=port)}),
+                client=SimpleNamespace(host="203.0.113.9"),
+            )
+        )
+        for port in (40001, 40002)
+    }
+
+    assert buckets == {bucket}
+
+
+@pytest.mark.parametrize(
+    ("spellings", "bucket"),
+    [
+        (["198.51.100.7", "::ffff:198.51.100.7", "[::FFFF:198.51.100.7]:40001"], "198.51.100.7"),
+        (["2001:db8::7", "2001:DB8::7", "2001:db8:0:0::7", "[2001:DB8::7]:40001"], "2001:db8::/64"),
+    ],
+)
+async def test_each_spelling_of_one_address_counts_in_the_same_windows(
+    monkeypatch, spellings, bucket
+) -> None:
+    """An IPv4 address mapped into IPv6 is that IPv4 address; IPv6 in any case is one /64."""
+    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+
+    buckets = {
+        client_bucket(
+            SimpleNamespace(
+                headers=Headers({"x-forwarded-for": spelling}),
+                client=SimpleNamespace(host="203.0.113.9"),
+            )
+        )
+        for spelling in spellings
+    }
+
+    assert buckets == {bucket}
+
+
 # ── log_admin_action ───────────────────────────────────────────────────
 
 
-class _RecordingStore:
+class _RecordingAudit:
+    """The audit port, as ``Storage`` exposes it under ``.audit``."""
+
     def __init__(self, explode: bool = False) -> None:
         self.rows: list[dict[str, Any]] = []
         self.explode = explode
@@ -335,6 +523,18 @@ class _RecordingStore:
             raise RuntimeError("database went away")
         self.rows.append(kwargs)
         return len(self.rows)
+
+
+class _RecordingStore:
+    """An assembly: it holds the capability, and has no top-level method.
+
+    That is the shape that made the bug invisible — `Storage` after #210
+    exposes `audit`, and asking it for `record_admin_action` by name answered
+    "no such method" for a store that had one.
+    """
+
+    def __init__(self, explode: bool = False) -> None:
+        self.audit = _RecordingAudit(explode=explode)
 
 
 async def test_an_admin_action_reaches_the_trail() -> None:
@@ -349,7 +549,7 @@ async def test_an_admin_action_reaches_the_trail() -> None:
         actor_id="admin-1",
     )
 
-    assert store.rows == [
+    assert store.audit.rows == [
         {
             "action": "agent.runner_host.drain",
             "actor_id": "admin-1",
@@ -366,8 +566,12 @@ async def test_no_store_is_a_silent_no_op() -> None:
     await log_admin_action(None, "203.0.113.9", "agent.runner_host.drain", actor_id="admin-1")
 
 
-async def test_a_store_without_the_method_is_a_no_op() -> None:
-    """The fakes in the ported host tests are exactly this shape."""
+async def test_a_store_without_the_capability_never_raises() -> None:
+    """Never raises, whatever the store turns out to be.
+
+    The drain has already happened by the time this is called; turning a store
+    that cannot record into a 500 would report the action as failed.
+    """
 
     class _Old:
         pass
@@ -383,3 +587,24 @@ async def test_a_failed_audit_write_never_undoes_the_action() -> None:
 @pytest.fixture(autouse=True)
 def _configured_identity_issuer(monkeypatch):
     monkeypatch.setenv("GATEWAY_ISSUER", "https://gateway.example")
+
+
+async def test_admission_is_read_fresh_on_every_request():
+    """No decision is kept: a withdrawal governs the very next request."""
+
+    class Owners:
+        def __init__(self) -> None:
+            self.held = ["agent.use"]
+            self.asked = 0
+
+        async def agent_access(self, user_id):
+            self.asked += 1
+            return {"user_id": user_id, "allowed": bool(self.held), "permissions": self.held}
+
+    owners = Owners()
+    assert (await require_agent_access(owners, "u1")).permits("agent.use")
+    owners.held = []
+    with pytest.raises(HTTPException) as refused:
+        await require_agent_access(owners, "u1")
+    assert refused.value.status_code == 403
+    assert owners.asked == 2

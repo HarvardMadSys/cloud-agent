@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="230" viewBox="0 0 880 230" role="img" aria-labelledby="title desc">
+  <title id="title">Automatic memory management</title>
+  <desc id="desc">A memory's life in five steps: saved as you work, scoped to a project or to you, kept current instead of duplicated, bounded at 30 memories of 240 characters per scope, and restorable from the archive for 90 days.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-size: 12px; }
+    .title { font-size: 13px; font-weight: 600; }
+    .strong { font-weight: 600; }
+    .small { font-size: 12px; }
+    .tiny { font-size: 10px; font-weight: 600; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.5px; }
+    .f-card { fill: #f6f8fa; } .f-box { fill: #ffffff; } .s-bd { stroke: #d1d9e0; }
+    .f-fg { fill: #1f2328; } .f-mu { fill: #59636e; } .s-mu { stroke: #59636e; } .f-faint { fill: #d1d9e0; }
+    .s-wire { stroke: #8c959f; } .f-wire { fill: #8c959f; }
+    .f-b { fill: #0969da; } .f-bs { fill: #ddf4ff; } .s-b { stroke: #0969da; } .s-bm { stroke: #54aeff; }
+    .f-p { fill: #8250df; } .f-ps { fill: #fbefff; } .s-p { stroke: #8250df; } .s-pm { stroke: #c297ff; }
+    .f-on { fill: #ffffff; } .s-on { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .f-card { fill: #151b23; } .f-box { fill: #0d1117; } .s-bd { stroke: #3d444d; }
+      .f-fg { fill: #f0f6fc; } .f-mu { fill: #9198a1; } .s-mu { stroke: #9198a1; } .f-faint { fill: #3d444d; }
+      .s-wire { stroke: #656c76; } .f-wire { fill: #656c76; }
+      .f-b { fill: #4493f8; } .f-bs { fill: #121d2f; } .s-b { stroke: #4493f8; } .s-bm { stroke: #1f6feb; }
+      .f-p { fill: #ab7df8; } .f-ps { fill: #1b1729; } .s-p { stroke: #ab7df8; } .s-pm { stroke: #8957e5; }
+      .f-on { fill: #0d1117; } .s-on { stroke: #0d1117; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" class="f-wire"/>
+    </marker>
+    <marker id="ah-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" class="f-p"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="879" height="229" rx="12" class="f-card s-bd"/>
+
+  <!-- chevrons between the steps -->
+  <g class="s-wire" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M184 78 L189 84 L184 90"/>
+    <path d="M353 78 L358 84 L353 90"/>
+    <path d="M522 78 L527 84 L522 90"/>
+    <path d="M691 78 L696 84 L691 90"/>
+  </g>
+
+  <!-- 1. Saved as you work -->
+  <rect x="24.5" y="20.5" width="155" height="189" rx="10" class="f-box s-bd"/>
+  <path d="M56 34.5 H148 Q158 34.5 158 44.5 V64.5 Q158 74.5 148 74.5 H72 L61 83 L62 74.5 H56 Q46 74.5 46 64.5 V44.5 Q46 34.5 56 34.5 Z" class="f-bs s-bm"/>
+  <text x="102" y="51" text-anchor="middle" class="f-fg">Always run</text>
+  <text x="102" y="67" text-anchor="middle" class="mono f-fg">make check</text>
+  <path d="M102 82 V97" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <rect x="38.5" y="101.5" width="127" height="26" rx="6" class="f-ps s-pm"/>
+  <circle cx="48" cy="114.5" r="3" class="f-p"/>
+  <text x="57" y="118.5" class="small f-fg">Run make check</text>
+  <circle cx="164" cy="102" r="8" class="f-p"/>
+  <path d="M160 102 H168 M164 98 V106" class="s-on" stroke-width="2" stroke-linecap="round"/>
+  <text x="102" y="158" text-anchor="middle" class="title f-fg">Saved</text>
+  <text x="102" y="176" text-anchor="middle" class="f-mu">The agent calls</text>
+  <text x="102" y="192" text-anchor="middle" class="mono f-mu">memory_save</text>
+
+  <!-- 2. Scoped -->
+  <rect x="193.5" y="20.5" width="155" height="189" rx="10" class="f-box s-bd"/>
+  <rect x="209.5" y="36.5" width="123" height="42" rx="8" class="f-ps s-p"/>
+  <text x="222" y="54" class="strong f-fg">Project</text>
+  <text x="222" y="69.5" class="small f-mu">one repository</text>
+  <rect x="288" y="45" width="36" height="15" rx="7.5" class="f-p"/>
+  <text x="306" y="56" text-anchor="middle" class="tiny f-on">first</text>
+  <rect x="209.5" y="90.5" width="123" height="42" rx="8" class="f-box s-bd"/>
+  <text x="222" y="108" class="strong f-fg">User</text>
+  <text x="222" y="123.5" class="small f-mu">every project</text>
+  <text x="271" y="158" text-anchor="middle" class="title f-fg">Scoped</text>
+  <text x="271" y="176" text-anchor="middle" class="f-mu">Project memory</text>
+  <text x="271" y="192" text-anchor="middle" class="f-mu">takes precedence</text>
+
+  <!-- 3. Kept current -->
+  <rect x="362.5" y="20.5" width="155" height="189" rx="10" class="f-box s-bd"/>
+  <rect x="376.5" y="38.5" width="127" height="26" rx="6" class="f-box s-mu" stroke-dasharray="4 3" opacity="0.7"/>
+  <text x="392" y="56" class="small f-mu" opacity="0.8">Run make check</text>
+  <circle cx="503" cy="38" r="8" class="f-mu"/>
+  <path d="M500 35 L506 41 M506 35 L500 41" class="s-on" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M440 70 V90" class="s-wire" stroke-width="1.5" fill="none" stroke-dasharray="3 3"/>
+  <path d="M440 88 V91" class="s-wire" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+  <rect x="376.5" y="95.5" width="127" height="32" rx="6" class="f-ps s-p"/>
+  <circle cx="384" cy="111.5" r="3" class="f-p"/>
+  <text x="392" y="115.5" class="small f-fg">Run make check</text>
+  <circle cx="502" cy="96" r="8" class="f-p"/>
+  <path d="M498.5 96 L501 98.5 L505.5 93.5" class="s-on" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="440" y="158" text-anchor="middle" class="title f-fg">Kept current</text>
+  <text x="440" y="176" text-anchor="middle" class="f-mu">Updated instead of</text>
+  <text x="440" y="192" text-anchor="middle" class="f-mu">duplicated</text>
+
+  <!-- 4. Bounded: 30 slots, the least recently used agent-saved one leaves -->
+  <rect x="531.5" y="20.5" width="155" height="189" rx="10" class="f-box s-bd"/>
+  <g class="f-ps s-pm">
+    <rect x="555.5" y="44.5" width="12" height="9" rx="2"/><rect x="571.5" y="44.5" width="12" height="9" rx="2"/><rect x="587.5" y="44.5" width="12" height="9" rx="2"/><rect x="603.5" y="44.5" width="12" height="9" rx="2"/><rect x="619.5" y="44.5" width="12" height="9" rx="2"/><rect x="635.5" y="44.5" width="12" height="9" rx="2"/>
+    <rect x="555.5" y="57.5" width="12" height="9" rx="2"/><rect x="571.5" y="57.5" width="12" height="9" rx="2"/><rect x="587.5" y="57.5" width="12" height="9" rx="2"/><rect x="603.5" y="57.5" width="12" height="9" rx="2"/><rect x="619.5" y="57.5" width="12" height="9" rx="2"/><rect x="635.5" y="57.5" width="12" height="9" rx="2"/>
+    <rect x="555.5" y="70.5" width="12" height="9" rx="2"/><rect x="571.5" y="70.5" width="12" height="9" rx="2"/><rect x="587.5" y="70.5" width="12" height="9" rx="2"/><rect x="603.5" y="70.5" width="12" height="9" rx="2"/><rect x="619.5" y="70.5" width="12" height="9" rx="2"/><rect x="635.5" y="70.5" width="12" height="9" rx="2"/>
+    <rect x="555.5" y="83.5" width="12" height="9" rx="2"/><rect x="571.5" y="83.5" width="12" height="9" rx="2"/><rect x="587.5" y="83.5" width="12" height="9" rx="2"/><rect x="603.5" y="83.5" width="12" height="9" rx="2"/><rect x="619.5" y="83.5" width="12" height="9" rx="2"/><rect x="635.5" y="83.5" width="12" height="9" rx="2"/>
+    <rect x="555.5" y="96.5" width="12" height="9" rx="2"/><rect x="571.5" y="96.5" width="12" height="9" rx="2"/><rect x="587.5" y="96.5" width="12" height="9" rx="2"/><rect x="603.5" y="96.5" width="12" height="9" rx="2"/><rect x="619.5" y="96.5" width="12" height="9" rx="2"/>
+  </g>
+  <rect x="635.5" y="96.5" width="12" height="9" rx="2" class="s-pm" fill="none" stroke-dasharray="2 2"/>
+  <path d="M651 101 H661" class="s-p" stroke-width="1.5" fill="none" marker-end="url(#ah-p)"/>
+  <rect x="664.5" y="96.5" width="12" height="9" rx="2" class="f-p" opacity="0.7"/>
+  <text x="609" y="125" text-anchor="middle" class="small f-mu">30 of 30</text>
+  <text x="609" y="158" text-anchor="middle" class="title f-fg">Bounded</text>
+  <text x="609" y="176" text-anchor="middle" class="f-mu">30 per scope,</text>
+  <text x="609" y="192" text-anchor="middle" class="f-mu">240 characters each</text>
+
+  <!-- 5. Reversible -->
+  <rect x="700.5" y="20.5" width="155" height="189" rx="10" class="f-box s-bd"/>
+  <rect x="784.5" y="40.5" width="12" height="9" rx="2" class="f-p" opacity="0.7"/>
+  <path d="M790.5 53 V60" class="s-p" stroke-width="1.5" fill="none" marker-end="url(#ah-p)"/>
+  <rect x="746.5" y="64.5" width="71" height="14" rx="4" class="f-box s-mu" stroke-width="1.5"/>
+  <rect x="752.5" y="78.5" width="59" height="44" rx="4" class="f-box s-mu" stroke-width="1.5"/>
+  <rect x="772" y="86" width="20" height="5" rx="2.5" class="f-mu" opacity="0.6"/>
+  <text x="782" y="113" text-anchor="middle" class="small strong f-mu">90 days</text>
+  <path d="M746 98 C724 98 718 64 736 46" class="s-p" stroke-width="1.6" fill="none" marker-end="url(#ah-p)"/>
+  <text x="778" y="158" text-anchor="middle" class="title f-fg">Reversible</text>
+  <text x="778" y="176" text-anchor="middle" class="f-mu">Restorable for</text>
+  <text x="778" y="192" text-anchor="middle" class="f-mu">90 days</text>
+</svg>

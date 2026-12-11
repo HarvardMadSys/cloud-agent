@@ -1,0 +1,349 @@
+"""Migration-chain hygiene: one head, unique numbers, no orphaned tables, no undocumented ones.
+
+Both failure modes are quiet, which is why they are pinned:
+
+* **A duplicate revision number** is legal to Alembic -- revisions are keyed by
+  the full id, not the number -- so two branches that pick the same number
+  both apply. The cost is human: "which file is 0143?" becomes ambiguous in
+  review and in the release manifest's ``database_revision``, and merging the
+  branches needs a merge revision. Nothing else notices, so this does.
+
+* **An orphaned table** is a table the chain creates and nothing ever reads.
+  It is harmless in production and it is a lie in the schema: a reader of the
+  baseline sees a feature that no longer exists.
+
+The distinction this file cares about is *live* versus *created*. A table the
+baseline creates and a later revision drops is history, correct and finished:
+``0142`` drops the two identity namespace tables the baseline still creates.
+Only a table that is still standing after the last revision can be an orphan,
+so the set is computed by replaying the chain rather than by scanning for
+``CREATE TABLE``.
+"""
+
+from __future__ import annotations
+
+import ast
+import collections
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+VERSIONS = REPO / "apps/backend/migrations/versions"
+BASELINE_PARTS = VERSIONS / "baseline"
+BACKEND = REPO / "apps" / "backend"
+MIGRATIONS = BACKEND / "migrations"
+
+#: Revision-number collisions resolved by hand, each the number and the
+#: revisions that share it. Listed so a *new* collision fails while a known one
+#: stays documented. The squash into the baseline left none.
+KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
+
+#: Tables the chain leaves standing that no Python code reads. Each needs a
+#: reason, because "nobody got to it" is how the next one gets added.
+KNOWN_ORPHANS: dict[str, str] = {}
+
+
+def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    values: dict[str, object] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            target = getattr(node.targets[0], "id", None)
+            if target in ("revision", "down_revision"):
+                values[target] = ast.literal_eval(node.value)
+    parents = values.get("down_revision")
+    if parents is None:
+        parent_tuple: tuple[str, ...] = ()
+    elif isinstance(parents, str):
+        parent_tuple = (parents,)
+    else:
+        parent_tuple = tuple(parents)  # type: ignore[arg-type]
+    return str(values["revision"]), parent_tuple
+
+
+def _chain() -> dict[str, tuple[Path, tuple[str, ...]]]:
+    chain: dict[str, tuple[Path, tuple[str, ...]]] = {}
+    for path in sorted(VERSIONS.glob("*.py")):
+        revision, parents = _revision_pair(path)
+        chain[revision] = (path, parents)
+    return chain
+
+
+def _upgrade_text(path: Path) -> str:
+    """The string literals an ``upgrade()`` runs, in order, and nothing from ``downgrade()``.
+
+    See ``test_lifecycle_vocabulary`` for why the split matters: a migration
+    re-creates in ``downgrade()`` what ``upgrade()`` removed (``0142`` does), so a
+    whole-file scan reads the reverse migration as the forward one. What
+    ``upgrade()`` calls runs with it: a module-level helper is read where it is
+    called, and so is a module-level string it names.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    functions = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    strings = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+    }
+    literals: list[str] = []
+
+    def read(node: ast.AST, calling: frozenset[str]) -> None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            literals.append(node.value)
+            return
+        if isinstance(node, ast.Name) and node.id in strings:
+            literals.append(strings[node.id])
+            return
+        for child in ast.iter_child_nodes(node):
+            read(child, calling)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            helper = functions.get(node.func.id)
+            if helper is not None and helper.name not in calling:
+                for statement in helper.body:
+                    read(statement, calling | {helper.name})
+
+    upgrade = functions.get("upgrade")
+    if upgrade is None:
+        return ""
+    for statement in upgrade.body:
+        read(statement, frozenset({"upgrade"}))
+    return "\n".join(literals)
+
+
+def _baseline_text() -> str:
+    """What the baseline creates: its statements live in ``baseline/``, one module per domain."""
+    return "\n".join(
+        part.read_text(encoding="utf-8") for part in sorted(BASELINE_PARTS.glob("*.py"))
+    )
+
+
+def _live_tables() -> set[str]:
+    """Tables standing after the last revision, computed by replaying the chain."""
+    return set(_replay())
+
+
+def _replay() -> dict[str, str]:
+    """Each table standing after the last revision, and the file under ``versions/`` creating it.
+
+    That file is the baseline part for a table the baseline creates, and the
+    revision's own file for a table a later revision creates.
+    """
+    chain = _chain()
+    ordered: list[str] = []
+    done: set[str] = set()
+    while len(ordered) < len(chain):
+        progressed = False
+        for revision, (_, parents) in chain.items():
+            if revision in done or not all(parent in done for parent in parents):
+                continue
+            ordered.append(revision)
+            done.add(revision)
+            progressed = True
+        assert progressed, "the migration chain has a cycle or a missing parent"
+
+    live: dict[str, str] = {}
+    for revision in ordered:
+        path = chain[revision][0]
+        sources = (
+            [(path.name, _upgrade_text(path))]
+            if chain[revision][1]
+            else [
+                (f"{BASELINE_PARTS.name}/{part.name}", part.read_text(encoding="utf-8"))
+                for part in sorted(BASELINE_PARTS.glob("*.py"))
+            ]
+        )
+        for source, body in sources:
+            for match in re.finditer(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", body):
+                live[match.group(1)] = source
+            # One DROP may name several tables, as tables that reference each other must.
+            for match in re.finditer(r"DROP TABLE (?:IF EXISTS )?(\w+(?:\s*,\s*\w+)*)", body):
+                for table in re.split(r"\s*,\s*", match.group(1)):
+                    live.pop(table, None)
+    return live
+
+
+def _backend_source() -> str:
+    """The service code, without the revisions: a table they create is not read."""
+    return "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in BACKEND.rglob("*.py")
+        if "__pycache__" not in str(path) and not path.is_relative_to(MIGRATIONS)
+    )
+
+
+# ── the chain's shape ─────────────────────────────────────────────────────
+
+
+def test_the_chain_has_exactly_one_head() -> None:
+    """Two heads make ``alembic upgrade head`` ambiguous and deploys non-deterministic."""
+    chain = _chain()
+    parents = {parent for _, revision_parents in chain.values() for parent in revision_parents}
+    heads = [revision for revision in chain if revision not in parents]
+    assert len(heads) == 1, f"the chain has {len(heads)} heads: {sorted(heads)}"
+
+
+def test_every_down_revision_names_a_file_that_exists() -> None:
+    chain = _chain()
+    for _revision, (path, parents) in chain.items():
+        for parent in parents:
+            assert parent in chain, (
+                f"{path.name} revises {parent!r}, which no revision file declares"
+            )
+
+
+def test_no_revision_number_is_used_twice_without_being_known() -> None:
+    """A new collision means two branches picked the same number again.
+
+    Alembic tolerates it (ids are the key, not numbers), so nothing else in the
+    system notices until a human reads the directory. Reusing a number makes
+    "which file is 0046?" ambiguous in review, in this file, and in the release
+    manifest's ``database_revision`` when someone pastes a short form.
+    """
+    numbers = collections.defaultdict(list)
+    for path in VERSIONS.glob("*.py"):
+        revision, _ = _revision_pair(path)
+        numbers[revision.split("_")[0]].append(revision)
+    found = {
+        number: tuple(sorted(revisions))
+        for number, revisions in numbers.items()
+        if len(revisions) > 1
+    }
+    assert found == KNOWN_NUMBER_COLLISIONS, (
+        "the set of duplicated revision numbers changed. Absorb the new pair into "
+        f"KNOWN_NUMBER_COLLISIONS with a note, or renumber it: {found}"
+    )
+
+
+def test_each_known_collision_is_still_real() -> None:
+    """Guard against a stale allow-list: silence about fixed problems is worse."""
+    numbers = collections.defaultdict(list)
+    for path in VERSIONS.glob("*.py"):
+        revision, _ = _revision_pair(path)
+        numbers[revision.split("_")[0]].append(revision)
+    for number, known in KNOWN_NUMBER_COLLISIONS.items():
+        assert sorted(numbers[number]) == sorted(known), (
+            f"{number} no longer collides as recorded ({sorted(numbers[number])}); "
+            "drop the entry so the register stays true"
+        )
+
+
+# ── reaches every revision ────────────────────────────────────────────────
+
+
+def test_every_revision_is_reachable_from_the_root() -> None:
+    """A revision off to the side would be silently skipped by ``upgrade head``."""
+    chain = _chain()
+    roots = [revision for revision, (_, parents) in chain.items() if not parents]
+    assert roots == ["0141_schema_baseline"], roots
+    reachable = {"0141_schema_baseline"}
+    while True:
+        newly = {
+            revision
+            for revision, (_, parents) in chain.items()
+            if parents and set(parents) <= reachable
+        }
+        updated = reachable | newly
+        if updated == reachable:
+            break
+        reachable = updated
+    assert reachable == set(chain), f"unreachable revisions: {sorted(set(chain) - reachable)}"
+
+
+# ── orphaned tables ───────────────────────────────────────────────────────
+
+
+def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
+    """A live table nothing reads is a schema that advertises a dead feature."""
+    live = _live_tables()
+    assert live, "the table replay produced nothing; the parser lost its target"
+    source = _backend_source()
+    orphans = {table for table in live if table not in source}
+    unexplained = orphans - set(KNOWN_ORPHANS)
+    assert not unexplained, (
+        f"tables created by the chain and read by no Python code: {sorted(unexplained)}. "
+        "Either drop them in a migration or add them to KNOWN_ORPHANS with the reason"
+    )
+
+
+def test_the_orphan_register_does_not_rot() -> None:
+    """Every table recorded as an orphan must still be an orphan.
+
+    Without this, the register becomes a place orphan tables go to be forgotten:
+    a table gets a reader and the entry stays, so the next reader believes the
+    schema still carries dead weight that it does not.
+    """
+    live = _live_tables()
+    source = _backend_source()
+    for table in KNOWN_ORPHANS:
+        if table not in live:
+            continue  # dropped -- the register entry is merely historical
+        assert table not in source, (
+            f"{table} is recorded as an orphan but Python code now reads it; "
+            "drop its KNOWN_ORPHANS entry"
+        )
+
+
+def test_tables_that_were_created_and_dropped_are_not_treated_as_orphans() -> None:
+    """The distinction the replay exists for.
+
+    The baseline creates both identity namespace tables and ``0142`` drops
+    them. A scan for ``CREATE TABLE`` alone would call them orphans and invite
+    a "fix" that re-creates tables the design retired.
+    """
+    live = _live_tables()
+    retired_in_chain = {
+        "agent_identity_namespace",  # the baseline -> dropped by 0142
+        "agent_local_identity_namespace",  # the baseline -> dropped by 0142
+    }
+    assert retired_in_chain <= set(re.findall(r"CREATE TABLE (\w+)", _baseline_text()))
+    still_standing = retired_in_chain & live
+    assert not still_standing, (
+        f"tables the chain retires are standing again: {sorted(still_standing)}"
+    )
+
+
+def test_the_replay_reads_the_baseline_parts() -> None:
+    """The baseline's revision file holds no DDL; reading only it would miss every table."""
+    assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
+    assert "agent_mcp_transport_sessions" in _live_tables()
+
+
+# ── the schema page ───────────────────────────────────────────────────────
+
+SCHEMA_PAGE = REPO / "docs/developer/database-schema.md"
+
+
+def test_the_schema_page_describes_every_table_the_chain_leaves() -> None:
+    """The schema page has one row for each live table, and none for a dropped one.
+
+    It is where a reader looks up what a table is for, and each row ends with
+    the file under ``versions/`` whose statement creates the table: a baseline
+    part, or a later revision. A table added without a row is invisible there,
+    and a row left for a dropped table describes a schema that no longer exists.
+    """
+    page = SCHEMA_PAGE.relative_to(REPO)
+    rows = re.findall(
+        r"^\| `(agent_\w+)` \|.*\| `([\w/.]+)` \|$",
+        SCHEMA_PAGE.read_text(encoding="utf-8"),
+        re.M,
+    )
+    counts = collections.Counter(table for table, _ in rows)
+    twice = sorted(table for table, count in counts.items() if count > 1)
+    assert not twice, f"{page} has more than one row for: {twice}"
+    live = _replay()
+    missing = sorted(set(live) - set(counts))
+    assert not missing, (
+        f"{page} has no row for these tables. Add `| `<table>` | <what a row is> | "
+        f"`<file that creates it>` |` to the section for their area: {missing}"
+    )
+    dropped = sorted(set(counts) - set(live))
+    assert not dropped, (
+        f"{page} describes tables the chain drops or never creates; remove their rows: {dropped}"
+    )
+    wrong = sorted(
+        f"{table} names {named}, not {live[table]}" for table, named in rows if live[table] != named
+    )
+    assert not wrong, f"{page} names the wrong file for: {wrong}"

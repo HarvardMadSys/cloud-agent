@@ -19,12 +19,12 @@ and compares that with the manifest. The comparison itself lives in
 **The host fence is expected to refuse, and that is not a workaround.**
 `deploy_readiness` waits for a heartbeat from an execution host running this
 exact commit. CI has no such host, and faking one would mean standing up a
-runner, a broker and an enrollment — at which point the check would be proving
+runner, a sandbox manager and an enrollment — at which point the check would be proving
 something about the fixture. So the deploy is expected to get *to* the fence and
 stop there, which is itself worth asserting: reaching it means the images
-pulled, Alembic migrated a real database from the control image, the identity
-namespace check ran, and both listeners answered `/healthz`. Everything before
-the fence is what this acceptance covers. The host end belongs to the staging
+pulled, Alembic migrated a real database from the control image, and both
+listeners answered `/healthz`. Everything before the fence is what this
+acceptance covers. The host end belongs to the staging
 handoff, where there is a host.
 
 One service is left over by that stop: `web` starts after the fence, so this
@@ -37,7 +37,7 @@ because the web image is the one artifact carrying a variant: checking it is how
 Run it against a candidate before publishing, or against any published release:
 
     python deploy/release/acceptance.py \\
-        --manifest release.json --recipe recipe.tar.gz --variant agents \\
+        --manifest release.json --recipe recipe.tar.gz --variant root \\
         --workdir /tmp/acceptance --project acceptance-1234
 """
 
@@ -57,9 +57,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if __package__:
-    from . import accept_artifacts as aa, smoke
+    from . import accept_artifacts as aa, artifact_catalog, smoke
 else:  # direct execution from the release directory
     import accept_artifacts as aa
+    import artifact_catalog
     import smoke
 
 if TYPE_CHECKING:  # pragma: no cover - annotations only, and they are strings
@@ -81,16 +82,14 @@ ACCEPTANCE_PASSWORD = "acceptance-only-not-a-secret"
 #: Both are asserted by the deployment — the health probe reads the first and
 #: the console's bundle was compiled with the second — so a deployment that
 #: mixes them fails in a way no image check would catch.
-VARIANTS: dict[str, tuple[str, str]] = {"root": ("", "/api"), "agents": ("/agents", "/agents/api")}
+VARIANTS: dict[str, tuple[str, str]] = artifact_catalog.site_variants()
 
 #: What the deploy script prints on its way to the fence. Each line stands for a
 #: stage that has to have happened for the next one to mean anything, so they are
-#: asserted in order rather than as a set: a log that shows the identity check
-#: before the migration is a deployment that ran them in the wrong order.
+#: asserted in order rather than as a set.
 STAGES: tuple[tuple[str, str], ...] = (
     ("pulling release images", "the release's digests were pulled, not built"),
     ("migrating deployment database", "Alembic ran from the control image"),
-    ("checking the Agent database identity issuer", "the identity namespace check ran"),
     ("control plane: ok", "the control plane answered /healthz"),
     ("MCP relay: ok", "the MCP relay answered /healthz"),
     ("waiting for target", "the deployment reached the host readiness fence"),
@@ -184,6 +183,12 @@ def required_variables(compose: Path) -> set[str]:
     }
 
 
+#: Keys acceptance leaves to the stack: `keys` generates them on its new volume.
+GENERATED_KEYS = ("AGENT_LOCAL_SESSION_SECRET", "AGENT_SETTINGS_ENCRYPTION_KEY")
+#: Where each control-plane container mounts the `agent-keys` volume.
+KEYS_DIR = "/run/cloud-agent/keys"
+
+
 def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str, str]:
     """A deployment's `.env`: real where the stack reads it, placeholder elsewhere.
 
@@ -198,7 +203,6 @@ def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str
         raise AcceptanceFailure(
             f"unknown variant {variant!r}; the release builds {sorted(VARIANTS)}"
         )
-    base_path, api_url = VARIANTS[variant]
     # Fixed, not random. This database is reachable only from the stack's own
     # network, holds nothing, and is removed with the project — so a random
     # value protects nothing, and a failure that cannot be reproduced costs
@@ -220,11 +224,9 @@ def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str
             # is the Compose service, which is where the database now lives.
             "AGENT_DATABASE_URL": f"postgresql://cloudagent:{password}@postgres:5432/cloudagent",
             "AGENT_WEB_VARIANT": variant,
-            "AGENT_WEB_BASE_PATH": base_path,
-            "AGENT_WEB_API_URL": api_url,
             # A network of this run's own. The stack's network is *named*
             # rather than project-scoped — `${AGENT_NETWORK_NAME:-cloud-agent}`,
-            # deliberately, so the gateway's console can resolve `web` and
+            # deliberately, so a parent site's frontend can resolve `web` and
             # `control-plane` by name — which means two stacks on one machine
             # join the same bridge by default, each attaching a container
             # aliased `postgres`. Docker's DNS then round-robins between them.
@@ -241,6 +243,11 @@ def synthetic_environment(compose: Path, variant: str, project: str) -> dict[str
             "AGENT_WEB_PORT": str(free_port()),
         }
     )
+    # Generated by the stack's `keys` service, as on any new installation, so
+    # the release is accepted the way a deployment with no `.env` starts. The
+    # database password stays fixed, for the reason above.
+    for generated in GENERATED_KEYS:
+        environment.pop(generated, None)
     for name in sorted(required_variables(compose) - set(environment)):
         environment[name] = f"acceptance-{name.lower().replace('_', '-')}"
     return environment
@@ -424,15 +431,18 @@ def database_credentials(project: str) -> list[str]:
     Asked because the second live acceptance failed in a way that should be
     impossible: `alembic upgrade head` connected, the identity check connected,
     and then the service was refused with `password authentication failed`. The
-    three read one `.env`, but not with one parser — Alembic goes through
+    three read one setting, but not with one parser — Alembic goes through
     SQLAlchemy and psycopg, the service through asyncpg (`storage/dsn.py`
     explains the split) — so the answer is in what each container was handed.
+    Postgres gets its password as a file in the `agent-keys` volume, and the
+    control plane reads the connection from there when its environment leaves
+    it empty; both are read from the running container.
 
     Reports agreement, never the values: this runs in a log anyone can read.
     """
     findings: list[str] = []
     for service, variable in (
-        ("postgres", "POSTGRES_PASSWORD"),
+        ("postgres", "POSTGRES_PASSWORD_FILE"),
         ("control-plane", "AGENT_DATABASE_URL"),
     ):
         containers = [
@@ -460,6 +470,12 @@ def database_credentials(project: str) -> list[str]:
             findings.append(f"{service}: {variable} is not set on the container")
             continue
         value = values[0]
+        if variable.endswith("_FILE") or not value:
+            path = value if variable.endswith("_FILE") else f"{KEYS_DIR}/{variable}"
+            value = docker("exec", containers[0], "cat", path, check=False)
+            if not value:
+                findings.append(f"{service}: {path} could not be read from the container")
+                continue
         secret = (
             value.partition("://")[2].partition("@")[0].partition(":")[2]
             if variable.endswith("URL")
@@ -483,7 +499,7 @@ def teardown(project: str) -> None:
         "ps", "-aq", "--filter", f"label=com.docker.compose.project={project}", check=False
     ).split()
     if containers:
-        docker("rm", "-f", *containers, check=False)
+        docker("rm", "-fv", *containers, check=False)
     for volume in docker("volume", "ls", "-q", "--filter", f"name={project}", check=False).split():
         docker("volume", "rm", "-f", volume, check=False)
     # By label and by name: the stack's network carries a name of this run's
@@ -600,7 +616,7 @@ def refuses_a_host_chosen_image(
     set against a value the deployment set.
     """
     manifest = json.loads(manifest_path.read_text())
-    other = next(a["image"] for a in manifest["artifacts"] if a["role"] == "egress")
+    other = next(a["image"] for a in manifest["artifacts"] if a["role"] == "tunnel")
 
     root = workdir / "refusal"
     root.mkdir(parents=True, exist_ok=True)
@@ -626,7 +642,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--recipe", type=Path, required=True)
-    parser.add_argument("--variant", default="agents", choices=sorted(VARIANTS))
+    parser.add_argument("--variant", default="root", choices=sorted(VARIANTS))
     parser.add_argument("--workdir", type=Path, required=True)
     parser.add_argument("--project", required=True, help="Compose project, unique to this run.")
     parser.add_argument("--keep", action="store_true", help="Leave the stack up for inspection.")
