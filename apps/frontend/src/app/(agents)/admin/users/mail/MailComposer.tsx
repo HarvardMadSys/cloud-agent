@@ -226,9 +226,12 @@ function SendConfirmation({
 }) {
   const t = useT();
   const when = scheduledAt?.toLocaleString();
-  const question = when
-    ? t('adminAccounts.mail.confirmScheduleText', { count, when })
-    : t('adminAccounts.mail.confirmSendText', { count });
+  const one = count === 1;
+  const schedule = one
+    ? 'adminAccounts.mail.confirmScheduleTextOne'
+    : 'adminAccounts.mail.confirmScheduleText';
+  const send = one ? 'adminAccounts.mail.confirmSendTextOne' : 'adminAccounts.mail.confirmSendText';
+  const question = when ? t(schedule, { count, when }) : t(send, { count });
   return (
     <div className="space-y-2 rounded-lg border border-border p-3" role="alertdialog">
       <p className="text-sm">{question}</p>
@@ -251,10 +254,12 @@ function PreviewPanel({ preview }: { preview: MailPreview }) {
   return (
     <div className="space-y-2 rounded-lg border border-border p-3">
       <p className="text-sm">
-        {t('adminAccounts.mail.recipients', {
-          count: preview.recipient_count,
-          subject: preview.subject,
-        })}
+        {t(
+          preview.recipient_count === 1
+            ? 'adminAccounts.mail.recipientsOne'
+            : 'adminAccounts.mail.recipients',
+          { count: preview.recipient_count, subject: preview.subject },
+        )}
       </p>
       {preview.delivery_problem && <AccountNotice error>{preview.delivery_problem}</AccountNotice>}
       <iframe
@@ -447,7 +452,10 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
               setConfirming(false);
               setShown(null);
               onSent();
-              return { key: 'adminAccounts.mail.queued', vars: { count: created.recipient_count } };
+              const count = created.recipient_count;
+              const key =
+                count === 1 ? 'adminAccounts.mail.queuedOne' : 'adminAccounts.mail.queued';
+              return { key, vars: { count } };
             });
           }}
         />

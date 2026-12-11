@@ -33,7 +33,6 @@ export const accountAdminEn = {
   'adminAccounts.accountState': 'Account state',
   'adminAccounts.sortLabel': 'Sort',
   'adminAccounts.refresh': 'Refresh',
-  'adminAccounts.total': '{count} accounts',
   'adminAccounts.loading': 'Loading accounts…',
   'adminAccounts.empty': 'No accounts in this view.',
   'adminAccounts.previous': 'Previous',
@@ -118,7 +117,6 @@ export const accountAdminEn = {
   'adminAccounts.erase.accountId': 'Account id:',
   'adminAccounts.erase.confirm': 'Type the account id to confirm',
   'adminAccounts.erase.button': 'Erase account',
-  'adminAccounts.erase.rows': 'Erased {count} rows of Agent data.',
   'adminAccounts.erase.archives':
     '{count} sandbox archive(s) remain in object storage under its retention policy.',
   'adminAccounts.erase.teams': '{count} team(s) it owned alone were deleted.',
@@ -180,7 +178,6 @@ export const accountAdminEn = {
   'adminAccounts.policy.purge': 'Purge',
   'adminAccounts.policy.purgeConfirm':
     'Delete every account’s sign-in records older than {days} days? This cannot be undone.',
-  'adminAccounts.policy.purged': 'Deleted {count} sign-in records.',
 
   'adminAccounts.mail.description': 'Mail accounts by their state: now or at a time you choose.',
   'adminAccounts.mail.new': 'New message',
@@ -209,24 +206,17 @@ export const accountAdminEn = {
   'adminAccounts.mail.schedule': 'Schedule',
   'adminAccounts.mail.stale':
     'The message or its audience changed since the preview. Preview it again before sending.',
-  'adminAccounts.mail.confirmSendText': 'Send this message to {count} accounts now?',
-  'adminAccounts.mail.confirmScheduleText': 'Schedule this message to {count} accounts for {when}?',
   'adminAccounts.mail.confirmSend': 'Confirm send',
   'adminAccounts.mail.confirmSchedule': 'Confirm schedule',
   'adminAccounts.mail.back': 'Back',
-  'adminAccounts.mail.queued': 'Queued for {count} accounts.',
-  'adminAccounts.mail.recipients': '{count} recipients (verified addresses only) · {subject}',
   'adminAccounts.mail.previewFrame': 'Message preview',
   'adminAccounts.mail.messages': 'Messages',
   'adminAccounts.mail.none': 'No messages yet.',
-  'adminAccounts.mail.entry': '{status} · {count} recipients · {when}',
   'adminAccounts.mail.for': 'for {when}',
   'adminAccounts.mail.showRecipients': 'Recipients',
   'adminAccounts.mail.hideRecipients': 'Hide recipients',
   'adminAccounts.mail.loadingRecipients': 'Loading recipients…',
   'adminAccounts.mail.cancel': 'Cancel',
-  'adminAccounts.mail.cancelConfirm':
-    'Cancel this message to {count} accounts? It will not be sent.',
   'adminAccounts.mail.cancelMessage': 'Cancel message',
   'adminAccounts.mail.keep': 'Keep it',
   'adminAccounts.mail.page': '{from}–{to} of {total}',

@@ -1215,7 +1215,7 @@ describe('sidebar navigation interactions', () => {
     await screen.findByText('Task a');
     fireEvent.click(screen.getByRole('button', { name: 'Permanently delete Task a' }));
     const dialog = await screen.findByRole('dialog', { name: 'Permanently delete this session?' });
-    expect(within(dialog).getByText(/no longer be able to view or restore/)).toBeVisible();
+    expect(within(dialog).getByText(/view or restore this session,/)).toBeVisible();
     expect(within(dialog).getByText('Session: Task a')).toBeVisible();
     // Nothing is sent before the owner confirms.
     expect(api.deleteSessions).not.toHaveBeenCalled();

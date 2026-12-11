@@ -224,7 +224,7 @@ export function Toolbar({
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
           <span className="text-[12px] tabular-nums text-muted">
-            {t('adminAccounts.total', { count: total })}
+            {t(total === 1 ? 'adminAccounts.totalOne' : 'adminAccounts.total', { count: total })}
           </span>
           <DensityToggle density={density} onDensity={onDensity} />
           <button type="button" className={SMALL_BUTTON} disabled={loading} onClick={onRefresh}>

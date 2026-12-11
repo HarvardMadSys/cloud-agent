@@ -1,3 +1,4 @@
+import { countsEn } from './counts';
 import { integrationsEn } from './integrations';
 import { notificationsEn } from './notifications';
 import { skillsEn } from './skills';
@@ -25,6 +26,7 @@ import { homeSuggestionsEn } from './homeSuggestions';
 export const en = {
   ...accountsEn,
   ...landingEn,
+  ...countsEn,
   'environment.title': 'Environment',
   'environment.configure': 'Configure Environment',
   'environment.sectionTitle': 'Environments',
@@ -41,7 +43,6 @@ export const en = {
   'environment.globalScope': 'Used in every repository and temporary workspace',
   'environment.globalDescription':
     'Used in every repository and temporary workspace. A variable with the same name in an environment takes precedence.',
-  'environment.variableCount': '{count} variables',
   'environment.versionLabel': 'Version {revision}',
   'environment.currentVersion': 'Current',
   'environment.default': 'Default',
@@ -137,7 +138,6 @@ export const en = {
   'environment.previewImport': 'Preview',
   'environment.importAdd': 'New',
   'environment.importReplace': 'Replaces saved value',
-  'environment.confirmImport': 'Import {count} variables',
   'environment.installScript': 'Install script',
   'environment.installHelp':
     'Runs once in each new workspace to install dependencies, for example npm ci. Skipped when the workspace starts from a saved installation. Up to 15 minutes.',
@@ -627,8 +627,6 @@ export const en = {
     'Could not collect all matching sessions. No changes were made. Please try again.',
   'archive.deleteTitleOne': 'Permanently delete this session?',
   'archive.deleteTitle': 'Permanently delete {count} sessions?',
-  'archive.deleteBody':
-    'You will no longer be able to view or restore these sessions, and any running task is stopped. This cannot be undone. Forked sessions and pushed branches or pull requests are unaffected; a workspace shared with other sessions is kept.',
   'archive.deleteSkipped': '{count} sessions preparing a fork are excluded.',
   'archive.noDeletableTitle': 'No sessions can be deleted yet',
   'archive.noDeletable': 'All matching sessions are preparing a fork. Try again after they finish.',
@@ -965,7 +963,6 @@ export const en = {
   'teams.role.owner': 'Owner',
   'teams.role.admin': 'Admin',
   'teams.role.member': 'Member',
-  'teams.memberCount': '{count} members',
   'teams.cancel': 'Cancel',
   'teams.create.label': 'New team',
   'teams.create.placeholder': 'Team name',
