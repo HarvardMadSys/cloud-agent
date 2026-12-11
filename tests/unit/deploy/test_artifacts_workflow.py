@@ -198,8 +198,8 @@ def test_mcp_interactions_run_in_isolated_parallel_workers() -> None:
 
 PARITY = "tests/external/test_resident_mcp_parity.py"
 
-# Copied verbatim from `artifacts` into `mcp`, so the cases a pull request runs
-# use the image the sandbox cell builds and starts, built and freed the same way.
+# Copied verbatim from `artifacts` into `mcp`, so Kilo's cases run on the image
+# the sandbox cell builds and starts, built and freed the same way.
 SHARED_MCP_STEPS = (
     "Free unused SDKs on the hosted sandbox runner",
     "Reuse this runner's builder, or make one",
@@ -221,26 +221,24 @@ def _mcp_case_step() -> dict[str, Any]:
     )
 
 
-SANDBOX_CELL_SELECTION = "${{ github.event_name == 'pull_request' && 'not kilo]' || '' }}"
+SANDBOX_CELL_SELECTION = "not kilo]"
 
 
-def test_pull_requests_give_kilo_its_own_vms_and_trusted_events_run_every_case_together() -> None:
-    """Every event runs all fifteen cases; only where they run differs.
+def test_every_event_gives_kilo_its_own_vms() -> None:
+    """Every event runs all fifteen cases: twelve in the sandbox cell, Kilo's apart.
 
     Each Kilo case needs most of the test's 180s turn timeout on a hosted VM by
     itself, and beside another one it runs past it — the cause of most hosted
     failures of this suite. Three cases of any other runtime take 20-40s
-    together. A pull request therefore runs the other twelve in the sandbox
-    cell and each Kilo case on a VM of its own. Trusted events keep all fifteen
-    in the persistent-pool step.
+    together. The sandbox cell runs on a hosted VM for every event, so every
+    event runs the other twelve there and each Kilo case on a VM of its own.
     """
     jobs = workflow()["jobs"]
     in_cell = step("All five CLIs retain MCP")
     assert in_cell["if"] == "matrix.artifact.name == 'sandbox'"
     assert in_cell["env"]["MCP_TEST_SELECTION"] == SANDBOX_CELL_SELECTION
     assert jobs["mcp"]["if"] == (
-        "github.event_name == 'pull_request' && needs.changes.outputs.docker == 'true' "
-        "&& needs.changes.outputs.image_scope != 'web'"
+        "needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'"
     )
     assert jobs["mcp"]["needs"] == "changes"
     assert jobs["mcp"]["strategy"]["fail-fast"] is False
@@ -261,7 +259,7 @@ def _selects(expression: str, case: str) -> bool:
 
 
 def test_the_mcp_cells_partition_the_parity_suite() -> None:
-    """On a pull request every case runs exactly once; on a trusted event, all of them.
+    """Every case runs exactly once, on every event.
 
     Collected from the real test file, so a runtime or policy added to its
     parametrization and not to these selections fails here rather than silently

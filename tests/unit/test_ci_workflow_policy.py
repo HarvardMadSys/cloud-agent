@@ -124,8 +124,10 @@ def _cells(job: dict) -> list[dict]:
 
 
 def _trusted_labels(name: str, cell: dict, pools: dict[str, list[str]]) -> list[str]:
-    # The x64 image cells and Kata qualification use `chameleon` only.
-    # The rest prefer their self-hosted pool and fall back to a hosted VM.
+    # The image cells and `mcp` run where the catalog says: `chameleon` for
+    # the runner and tunnel, a hosted VM for the sandbox. Kata qualification
+    # uses `chameleon` only. The rest prefer their self-hosted pool and fall
+    # back to a hosted VM.
     hosted = ["ubuntu-24.04"]
     special = {
         "kata": ["self-hosted", "Linux", "X64", "chameleon"],
@@ -166,8 +168,6 @@ def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
 ) -> None:
     pools = POOLS_ONLINE if online else POOLS_OFFLINE
     for name, job in _document()["jobs"].items():
-        if name == "mcp":
-            continue  # pull requests only
         for cell in _cells(job):
             expected = _trusted_labels(name, cell, pools)
             assert _runner_labels(job, event, cell, pools_online=online) == expected, (name, cell)
@@ -252,14 +252,13 @@ SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_only_a_hosted_pull_request_imports_the_sandbox_layers(
-    event: str, runner_environment: str
-) -> None:
+def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_environment: str) -> None:
     """A cold hosted VM imports what dev exported; a warm persistent builder never does.
 
     On a persistent builder the import downloads layers it already holds. No cell
     exports, either: a pull request must not be able to write what another one
-    restores, and the persistent pools' uploads are too slow to carry it.
+    restores, and the persistent pools' uploads are too slow to carry it. A
+    push's cell imports from dev's scope, which no pull request can write.
     """
     jobs = _document()["jobs"]
     for name in ("artifacts", "mcp"):
@@ -270,9 +269,7 @@ def test_only_a_hosted_pull_request_imports_the_sandbox_layers(
             for cell in _cells(jobs[name]):
                 expected = (
                     SANDBOX_CACHE
-                    if event == "pull_request"
-                    and runner_environment == "github-hosted"
-                    and cell["name"] == "sandbox"
+                    if runner_environment == "github-hosted" and cell["name"] == "sandbox"
                     else ""
                 )
                 imported = _expression(
@@ -775,7 +772,7 @@ def test_pull_request_builder_is_always_removed_after_the_artifact_job() -> None
 
 @pytest.mark.parametrize("event", ["pull_request", "push", "workflow_dispatch"])
 @pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_sandbox_disk_cleanup_runs_only_for_hosted_pull_request_cells(
+def test_sandbox_disk_cleanup_runs_only_for_hosted_sandbox_cells(
     event: str, runner_environment: str
 ) -> None:
     """Persistent runners and other artifact cells must retain their SDKs and caches."""
@@ -783,11 +780,7 @@ def test_sandbox_disk_cleanup_runs_only_for_hosted_pull_request_cells(
     cleanup = [step for step in artifacts["steps"] if step.get("name", "").startswith("Free ")]
     assert len(cleanup) == 2
     for cell in _cells(artifacts):
-        expected = (
-            event == "pull_request"
-            and runner_environment == "github-hosted"
-            and cell["name"] == "sandbox"
-        )
+        expected = runner_environment == "github-hosted" and cell["name"] == "sandbox"
         for step in cleanup:
             assert (
                 _expression(step["if"], event, cell, runner_environment=runner_environment)
