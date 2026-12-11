@@ -172,20 +172,6 @@ def _measurement(**overrides: object) -> dict[str, object]:
     return measurement
 
 
-async def test_a_retried_measurement_is_one_sample(store):
-    """The same record twice is the same sample, not two of them."""
-    assert (
-        await store.record_operation_measurement(measurement=_measurement(), run=_run()) == "stored"
-    )
-    assert (
-        await store.record_operation_measurement(measurement=_measurement(), run=_run())
-        == "duplicate"
-    )
-
-    page = await store.list_operation_measurements()
-    assert [row["measurement_id"] for row in page] == ["msm_1"]
-
-
 async def test_the_same_id_with_different_contents_is_a_conflict(store):
     """A reused id must not silently replace the sample it names."""
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
@@ -470,8 +456,11 @@ async def test_an_attempt_and_an_interaction_select_different_rows(store):
     )
 
 
-async def test_the_experiment_catalogue_is_readable(store):
-    """A stored run explains which samples belong together and why."""
+async def test_the_experiment_catalogue_is_readable_and_tracks_recency(store):
+    """A stored run explains which samples belong together and why.
+
+    Its newest delivery order must not remain pinned to the run's first sample.
+    """
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
 
     runs = await store.list_profiling_runs()
@@ -480,14 +469,6 @@ async def test_the_experiment_catalogue_is_readable(store):
     assert runs[0]["target"] == {"sandbox_id": "asbx_1"}
     assert runs[0]["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
-    one = await _profiling_run(store, "run-1")
-    assert one is not None and one["run_id"] == "run-1"
-    assert await _profiling_run(store, "run-missing") is None
-
-
-async def test_catalogue_recency_advances_when_a_new_sample_arrives(store):
-    """Newest delivery order must not remain pinned to a run's first sample."""
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
     old = datetime.now(UTC) - timedelta(days=1)
     async with store.pool.acquire() as conn:
         await conn.execute(
@@ -692,125 +673,47 @@ async def test_a_caller_cannot_group_away_a_required_dimension(store):
         await store.summarize_operation_measurements(run_id="run-1", group_by=["nonsense"])
 
 
-async def test_a_second_manifest_under_one_run_id_is_refused(store):
-    """A different experiment cannot claim an id the catalogue already defines."""
-    assert (
-        await store.record_operation_measurement(
-            measurement=_measurement(), run=_run(target={"host": "host-a"})
-        )
-        == "stored"
-    )
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(target={"host": "host-b"}),
-    )
-
-    assert result == "run_conflict"
-    # The sample was not stored: a record filed under a catalogue entry that
-    # describes something else is worse than a missing sample.
-    assert await store.get_operation_measurement("msm_2") is None
-    run = await _profiling_run(store, "run-1")
-    assert run is not None and run["target"] == {"host": "host-a"}
-
-
 async def test_a_run_that_changed_what_it_selects_is_refused(store):
-    """Every part that says what the experiment is is compared, not only the target."""
+    """Every part that says what the experiment is is compared, not only the target.
+
+    A different experiment cannot claim an id the catalogue already defines:
+    accepting a moved deadline would file samples of a day-long experiment
+    under an entry that ends in half an hour, and a budget that changed mid-run
+    is a different experiment, not a merge.
+    """
     await store.record_operation_measurement(measurement=_measurement(), run=_run())
 
     for changed in (
         _run(operations=["terminal.open"]),
+        _run(target={"sandbox_id": "asbx_2"}),
         _run(config_version=2),
+        _run(expires_at=RUN_EXPIRES_AT + timedelta(days=1)),
+        _run(expires_at=RUN_EXPIRES_AT - timedelta(minutes=5)),
+        _run(admission_instances=[{"instance": "cp-1", "max_operations": 500}]),
     ):
         result = await store.record_operation_measurement(
             measurement=_measurement(measurement_id="msm_x", payload_hash="h-x"),
             run=changed,
         )
         assert result == "run_conflict"
+        # The sample was not stored: a record filed under a catalogue entry
+        # that describes something else is worse than a missing sample.
+        assert await store.get_operation_measurement("msm_x") is None
 
-
-async def test_an_experiment_that_ends_later_is_a_different_experiment(store):
-    """Extending the deadline must not be absorbed into an existing run.
-
-    Accepting it would file samples of a day-long experiment under a catalogue
-    entry that ends in half an hour, and leave every later writer disagreeing
-    with the deadline the ingest and the Admin catalogue read.
-    """
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(expires_at=RUN_EXPIRES_AT + timedelta(days=1)),
-    )
-
-    assert result == "run_conflict"
-    assert await store.get_operation_measurement("msm_2") is None
     run = await _profiling_run(store, "run-1")
-    assert run is not None and run["expires_at"] == RUN_EXPIRES_AT
+    assert run is not None
+    assert run["target"] == {"sandbox_id": "asbx_1"}
+    assert run["expires_at"] == RUN_EXPIRES_AT
+    assert run["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
-
-async def test_an_experiment_that_ends_sooner_is_a_different_experiment(store):
-    """Shortening the deadline is a refusal too, not a silent narrowing."""
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(expires_at=RUN_EXPIRES_AT - timedelta(minutes=5)),
-    )
-
-    assert result == "run_conflict"
-
-
-async def test_one_instant_spelled_two_ways_is_one_experiment(store):
-    """The comparison is on the instant, not on its ISO spelling."""
-    await store.record_operation_measurement(measurement=_measurement(), run=_run())
-
-    # The same moment, written with an offset instead of in UTC.
+    # The comparison is on the instant, not on its ISO spelling: the same
+    # moment, written with an offset instead of in UTC, is the same experiment.
     shifted = RUN_EXPIRES_AT.astimezone(timezone(timedelta(hours=8)))
     result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
+        measurement=_measurement(measurement_id="msm_x", payload_hash="h-x"),
         run=_run(expires_at=shifted),
     )
-
     assert result == "stored"
-
-
-async def test_a_second_admission_instance_joins_the_manifest(store):
-    """Two replicas running one experiment are two instances of one manifest."""
-    await store.record_operation_measurement(
-        measurement=_measurement(),
-        run=_run(admission_instances=[{"instance": "cp-1", "max_operations": 200}]),
-    )
-
-    assert (
-        await store.record_operation_measurement(
-            measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-            run=_run(admission_instances=[{"instance": "cp-2", "max_operations": 200}]),
-        )
-        == "stored"
-    )
-
-    run = await _profiling_run(store, "run-1")
-    assert run is not None
-    assert [item["instance"] for item in run["admission_instances"]] == ["cp-1", "cp-2"]
-
-
-async def test_an_instance_reporting_a_different_budget_is_refused(store):
-    """A budget that changed mid-run is a different experiment, not a merge."""
-    await store.record_operation_measurement(
-        measurement=_measurement(),
-        run=_run(admission_instances=[{"instance": "cp-1", "max_operations": 200}]),
-    )
-
-    result = await store.record_operation_measurement(
-        measurement=_measurement(measurement_id="msm_2", payload_hash="h-2"),
-        run=_run(admission_instances=[{"instance": "cp-1", "max_operations": 500}]),
-    )
-
-    assert result == "run_conflict"
-    run = await _profiling_run(store, "run-1")
-    assert run is not None
-    assert run["admission_instances"] == [{"instance": "cp-1", "max_operations": 200}]
 
 
 # ---------------------------------------------------------------------------

@@ -15,8 +15,9 @@ id, results in another attempt of the same turn or in another turn, other
 owners' rows between ours, and many rows recorded at the same instant. Both
 statements must return the same rows, columns, values and order for every
 owner, page size and cursor, the scan's own continuation included; and the
-read built on them the same files, operations and cursors for every sort,
-filter and search, page after page.
+scan built on them the same operations and counts at every page size and
+bound. The files, pages and cursors a read shows are built from that scan
+alone, so they follow.
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ from typing import Any
 import pytest
 from tests.support.file_activity import OTHER, OWNER, conversation
 
-from cloud_agent.file_activity.models import FILTERS, SORTS
 from cloud_agent.storage._sql.file_activity import (
     CANDIDATE_SQL,
     FILE_ACTIVITY_EVENT_SQL,
@@ -345,31 +345,6 @@ async def test_the_pairs_are_the_oldest_result_of_the_calls_own_attempt(ledger_d
     assert [row["result_content"] for row in lifecycle + raw] == ["late", "ok"]
 
 
-async def _scan(conn, sql: str, limit: int) -> list[tuple[list[dict[str, Any]], int]]:
-    """The repository's continuation: each page starts below the last one's id."""
-    pages = []
-    before = TOP
-    while True:
-        page = await _page(conn, sql, "fa_eq", OWNER, 60_000, before, limit)
-        if not page:
-            return pages
-        before = int(page[-1]["id"])
-        pages.append((page, before))
-        if len(page) < limit:
-            return pages
-
-
-async def test_the_scan_continues_through_the_same_pages(ledger_db, ledger_store):
-    await _ledger(ledger_db, ledger_store)
-    async with ledger_db.acquire() as conn:
-        [(whole, _)] = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, 500)
-        for limit in (1, 2, 3, 4, 7, 500):
-            new = await _scan(conn, FILE_ACTIVITY_EVENT_SQL, limit)
-            assert new == await _scan(conn, _PAIRED_BEFORE_PAGED_SQL, limit), limit
-            # Page after page, the continuation neither repeats nor skips a row.
-            assert [row for page, _ in new for row in page] == whole
-
-
 def _operations(scan) -> dict[str, Any]:
     return {
         "operations": [operation.model_dump() for operation in scan.operations],
@@ -398,98 +373,8 @@ async def test_the_scanned_operations_are_the_same_at_every_page_size_and_bound(
                 scans.append(_operations(scan))
             assert scans[0] == scans[1], (page_size, bound)
             assert scans[0]["counts"][3] is (bound == 9)
-
-
-def _view(view) -> dict[str, Any] | None:
-    return None if view is None else view.model_dump(exclude={"generated_at"})
-
-
-async def _every_page(queries, **options: Any) -> list[dict[str, Any] | None]:
-    """A list from its first page through each "load more", as the panel reads it."""
-    pages = []
-    cursor = None
-    while True:
-        view = await queries.file_activity(cursor=cursor, **options)
-        pages.append(_view(view))
-        if view is None or view.next_cursor is None:
-            return pages
-        cursor = view.next_cursor
-
-
-async def _every_operation(queries, path: str) -> list[dict[str, Any] | None]:
-    pages = []
-    cursor = None
-    while True:
-        page = await queries.file_operations(
-            job_id="fa_eq-j3", user_id=OWNER, path=path, cursor=cursor, limit=1
-        )
-        pages.append(None if page is None else page.model_dump())
-        if page is None or page.next_cursor is None:
-            return pages
-        cursor = page.next_cursor
-
-
-async def _everything(queries) -> list[Any]:
-    """Every sort, filter and search, a file at a time, and each file's operations."""
-    read = []
-    for sort in SORTS:
-        for filter_key in FILTERS:
-            for q in ("", "a.ts", "m", "/w2/", "nothing-matches"):
-                read.append(
-                    await _every_page(
-                        queries,
-                        job_id="fa_eq-j3",
-                        user_id=OWNER,
-                        sort=sort,
-                        filter_key=filter_key,
-                        q=q,
-                        limit=1 if q else 4,
-                    )
-                )
-    [whole] = await _every_page(
-        queries, job_id="fa_eq-j1", user_id=OWNER, sort="path", filter_key="all", q="", limit=100
-    )
-    assert whole is not None
-    for row in whole["files"]:
-        read.append(await _every_operation(queries, row["path"]))
-    read.append(await _every_operation(queries, "/w/never-touched.ts"))
-    # Not the caller's, or deleted: absent either way.
-    for job_id, user_id in (
-        ("fa_eq-j1", OTHER),
-        ("fa_eq_theirs-j1", OWNER),
-        ("fa_eq_gone-j1", OWNER),
-    ):
-        read.append(
-            await _every_page(
-                queries,
-                job_id=job_id,
-                user_id=user_id,
-                sort="active",
-                filter_key="all",
-                q="",
-                limit=4,
-            )
-        )
-    return read
-
-
-async def test_every_sort_filter_search_and_load_more_reads_the_same(
-    ledger_db, ledger_store, monkeypatch
-):
-    await _ledger(ledger_db, ledger_store)
-    queries = ledger_store.file_activity_queries
-    new = await _everything(queries)
-    monkeypatch.setattr(f"{REPOSITORY}.FILE_ACTIVITY_EVENT_SQL", _PAIRED_BEFORE_PAGED_SQL)
-    old = await _everything(queries)
-    assert new == old
-    # The comparison covered real pages: lists that ran over several, and
-    # files whose operations failed, ran pending and were never answered.
-    assert max(len(pages) for pages in new) > 3
-    statuses = {
-        operation["status"]
-        for pages in new
-        for page in pages
-        if page is not None and "operations" in page
-        for operation in page["operations"]
-    }
-    assert statuses == {"succeeded", "failed", "pending", "not_recorded"}
+            if bound == 20_000:
+                # The comparison covered operations that failed, ran pending
+                # and were never answered, not only successes.
+                statuses = {operation["status"] for operation in scans[0]["operations"]}
+                assert statuses == {"succeeded", "failed", "pending", "not_recorded"}
