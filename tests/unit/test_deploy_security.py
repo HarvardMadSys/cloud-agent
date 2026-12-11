@@ -120,10 +120,12 @@ def test_kata_validation_cannot_run_pull_request_code_on_the_deployment_host() -
 
 
 def test_ci_images_build_on_their_deployment_architecture() -> None:
-    """Matrix indirection must preserve both self-hosting and native builds.
+    """Matrix indirection must preserve native builds and each cell's pool.
 
     One cell per artifact, the console included: until this matrix covered it,
-    the console image was not built in CI at all.
+    the console image was not built in CI at all. The sandbox cell needs more
+    disk than the persistent pool's smaller machines have, so it builds on a
+    hosted VM of its architecture for every event.
     """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     matrix = workflow["jobs"]["artifacts"]["strategy"]["matrix"]
@@ -131,13 +133,14 @@ def test_ci_images_build_on_their_deployment_architecture() -> None:
     assert matrix["artifact"] == "${{ fromJSON(needs.changes.outputs.artifacts) }}"
     cells = image_matrix("all")
     x64 = ["self-hosted", "Linux", "X64", "chameleon"]
+    hosted_x64 = ["ubuntu-24.04"]
     # No self-hosted runner carries `image-verify-arm64`; hosted ARM64 builds natively.
     arm64 = ["ubuntu-24.04-arm"]
     expected = {
         "control": ("deploy/control-plane/Dockerfile", arm64),
         "web-root": ("deploy/control-plane/Dockerfile.web", arm64),
         "runner": ("deploy/host/Dockerfile.agent-runner", x64),
-        "sandbox": ("deploy/sandbox/Dockerfile.agent-sandbox", x64),
+        "sandbox": ("deploy/sandbox/Dockerfile.agent-sandbox", hosted_x64),
         "tunnel": ("deploy/host/Dockerfile.agent-ssh-tunnel", x64),
     }
     assert {cell["name"] for cell in cells} == set(expected)

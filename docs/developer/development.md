@@ -276,12 +276,13 @@ uv run pytest -m "not external and not dbtest" \
   $(uv run python scripts/ci_shard.py --shard 1/2 -- -m "not external and not dbtest")
 ```
 
-Of the 15 real-CLI MCP cases, a pull request runs Kilo's three as separate
-`MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job;
-trusted events run all 15 there. Pull requests only read the Actions cache.
+Of the 15 real-CLI MCP cases, Kilo's three run as separate
+`MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
+on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
-npm and sandbox-image layer caches under the `dev` scope; it runs apart from CI
-and never changes CI's result.
+npm and sandbox-image layer caches under the `dev` scope. It runs apart from CI
+and cannot fail it, but CI's sandbox builds import its layers on every event,
+`dev` pushes included, and without them build from scratch, more slowly.
 
 #### Runners and forks
 
@@ -293,8 +294,11 @@ dispatches and synchronization prefer the self-hosted pools: the first job of
 each workflow asks the API whether a `chameleon` or `image-verify-arm64`
 runner is online, and jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm`
 when none is. Listing runners needs the `RUNNER_POOLS_TOKEN` secret
-(Administration: read); without it every such job runs hosted. CI's x64 image
-cells and Real-Kata qualification use `chameleon` only. CI holds no
+(Administration: read); without it every such job runs hosted. CI's runner and
+tunnel image cells and Real-Kata qualification use `chameleon` only. The
+sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
+every event: the sandbox build, the image loaded uncompressed and the copies
+its tests make outgrow the pool's smaller machines. CI holds no
 publishing credential: its token is read-only, and its one secret on those
 runners is the Docker Hub login it pulls with.
 
