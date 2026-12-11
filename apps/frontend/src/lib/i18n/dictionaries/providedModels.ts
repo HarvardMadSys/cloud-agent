@@ -23,6 +23,7 @@ export const providedModelsEn = {
   'adminModels.search.label': 'Provided models',
   'adminModels.search.description':
     'Connections this deployment offers to every account, with the models their keys list.',
+  'adminModels.search.open': 'Open {label} in {section}',
   'adminModels.error.nameTaken': 'Another provided connection already has this name.',
   'adminModels.error.modelTaken':
     'This key lists {model}, which {name} already provides. A model can be provided by only one connection: limit one of the keys at the provider so they do not overlap.',
