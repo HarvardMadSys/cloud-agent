@@ -14,18 +14,16 @@ function turnPullRequestUrl(job: AgentJob): string | undefined {
 }
 
 function RunGuidance({ job }: { job: AgentJob }) {
+  const t = useT();
   if (hasLostContext(job)) {
     return (
       <div className="mt-2 space-y-2 text-xs text-gray-600 dark:text-gray-400">
-        <p>
-          We couldn’t reconnect this chat. You can still review the conversation and any available
-          workspace files. Start a new chat to continue.
-        </p>
+        <p>{t('outcome.contextLost')}</p>
         <Link
           href="/"
           className="inline-flex rounded-md bg-white px-3 py-1.5 font-medium text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:ring-white/10 dark:hover:bg-white/5"
         >
-          New chat
+          {t('outcome.newChat')}
         </Link>
       </div>
     );
@@ -33,16 +31,18 @@ function RunGuidance({ job }: { job: AgentJob }) {
   if (job.state === 'cancelled') {
     return (
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        Send a follow-up to continue from any saved intermediate changes.
+        {t('outcome.stoppedFollowUp')}
       </p>
     );
   }
   if (job.state === 'failed') {
     return (
       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-        {job.failureCause === 'repository_too_large'
-          ? 'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.'
-          : 'Review the failure details, then send a follow-up to try again.'}
+        {t(
+          job.failureCause === 'repository_too_large'
+            ? 'outcome.repositoryLimit'
+            : 'outcome.failedFollowUp',
+        )}
       </p>
     );
   }
@@ -102,7 +102,7 @@ function RunActions({
           onClick={onOpenDiff}
           className="rounded-md bg-white dark:bg-gray-900 px-3 py-1.5 text-[13px] font-medium text-gray-700 dark:text-gray-300 shadow-sm ring-1 ring-inset ring-gray-200 dark:ring-white/10 hover:bg-gray-50 dark:hover:bg-white/5"
         >
-          View changes
+          {t('outcome.viewChanges')}
         </button>
       ) : null}
       {/* A temporary workspace has no repository: its files leave as a download. */}
@@ -187,6 +187,7 @@ function SiteMisconfiguredAlert({
   note: string | undefined;
   onOpenDiff: () => void;
 }) {
+  const t = useT();
   return (
     <div
       role="alert"
@@ -195,7 +196,7 @@ function SiteMisconfiguredAlert({
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-            Site misconfigured
+            {t('outcome.siteMisconfigured')}
           </p>
           {note ? (
             <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]">
@@ -276,7 +277,8 @@ function StoppedOutcome({
   onOpenDiff: () => void;
   signIn?: OutcomeSignIn;
 }) {
-  const runNote = ownerRunNote(job);
+  const t = useT();
+  const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   if (job.failureCause === 'site_misconfigured') {
     return <SiteMisconfiguredAlert job={job} note={runNote} onOpenDiff={onOpenDiff} />;
   }
@@ -288,7 +290,7 @@ function StoppedOutcome({
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
-            {job.state === 'failed' ? 'Run failed' : 'Run stopped'}
+            {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
           </p>
           {runNote ? (
             <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 [overflow-wrap:anywhere]">

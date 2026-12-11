@@ -19,14 +19,17 @@ export function isBusyJob(job: AgentJobApi): boolean {
 export function hasLostContext(job: Pick<AgentJob, 'nativeState' | 'contextStatus'>): boolean {
   return job.nativeState === 'lost' || job.contextStatus === 'lost';
 }
-export function ownerRunNote(job: AgentJob): string | undefined {
+/**
+ * Why a turn that did not finish stopped: the runner's own note, or for a
+ * failure without one, `missing` (in the reader's language where the caller
+ * has a translator).
+ */
+export function ownerRunNote(
+  job: AgentJob,
+  missing = 'The run stopped before it could finish. No failure details were recorded.',
+): string | undefined {
   if (job.state === 'done' || job.state === 'needs_review') return undefined;
-  return (
-    job.stateNote ||
-    (job.state === 'failed'
-      ? 'The run stopped before it could finish. No failure details were recorded.'
-      : undefined)
-  );
+  return job.stateNote || (job.state === 'failed' ? missing : undefined);
 }
 export function latestAttempt(job: AgentJob): number {
   return job.currentAttemptNo ?? job.attempts.at(-1)?.no ?? 0;

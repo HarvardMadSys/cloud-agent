@@ -103,6 +103,17 @@ export const taskPageEn = {
   'watchPr.unavailable': 'Available once this chat can continue and nothing is running in it.',
   'watchPr.sendFailed': 'Could not start watching this PR.',
   'outcome.openPr': 'Open PR',
+  'outcome.stopped': 'Run stopped',
+  'outcome.failed': 'Run failed',
+  'outcome.stoppedFollowUp': 'Send a follow-up to continue from any saved intermediate changes.',
+  'outcome.failedFollowUp': 'Review the failure details, then send a follow-up to try again.',
+  'outcome.repositoryLimit':
+    'A follow-up would fail the same way. Ask an admin to raise the repository import limit, or use a smaller repository.',
+  'outcome.siteMisconfigured': 'Site misconfigured',
+  'outcome.contextLost':
+    'We couldn’t reconnect this chat. You can still review the conversation and any available workspace files. Start a new chat to continue.',
+  'outcome.newChat': 'New chat',
+  'outcome.viewChanges': 'View changes',
   'sideChat.new': 'New Side Chat',
   'sideChat.close': 'Close {name}',
   'sideChat.region': 'Side chat',
