@@ -34,4 +34,8 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
     '删除后你将无法再查看或恢复这个会话，正在运行的任务会被停止。此操作无法撤销。已 Fork 出的会话、已推送的分支和 PR 不受影响；与其他会话共用的工作区会保留。',
   'archive.deleteBody':
     '删除后你将无法再查看或恢复这些会话，正在运行的任务会被停止。此操作无法撤销。已 Fork 出的会话、已推送的分支和 PR 不受影响；与其他会话共用的工作区会保留。',
+  'archive.deleteSkippedOne': '已排除 1 个正在准备 Fork 的会话。',
+  'archive.deleteSkipped': '已排除 {count} 个正在准备 Fork 的会话。',
+  'archive.andMoreOne': '另有 1 个会话',
+  'archive.andMore': '另有 {count} 个会话',
 };
