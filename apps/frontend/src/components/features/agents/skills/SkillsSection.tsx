@@ -15,6 +15,7 @@ import {
   SkillDialog,
   SkillErrorMessage,
   SkillIcon,
+  SKILL_BUSY,
   SKILL_BUTTON,
 } from './SkillDialog';
 import { SkillEditor } from './SkillEditor';
@@ -124,9 +125,9 @@ function SkillDetails({
               </button>
               <button
                 type="button"
-                disabled={busy}
+                aria-disabled={busy}
                 onClick={() => void remove()}
-                className="ui-button min-h-11 bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-600"
+                className={`ui-button min-h-11 bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600 ${SKILL_BUSY}`}
               >
                 {busy ? 'Removing…' : 'Confirm removal'}
               </button>
@@ -192,7 +193,8 @@ function SkillDetails({
           <SkillDefault
             checked={skill.default_enabled}
             onChange={(value) => void changeDefault(value)}
-            disabled={busy || removing}
+            disabled={removing}
+            busy={busy}
           />
         </>
       ) : null}
@@ -342,7 +344,7 @@ export function SkillsSection() {
               <SkillRow
                 key={skill.id}
                 skill={skill}
-                disabled={busyId !== null}
+                busy={busyId !== null}
                 onToggle={() => void toggle(skill)}
                 onAction={(action) => setDialog({ kind: 'detail', skill, action })}
               />
