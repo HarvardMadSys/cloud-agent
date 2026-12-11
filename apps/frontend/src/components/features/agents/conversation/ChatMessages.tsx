@@ -8,6 +8,7 @@ import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
 export { ThreadTurn } from './ThreadTurn';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
+import type { Translator } from '@/lib/i18n/translate';
 import { lifecyclePhaseLabel } from '../adapt/events';
 import {
   eventBlockKey,
@@ -429,12 +430,12 @@ const ProcessSection = memo(
     drawsSame(previous.children, next.children),
 );
 
-async function copyMessage(content: string) {
+async function copyMessage(content: string, t: Translator) {
   try {
     await navigator.clipboard.writeText(content);
-    toast.success('Message copied');
+    toast.success(t('transcript.copied'));
   } catch {
-    toast.error('Could not copy the message');
+    toast.error(t('transcript.copyFailed'));
   }
 }
 
@@ -492,6 +493,7 @@ function MessageContent({
   text: string;
   presentation?: TranscriptPresentation;
 }) {
+  const t = useT();
   if (presentation !== 'compact') return <Markdown text={text} />;
   return (
     <div className="flex items-start gap-2">
@@ -500,9 +502,9 @@ function MessageContent({
       </div>
       <button
         type="button"
-        aria-label="Copy message"
-        title="Copy message"
-        onClick={() => void copyMessage(text)}
+        aria-label={t('transcript.copyMessage')}
+        title={t('transcript.copyMessage')}
+        onClick={() => void copyMessage(text, t)}
         className="ui-focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 transition-opacity hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <CopyIcon />
@@ -525,13 +527,17 @@ export function AssistantMessage({
   blockKey?: string;
   presentation?: TranscriptPresentation;
 }) {
+  const t = useT();
   const actions =
     presentation !== 'compact' || extraActions ? (
       <MessageActions>
         {presentation !== 'compact' ? (
-          <MessageActionButton label="Copy message" onClick={() => void copyMessage(text)}>
+          <MessageActionButton
+            label={t('transcript.copyMessage')}
+            onClick={() => void copyMessage(text, t)}
+          >
             <CopyIcon />
-            Copy
+            {t('transcript.copy')}
           </MessageActionButton>
         ) : null}
         {extraActions}
@@ -563,6 +569,7 @@ export function UserMessage({
   busy?: boolean;
   onRewind?: () => void;
 }) {
+  const t = useT();
   return (
     <div data-block-key={blockKey} className="group my-3 ml-auto w-fit max-w-[88%]">
       {/* Copy rides inside the bubble as an icon, so the bubble is only as tall
@@ -572,9 +579,9 @@ export function UserMessage({
       </div>
       {onRewind ? (
         <MessageActions align="end" className="mt-0">
-          <MessageActionButton label="Edit & rewind" onClick={onRewind} disabled={busy}>
+          <MessageActionButton label={t('transcript.rewind')} onClick={onRewind} disabled={busy}>
             <RewindIcon />
-            Edit & rewind
+            {t('transcript.rewind')}
           </MessageActionButton>
         </MessageActions>
       ) : null}
@@ -618,9 +625,9 @@ function EventRowView({
         presentation={presentation}
         extraActions={
           onFork ? (
-            <MessageActionButton label="Fork from here" onClick={onFork} disabled={busy}>
+            <MessageActionButton label={t('transcript.forkHere')} onClick={onFork} disabled={busy}>
               <ForkIcon />
-              Fork from here
+              {t('transcript.forkHere')}
             </MessageActionButton>
           ) : undefined
         }
@@ -645,7 +652,7 @@ function EventRowView({
         <summary
           className={`cursor-pointer px-3 py-2 text-[13px] ${event.isError ? 'text-rose-600 dark:text-rose-400' : 'text-gray-500 dark:text-gray-400'}`}
         >
-          Unmatched tool result
+          {t('transcript.unmatchedResult')}
           {event.cancelled
             ? ` · ${t('transcript.callInterrupted')}`
             : event.isError
