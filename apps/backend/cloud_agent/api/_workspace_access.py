@@ -159,10 +159,16 @@ def _require_workspace_started(job: dict[str, Any]) -> None:
     whose turns all ended before that (stopped while queued, or refused before
     a host took them) has no workspace for a terminal or a file to be in, and
     nothing is preparing one: it is not locked, and no sandbox manager is
-    missing. A chat whose turn is still queued is waiting for its sandbox, and
-    is answered as before.
+    missing. A chat with a turn still queued is waiting for its sandbox, and
+    is answered as before, whichever of its turns the request names: an earlier
+    turn stopped before it ran belongs to the same chat, whose next message is
+    already on its way. The chat's state decides, not the addressed turn's.
     """
-    if job.get("thread_sandbox") is None and job.get("state") in TERMINAL_STATES:
+    if (
+        job.get("thread_sandbox") is None
+        and job.get("state") in TERMINAL_STATES
+        and job.get("conversation_state") not in ("queued", "running")
+    ):
         raise typed_error(
             409,
             "workspace_not_started",

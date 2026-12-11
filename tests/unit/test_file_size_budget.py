@@ -31,7 +31,7 @@ TEST_BASELINE = {
     "tests/integration/storage/test_host_pool_store.py": 3063,
     "tests/integration/storage/test_mcp_connection_store.py": 2711,
     "tests/servers/test_admin_compute.py": 2013,
-    "tests/servers/test_agent_jobs_api.py": 5760,
+    "tests/servers/test_agent_jobs_api.py": 5755,
     "tests/unit/test_agent_runner.py": 2227,
     "tests/unit/test_agent_sandbox_manager.py": 3128,
     "tests/unit/test_chat_sandbox.py": 2829,

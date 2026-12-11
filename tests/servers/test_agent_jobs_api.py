@@ -726,11 +726,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         requested = self.jobs.get(parent_job_id)
         if requested is None or requested["user_id"] != user_id:
             return None
-        if requested["state"] == "cancelled":
-            # Mirrors the store: a cancelled turn is not something a new turn
-            # can continue from, and the route reports it as a gone session
-            # rather than queueing work behind a turn that never happened.
-            return {"error": "sandbox_context_lost"}
         if yield_to_queued and await self.goals.has_pending_turn(
             thread_id=str(requested["thread_id"])
         ):
