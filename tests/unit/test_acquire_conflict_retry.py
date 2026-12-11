@@ -24,6 +24,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from tests.support.owners import residency_connection
+from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.unit.test_agent_runner import (
     _JOB,
     _configure_host,
@@ -31,10 +32,11 @@ from tests.unit.test_agent_runner import (
     _profiled_measurement,
     _run_shared_boundary_case,
 )
-from tests.unit.test_agent_sandbox_manager import _app, _identity, _SharedSupervisor
+from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
+from tests.support.supervisor_stand_ins import StandInManager
+from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_shared_session_supervisor import (
     SharedChatSessionSupervisor,
-    _Manager,
     _members,
     _spec,
 )
@@ -59,14 +61,15 @@ from cloud_agent_host.supervisor import (
 )
 from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_shared import operation_profiling
+from cloud_agent_shared.profiling.schema import ENV_PROFILING_SINK
 
 
 @pytest.fixture(autouse=True)
 def _reset_profiling_cache():
     """Keep the profiler's process-wide cache from leaking into later tests."""
-    operation_profiling.reset_cache()
+    forget_profiling()
     yield
-    operation_profiling.reset_cache()
+    forget_profiling()
 
 
 # ── the sandbox manager names its conflicts ────────────────────────────────
@@ -92,7 +95,7 @@ def test_every_409_says_which_conflict_it_is(error, kind):
 
 @pytest.mark.asyncio
 async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_log(caplog):
-    supervisor = _SharedSupervisor()
+    supervisor = SharedSupervisor()
 
     asked: list[dict] = []
 
@@ -105,7 +108,7 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
     supervisor.acquire = refuse
     caplog.set_level(logging.WARNING, logger="cloud_agent_host.sandbox_manager")
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=_app(supervisor)), base_url="http://sandbox_manager"
+        transport=httpx.ASGITransport(app=manager_app(supervisor)), base_url="http://sandbox_manager"
     ) as client:
         answer = await client.post(
             "/shared-sandboxes/athr_source/acquire",
@@ -135,7 +138,7 @@ async def test_the_acquire_route_answers_the_conflict_and_names_it_in_its_own_lo
 @pytest.mark.parametrize("wait", [-1, "Infinity"])
 async def test_the_acquire_route_refuses_a_wait_it_cannot_honour(wait):
     async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=_app(_SharedSupervisor())),
+        transport=httpx.ASGITransport(app=manager_app(SharedSupervisor())),
         base_url="http://sandbox_manager",
     ) as client:
         answer = await client.post(
@@ -268,7 +271,7 @@ def _acquire(supervisor: SharedChatSessionSupervisor):
 
 def test_a_group_that_moved_on_during_activation_can_be_asked_again(monkeypatch):
     """A lifecycle check that begins or ends while Docker answers changes nothing of the turn's."""
-    manager = _Manager()
+    manager = StandInManager()
     supervisor = SharedChatSessionSupervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
@@ -288,7 +291,7 @@ def test_a_group_that_moved_on_during_activation_can_be_asked_again(monkeypatch)
 
 
 def test_a_member_replaced_during_activation_is_still_a_lost_lease(monkeypatch):
-    manager = _Manager()
+    manager = StandInManager()
     supervisor = SharedChatSessionSupervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     group = supervisor.state.members["athr_source"]
@@ -369,7 +372,7 @@ def _clocked(monkeypatch, supervisor: SharedChatSessionSupervisor, *, on_wait=No
 )
 def test_a_repeats_conflict_waits_share_one_deadline(monkeypatch, conflict_wait_s, refused_at):
     """A lifecycle check holds registration, then a start holds the activation."""
-    manager = _Manager()
+    manager = StandInManager()
     supervisor = SharedChatSessionSupervisor(manager)
     supervisor.register_manifest(_spec(), _members())
     state = supervisor.state
@@ -570,7 +573,7 @@ def test_a_retried_acquire_still_completes_its_startup_measurement(monkeypatch, 
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     measurement = _profiled_measurement()
     assert measurement is not None
     _fake_clock(monkeypatch)
@@ -600,11 +603,11 @@ def test_a_retried_acquire_still_completes_its_startup_measurement(monkeypatch, 
     assert result == 0
     assert len(calls) == 2
     assert calls[0]["profiling"]["call_id"] == calls[1]["profiling"]["call_id"]
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
-    assert record["startup_outcome"] == "dispatched"
-    assert record["measurement_complete"] is True
-    assert record["producers"] == ["runner", "broker"]
+    assert record["outcome"] == "dispatched"
+    assert record["collection_complete"] is True
+    assert record["producers"] == ["runner", "sandbox_manager"]
 
 
 # ── through a real sandbox manager ─────────────────────────────────────────
@@ -627,7 +630,7 @@ def real_sandbox_manager(monkeypatch):
     clients: list[SandboxManagerClient] = []
 
     def build(*, during_activation):
-        manager = _Manager()
+        manager = StandInManager()
         supervisor = SharedChatSessionSupervisor(manager)
         clock = _clocked(monkeypatch, supervisor)
         created: list[str] = []
@@ -754,7 +757,7 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     measurement = _profiled_measurement()
     assert measurement is not None
 
@@ -798,13 +801,13 @@ def test_a_cold_start_that_was_asked_again_is_still_a_new_group(
     # The repeat found the container the refused request had created.
     assert repeat["container_action"] == "reuse"
     assert len(real.created) == 1
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["facts"]["container_action"] == "create"
     assert record["facts"]["startup_path"] == "new_group"
-    assert record["startup_outcome"] == "dispatched"
-    assert record["measurement_complete"] is True
-    assert record["producers"] == ["runner", "broker"]
+    assert record["outcome"] == "dispatched"
+    assert record["collection_complete"] is True
+    assert record["producers"] == ["runner", "sandbox_manager"]
 
 
 @pytest.mark.parametrize(
@@ -831,7 +834,7 @@ def test_a_retry_that_cannot_say_what_was_created_is_unclassified_by_name(monkey
     _configure_host(monkeypatch)
     sink = tmp_path / "startup.jsonl"
     _enable_profiling(monkeypatch)
-    monkeypatch.setenv(operation_profiling.ENV_PROFILING_SINK, str(sink))
+    monkeypatch.setenv(ENV_PROFILING_SINK, str(sink))
     measurement = _profiled_measurement()
     assert measurement is not None
     _fake_clock(monkeypatch)
@@ -860,8 +863,8 @@ def test_a_retry_that_cannot_say_what_was_created_is_unclassified_by_name(monkey
     )
 
     assert result == 0
-    operation_profiling.flush_sink()
+    flush_profiling_sink()
     record = json.loads(sink.read_text().splitlines()[0])
     assert record["facts"]["container_action"] == "unreported"
     assert record["facts"]["startup_path"] == "unclassified_after_retry"
-    assert record["measurement_complete"] is True
+    assert record["collection_complete"] is True
