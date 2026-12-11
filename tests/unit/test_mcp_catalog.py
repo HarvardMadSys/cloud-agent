@@ -914,8 +914,26 @@ async def test_a_refresh_keeps_the_directory_it_holds_instead_of_loading_it_agai
     snapshot = catalog.snapshot
     await catalog.refresh()
 
-    assert catalog.snapshot is snapshot
+    assert catalog.snapshot.buffer is snapshot.buffer
     assert repo.read_mcp_catalog.call_count == 2
+
+
+async def test_the_saved_row_says_when_the_directory_a_process_holds_is_stale():
+    """Every process reads the same row, so it decides staleness, not what a process holds."""
+    saved = fresh([catalog_entry(record())])
+    repo = repository(saved)
+    registry = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"servers": [record("com.example/new")], "metadata": {}})
+    )
+    async with httpx.AsyncClient(transport=registry) as client:
+        catalog = McpCatalog(repo, client)
+        await catalog.refresh()
+        repo.save_mcp_catalog.assert_not_called()
+
+        saved["synced_at"] -= timedelta(days=2)
+        await catalog.refresh()
+
+    repo.save_mcp_catalog.assert_called_once()
 
 
 async def test_rejected_older_write_exposes_the_durable_winner_not_the_local_scan():

@@ -960,9 +960,16 @@ class McpCatalog:
             async with self.repository.read_mcp_catalog() as stored:
                 held = self.snapshot
                 if stored is not None and held is not None and held.generation == stored.generation:
-                    # This process saved or loaded that directory: reading it
-                    # again would only rebuild what it holds.
-                    loaded: CatalogSnapshot | None = held
+                    # This process saved or loaded those entries: reading them
+                    # again would only rebuild what it holds. The saved row,
+                    # which every process reads, still says when they were
+                    # synced and so whether they are stale.
+                    loaded: CatalogSnapshot | None = replace(
+                        held,
+                        synced_at=stored.synced_at,
+                        registry_url=stored.registry_url,
+                        settings_revision=stored.settings_revision,
+                    )
                 else:
                     loaded = None if stored is None else await load_catalog(stored, deadline)
             current_sync = await self.repository.begin_mcp_catalog_sync()
