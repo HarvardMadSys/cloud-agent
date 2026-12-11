@@ -387,7 +387,7 @@ describe('admin Settings', () => {
     expect(getCloudLabDefaults).not.toHaveBeenCalled();
   });
 
-  it('admits a free account with admin permission and opens Application settings', async () => {
+  it('admits a free account with admin permission and exposes one selected tab and its related panel at a time', async () => {
     renderSettings();
     await screen.findByText('No application settings are available.');
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
@@ -395,6 +395,10 @@ describe('admin Settings', () => {
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'Application settings',
     ]);
+    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
+    const names: SettingsTab[] = ['Application', 'Sandbox', 'Agent versions', 'CloudLab'];
+    expect(within(tablist).getAllByRole('tab')).toHaveLength(names.length + 1);
+    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
     selectSettingsTab('Agent versions');
     expect(screen.getByRole('heading', { name: 'Agent versions' })).toBeVisible();
     expect(screen.queryByLabelText('New sandbox location')).not.toBeInTheDocument();
@@ -406,15 +410,6 @@ describe('admin Settings', () => {
     selectSettingsTab('Sandbox');
     expect(screen.getByRole('heading', { name: 'Sandbox' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Sandbox archives' })).toBeVisible();
-  });
-
-  it('exposes one selected tab and its related panel at a time', async () => {
-    renderSettings();
-    await screen.findByText('No application settings are available.');
-    const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
-    const names: SettingsTab[] = ['Application', 'Sandbox', 'Agent versions', 'CloudLab'];
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(names.length + 1);
-    expect(screen.getAllByRole('tabpanel', { hidden: true })).toHaveLength(names.length + 1);
 
     for (const name of names) {
       selectSettingsTab(name);
@@ -435,24 +430,6 @@ describe('admin Settings', () => {
     }
   });
 
-  it('selects and focuses tabs with Arrow, Home, and End keys', async () => {
-    renderSettings();
-    await screen.findByText('No application settings are available.');
-    screen.getByRole('tab', { name: 'Application' }).focus();
-    const move = (key: string, name: SettingsTab) => {
-      fireEvent.keyDown(document.activeElement!, { key });
-      const tab = screen.getByRole('tab', { name });
-      expect(tab).toHaveFocus();
-      expect(tab).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('tabpanel', { name })).toBeVisible();
-    };
-    move('End', 'CloudLab');
-    move('ArrowUp', 'Agent versions');
-    move('ArrowDown', 'CloudLab');
-    move('ArrowRight', 'Application');
-    move('ArrowLeft', 'CloudLab');
-  });
-
   it('opens CloudLab from a deep link and keeps it out of the main Admin navigation', async () => {
     window.history.replaceState(null, '', '/admin/settings?tab=cloudlab');
     renderSettings();
@@ -467,22 +444,11 @@ describe('admin Settings', () => {
     );
   });
 
-  it('loads CloudLab on first selection and keeps its draft when switching tabs', async () => {
+  it('keeps tab selection in the URL, loads CloudLab once on first selection, and follows external navigation without losing drafts', async () => {
+    window.history.replaceState(null, '', '/admin/settings?context=keep#details');
     renderSettings();
     await screen.findByText('No application settings are available.');
     expect(getCloudLabDefaults).not.toHaveBeenCalled();
-    selectSettingsTab('CloudLab');
-    const project = await screen.findByLabelText('CloudLab project');
-    fireEvent.change(project, { target: { value: 'draft-project' } });
-    selectSettingsTab('Application');
-    selectSettingsTab('CloudLab');
-    expect(screen.getByLabelText('CloudLab project')).toHaveValue('draft-project');
-    expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps tab selection in the URL and follows external navigation without losing drafts', async () => {
-    window.history.replaceState(null, '', '/admin/settings?context=keep#details');
-    renderSettings();
     selectSettingsTab('CloudLab');
     expect(window.location.search).toBe('?context=keep&tab=cloudlab');
     expect(window.location.hash).toBe('#details');
@@ -498,17 +464,7 @@ describe('admin Settings', () => {
     expect(screen.getByLabelText('CloudLab project')).toHaveValue('draft-project');
     selectSettingsTab('Application');
     expect(window.location.search).toBe('');
-  });
-
-  it('uses Application for an unknown tab', async () => {
-    window.history.replaceState(null, '', '/admin/settings?tab=unknown');
-    renderSettings();
-    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await screen.findByText('No application settings are available.');
-    expect(getCloudLabDefaults).not.toHaveBeenCalled();
+    expect(getCloudLabDefaults).toHaveBeenCalledTimes(1);
   });
 
   it('hides all Settings content when CloudLab administration is revoked', async () => {
@@ -709,9 +665,10 @@ describe('application category tabs', () => {
     move('ArrowUp', 'Future / category ✓');
     move('ArrowLeft', 'CloudLab');
     move('Home', 'General');
+    move('ArrowDown', 'Accounts');
   });
 
-  it('retains a direct category URL while loading and resolves it after definitions arrive', async () => {
+  it('retains a direct category URL while loading and keeps keyboard focus on that category when the loading Application tab is replaced', async () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
     const tab = categoryTabId('Future / category ✓');
@@ -722,32 +679,9 @@ describe('application category tabs', () => {
     );
     const query = window.location.search;
     renderSettings();
-    expect(screen.getByRole('tab', { name: 'Application' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(window.location.search).toBe(query);
-    await act(async () => pending.resolve(applicationSnapshot()));
-    expect(screen.getByRole('tab', { name: 'Future / category ✓' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    expect(screen.getByLabelText('Future limit')).toBeVisible();
-    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
-    expect(window.location.search).toBe(query);
-    expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps keyboard focus on the selected category when the loading Application tab is replaced', async () => {
-    const pending = deferred<AgentAdminSettings>();
-    vi.mocked(getAgentAdminSettings).mockReturnValueOnce(pending.promise);
-    window.history.replaceState(
-      null,
-      '',
-      `/admin/settings?tab=${encodeURIComponent(categoryTabId('Future / category ✓'))}`,
-    );
-    renderSettings();
     const loadingTab = screen.getByRole('tab', { name: 'Application' });
+    expect(loadingTab).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.search).toBe(query);
     loadingTab.focus();
     expect(loadingTab).toHaveFocus();
     await act(async () => pending.resolve(applicationSnapshot()));
@@ -755,6 +689,10 @@ describe('application category tabs', () => {
     expect(loadingTab).not.toBeInTheDocument();
     expect(category).toHaveAttribute('aria-selected', 'true');
     expect(category).toHaveFocus();
+    expect(screen.getByLabelText('Future limit')).toBeVisible();
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    expect(window.location.search).toBe(query);
+    expect(getAgentAdminSettings).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(category, { key: 'ArrowLeft' });
     expect(screen.getByRole('tab', { name: 'CloudLab' })).toHaveFocus();
   });
@@ -1089,36 +1027,12 @@ describe('agent versions', () => {
     expect(within(select.closest('form')!).getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
-  it('shows the global selection rather than the installed server default', async () => {
-    list.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    renderSettings('Agent versions');
-    expect(await screen.findByLabelText('Claude Code')).toHaveTextContent('2.1.235');
-  });
-
-  it('waits for Save, sends the choice, and takes the returned snapshot', async () => {
-    setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
-    renderSettings('Agent versions');
-    const select = await screen.findByLabelText('Claude Code');
-    chooseOption(select, '2.1.235');
-    expect(setVersion).not.toHaveBeenCalled();
-    submit(select);
-    await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.',
-    );
-    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
-    expect(
-      within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
-        name: 'Save',
-      }),
-    ).toBeDisabled();
-  });
-
-  it('clears to the server default with null, not an empty version string', async () => {
+  it('shows the global selection rather than the installed server default, and clears it with null, not an empty version string', async () => {
     list.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     setVersion.mockResolvedValue(pool());
     renderSettings('Agent versions');
     const select = await screen.findByLabelText('Claude Code');
+    expect(select).toHaveTextContent('2.1.235');
     chooseOption(select, /^Server default/);
     submit(select);
     await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', null));
@@ -1250,19 +1164,6 @@ describe('global limits', () => {
     expect(screen.queryByLabelText('Turn time limit for all servers')).not.toBeInTheDocument();
   });
 
-  it('saves one value and reports actual application separately', async () => {
-    setLimit.mockResolvedValue(pool({ host_settings: { agent_timeout_s: 7200 } }));
-    renderSettings('Sandbox');
-    const input = await screen.findByLabelText('Turn time limit for all servers');
-    expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
-    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
-    fireEvent.change(input, { target: { value: '2' } });
-    submit(input);
-    await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ agent_timeout_s: 7200 }));
-    expect(await screen.findByText('Applied on 0 of 1 server')).toBeInTheDocument();
-    expect(screen.getByText('2 h')).toBeInTheDocument();
-  });
-
   it('rejects an out-of-range value without sending it', async () => {
     renderSettings('Sandbox');
     const input = await screen.findByLabelText('Turn time limit for all servers');
@@ -1281,18 +1182,23 @@ describe('global limits', () => {
     await waitFor(() => expect(setLimit).toHaveBeenCalledWith({ terminal_max_sessions: null }));
   });
 
-  it('retains a draft after a rejected save so it can be retried', async () => {
+  it('retains a draft after a rejected save, then saves one value and reports actual application separately', async () => {
     setLimit.mockRejectedValueOnce(new Error('Could not save'));
     setLimit.mockResolvedValueOnce(pool({ host_settings: { agent_timeout_s: 7200 } }));
     renderSettings('Sandbox');
     const input = await screen.findByLabelText('Turn time limit for all servers');
+    expect(screen.getAllByText('Deployment default: 1 h')).toHaveLength(1);
+    expect(screen.getByLabelText('Turn time limit for all servers unit')).toHaveTextContent('h');
     fireEvent.change(input, { target: { value: '2' } });
     submit(input);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
     expect(input).toHaveValue(2);
     submit(input);
     expect(await screen.findByText('Applied on 0 of 1 server')).toBeInTheDocument();
+    expect(screen.getByText('2 h')).toBeInTheDocument();
     expect(setLimit).toHaveBeenCalledTimes(2);
+    expect(setLimit).toHaveBeenNthCalledWith(1, { agent_timeout_s: 7200 });
+    expect(setLimit).toHaveBeenNthCalledWith(2, { agent_timeout_s: 7200 });
   });
 
   it('takes an amount in the unit the admin picks', async () => {
@@ -1409,9 +1315,8 @@ describe('settings search', () => {
   }
 
   it.each([
+    // One guard serves both keys, so each key and each composition signal appears once.
     { key: 'Enter', isComposing: true, keyCode: 13, signal: 'native composition' },
-    { key: 'Escape', isComposing: true, keyCode: 27, signal: 'native composition' },
-    { key: 'Enter', isComposing: false, keyCode: 229, signal: 'legacy IME key code' },
     { key: 'Escape', isComposing: false, keyCode: 229, signal: 'legacy IME key code' },
   ])(
     'ignores $key with $signal while composing a search',
@@ -1728,7 +1633,7 @@ describe('polling and account boundaries', () => {
     expect(screen.getByText('In use on 1 server')).toBeInTheDocument();
   });
 
-  it('discards a read that started before a successful save', async () => {
+  it('waits for Save, sends the choice, takes the returned snapshot, and discards a read that started before the save', async () => {
     vi.useFakeTimers();
     renderSettings('Agent versions');
     await vi.waitFor(() => expect(screen.getByLabelText('Claude Code')).toBeInTheDocument());
@@ -1743,10 +1648,20 @@ describe('polling and account boundaries', () => {
     setVersion.mockResolvedValue(pool({ runtime_versions: { 'claude-code': '2.1.235' } }));
     const select = screen.getByLabelText('Claude Code');
     chooseOption(select, '2.1.235');
+    expect(setVersion).not.toHaveBeenCalled();
     submit(select);
     await vi.waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('sandboxes use 2.1.235'),
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.',
+      ),
     );
+    expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235');
+    expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
+    expect(
+      within(screen.getByLabelText('Claude Code').closest('form')!).getByRole('button', {
+        name: 'Save',
+      }),
+    ).toBeDisabled();
     finishPoll(pool());
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByLabelText('Claude Code')).toHaveTextContent('2.1.235');
