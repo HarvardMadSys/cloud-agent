@@ -47,10 +47,6 @@ const machineDefaults = {
 };
 
 function fillAutomaticSetup() {
-  fillControlSetup();
-}
-
-function fillControlSetup() {
   fireEvent.change(screen.getByLabelText('Control-plane host address'), {
     target: { value: 'control.example.org' },
   });
@@ -91,7 +87,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Server setup', () => {
-  it('prefills deployment machine addresses and allows edits before configuring', async () => {
+  it('prefills deployment machine addresses and creates setup from edits without release uploads or manual secrets over SSH connections only', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
       available: true,
       deployment_sha: 'c'.repeat(40),
@@ -105,31 +101,14 @@ describe('Server setup', () => {
     expect(screen.getByLabelText('Control-plane host address')).toHaveValue(
       'service-node.example.org',
     );
-    expect(screen.getByLabelText('Control-plane host address')).toHaveValue(
-      'service-node.example.org',
-    );
-    expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
-
-    fillAutomaticSetup();
-    fireEvent.click(configure);
-
-    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-    expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
-      ...savedParameters,
-      request_id: expect.any(String),
-    });
-  });
-
-  it('creates setup without release uploads or manual secrets and uses SSH connections only', async () => {
-    const saved = vi.fn();
-    render(<ComputeSetup connections={connections} onSaved={saved} />);
-    const configure = screen.getByRole('button', { name: 'Configure automatically' });
-    await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.queryByLabelText('Release bundle')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Host environment')).not.toBeInTheDocument();
-    for (const field of ['Control-plane SSH connection'])
-      expect(optionNames(screen.getByLabelText(field))).not.toContain('CloudLab portal');
+    expect(optionNames(screen.getByLabelText('Control-plane SSH connection'))).not.toContain(
+      'CloudLab portal',
+    );
     expect(screen.getByLabelText('Server setup capacity')).toHaveValue(2);
+    expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
+
     fillAutomaticSetup();
     fireEvent.click(configure);
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
@@ -250,7 +229,6 @@ describe('Server setup', () => {
     render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
     const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
     expect(screen.getByLabelText('Control-plane host address')).toHaveValue('control.example.org');
-    expect(screen.getByLabelText('Control-plane host address')).toHaveValue('control.example.org');
     expect(screen.getByLabelText('Control-plane SSH connection')).toHaveTextContent(
       'Control-plane administration',
     );
@@ -277,6 +255,7 @@ describe('Server setup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Connection timed out.');
     const original = vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0];
+    expect(original).toEqual({ ...savedParameters, request_id: expect.any(String) });
     initial.unmount();
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
       available: true,
@@ -303,7 +282,7 @@ describe('Server setup', () => {
     expect(screen.queryByRole('button', { name: 'Retry automatic setup' })).not.toBeInTheDocument();
   });
 
-  it('reuses completed setup defaults without creating capacity until explicitly submitted', async () => {
+  it('reuses completed setup defaults for a control machine only without creating capacity until explicitly submitted', async () => {
     vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
       available: true,
       deployment_sha: 'c'.repeat(40),
@@ -312,20 +291,29 @@ describe('Server setup', () => {
       defaults: savedParameters,
       pending_request_id: null,
     });
-    render(<ComputeSetup connections={connections} onSaved={vi.fn()} />);
+    const saved = vi.fn();
+    render(<ComputeSetup connections={connections} onSaved={saved} />);
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.getByLabelText('Protected infrastructure networks')).toHaveValue(
       savedParameters.protected_cidrs.join('\n'),
     );
+    expect(screen.queryByLabelText('Gateway host address')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Gateway SSH username')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Gateway SSH connection')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Gateway inference port')).not.toBeInTheDocument();
+    expect(screen.queryByText('Gateway machine')).not.toBeInTheDocument();
+    expect(screen.getByText(/Owners provide their own inference connections/)).toBeInTheDocument();
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
     fireEvent.click(configure);
-    await waitFor(() =>
-      expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
-        ...savedParameters,
-        request_id: expect.any(String),
-      }),
-    );
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
+      ...savedParameters,
+      request_id: expect.any(String),
+    });
+    const request = vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0];
+    expect(request).not.toHaveProperty('gateway');
+    expect(request).not.toHaveProperty('gateway_port');
   });
 
   it('starts a fresh request for unchanged settings when the administrator explicitly restarts', async () => {
@@ -346,85 +334,4 @@ describe('Server setup', () => {
     expect(request).toEqual({ ...savedParameters, request_id: expect.any(String) });
     expect(request.request_id).not.toBe('setup-stuck');
   });
-});
-
-function localParameters() {
-  return { ...savedParameters };
-}
-
-it('automatic setup needs only a control machine and submits no inference machine', async () => {
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: true,
-    deployment_sha: 'c'.repeat(40),
-    blocked_reasons: [],
-    defaults: localParameters(),
-  });
-  const saved = vi.fn();
-  render(<ComputeSetup connections={[connections[0]]} onSaved={saved} />);
-  const configure = screen.getByRole('button', { name: 'Configure automatically' });
-  await waitFor(() => expect(configure).toBeEnabled());
-  expect(screen.queryByLabelText('Gateway host address')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Gateway SSH username')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Gateway SSH connection')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Gateway inference port')).not.toBeInTheDocument();
-  expect(screen.queryByText('Gateway machine')).not.toBeInTheDocument();
-  expect(screen.getByText(/Owners provide their own inference connections/)).toBeInTheDocument();
-  fireEvent.click(configure);
-  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
-  expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
-    ...localParameters(),
-    request_id: expect.any(String),
-  });
-  expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0]).not.toHaveProperty('gateway');
-  expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0]).not.toHaveProperty(
-    'gateway_port',
-  );
-});
-
-it('setup accepts control-only defaults and resumes the same pending request', async () => {
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: true,
-    deployment_sha: 'c'.repeat(40),
-    blocked_reasons: [],
-    machine_defaults: { control: { address: 'control.example.org' } },
-    defaults: localParameters(),
-    pending_request_id: 'local-setup-pending',
-  });
-  render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  const retry = await screen.findByRole('button', { name: 'Retry automatic setup' });
-  expect(screen.getByLabelText('Control-plane host address')).toHaveValue('control.example.org');
-  expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
-  fireEvent.click(retry);
-  await waitFor(() =>
-    expect(api.createAutomaticComputeSetup).toHaveBeenCalledWith({
-      ...localParameters(),
-      request_id: 'local-setup-pending',
-    }),
-  );
-});
-
-it('setup recovers a browser retry with only a control machine', async () => {
-  vi.mocked(api.getComputeAutomaticSetup).mockResolvedValue({
-    available: true,
-    deployment_sha: 'c'.repeat(40),
-    blocked_reasons: [],
-    machine_defaults: { control: { address: 'control.example.org' } },
-  });
-  vi.mocked(api.createAutomaticComputeSetup).mockRejectedValueOnce(
-    new Error('Connection timed out.'),
-  );
-  const initial = render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Configure automatically' })).toBeEnabled(),
-  );
-  fillControlSetup();
-  fireEvent.click(screen.getByRole('button', { name: 'Configure automatically' }));
-  await screen.findByRole('alert');
-  const original = vi.mocked(api.createAutomaticComputeSetup).mock.calls[0][0];
-  expect(original).toEqual({ ...localParameters(), request_id: expect.any(String) });
-  initial.unmount();
-  render(<ComputeSetup connections={[connections[0]]} onSaved={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry automatic setup' }));
-  await waitFor(() => expect(api.createAutomaticComputeSetup).toHaveBeenCalledTimes(2));
-  expect(vi.mocked(api.createAutomaticComputeSetup).mock.calls[1][0]).toEqual(original);
 });
