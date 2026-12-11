@@ -172,7 +172,7 @@
       0 0 0 1px rgb(var(--ui-accent-hover) / 0.6);
   }
 
-  .ui-button-primary:hover:not(:disabled) {
+  .ui-button-primary:hover:not(:disabled):not([aria-disabled='true']) {
     @apply bg-accent-hover;
     box-shadow:
       var(--ui-highlight),
@@ -197,7 +197,7 @@
       0 0 0 1px rgb(185 28 28 / 0.6);
   }
 
-  .ui-button-danger:hover:not(:disabled) {
+  .ui-button-danger:hover:not(:disabled):not([aria-disabled='true']) {
     @apply bg-red-700;
   }
 

@@ -311,6 +311,38 @@ it('keeps focus on Delete snapshot and Copy while they are sent', async () => {
   expect(screen.getByRole('dialog', { name: 'editing Copied' })).toBeInTheDocument();
 });
 
+it("gives focus back to a row's menu when its copy form or a confirmation closes", async () => {
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
+    snapshots_enabled: true,
+    environments: [
+      environment({
+        setup_script: 'npm ci',
+        snapshot: { id: 's', state: 'ready', created_at: '2026-10-15T00:00:00Z' },
+      }),
+    ],
+  });
+  render(<EnvironmentManager />);
+  await screen.findByText('org/web');
+  const menu = within(rowOf('Development')).getByRole('button', {
+    name: 'environment.manageItem',
+  });
+  for (const action of ['environment.copy', 'environment.remove', 'environment.snapshot.delete']) {
+    choose('Development', action);
+    press(within(rowOf('Development')).getByRole('button', { name: 'environment.cancel' }));
+    expect(menu).toHaveFocus();
+  }
+
+  // A saved installation's confirmation also closes once it is deleted.
+  const deleted = deferred<void>();
+  vi.mocked(deleteEnvironmentSnapshot).mockReturnValueOnce(deleted.promise);
+  choose('Development', 'environment.snapshot.delete');
+  press(screen.getByRole('button', { name: 'environment.snapshot.delete' }));
+  await act(async () => deleted.resolve());
+  expect(screen.queryByText('environment.snapshot.deleteConfirm')).toBeNull();
+  expect(menu).toHaveFocus();
+});
+
 it('asks before deleting a saved installation', async () => {
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),

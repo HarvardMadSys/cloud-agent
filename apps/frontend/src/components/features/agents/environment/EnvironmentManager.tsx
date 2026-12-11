@@ -56,6 +56,12 @@ function rowControl(id: string | undefined, selector = 'button') {
     : null;
 }
 
+/**
+ * The menu button of environment `id`'s row. It opens the row's copy form and
+ * confirmations, so focus goes back to it when one of them closes.
+ */
+const rowMenu = (id: string | undefined) => rowControl(id, '[aria-haspopup="menu"]');
+
 /** The less frequent things to do with an environment, behind one button per row. */
 function RowMenu({
   name,
@@ -171,7 +177,7 @@ export function EnvironmentManager() {
     if (editing || !copied.current) return;
     const { from, to } = copied.current;
     copied.current = null;
-    (rowControl(to) ?? rowControl(from, '[aria-haspopup="menu"]'))?.focus();
+    (rowControl(to) ?? rowMenu(from))?.focus();
   }, [editing]);
   const heading = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -396,7 +402,10 @@ export function EnvironmentManager() {
                       <button
                         type="button"
                         className="ui-button ui-button-ghost"
-                        onClick={() => setDiscarding(null)}
+                        onClick={() => {
+                          setDiscarding(null);
+                          rowMenu(item.id!)?.focus();
+                        }}
                       >
                         {t('environment.cancel')}
                       </button>
@@ -408,6 +417,7 @@ export function EnvironmentManager() {
                           void perform(async () => {
                             await deleteEnvironmentSnapshot(item.id!);
                             setDiscarding(null);
+                            rowMenu(item.id!)?.focus();
                           })
                         }
                       >
@@ -423,7 +433,10 @@ export function EnvironmentManager() {
                       <button
                         type="button"
                         className="ui-button ui-button-ghost"
-                        onClick={() => setRemoving(null)}
+                        onClick={() => {
+                          setRemoving(null);
+                          rowMenu(item.id!)?.focus();
+                        }}
                       >
                         {t('environment.cancel')}
                       </button>
@@ -486,7 +499,10 @@ export function EnvironmentManager() {
                         <button
                           type="button"
                           className="ui-button ui-button-ghost"
-                          onClick={() => setCopying(null)}
+                          onClick={() => {
+                            setCopying(null);
+                            rowMenu(item.id!)?.focus();
+                          }}
                         >
                           {t('environment.cancel')}
                         </button>
