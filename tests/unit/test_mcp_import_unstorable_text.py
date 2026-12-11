@@ -36,7 +36,8 @@ _PACKAGE = {"command": "npx", "args": ["-y", "@scope/wiki@1.0.0"]}
 
 #: Each kind of string a pasted configuration holds, built around a character,
 #: and where the refusal says it is. A key that holds the character is named with
-#: U+FFFD. The storage tier's test saves the same documents into PostgreSQL.
+#: U+FFFD. The storage tier's test saves a plain-column and a secret field of
+#: these into PostgreSQL.
 FIELDS = [
     pytest.param(lambda c: {"mcpServers": {f"do{c}cs": _URL}}, "mcpServers.do\ufffdcs", id="label"),
     pytest.param(
