@@ -4,6 +4,7 @@ import { skillsZhCN } from './skills.zh-CN';
 import { accountsZh } from './accounts.zh-CN';
 import { landingZh } from './landing.zh-CN';
 import { composerZhCN } from './composer.zh-CN';
+import { environmentActionsZhCN } from './environmentActions.zh-CN';
 import { attachmentsZhCN } from './attachments.zh-CN';
 import { modelSelectionZhCN } from './modelSelection.zh-CN';
 import { usageZhCN } from './usage.zh-CN';
@@ -147,16 +148,7 @@ export const zhCN: Record<TranslationKey, string> = {
   'environment.platformInfo': '平台环境说明',
   'environment.platformDescription':
     'Linux 沙盒；镜像工具与资源限制由平台管理。可访问公网 IPv4 TCP 80/443 及指定 DNS；私有网络与其他出口端口保持阻止。安装 15 分钟、启动 2 分钟、验证 5 分钟超时。容器停止后运行中的进程会丢失。CLAUDE_*、PATH 等平台名称保留。',
-  'environment.actionsHelp':
-    '保存常用命令，之后在任务的「环境」面板里一键运行，例如运行测试、启动开发服务器。',
-  'environment.noActions': '还没有快捷操作。',
-  'environment.actionName': '操作名称',
-  'environment.command': '命令',
-  'environment.directory': '工作目录',
-  'environment.moveUp': '上移',
-  'environment.moveDown': '下移',
-  'environment.removeAction': '删除操作',
-  'environment.addAction': '添加操作',
+  ...environmentActionsZhCN,
   'environment.testHelp':
     '在一个临时容器里依次运行安装脚本、启动脚本和验证命令，不会启动 agent。脚本会真实执行，可能影响外部服务。',
   'environment.noTest': '这个环境还没有测试过。',

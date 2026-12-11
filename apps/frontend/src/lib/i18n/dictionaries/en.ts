@@ -4,6 +4,7 @@ import { skillsEn } from './skills';
 import { accountsEn } from './accounts';
 import { landingEn } from './landing';
 import { composerEn } from './composer';
+import { environmentActionsEn } from './environmentActions';
 import { attachmentsEn } from './attachments';
 import { modelSelectionEn } from './modelSelection';
 import { usageEn } from './usage';
@@ -156,16 +157,7 @@ export const en = {
   'environment.platformInfo': 'About the platform environment',
   'environment.platformDescription':
     'Linux sandbox; image tools and resource limits are platform-managed. Public IPv4 TCP 80/443 and the named DNS resolver are available. Private networks and other outbound ports stay blocked. Installation: 15 min; startup: 2 min; verification: 5 min. Stopped containers lose running processes. Platform names such as CLAUDE_* and PATH are reserved.',
-  'environment.actionsHelp':
-    "Saved commands you can run with one click from a task's Environment panel, such as running tests or a dev server.",
-  'environment.noActions': 'No actions yet.',
-  'environment.actionName': 'Action name',
-  'environment.command': 'Command',
-  'environment.directory': 'Working directory',
-  'environment.moveUp': 'Move up',
-  'environment.moveDown': 'Move down',
-  'environment.removeAction': 'Remove action',
-  'environment.addAction': 'Add action',
+  ...environmentActionsEn,
   'environment.testHelp':
     'Runs the install script, start script and verification command in a temporary container, without starting an agent. The scripts run for real and can affect external services.',
   'environment.noTest': 'This environment has not been tested yet.',

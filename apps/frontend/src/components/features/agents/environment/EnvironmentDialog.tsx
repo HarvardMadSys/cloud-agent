@@ -27,6 +27,7 @@ import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/tran
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { ACTIVE_STATES, EnvironmentSteps, StateBadge } from './EnvironmentStatus';
 import { kindOptions, RemoveIcon, VariableEditor, variableEdits } from './VariableEditor';
+import { actionProblem, ArrowIcon, EnvironmentActions } from './EnvironmentActions';
 
 // The one place an environment is edited. Settings, the new-task picker and a
 // conversation's Environment panel all open this dialog rather than each
@@ -53,25 +54,6 @@ const runToWatch = (run: EnvironmentRun | null) =>
   run && (ACTIVE_STATES.includes(run.state) || (run.cleanup_complete === false && run.host))
     ? run.id
     : null;
-
-function ArrowIcon({ up }: { up: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="h-4 w-4"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d={up ? 'm6 12 4-4 4 4' : 'm6 8 4 4 4-4'}
-      />
-    </svg>
-  );
-}
 
 /** Whose a new environment or copy is: yours, or a team's you own or administer. */
 export function OwnerSelect({
@@ -238,6 +220,11 @@ export function EnvironmentDialog({
     if (!global) {
       if (!value.name.trim()) throw new Error(t('environment.nameRequired'));
       if (!value.repo) throw new Error(t('environment.repositoryRequired'));
+      const problem = actionProblem(value.actions);
+      if (problem) {
+        setTab('actions');
+        throw new Error(t(problem.key, problem.vars));
+      }
     }
     const result = global
       ? await saveGlobalVariables(value.revision, variables)
@@ -273,12 +260,6 @@ export function EnvironmentDialog({
     (dirty ||
       (runVersion !== null &&
         (runVersion.revision !== value.revision || runVersion.global !== globals.revision)));
-
-  function moveAction(index: number, by: number) {
-    const actions = [...value.actions];
-    [actions[index], actions[index + by]] = [actions[index + by], actions[index]];
-    change({ ...value, actions });
-  }
 
   const tabPanels: Record<Tab, () => ReactNode> = {
     variables: () => (
@@ -481,116 +462,10 @@ export function EnvironmentDialog({
       </div>
     ),
     actions: () => (
-      <div className="space-y-3">
-        <p className="text-sm text-muted">{t('environment.actionsHelp')}</p>
-        {value.actions.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted">
-            {t('environment.noActions')}
-          </p>
-        ) : (
-          <ol className="space-y-2">
-            {value.actions.map((action, index) => (
-              <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label={t('environment.actionName')}
-                    className="ui-input min-w-0 flex-1"
-                    placeholder={t('environment.actionName')}
-                    value={action.name}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, name: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveUp')}
-                    disabled={index === 0}
-                    onClick={() => moveAction(index, -1)}
-                  >
-                    <ArrowIcon up />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost"
-                    aria-label={t('environment.moveDown')}
-                    disabled={index === value.actions.length - 1}
-                    onClick={() => moveAction(index, 1)}
-                  >
-                    <ArrowIcon up={false} />
-                  </button>
-                  <button
-                    type="button"
-                    className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                    aria-label={t('environment.removeAction')}
-                    onClick={() =>
-                      change({
-                        ...value,
-                        actions: value.actions.filter((a) => a.id !== action.id),
-                      })
-                    }
-                  >
-                    <RemoveIcon />
-                  </button>
-                </div>
-                <textarea
-                  aria-label={t('environment.command')}
-                  className="ui-input min-h-16 w-full font-mono text-xs"
-                  placeholder="npm test"
-                  value={action.command}
-                  spellCheck={false}
-                  onChange={(e) =>
-                    change({
-                      ...value,
-                      actions: value.actions.map((a, i) =>
-                        i === index ? { ...a, command: e.target.value } : a,
-                      ),
-                    })
-                  }
-                />
-                <label className="flex items-center gap-2 text-xs text-muted">
-                  {t('environment.directory')}
-                  <input
-                    aria-label={t('environment.directory')}
-                    className="ui-input min-w-0 flex-1 font-mono text-xs"
-                    value={action.cwd}
-                    spellCheck={false}
-                    onChange={(e) =>
-                      change({
-                        ...value,
-                        actions: value.actions.map((a, i) =>
-                          i === index ? { ...a, cwd: e.target.value } : a,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </li>
-            ))}
-          </ol>
-        )}
-        <button
-          type="button"
-          className="ui-button ui-button-secondary"
-          onClick={() =>
-            change({
-              ...value,
-              actions: [
-                ...value.actions,
-                { id: crypto.randomUUID(), name: '', command: '', cwd: '.' },
-              ],
-            })
-          }
-        >
-          <span aria-hidden="true">+</span>
-          {t('environment.addAction')}
-        </button>
-      </div>
+      <EnvironmentActions
+        actions={value.actions}
+        onChange={(actions) => change({ ...value, actions })}
+      />
     ),
     test: () => (
       <div className="space-y-4">
