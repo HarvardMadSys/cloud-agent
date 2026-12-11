@@ -14,6 +14,11 @@ import { failureText } from '@/lib/utils/errors';
 const FIELD =
   'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
 
+/** A server's name as its card shows it once added: a blank one is "MCP server". */
+function shownName(name: string): string {
+  return name || 'MCP server';
+}
+
 /** One draft's stored fields, rendered for confirmation. */
 function DraftBody({ draft }: { draft: McpImportDraftApi }) {
   return (
@@ -159,7 +164,7 @@ export function McpImportStep({
       const result = await saveMcpImport(text, locations, {}, undefined, secrets);
       if (!result.saved.length) {
         setError(
-          result.rejected.map((entry) => `${entry.name}: ${entry.reason}`).join(' ') ||
+          result.rejected.map((entry) => `${shownName(entry.name)}: ${entry.reason}`).join(' ') ||
             'No servers were added.',
         );
         return;
@@ -247,7 +252,9 @@ export function McpImportStep({
               key={draft.label}
               className="mt-3 rounded-xl border border-gray-200 p-3 dark:border-white/10"
             >
-              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{draft.label}</p>
+              <p className="break-words text-sm font-medium text-gray-900 dark:text-gray-100">
+                {shownName(draft.label)}
+              </p>
               <DraftBody draft={draft} />
               {draft.warnings.map((warning) => (
                 <p key={warning} className="mt-2 text-xs text-amber-800 dark:text-amber-300">
@@ -261,7 +268,7 @@ export function McpImportStep({
               key={JSON.stringify([server, name])}
               className="mt-3 block text-xs font-medium text-gray-700 dark:text-gray-300"
             >
-              {server} · Value for {name}
+              {shownName(server)} · Value for {name}
               <input
                 type="password"
                 autoComplete="off"
@@ -283,9 +290,10 @@ export function McpImportStep({
               className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
             >
               <p className="font-medium">These entries will not be added</p>
-              {preview.rejected.map((entry) => (
-                <p key={entry.name} className="mt-1">
-                  {entry.name}: {entry.reason}
+              {/* Names, trimmed, may repeat: two entries may be refused under one. */}
+              {preview.rejected.map((entry, index) => (
+                <p key={index} className="mt-1 break-words">
+                  {shownName(entry.name)}: {entry.reason}
                 </p>
               ))}
             </div>

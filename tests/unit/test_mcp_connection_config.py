@@ -17,6 +17,7 @@ import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
 from cloud_agent.mcp.models import (
+    MAX_LABEL_CHARS,
     ExecutionLocation,
     InvalidEnvironmentName,
     LaunchSpec,
@@ -393,6 +394,48 @@ class TestConfigImport:
         )
         assert [draft.label for draft in result.drafts] == ["good"]
         assert result.rejected and result.rejected[0][0] == "bad"
+
+    def test_a_name_is_trimmed_as_a_server_added_by_hand_is(self) -> None:
+        """The name is the connection's label: spaces around it are no part of it."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"  docs  ": {"url": "https://x.example/mcp"},'
+            ' "   ": {"url": "https://y.example/mcp"}, " bad ": []}}'
+        )
+        assert [draft.label for draft in result.drafts] == ["docs", ""]
+        assert result.rejected == (("bad", "the entry is not an object"),)
+
+    def test_a_second_server_of_a_name_once_trimmed_is_rejected(self) -> None:
+        """The save gives a draft its location and missing values by name."""
+        result = config_import.parse_import(
+            '{"mcpServers": {"docs": {"url": "https://x.example/mcp"},'
+            ' " docs ": {"url": "https://y.example/mcp"}}}'
+        )
+        assert [(draft.label, draft.url) for draft in result.drafts] == [
+            ("docs", "https://x.example/mcp")
+        ]
+        assert result.rejected == (
+            ("docs", "another server in this configuration has the same name"),
+        )
+
+    def test_a_name_longer_than_a_label_may_be_is_rejected(self) -> None:
+        """A label has at most 120 characters, its spaces trimmed, however it is added."""
+        longest = "d" * MAX_LABEL_CHARS
+        over = "o" * (MAX_LABEL_CHARS + 1)
+        result = config_import.parse_import(
+            json.dumps(
+                {
+                    "mcpServers": {
+                        f"  {longest}  ": {"url": "https://x.example/mcp"},
+                        over: {"url": "https://y.example/mcp"},
+                        "docs": {"url": "https://z.example/mcp"},
+                    }
+                }
+            )
+        )
+        assert [draft.label for draft in result.drafts] == [longest, "docs"]
+        assert result.rejected == (
+            (over, f"the name should have at most {MAX_LABEL_CHARS} characters"),
+        )
 
     @pytest.mark.parametrize(
         ("name", "shown"),
